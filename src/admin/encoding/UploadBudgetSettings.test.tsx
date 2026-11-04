@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { graphql, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -9,7 +9,9 @@ import type {
   UploadBudgetSettingFieldsFragment,
   UploadBudgetSettingQuery,
 } from '../../graphql/generated/graphql'
+import { answersTakenBy } from '../../test/answersTakenBy'
 import { deferred } from '../../test/deferred'
+import { heldAnswer } from '../../test/graphqlResponses'
 import { meFixture } from '../../test/meFixture'
 import { renderAppAt } from '../../test/render'
 import { server } from '../../test/server'
@@ -437,5 +439,49 @@ describe('upload budget settings', () => {
     answer.resolve()
     expect(await screen.findByText('Streams use up to 80%: 24 of 30 Mb/s.')).toBeInTheDocument()
     expect(state.reads).toBe(readsDuringSave)
+  })
+
+  it('shouldKeepTheNewerSpeedWhenAnEarlierSaveAnswersAfterTheAdminReturns', async () => {
+    const state = serve()
+    const firstAnswer = deferred()
+    server.use(
+      graphql.mutation<ChangeUploadBudgetMutation, ChangeUploadBudgetMutationVariables>(
+        'ChangeUploadBudget',
+        async ({ variables }) => {
+          state.changes.push(variables.input.internetUploadMegabitsPerSecond)
+          await firstAnswer.promise
+          return HttpResponse.json({
+            data: { changeUploadBudget: { uploadBudgetSetting: on(30, 24), userErrors: [] } },
+          })
+        },
+        { once: true },
+      ),
+    )
+    const { user, apolloClient } = renderAppAt(ENCODING)
+    const answers = answersTakenBy(apolloClient)
+    await enterSpeed(user, '30')
+    await user.click(saveButton())
+    await waitFor(() => expect(state.changes).toEqual([30]))
+    await returnToEncoding(user)
+    await enterSpeed(user, '40')
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await user.click(saveButton())
+    expect(await screen.findByText('Streams use up to 80%: 32 of 40 Mb/s.')).toBeInTheDocument()
+
+    const firstAnswerTaken = answers.next('ChangeUploadBudget')
+    firstAnswer.resolve()
+    await firstAnswerTaken
+    // The open page learns of a cache write only at Apollo's next broadcast. A page opened now,
+    // with its read held, shows what the client kept.
+    const reread = heldAnswer({ uploadBudgetSetting: state.setting })
+    server.use(graphql.query('UploadBudgetSetting', reread.answer, { once: true }))
+    await returnToEncoding(user)
+    expect(await speedField()).toHaveValue('40')
+    expect(screen.getByText('Streams use up to 80%: 32 of 40 Mb/s.')).toBeInTheDocument()
+    const rereadTaken = answers.next('UploadBudgetSetting')
+    await act(async () => {
+      reread.release()
+      await rereadTaken
+    })
   })
 })
