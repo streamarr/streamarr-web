@@ -845,10 +845,11 @@ describe('active streams', () => {
     server.use(
       // The app follows the selected Profile's watch state, which holds the socket open.
       graphql.query('Me', () => HttpResponse.json({ data: { me: ADMIN_WITH_A_PROFILE } })),
-      ...['EncoderPresetSetting', 'IdleSegmentRetentionSetting'].map((setting) =>
-        graphql.query(setting, () =>
-          HttpResponse.json({ errors: [{ message: 'Internal failure' }] }),
-        ),
+      ...['EncoderPresetSetting', 'IdleSegmentRetentionSetting', 'UploadBudgetSetting'].map(
+        (setting) =>
+          graphql.query(setting, () =>
+            HttpResponse.json({ errors: [{ message: 'Internal failure' }] }),
+          ),
       ),
     )
     const { user } = renderAppAt('/settings/server/encoding')

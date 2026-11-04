@@ -270,6 +270,8 @@ export function createApolloClient(
       },
       // One Me per session, which screens read in parts: each part adds to it, never replaces it.
       Me: { merge: true },
+      // The server has one upload budget setting, so a save's answer replaces the page's read.
+      UploadBudgetSetting: { keyFields: [] },
       Library: {
         fields: {
           alphabetIndex: { merge: false },
