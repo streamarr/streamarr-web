@@ -27,7 +27,8 @@ vi.mock('hls.js', async () => (await import('../../test/fakeHls')).hlsModule)
 const ME = meFixture({ scope: 'profile' })
 const STREAM_URL = '/api/stream/file-1/multivariant.m3u8?t=playback-token'
 
-function serveApp() {
+function serveApp(): CreatePlaybackSessionInput[] {
+  const created: CreatePlaybackSessionInput[] = []
   const playbackSession = readyPlaybackSession({
     streamSession: { id: 'sess-1', streamUrl: STREAM_URL, transcodeMode: 'REMUX' },
   })
@@ -41,9 +42,12 @@ function serveApp() {
       'PlayerSubtitleModes',
       ({ variables }) => HttpResponse.json({ data: subtitleModesOf(variables) }),
     ),
-    graphql.mutation('CreatePlaybackSession', () =>
-      HttpResponse.json({ data: { createPlaybackSession: { playbackSession, userErrors: [] } } }),
-    ),
+    graphql.mutation('CreatePlaybackSession', ({ variables }) => {
+      created.push((variables as { input: CreatePlaybackSessionInput }).input)
+      return HttpResponse.json({
+        data: { createPlaybackSession: { playbackSession, userErrors: [] } },
+      })
+    }),
     graphql.mutation('SwitchPlaybackAudioTrack', () =>
       HttpResponse.json({
         data: {
@@ -58,6 +62,7 @@ function serveApp() {
       }),
     ),
   )
+  return created
 }
 
 const MOVIES: Record<string, object> = {
@@ -269,6 +274,16 @@ describe('/play/$mediaFileId', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Everlight' })).toBeVisible()
     expect(hls.destroy).not.toHaveBeenCalled()
     expect(hls.loadSource).toHaveBeenCalledOnce()
+  })
+
+  it('shouldAttestTheInternetWhenThePageReachedTheServerByAPublicName', async () => {
+    const created = serveApp()
+
+    renderAppAt('/play/file-1')
+    await attachedVideo()
+
+    expect(window.location.hostname).toBe('streamarr.test')
+    expect(created.map((input) => input.networkRoute)).toEqual(['INTERNET'])
   })
 
   it('shouldNameTheEpisodeAndItsSeriesInTheTitleLine', async () => {

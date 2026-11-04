@@ -1,6 +1,7 @@
 import { createFileRoute, type SearchSchemaInput } from '@tanstack/react-router'
 import { useCallback } from 'react'
 import { jassubSubtitleLayer } from '../../streaming/jassubSubtitleLayer'
+import { networkRouteOf } from '../../streaming/networkRoute'
 import { browserPlaybackPlatform } from '../../streaming/playbackCapabilities'
 import { Player } from '../../streaming/Player'
 import {
@@ -39,6 +40,7 @@ function Play() {
       mediaTitle={mediaTitle}
       playbackPlatform={playbackPlatform}
       subtitleLayer={jassubSubtitleLayer}
+      networkRoute={networkRouteOf(window.location.hostname)}
     />
   )
 }
