@@ -36,6 +36,7 @@ export function playbackSession(
     formatChange: null,
     offeredChoices: ['ORIGINAL', 'AUTO', 'HIGH_720P'],
     imageSubtitleTracks,
+    decisions: [],
     currentFormatAttempt: {
       __typename: 'ReadyPlaybackFormatAttempt',
       streamSession: {

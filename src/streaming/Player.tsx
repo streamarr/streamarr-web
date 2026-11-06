@@ -29,6 +29,8 @@ import {
   type SourcePhase,
 } from './playerPlayback'
 import { useControlsReach } from './useControlsReach'
+import { hdrChoiceFor, hdrControlFor, type PlayingRanges } from './hdrControl'
+import type { DynamicRangeChoice } from './hlsVideoPreference'
 import { useIdle } from './useIdle'
 import { useLanguageSwitchReport } from './useLanguageSwitchReport'
 import { usePlaybackFallbacks } from './usePlaybackFallbacks'
@@ -63,6 +65,8 @@ const STARTING: SourcePhase = { at: 'starting' }
 interface ChoiceRequest {
   start: PlaybackStart
   quality: VideoQuality
+  /** The viewer's HDR choice, which only a fixed quality takes. */
+  dynamicRange?: DynamicRangeChoice
   resumeFrom?: ResumePoint
 }
 
@@ -254,6 +258,15 @@ function startingChoice(start: PlaybackStart): ChoiceRequest {
   return { start, quality: 'AUTO' }
 }
 
+function playingRanges(phase: Extract<SourcePhase, { at: 'attached' }>): PlayingRanges {
+  return {
+    choice: phase.qualities.playing,
+    source: phase.sourceRange,
+    output: phase.qualities.videoRange,
+    declaresHdr: phase.declaresHdr,
+  }
+}
+
 export function Player({
   mediaFileId,
   startPositionSeconds,
@@ -301,10 +314,12 @@ export function Player({
     sourcePhase.at === 'attached' ? sourcePhase.startingSubtitleRendition : null
   const imageTracks =
     sourcePhase.at === 'attached' ? sourcePhase.imageSubtitleTracks : NO_IMAGE_TRACKS
+  const ranges = sourcePhase.at === 'attached' ? playingRanges(sourcePhase) : null
   const quality = {
     offered: qualities?.offered ?? [],
     selected: qualities?.playing ?? choice.quality,
     marks,
+    hdr: ranges ? hdrControlFor(ranges) : undefined,
   }
   const streamTracks = useStreamTracks(tracks)
   const sessionSubtitles = sourcePhase.at === 'attached' ? sourcePhase.subtitles : NO_SUBTITLES
@@ -433,6 +448,7 @@ export function Player({
                 undefined,
               options: {
                 quality: choice.quality,
+                dynamicRange: choice.dynamicRange,
                 audioLanguage: audioLanguageFrom(playingAudioLanguage.current, choice.start),
               },
             },
@@ -440,10 +456,10 @@ export function Player({
         })
       },
       startPositionSeconds,
-      dynamicRange: 'HDR',
+      dynamicRange: choice.dynamicRange ?? 'HDR',
       resumeFrom: choice.resumeFrom,
       onSourcePhase: reportSourcePhase,
-      onOutputShown: followPlaybackSession(),
+      onOutputShown: followPlaybackSession(choice.dynamicRange),
       onNotice: announce,
       followSubtitleExtraction: extracted.follow,
     })
@@ -467,7 +483,27 @@ export function Player({
     if (!playback || picked === quality.selected) {
       return
     }
-    setChoice({ start: choice.start, quality: picked, resumeFrom: playback.resumePoint() })
+    setChoice({
+      start: choice.start,
+      quality: picked,
+      dynamicRange: hdrChoiceFor(picked, ranges),
+      resumeFrom: playback.resumePoint(),
+    })
+  }
+
+  // The toggle asks for the other range in the fixed quality that plays.
+  function toggleHdr() {
+    const playback = playbackRef.current
+    const { hdr } = quality
+    if (!playback || !hdr || hdr.unavailable) {
+      return
+    }
+    setChoice({
+      start: choice.start,
+      quality: quality.selected,
+      dynamicRange: hdr.on ? 'SDR' : 'HDR',
+      resumeFrom: playback.resumePoint(),
+    })
   }
 
   // A pick applies at once, a repeat too, since the element may have left it from its own controls.
@@ -613,7 +649,7 @@ export function Player({
 
   // The pick's resume point is long past by now, so Retry starts where playback first started.
   function retry() {
-    setChoice({ start: choice.start, quality: choice.quality })
+    setChoice({ start: choice.start, quality: choice.quality, dynamicRange: choice.dynamicRange })
   }
 
   return (
@@ -665,6 +701,7 @@ export function Player({
         tracks={tracks}
         quality={quality}
         onChooseQuality={chooseQuality}
+        onToggleHdr={toggleHdr}
         openPicker={openPicker}
         onOpenPicker={setPicker}
         onTrackChosen={reportTrackChosen}

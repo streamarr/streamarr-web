@@ -80,6 +80,7 @@ for (const codec of ['aac', 'flac']) {
                     formatChange: null,
                     offeredChoices: ['AUTO'],
                     imageSubtitleTracks: [],
+                    decisions: [],
                     currentFormatAttempt: {
                       __typename: 'ReadyPlaybackFormatAttempt',
                       streamSession: {

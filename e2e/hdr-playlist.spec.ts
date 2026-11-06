@@ -59,6 +59,7 @@ const PQ_SESSION = {
       formatChange: null,
       offeredChoices: ['ORIGINAL', 'AUTO', 'MEDIUM_480P', 'LOW_360P'],
       imageSubtitleTracks: [],
+      decisions: [],
       currentFormatAttempt: {
         __typename: 'ReadyPlaybackFormatAttempt',
         streamSession: {

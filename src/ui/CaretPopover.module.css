@@ -91,10 +91,19 @@
   color: var(--color-white);
 }
 
-.row[aria-disabled='true'] {
+.row[aria-disabled='true']:not(.toggle) {
   background: none;
   color: var(--text-tertiary);
   cursor: default;
+}
+
+.toggle[aria-disabled='true'] {
+  color: var(--text-tertiary);
+  cursor: default;
+}
+
+.toggle[aria-disabled='true']:hover {
+  background: none;
 }
 
 .label {

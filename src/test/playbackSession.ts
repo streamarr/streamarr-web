@@ -5,6 +5,7 @@ import type {
   VideoFormatFieldsFragment,
   DestroyPlaybackSessionMutation,
   DestroyPlaybackSessionMutationVariables,
+  VideoRange,
 } from '../graphql/generated/graphql'
 
 type ReadyAttempt = Extract<
@@ -40,20 +41,23 @@ export const OFFERED_FOR_FULL_HD: PlaybackSessionFieldsFragment['offeredChoices'
 /**
  * A playback session that plays Auto, as the viewer asked, from an SDR stream with no known end
  * that starts no full subtitle and lists no replacement audio track, for a file without image
- * subtitle tracks.
+ * subtitle tracks. With a `sourceRange`, its one decision names the source's dynamic range.
  */
 export function readyPlaybackSession({
   streamSession,
   id = `playback-${streamSession.id}`,
+  sourceRange,
   ...choices
 }: {
   streamSession: Pick<HlsStreamSession, 'id' | 'streamUrl' | 'transcodeMode'> &
     Partial<HlsStreamSession>
   id?: string
+  sourceRange?: VideoRange
 } & Partial<PlaybackChoices & ImageSubtitleTracks>): PlaybackSessionFieldsFragment {
   return readyOn({
     id,
     choices,
+    decisions: sourceRange ? [{ video: { source: { videoRange: sourceRange } } }] : [],
     streamSession: {
       __typename: 'HlsStreamSession',
       videoRange: 'SDR',
@@ -101,10 +105,12 @@ export function readyDirectPlaySession({
 function readyOn({
   id,
   choices,
+  decisions = [],
   streamSession,
 }: {
   id: string
   choices: Partial<PlaybackChoices & ImageSubtitleTracks>
+  decisions?: PlaybackSessionFieldsFragment['decisions']
   streamSession: ReadyAttempt['streamSession']
 }): PlaybackSessionFieldsFragment {
   return {
@@ -117,6 +123,7 @@ function readyOn({
     offeredChoices: OFFERED_FOR_FULL_HD,
     imageSubtitleTracks: [],
     ...choices,
+    decisions,
     currentFormatAttempt: { __typename: 'ReadyPlaybackFormatAttempt', streamSession },
   }
 }

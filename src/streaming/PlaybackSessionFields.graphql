@@ -14,6 +14,13 @@ fragment PlaybackSessionFields on PlaybackSession {
     forced
     hearingImpaired
   }
+  decisions {
+    video {
+      source {
+        videoRange
+      }
+    }
+  }
   currentFormatAttempt {
     __typename
     ... on PendingPlaybackFormatAttempt {

@@ -98,6 +98,7 @@ function playbackSession(choice: string) {
     formatChange: null,
     offeredChoices: ['ORIGINAL', 'AUTO', 'HIGH_720P', 'MEDIUM_480P', 'LOW_360P'],
     imageSubtitleTracks: [],
+    decisions: [],
     currentFormatAttempt: {
       __typename: 'ReadyPlaybackFormatAttempt',
       streamSession: {

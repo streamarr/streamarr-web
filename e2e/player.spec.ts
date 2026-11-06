@@ -158,6 +158,7 @@ const PLAYER_OPERATIONS: Record<string, unknown> = {
         formatChange: null,
         offeredChoices: ['ORIGINAL', 'AUTO', 'HIGH_720P', 'MEDIUM_480P', 'LOW_360P'],
         imageSubtitleTracks: [],
+        decisions: [],
         currentFormatAttempt: {
           __typename: 'ReadyPlaybackFormatAttempt',
           streamSession: {
