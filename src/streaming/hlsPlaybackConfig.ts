@@ -66,6 +66,10 @@ export function hlsPlaybackConfig({
     fragLoadPolicy: retryingWhile(retryPeriod.retries, fragLoadPolicy, ridesRestarts),
     fLoader: segmentLoaderWithinForwardBuffer(player),
     errorPenaltyExpireMs: FAILED_VARIANT_PENALTY_MS,
+    // Until it measures a segment, hls.js estimates the bandwidth as the first-listed variant's
+    // BANDWIDTH, by default at most 5 Mb/s, and starts on the best variant within that. The server
+    // has already started the first-listed variant, so the estimate takes its BANDWIDTH whole.
+    abrEwmaDefaultEstimateMax: Number.POSITIVE_INFINITY,
     videoPreference,
     errorController: errorControllerSparingPlayback({
       onSubtitleRenditionFailed,
