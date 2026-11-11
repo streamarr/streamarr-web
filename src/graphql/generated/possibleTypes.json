@@ -118,6 +118,12 @@
     "ChangeIdleSegmentRetentionError": [
       "IdleSegmentRetentionOutOfRangeError"
     ],
+    "ChangeInvitationLifetimeError": [
+      "LifetimeOutOfRangeError"
+    ],
+    "ChangeNotificationRetentionError": [
+      "NotificationRetentionOutOfRangeError"
+    ],
     "ChangeProfileKindError": [
       "MaximumAllowedRatingAgeInvalidError",
       "ProfileNotFoundError",
@@ -126,9 +132,11 @@
       "RestrictedAccountCannotAdministerError",
       "RestrictedProfileRequiresHouseholdAdminError"
     ],
-    "ChangedProfileShare": [
-      "ProfileShare",
-      "RemovedProfileShare"
+    "ChangeShareCodeLifetimeError": [
+      "LifetimeOutOfRangeError"
+    ],
+    "ChangeShareCodeLimitError": [
+      "ShareCodeLimitOutOfRangeError"
     ],
     "ClearLanguageOverrideError": [
       "InvalidIdError",
@@ -290,11 +298,14 @@
       "LibraryPathOverlapError",
       "LibraryPathRequiredError",
       "LibraryPathThroughSoftLinkError",
+      "LifetimeOutOfRangeError",
       "LinkProfileNotFoundError",
       "ManagerInvitationNotFoundError",
       "MaximumAllowedRatingAgeInvalidError",
       "MediaFileNotFoundError",
       "NotAManagerError",
+      "NotificationIdCountOutOfRangeError",
+      "NotificationRetentionOutOfRangeError",
       "OfferInvalidatedError",
       "PlaybackSessionIdInUseError",
       "ProfileAlreadyLinkedError",
@@ -313,6 +324,7 @@
       "RestrictedAccountCannotAdministerError",
       "RestrictedHouseholdAdminError",
       "SameHouseholdError",
+      "ShareCodeLimitOutOfRangeError",
       "ShareCodeNotFoundError",
       "ShareCodeNotLiveError",
       "ShareCodeRefusedError",
@@ -362,7 +374,8 @@
       "ReauthenticationRequiredError"
     ],
     "IssueShareCodeError": [
-      "HouseholdNotFoundError"
+      "HouseholdNotFoundError",
+      "ShareCodeLimitReachedError"
     ],
     "LanguagePreferenceItem": [
       "Episode",
@@ -376,6 +389,10 @@
     ],
     "LookUpShareCodeError": [
       "ShareCodeRefusedError"
+    ],
+    "MarkNotificationsReadError": [
+      "InvalidIdError",
+      "NotificationIdCountOutOfRangeError"
     ],
     "MarkUnwatchedError": [
       "InvalidIdError",
@@ -438,6 +455,7 @@
       "LibraryPathThroughSoftLinkError",
       "LibraryRefreshNotInProgressError",
       "LibraryScanNotInProgressError",
+      "LifetimeOutOfRangeError",
       "LinkProfileNotFoundError",
       "ManagementAlreadyRemovedError",
       "ManagerInvitationNotFoundError",
@@ -449,6 +467,8 @@
       "MembershipShareCannotEndError",
       "NoEligibleVideoFormatError",
       "NotAManagerError",
+      "NotificationIdCountOutOfRangeError",
+      "NotificationRetentionOutOfRangeError",
       "OfferInvalidatedError",
       "PlaybackFormatAttemptsExhaustedError",
       "PlaybackFormatRejectedError",
@@ -480,6 +500,8 @@
       "RestrictedHouseholdAdminError",
       "RestrictedProfileRequiresHouseholdAdminError",
       "SameHouseholdError",
+      "ShareCodeLimitOutOfRangeError",
+      "ShareCodeLimitReachedError",
       "ShareCodeNotFoundError",
       "ShareCodeNotLiveError",
       "ShareCodeRefusedError",
@@ -494,6 +516,11 @@
       "TranscodeCapacityUnavailableError",
       "UnknownEncoderPresetError"
     ],
+    "Notification": [
+      "ProfileShareAnsweredNotification",
+      "ProfileShareEndedNotification",
+      "ProfileShareOfferedNotification"
+    ],
     "OfferProfileShareError": [
       "ProfileAlreadySharedError",
       "ProfileNotFoundError",
@@ -502,6 +529,7 @@
     "OrderedEdge": [
       "ContinueWatchingEdge",
       "MediaEdge",
+      "NotificationEdge",
       "ProfileShareEdge",
       "RecentlyAddedEdge"
     ],
@@ -524,10 +552,6 @@
       "PlaybackStartupFailedError",
       "StartPositionOutOfRangeError",
       "TranscodeCapacityUnavailableError"
-    ],
-    "ProfileSharePlacement": [
-      "ProfileShareEdge",
-      "RemovedFromList"
     ],
     "RecentlyAddedItem": [
       "Episode",
@@ -588,6 +612,9 @@
     "ReportPlaybackFormatFailureError": [
       "InvalidIdError",
       "PlaybackSessionClosedError"
+    ],
+    "RequestNotification": [
+      "ProfileShareOfferedNotification"
     ],
     "RevokeDeviceRegistrationError": [
       "RegistrationNotActiveError",
