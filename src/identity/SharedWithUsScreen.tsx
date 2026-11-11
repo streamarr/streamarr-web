@@ -13,6 +13,7 @@ import {
   type VisitorDevicesQuery,
 } from '../graphql/generated/graphql'
 import { isReading, readQueriesAgain } from '../graphql/readAgain'
+import { useLiveList } from '../graphql/liveList'
 import { requestFailureMessage } from '../graphql/requestErrors'
 import { userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import settingsStyles from '../styles/settings.module.css'
@@ -23,7 +24,7 @@ import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
 import styles from './Sharing.module.css'
 import { SharedProfileText } from './SharedProfileText'
-import { createShareListUpdater, placedShare } from './shareLists'
+import { createShareListUpdater, placedShare, placedShareId, type PlacedShare } from './shareLists'
 import { SharingSection } from './SharingSection'
 import { UPDATE_FAILED_MESSAGE } from './shareText'
 import { useMe } from './useMe'
@@ -90,28 +91,34 @@ function SharedProfiles({
   const client = useApolloClient()
   const variables = { householdId: household.id }
   const [applyChange] = useState(createShareListUpdater)
+  const liveShares = useLiveList({
+    query: SharedWithHouseholdDocument,
+    variables,
+    keyOf: placedShareId,
+    apply: (data, placed: PlacedShare) => {
+      const edges = applyChange(data.householdShares, placed)
+      return { ...data, householdShares: { ...data.householdShares, edges } }
+    },
+  })
   useShareChanges((change) => {
-    const { cache } = client
-    const data = cache.readQuery({ query: SharedWithHouseholdDocument, variables })
+    const data = client.cache.readQuery({ query: SharedWithHouseholdDocument, variables })
     const prior = data?.householdShares.edges.find((edge) => edge.node.id === change.shareId)?.node
+    const placed = placedShare(change, change.visitorsPlacement, variables)
+    if (placed) liveShares.receive(placed)
     const elsewhere =
       change.share?.__typename === 'ProfileShare' && change.share.householdId !== household.id
-    const left = change.visitorsPlacement?.__typename === 'RemovedFromList' && !elsewhere
+    const left = placed?.__typename === 'RemovedFromList' && !elsewhere
     // An ended share hides its Profile facts, so an unseen one may have unlinked visitor TVs too.
     if (left && prior?.profile?.personalProfile !== false) {
       void readQueriesAgain(client, [VisitorDevicesDocument])
     }
-    const placed = placedShare(change, change.visitorsPlacement, variables)
-    if (!data || !placed) return
-    const edges = applyChange(data.householdShares, placed)
-    cache.writeQuery({
-      query: SharedWithHouseholdDocument,
-      variables,
-      data: { ...data, householdShares: { ...data.householdShares, edges } },
-    })
   })
   // Shares start and end elsewhere, so a visit shows only the server's answer.
-  const query = useQuery(SharedWithHouseholdDocument, { variables, fetchPolicy: 'network-only' })
+  const query = useQuery(SharedWithHouseholdDocument, {
+    variables,
+    fetchPolicy: 'network-only',
+    context: liveShares.context,
+  })
   const [end] = useMutation(EndProfileShareDocument)
   const readAgain = () => query.refetch().catch(() => undefined)
   const ending = useConfirmedChange<VisitorShare>({

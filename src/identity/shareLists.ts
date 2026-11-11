@@ -12,6 +12,13 @@ export type ShareChange = NonNullable<ProfileShareChangedSubscription['profileSh
 export type LiveShare = Extract<ShareChange['share'], { __typename: 'ProfileShare' }>
 type ShareEdge = Extract<SharePlacementFieldsFragment, { __typename: 'ProfileShareEdge' }>
 type RemovedShare = Extract<SharePlacementFieldsFragment, { __typename: 'RemovedFromList' }>
+/** What a change does to one list: the share at its place there, or its removal. */
+export type PlacedShare = (ShareEdge & { node: LiveShare }) | RemovedShare
+
+/** The key a placement applies by: a share's later place in a list replaces its earlier one. */
+export function placedShareId(placed: PlacedShare): string {
+  return placed.__typename === 'RemovedFromList' ? placed.nodeId : placed.node.id
+}
 
 /** A profileShares list: one Profile's shares, in the statuses it asks for. */
 export interface ProfileShareList {
@@ -53,14 +60,14 @@ export function keepsInHouseholdShares(
 }
 
 /**
- * What a change does to a list: the share at its place there, or its removal. Null leaves the list
- * as it is, for a share of another list and for a place or a share that the server could not read.
+ * What a change does to a list. Null leaves the list as it is, for a share of another list and for
+ * a place or a share that the server could not read.
  */
 export function placedShare(
   { share }: Pick<ShareChange, 'share'>,
   placement: SharePlacementFieldsFragment | null,
   list: Partial<Pick<LiveShare, 'householdId' | 'profileId'>>,
-): (ShareEdge & { node: LiveShare }) | RemovedShare | null {
+): PlacedShare | null {
   if (placement?.__typename !== 'ProfileShareEdge') return placement
   if (share?.__typename !== 'ProfileShare') return null
   const { householdId = share.householdId, profileId = share.profileId } = list
