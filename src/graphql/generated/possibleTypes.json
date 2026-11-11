@@ -309,6 +309,9 @@
       "RestrictedAccountCannotAdministerError",
       "RestrictedHouseholdAdminError",
       "SameHouseholdError",
+      "ShareCodeNotFoundError",
+      "ShareCodeNotLiveError",
+      "ShareCodeRefusedError",
       "ShareNotActiveError",
       "ShareNotFoundError",
       "ShareNotPendingError",
@@ -354,6 +357,9 @@
       "ReasonRequiredError",
       "ReauthenticationRequiredError"
     ],
+    "IssueShareCodeError": [
+      "HouseholdNotFoundError"
+    ],
     "LanguagePreferenceItem": [
       "Episode",
       "Movie",
@@ -363,6 +369,9 @@
     "LibraryItemPlacement": [
       "MediaEdge",
       "RemovedFromList"
+    ],
+    "LookUpShareCodeError": [
+      "ShareCodeRefusedError"
     ],
     "MarkUnwatchedError": [
       "InvalidIdError",
@@ -467,6 +476,9 @@
       "RestrictedHouseholdAdminError",
       "RestrictedProfileRequiresHouseholdAdminError",
       "SameHouseholdError",
+      "ShareCodeNotFoundError",
+      "ShareCodeNotLiveError",
+      "ShareCodeRefusedError",
       "ShareNameConflictError",
       "ShareNotActiveError",
       "ShareNotFoundError",
@@ -479,9 +491,9 @@
       "UnknownEncoderPresetError"
     ],
     "OfferProfileShareError": [
-      "HouseholdNotFoundError",
       "ProfileAlreadySharedError",
-      "ProfileNotFoundError"
+      "ProfileNotFoundError",
+      "ShareCodeRefusedError"
     ],
     "OrderedEdge": [
       "ContinueWatchingEdge",
@@ -721,6 +733,10 @@
       "Movie",
       "Season",
       "Series"
+    ],
+    "WithdrawShareCodeError": [
+      "ShareCodeNotFoundError",
+      "ShareCodeNotLiveError"
     ]
   }
 }
