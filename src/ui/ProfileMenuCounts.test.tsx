@@ -13,7 +13,6 @@ import { serveGraphqlSocket } from '../test/graphqlSocket'
 import { HOUSEHOLD_ID, meFixture, type MeFixture } from '../test/meFixture'
 import {
   answerNotification,
-  notificationChange,
   notificationEdge,
   followingNotificationChanges,
   notificationsChanged,
@@ -120,10 +119,7 @@ describe('The unread count in the Profile menu', () => {
 
     // The page shows Mara's news once the change has reached it.
     const mara = answerNotification({ id: 'answer-for-mara', message: MARA_LINE })
-    socket.publish(
-      'NotificationsChanged',
-      notificationsChanged([notificationChange(mara.id, notificationEdge(mara, 1))], null),
-    )
+    socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(mara, 1)], null))
     await screen.findByText(MARA_LINE)
     await user.click(screen.getByRole('button', { name: /^Profile menu/ }))
 
