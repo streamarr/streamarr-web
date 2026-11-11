@@ -17,6 +17,7 @@ export interface LiveResult<TData> {
 export function useLiveChanges<TData>(
   document: TypedDocumentNode<TData, Record<string, never>>,
   onResult: (result: LiveResult<TData>) => void,
+  { skip = false }: { skip?: boolean } = {},
 ) {
   const client = useApolloClient()
   // The router's own context, which a page reaches before its route has matched.
@@ -24,6 +25,7 @@ export function useLiveChanges<TData>(
   const deliver = useEffectEvent(onResult)
 
   useEffect(() => {
+    if (skip) return undefined
     let stopped = false
     // Each page applies the change to its own list, so no cache write of Apollo's comes first.
     const subscription = client
@@ -39,5 +41,5 @@ export function useLiveChanges<TData>(
       // A remount that subscribes before this task runs joins the same operation.
       setTimeout(() => subscription.unsubscribe())
     }
-  }, [client, subscriptions, document])
+  }, [client, subscriptions, document, skip])
 }
