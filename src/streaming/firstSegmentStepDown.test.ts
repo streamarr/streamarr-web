@@ -1,6 +1,8 @@
 import Hls, { Events, Fragment, PlaylistLevelType, type VideoSelectionOption } from 'hls.js'
+import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { COPY_LADDER, LADDER_URL, type ListedVariant, loadLadder } from '../test/hlsLadder'
+import { server } from '../test/server'
 import { stepDownFromASlowFirstSegment } from './firstSegmentStepDown'
 import { hlsPlaybackConfig } from './hlsPlaybackConfig'
 import { createRetryPeriod } from './retryPeriod'
@@ -183,6 +185,23 @@ describe('stepDownFromASlowFirstSegment', () => {
     await deliver(segment, { bitsPerSecond: 2_000_000, forMs: 3_100 })
 
     expect(loadingHeight(hls)).toBe(360)
+  })
+
+  // hls.js asks for the failed playlist again after 1 s and 2 s more, then goes back to the copy and
+  // keeps the lowest variant out of its choices.
+  it('shouldStartOnTheLowestVariantLeftWhenTheLowestVariantFailed', async () => {
+    const { hls, mediaPlaylists } = await startPlayer()
+    server.use(
+      http.get(`${LADDER_URL}360p/stream.m3u8`, () => new HttpResponse(null, { status: 500 })),
+    )
+    await deliver(loadFirstSegment(hls), { bitsPerSecond: 2_000_000, forMs: 3_100 })
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(loadingHeight(hls)).toBe(1080)
+
+    await deliver(loadFirstSegment(hls), { bitsPerSecond: 2_000_000, forMs: 3_100 })
+
+    expect(loadingHeight(hls)).toBe(720)
+    await vi.waitFor(() => expect(mediaPlaylists).toEqual(['stream.m3u8', '720p/stream.m3u8']))
   })
 
   it.each([
