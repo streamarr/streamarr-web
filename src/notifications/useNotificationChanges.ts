@@ -13,8 +13,8 @@ type Entry = NonNullable<
 
 /**
  * Hands `onEntries` the Notifications that each committed change touched, each with its edge, or
- * none when it left the list. Call it before the list's query, as `useLiveChanges` asks. An entry
- * with an error is no removal: the transport reports the change missed.
+ * none when it was dismissed. Call it before the list's query, as `useLiveChanges` asks. An entry
+ * with an error is no dismissal: the transport reports the change missed.
  */
 export function useNotificationChanges(onEntries: (entries: NotificationEntry[]) => void) {
   useLiveChanges(NotificationsChangedDocument, ({ data, error }) => {
