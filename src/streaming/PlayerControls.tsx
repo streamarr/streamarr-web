@@ -159,6 +159,7 @@ export function PlayerControls({
   openPicker,
   onOpenPicker,
   audioCaution,
+  onAudioPicked,
   onTrackChosen,
   subtitles,
   onChooseSubtitles,
@@ -188,6 +189,8 @@ export function PlayerControls({
   onOpenPicker: (kind: PickerKind | null) => void
   /** The caution on the audio control, while the track the viewer chose does not play. */
   audioCaution?: string
+  /** Hears every pick in the audio picker, a pick of the track that plays included. */
+  onAudioPicked?: () => void
   /** Hears each audio track the viewer switches to, as the stream switches. */
   onTrackChosen?: (chosen: ChosenTrack) => void
   /** The subtitles the Subtitles picker offers, and the one it marks; null marks Off. */
@@ -395,6 +398,7 @@ export function PlayerControls({
               }
               // A pick of the track in use still reaches the source, which lets it stand.
               const moved = tracks.selectAudio(id)
+              onAudioPicked?.()
               if (id !== audio.selected) {
                 onTrackChosen?.({ kind: 'audio', language: languageOf(audio.options, id), moved })
               }
