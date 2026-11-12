@@ -9,7 +9,12 @@ import styles from './PlayerControls.module.css'
 import { qualityChipValue, qualityLabel } from './qualityChoices'
 import type { ExtractedSubtitleTrack } from './subtitleExtraction'
 import type { ImageSubtitleTrack } from './subtitleSelection'
-import type { PlaybackCautions, QualityCaution, QualityMarks } from './usePlaybackFallbacks'
+import type {
+  AudioPick,
+  PlaybackCautions,
+  QualityCaution,
+  QualityMarks,
+} from './usePlaybackFallbacks'
 import type { AudioOption, StreamTracks, SubtitleOption, TrackSource } from './trackSources'
 import { useSpaceToPlayOrPause } from './useSpaceToPlayOrPause'
 import { useStreamTracks } from './useStreamTracks'
@@ -190,7 +195,7 @@ export function PlayerControls({
   /** The caution on the audio control, while the track the viewer chose does not play. */
   audioCaution?: string
   /** Hears every pick in the audio picker, a pick of the track that plays included. */
-  onAudioPicked?: () => void
+  onAudioPicked?: (pick: AudioPick) => void
   /** Hears each audio track the viewer switches to, as the stream switches. */
   onTrackChosen?: (chosen: ChosenTrack) => void
   /** The subtitles the Subtitles picker offers, and the one it marks; null marks Off. */
@@ -398,7 +403,7 @@ export function PlayerControls({
               }
               // A pick of the track in use still reaches the source, which lets it stand.
               const moved = tracks.selectAudio(id)
-              onAudioPicked?.()
+              onAudioPicked?.({ playing: id === audio.selected })
               if (id !== audio.selected) {
                 onTrackChosen?.({ kind: 'audio', language: languageOf(audio.options, id), moved })
               }
