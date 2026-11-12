@@ -403,9 +403,9 @@ test('Auto starts on the lowest variant within the startup limit when the first-
   await expect.poll(() => requests.segments).toContain('segment1.m4s')
 })
 
-// hls.js asks for a failed playlist twice more, then leaves its variant out of its choices and goes
-// back to the copy. When the copy's first segment again cannot start, the player starts on the
-// lowest variant left, and asks the failed one no more.
+// When a lower variant's playlist fails three times, hls.js goes back to the copy's first segment,
+// still loading. The player then starts on the lowest variant left. Below every bandwidth, hls.js
+// later asks even for a failed variant, so only its first playlists show the step down.
 test('Auto starts on the lowest variant left within the startup limit when the lowest variant fails', async ({
   page,
   request,
@@ -414,14 +414,14 @@ test('Auto starts on the lowest variant left within the startup limit when the l
     variants: COPY_LADDER,
     transcodeMode: 'REMUX',
     failingPlaylists: [ENCODED_360P],
-    firstSegmentTransfer: (variant) => (variant === COPY_LADDER[0] ? 'never' : 0),
+    firstSegmentTransfer: overALink(SLOW_LINK_BITS_PER_SECOND),
   })
 
   const { outcome, afterMs } = await playUntilStartupEnds(page, requests)
 
   expect(outcome).toBe('started')
   expect(afterMs).toBeLessThan(STARTUP_LIMIT_MS)
-  expect(requests.mediaPlaylists).toEqual([
+  expect(requests.mediaPlaylists.slice(0, 5)).toEqual([
     'stream.m3u8',
     '360p/stream.m3u8',
     '360p/stream.m3u8',
