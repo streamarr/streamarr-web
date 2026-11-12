@@ -19,7 +19,7 @@ import {
   PlayerControls,
   type PickerKind,
   type PlayerTitle,
-  pickerOffersChoice,
+  pickerOpens,
 } from './PlayerControls'
 import {
   type PlayerPlayback,
@@ -383,7 +383,7 @@ export function Player({
   })
   const openPicker =
     picker !== null &&
-    pickerOffersChoice(picker, {
+    pickerOpens(picker, {
       ...offeredTracks,
       qualities: quality.offered,
       extractedSubtitles: extracted.tracks,
