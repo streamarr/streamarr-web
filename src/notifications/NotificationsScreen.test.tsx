@@ -126,7 +126,7 @@ function withUntypedNodes(page: NotificationsQuery) {
 }
 
 describe('Notifications', () => {
-  it('shouldOpenNotificationsFromTheProfileMenu', async () => {
+  it('shouldOpenNotificationsWhenTheAccountChoosesThemInTheProfileMenu', async () => {
     serve(notificationsPage([offerNotification()]))
     server.use(
       graphql.query('Home', () =>
@@ -301,7 +301,7 @@ describe('Requests in Notifications', () => {
     },
   )
 
-  it('shouldSayHowLongAgoAsTimePassesWithThePageOpen', async () => {
+  it('shouldSayHowLongAgoAgainWhenTimePassesWithThePageOpen', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
     onTestFinished(() => void vi.useRealTimers())
     serve(
@@ -901,7 +901,7 @@ describe('Notifications as they change elsewhere', () => {
     await waitFor(() => expect(lines()).toEqual([ANSWER_LINE]))
   })
 
-  it('shouldKeepANotificationWhoseChangeCameWithAnError', async () => {
+  it('shouldKeepANotificationWhenItsChangeCameWithAnError', async () => {
     const { socket } = serve()
     const reads = readsThatCanBeHeld(() => notificationsPage([offerNotification()]))
     server.use(graphql.query('Notifications', reads.resolver))
@@ -955,7 +955,7 @@ describe('Notifications as they change elsewhere', () => {
     await waitFor(() => expect(lines()).toEqual([mara.message, ANSWER_LINE, OFFER_LINE]))
   })
 
-  it('shouldLeaveOutAChangeBelowTheLoadedPages', async () => {
+  it('shouldLeaveOutAChangeWhenItSortsBelowTheLoadedPages', async () => {
     const { socket } = await openWithAnOffer(
       notificationsPage([offerNotification()], { hasNextPage: true }),
     )
@@ -1005,7 +1005,7 @@ describe('Notifications as they change elsewhere', () => {
     await waitFor(() => expect(lines()).toEqual([sam.message, alex.message, mara.message]))
   })
 
-  it('shouldReadTheListAgainOnceItFollowsChanges', async () => {
+  it('shouldReadTheListAgainWhenItStartsFollowingChanges', async () => {
     const { socket } = serve()
     // Leo's news commits between the first read and the subscription, which misses it.
     const reads = answersInTurn(
