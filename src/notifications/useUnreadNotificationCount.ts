@@ -1,5 +1,5 @@
 import { useQuery } from '@apollo/client/react'
-import { useCallback } from 'react'
+import { useCallback, useRef } from 'react'
 import {
   NotificationsChangedDocument,
   UnreadNotificationCountDocument,
@@ -9,13 +9,14 @@ import { useLiveChanges } from '../graphql/useLiveChanges'
 
 /**
  * How many of the Account's Notifications are unread, as the server counts them; zero until a
- * change or a read gives the count, since a hint shows no failure of its own. `receive` takes a
- * count that the server answered outside a change, such as a mark's.
+ * change or a read gives the count. Call `markSent` as a mark goes out: the function it returns
+ * takes the mark's count, unless a change arrived in between, which may be newer.
  */
 export function useUnreadNotificationCount({ skip }: { skip: boolean }): {
   count: number
-  receive: (count: number) => void
+  markSent: () => (count: number) => void
 } {
+  const changes = useRef(0)
   const live = useLiveList({
     query: UnreadNotificationCountDocument,
     variables: {},
@@ -31,11 +32,19 @@ export function useUnreadNotificationCount({ skip }: { skip: boolean }): {
     },
     [skip, live],
   )
+  const markSent = useCallback(() => {
+    const changesBefore = changes.current
+    return (count: number) => {
+      if (changes.current === changesBefore) receive(count)
+    }
+  }, [receive])
   useLiveChanges(
     NotificationsChangedDocument,
     ({ data }) => {
       const count = data?.notificationsChanged?.unreadNotificationCount
-      if (typeof count === 'number') receive(count)
+      if (typeof count !== 'number') return
+      changes.current += 1
+      receive(count)
     },
     { skip },
   )
@@ -46,5 +55,5 @@ export function useUnreadNotificationCount({ skip }: { skip: boolean }): {
     // way. When that read then fails, the menu still leaves the count out.
     fetchPolicy: 'cache-and-network',
   })
-  return { count: data?.unreadNotificationCount ?? 0, receive }
+  return { count: data?.unreadNotificationCount ?? 0, markSent }
 }
