@@ -27,6 +27,7 @@ import {
 import { hasErrorCode, requestFailureMessage } from '../graphql/requestErrors'
 import { type UserErrorLike, userErrorMessage, userErrorMessageOr } from '../graphql/userErrors'
 import { discardWatchedState } from '../media/watchedState'
+import { stepDownFromASlowFirstSegment } from './firstSegmentStepDown'
 import { hlsPlaybackConfig, loadsSubtitles } from './hlsPlaybackConfig'
 import { type DynamicRangeChoice, declaresHdr, hlsVideoPreference } from './hlsVideoPreference'
 import { DECLARATION_REFUSAL_TYPENAMES } from './playbackCapabilities'
@@ -62,6 +63,10 @@ import {
 const TIMELINE_REPORT_INTERVAL_SECONDS = 10
 const TIMELINE_CLEANUP_TIMEOUT_MS = 10_000
 const PLAYBACK_START_TIMEOUT_MS = 30_000
+// While nothing has played, a first segment that receives no byte for a quarter of the startup
+// limit gives way to the lowest variant. That comes before hls.js gives up on the first byte after
+// 10 s, and leaves the lowest variant, which starts on its first request, most of the limit.
+const FIRST_SEGMENT_SILENCE_LIMIT_MS = PLAYBACK_START_TIMEOUT_MS / 4
 // The server's default target segment duration, for a player that keeps the playlist to itself.
 const DEFAULT_SEGMENT_SECONDS = 6
 // By the server's defaults, a stall it can still end ends within about 32 s and one segment's
@@ -2354,10 +2359,14 @@ interface StartupDeadline {
   end: () => void
   hold: () => void
   rearm: () => void
+  /** How long playback has left to start; unlimited while the deadline is held or has ended. */
+  remainingMs: () => number
 }
 
 type StartupPhase =
-  { at: 'armed'; timer: ReturnType<typeof setTimeout> } | { at: 'held' } | { at: 'ended' }
+  | { at: 'armed'; timer: ReturnType<typeof setTimeout>; expiresAt: number }
+  | { at: 'held' }
+  | { at: 'ended' }
 
 function createStartupDeadline(onExpired: () => void, beforeExpiry?: () => void): StartupDeadline {
   const check = beforeExpiry && setTimeout(beforeExpiry, PLAYBACK_START_TIMEOUT_MS - 1_000)
@@ -2368,7 +2377,7 @@ function createStartupDeadline(onExpired: () => void, beforeExpiry?: () => void)
       phase = { at: 'ended' }
       onExpired()
     }, PLAYBACK_START_TIMEOUT_MS)
-    return { at: 'armed', timer }
+    return { at: 'armed', timer, expiresAt: performance.now() + PLAYBACK_START_TIMEOUT_MS }
   }
 
   return {
@@ -2393,6 +2402,8 @@ function createStartupDeadline(onExpired: () => void, beforeExpiry?: () => void)
       }
       phase = arm()
     },
+    remainingMs: () =>
+      phase.at === 'armed' ? phase.expiresAt - performance.now() : Number.POSITIVE_INFINITY,
   }
 }
 
@@ -2546,6 +2557,12 @@ function attach(video: HTMLVideoElement, url: string, options: HlsSourceOptions)
     hls,
     createDeadline: createStartupDeadline,
     startingAudio: options.startingAudio,
+  })
+  stepDownFromASlowFirstSegment({
+    hls,
+    video,
+    startupRemainingMs: options.startupDeadline.remainingMs,
+    silenceLimitMs: FIRST_SEGMENT_SILENCE_LIMIT_MS,
   })
   hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, (_event, { id, attrs }) => {
     tracks.audioSwitched(id, attrs.NAME)
