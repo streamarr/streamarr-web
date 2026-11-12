@@ -248,6 +248,12 @@ interface PlayerPlaybackOptions {
   onAudioSwitchRefused: () => void
   /** Follows a playback session's subtitle extraction from its creation; returns how to stop. */
   followSubtitleExtraction: (playbackSessionId: string) => () => void
+  /**
+   * Takes over when the server refuses to start the playback session, with where a playback that
+   * replaces it should resume; playback then shows no failure. Without it, the refusal fails
+   * playback with the server's words.
+   */
+  onRefused?: (resumeFrom: ResumePoint) => void
 }
 
 interface SessionPlayback extends PlayerPlayback {
@@ -305,6 +311,7 @@ function startSessionPlayback({
   onNotice,
   onAudioSwitchRefused,
   followSubtitleExtraction,
+  onRefused,
   resumeFrom,
   onReplay,
   dynamicRange,
@@ -746,7 +753,7 @@ function startSessionPlayback({
         return
       }
       if (!initialPlayback) {
-        showFailure(refusalMessage(payload))
+        answerRefusal(payload)
         return
       }
       stopFollowingSubtitleExtraction = followSubtitleExtraction(initialPlayback.id)
@@ -771,6 +778,14 @@ function startSessionPlayback({
         for (const event of PLAYHEAD_EVENTS) video.removeEventListener(event, onChange)
       }
     },
+  }
+
+  function answerRefusal(payload: PlaybackSessionPayload | undefined) {
+    if (onRefused) {
+      onRefused(resumePoint())
+      return
+    }
+    showFailure(refusalMessage(payload))
   }
 
   function startFromTheBeginning() {
