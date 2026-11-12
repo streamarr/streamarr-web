@@ -216,6 +216,28 @@ describe('Notifications', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load notifications.")
   })
 
+  it('shouldReadNoNotificationsWhenTheSessionIsBoundToATV', async () => {
+    const { socket } = serve(
+      notificationsPage([offerNotification()]),
+      meFixture({ deviceBound: true }),
+    )
+    const list = { reads: 0 }
+    server.use(
+      graphql.query('Notifications', () => {
+        list.reads += 1
+        return HttpResponse.json({ data: notificationsPage([offerNotification()]) })
+      }),
+    )
+    renderAppAt(NOTIFICATIONS)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Notifications are available using an account session.',
+    )
+    expect(screen.getByRole('link', { name: 'Back to Home' })).toHaveAttribute('href', '/')
+    expect(list.reads).toBe(0)
+    expect(socket.isLive('NotificationsChanged')).toBe(false)
+  })
+
   it('shouldOfferRetryWhenTheListCannotLoad', async () => {
     const { socket } = serve()
     const list = { failing: true, reads: 0 }
@@ -814,10 +836,7 @@ describe('Notifications as they change elsewhere', () => {
       share: { __typename: 'ProfileShare', id: 'share-of-alex', status: 'ACTIVE' },
     })
 
-    socket.publish(
-      'NotificationsChanged',
-      notificationsChanged([notificationChange(accepted.id, notificationEdge(accepted, 1))]),
-    )
+    socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(accepted, 1)]))
 
     await within(rows()[0]).findByText('Accepted')
     await expectFocusOnTheHeading()
@@ -829,7 +848,7 @@ describe('Notifications as they change elsewhere', () => {
 
     socket.publish(
       'NotificationsChanged',
-      notificationsChanged([notificationChange(offerNotification().id, null)]),
+      notificationsChanged([removedFromList(offerNotification().id)]),
     )
 
     await screen.findByText('No notifications.')
