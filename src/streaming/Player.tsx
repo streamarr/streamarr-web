@@ -311,7 +311,7 @@ export function Player({
     announcement,
     followPlaybackSession,
     refuseAudioSwitch,
-    clearAudioCaution,
+    pickAudio,
     showNotice,
   } = usePlaybackFallbacks(choice.start)
   const [picker, setPicker] = useState<PickerKind | null>(null)
@@ -724,7 +724,7 @@ export function Player({
         openPicker={openPicker}
         onOpenPicker={setPicker}
         audioCaution={cautions.audio}
-        onAudioPicked={clearAudioCaution}
+        onAudioPicked={pickAudio}
         onTrackChosen={reportTrackChosen}
         subtitles={{
           options: offeredTracks.subtitles.options,
