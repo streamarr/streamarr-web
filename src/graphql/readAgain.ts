@@ -37,9 +37,11 @@ function readsOf(query: ObservableQuery): { count: number } {
  * through its own refetch so that its screen shows the error.
  */
 export function readActiveQueriesAgain(client: ApolloClient): Promise<unknown> {
-  return Promise.allSettled(
-    [...client.getObservableQueries('active')].map((query) => readAgain(client, query)),
-  )
+  return readEachAgain(client, client.getObservableQueries('active'))
+}
+
+function readEachAgain(client: ApolloClient, queries: Set<ObservableQuery>): Promise<unknown> {
+  return Promise.allSettled([...queries].map((query) => readAgain(client, query)))
 }
 
 // Whether `readActiveQueriesAgain` is reading `query` now.
