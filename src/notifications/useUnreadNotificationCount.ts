@@ -8,9 +8,9 @@ import { useLiveList } from '../graphql/liveList'
 import { useLiveChanges } from '../graphql/useLiveChanges'
 
 /**
- * How many of the Account's Notifications are unread, as the server counts them; zero until a
- * change or a read gives the count. Call `markSent` as a mark goes out: the function it returns
- * takes the mark's count, unless a change or a later mark has given one since.
+ * The Account's count of unread Notifications; zero until a change or a read gives it. Call
+ * `markSent` as a mark goes out: what it returns takes the mark's count, unless a change or a later
+ * mark gave one since. A count from a read gives way even when it is newer (ADR 0042).
  */
 export function useUnreadNotificationCount({ skip }: { skip: boolean }): {
   count: number
