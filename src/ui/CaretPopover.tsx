@@ -74,7 +74,7 @@ type Side = 'above' | 'below'
 /**
  * A menu above or below its anchor, caret pointing at it; one below flips above when no row fits.
  * A `message` describes the menu and shows on a caution symbol in its heading, as a row explains.
- * Shift+Tab moves from a row to that symbol; choosing, Escape or Shift+Tab there focuses the anchor.
+ * Escape first hides an explanation. Choosing, Escape or Shift+Tab at the top focuses the anchor.
  */
 export function CaretPopover<Id>({
   id,
@@ -112,6 +112,7 @@ export function CaretPopover<Id>({
   const explainedIndex = explainedRows.hovered ?? explainedRows.tapped ?? explainedRows.focused
   const explanations = [...options.map(ownExplanation), toggle?.unavailable]
   const explanation = explanationOf({ explained: explainedIndex, explanations, message })
+  const explanationShows = Boolean(explanation)
   // The menu keeps room for its longest explanation from the start, so no explanation that
   // shows or goes moves a row: a row moving under the pointer would end its own hover.
   const longestCaution = longestOf([...explanations, message])
@@ -172,22 +173,31 @@ export function CaretPopover<Id>({
         onDismiss()
       }
     }
-    function dismissOnEscape(event: KeyboardEvent) {
+    document.addEventListener('pointerdown', dismissFromOutside)
+    document.addEventListener('focusin', dismissFromOutside)
+    return () => {
+      document.removeEventListener('pointerdown', dismissFromOutside)
+      document.removeEventListener('focusin', dismissFromOutside)
+    }
+  }, [anchorRef, onDismiss])
+
+  // WCAG 2.2 asks for a way to hide what hover or focus shows without moving either (1.4.13), so a
+  // first Escape hides the explanation and a second one closes the menu.
+  useEffect(() => {
+    function hideOrDismissOnEscape(event: KeyboardEvent) {
       if (event.key !== 'Escape') {
+        return
+      }
+      if (explanationShows) {
+        setExplainedRows(NO_EXPLAINED_ROWS)
         return
       }
       anchorRef.current?.focus()
       onDismiss()
     }
-    document.addEventListener('pointerdown', dismissFromOutside)
-    document.addEventListener('focusin', dismissFromOutside)
-    document.addEventListener('keydown', dismissOnEscape)
-    return () => {
-      document.removeEventListener('pointerdown', dismissFromOutside)
-      document.removeEventListener('focusin', dismissFromOutside)
-      document.removeEventListener('keydown', dismissOnEscape)
-    }
-  }, [anchorRef, onDismiss])
+    document.addEventListener('keydown', hideOrDismissOnEscape)
+    return () => document.removeEventListener('keydown', hideOrDismissOnEscape)
+  }, [anchorRef, onDismiss, explanationShows])
 
   function choose(option: Id) {
     anchorRef.current?.focus()
