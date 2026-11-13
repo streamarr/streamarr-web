@@ -116,6 +116,8 @@ function SharedProfiles({
   useShareChanges((change) => {
     const data = client.cache.readQuery({ query: SharedWithHouseholdDocument, variables })
     const prior = data?.householdShares.edges.find((edge) => edge.node.id === change.shareId)?.node
+    // A cache read can complete before the page draws it.
+    rememberPersonalShares(personalShares.current, data?.householdShares.edges)
     const placed = placedShare(change, change.visitorsPlacement, variables)
     if (placed) liveShares.receive(placed)
     const elsewhere =
