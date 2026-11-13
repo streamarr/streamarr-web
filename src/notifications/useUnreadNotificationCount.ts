@@ -10,13 +10,15 @@ import { useLiveChanges } from '../graphql/useLiveChanges'
 /**
  * How many of the Account's Notifications are unread, as the server counts them; zero until a
  * change or a read gives the count. Call `markSent` as a mark goes out: the function it returns
- * takes the mark's count, unless a change arrived in between, which may be newer.
+ * takes the mark's count, unless a change or a later mark has given one since.
  */
 export function useUnreadNotificationCount({ skip }: { skip: boolean }): {
   count: number
   markSent: () => (count: number) => void
 } {
   const changes = useRef(0)
+  // Each mark is numbered as it goes out; `taken` is the newest mark whose count was taken.
+  const marks = useRef({ sent: 0, taken: 0 })
   const live = useLiveList({
     query: UnreadNotificationCountDocument,
     variables: {},
@@ -34,8 +36,12 @@ export function useUnreadNotificationCount({ skip }: { skip: boolean }): {
   )
   const markSent = useCallback(() => {
     const changesBefore = changes.current
+    marks.current.sent += 1
+    const mark = marks.current.sent
     return (count: number) => {
-      if (changes.current === changesBefore) receive(count)
+      if (changes.current !== changesBefore || mark < marks.current.taken) return
+      marks.current.taken = mark
+      receive(count)
     }
   }, [receive])
   useLiveChanges(
