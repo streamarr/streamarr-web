@@ -25,9 +25,9 @@ const graphqlSocket = ws.link(GRAPHQL_SOCKET_URL)
 /**
  * Plays the server's half of graphql-transport-ws for one test. A test publishes to the live
  * operations of a name, or of that name with `variables`. `documents` and `variables` hold what a
- * name last subscribed with, and `refused` the operations past the limit of a connection.
+ * name last subscribed with, and `refused` the operations past a connection's limit.
  */
-export function serveGraphqlSocket() {
+export function serveGraphqlSocket({ acknowledge = true } = {}) {
   const operations = new Map<string, Operation>()
   const clients = new Set<SocketClient>()
   const state = {
@@ -57,7 +57,10 @@ export function serveGraphqlSocket() {
       state.connections++
       clients.add(client)
       client.addEventListener('close', () => forget(client))
-      client.addEventListener('message', ({ data }) => {
+      client.addEventListener('message', (event) => {
+        // A test's handler replaces the quiet default installed by the shared setup.
+        event.stopPropagation()
+        const { data } = event
         // graphql-ws sends every frame as text.
         if (typeof data !== 'string') return
         const frame = JSON.parse(data) as {
@@ -65,7 +68,8 @@ export function serveGraphqlSocket() {
           id?: string
           payload?: { operationName?: string; query?: string; variables?: unknown }
         }
-        if (frame.type === 'connection_init') send(client, { type: 'connection_ack' })
+        if (frame.type === 'connection_init' && acknowledge)
+          send(client, { type: 'connection_ack' })
         if (frame.type === 'ping') send(client, { type: 'pong' })
         if (frame.type === 'complete') operations.delete(frame.id!)
         if (frame.type === 'subscribe') {
