@@ -1,4 +1,5 @@
 import { ws, type WebSocketHandlerConnection } from 'msw'
+import { onTestFinished } from 'vitest'
 import { server } from './server'
 
 /** The socket URL the app derives from the jsdom origin. */
@@ -90,7 +91,7 @@ export function serveGraphqlSocket({ acknowledge = true } = {}) {
     }),
   )
 
-  return {
+  const socket = {
     state,
     liveOperations: () => [...operations.values()].map(({ operationName }) => operationName),
     isLive: (operationName: string, variables?: object) =>
@@ -121,4 +122,6 @@ export function serveGraphqlSocket({ acknowledge = true } = {}) {
     },
     openSockets: () => clients.size,
   }
+  onTestFinished(() => socket.closeAll(1000))
+  return socket
 }

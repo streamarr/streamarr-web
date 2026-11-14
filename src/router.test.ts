@@ -2,7 +2,7 @@ import { gql } from '@apollo/client'
 import { createMemoryHistory } from '@tanstack/react-router'
 import { waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { RenewalBridge } from './auth/renewalBridge'
 import { MeDocument } from './graphql/generated/graphql'
 import { createAppRouter } from './router'
@@ -20,6 +20,7 @@ const STATUS_CHANGED = gql`
 
 function subscribeAt(path: string, renewal?: Pick<RenewalBridge, 'refreshNow'>) {
   const app = createAppRouter({ history: createMemoryHistory({ initialEntries: [path] }), renewal })
+  onTestFinished(() => app.subscriptions.stop())
   const completed = vi.fn()
   app.apolloClient.subscribe({ query: STATUS_CHANGED }).subscribe({ complete: completed })
   return { ...app, completed }
