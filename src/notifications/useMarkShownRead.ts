@@ -1,5 +1,5 @@
 import { useApolloClient, useMutation } from '@apollo/client/react'
-import { useCallback } from 'react'
+import { useCallback, useRef } from 'react'
 import {
   MarkNotificationsReadDocument,
   type NotificationFieldsFragment,
@@ -14,11 +14,14 @@ const MAXIMUM_IDS_PER_MARK = 100
 
 /**
  * Marks the supplied unread Notifications when the reader explicitly chooses to read them.
+ * Marks finish in request order so an earlier failure cannot follow a later success.
  * Every batch belongs to the identity that requested it, including those waiting to be sent.
  */
 export function useMarkShownRead(markSent: () => (count: number) => void) {
   const client = useApolloClient()
   const [markShown] = useMutation(MarkNotificationsReadDocument)
+
+  const queue = useRef<Promise<unknown>>(Promise.resolve())
 
   return useCallback(
     (notifications: readonly Shown[]): Promise<string | null> => {
@@ -46,11 +49,10 @@ export function useMarkShownRead(markSent: () => (count: number) => void) {
       }
       const unread = notifications.filter((notification) => notification.unread)
       const marks: Promise<string | null>[] = []
-      let last: Promise<unknown> = Promise.resolve()
       for (let start = 0; start < unread.length; start += MAXIMUM_IDS_PER_MARK) {
         const marked = unread.slice(start, start + MAXIMUM_IDS_PER_MARK)
-        const mark = last.then(() => markOnce(marked))
-        last = mark
+        const mark = queue.current.then(() => markOnce(marked))
+        queue.current = mark
         marks.push(mark)
       }
       return Promise.all(marks).then(
