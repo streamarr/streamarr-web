@@ -949,7 +949,7 @@ describe('Notifications as they change elsewhere', () => {
     const accepted = offerNotification({
       unread: false,
       resolution: 'DECIDED',
-      share: { __typename: 'ProfileShare', id: 'share-of-alex', status: 'ACTIVE' },
+      answer: 'ACCEPTED',
     })
 
     socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(accepted, 1)]))
