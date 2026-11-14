@@ -76,24 +76,23 @@ export function placedShare(
 }
 
 /**
- * Applies server-ordered changes within the loaded pages. The last loaded order key survives a
- * change removing that row; a new query or continuation supplies the next page boundary.
+ * Applies server-ordered changes within the loaded pages. Each page boundary survives removal
+ * of its last row and replay against other pages whose reads are still in flight.
  */
 export function createShareListUpdater() {
-  let endCursor: string | null | undefined
-  let lastOrderKey: string | null = null
+  const boundaries = new Map<string, string>()
 
   return function apply<TEdge extends OrderedEdgeFieldsFragment & { node: { id: string } }>(
     list: { edges: TEdge[]; pageInfo: { endCursor: string | null; hasNextPage: boolean } },
     change: (TEdge & ShareEdge) | RemovedShare,
   ): TEdge[] {
-    if (list.pageInfo.endCursor !== endCursor) {
-      endCursor = list.pageInfo.endCursor
-      lastOrderKey = list.edges.find((edge) => edge.cursor === endCursor)?.orderKey ?? null
-    }
+    const endCursor = list.pageInfo.endCursor
+    const tail = list.edges.find((edge) => edge.cursor === endCursor)
+    if (endCursor !== null && tail) boundaries.set(endCursor, tail.orderKey)
     if (change.__typename === 'RemovedFromList') return withoutNode(list.edges, change.nodeId)
+    const lastOrderKey = endCursor === null ? undefined : boundaries.get(endCursor)
     const beyondLoaded =
-      list.pageInfo.hasNextPage && (lastOrderKey === null || change.orderKey > lastOrderKey)
+      list.pageInfo.hasNextPage && (lastOrderKey === undefined || change.orderKey > lastOrderKey)
     if (beyondLoaded) return withoutNode(list.edges, change.node.id)
     return placeOrderedEdge(list.edges, change)
   }

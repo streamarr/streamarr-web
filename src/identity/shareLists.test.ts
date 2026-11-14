@@ -201,6 +201,17 @@ describe('createShareListUpdater', () => {
     expect(edges).toEqual([alex, middle])
   })
 
+  it('shouldRetainEachPageBoundaryWhenChangesReplayAgainstAnotherPage', () => {
+    const apply = createShareListUpdater()
+    const listed = page([alex, robin], true)
+    const withoutLast = { ...listed, edges: apply(listed, removedFromList(robin.node.id)) }
+    apply(page([middle]), removedFromList(robin.node.id))
+
+    const edges = apply(withoutLast, middle)
+
+    expect(edges).toEqual([alex, middle])
+  })
+
   it('shouldExpandTheBoundaryWhenTheNextPageLoads', () => {
     const apply = createShareListUpdater()
     expect(apply(page([alex], true), middle)).toEqual([alex])
