@@ -486,6 +486,7 @@
     "OrderedEdge": [
       "ContinueWatchingEdge",
       "MediaEdge",
+      "ProfileShareEdge",
       "RecentlyAddedEdge"
     ],
     "PlaybackFormatAttempt": [

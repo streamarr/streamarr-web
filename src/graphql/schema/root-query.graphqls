@@ -34,8 +34,63 @@ type Query {
         before: String
     ): AccountInvitationConnection!
     accountInvitationProfilePreview(profileId: ID!): AccountInvitationProfilePreview
-    profileSharePreview(profileId: ID!, householdId: ID!): ProfileSharePreview
-    pendingShareOffers(
+    """
+    What offering this Profile to the Household a share code names would mean: whether the Profile
+    would lock there, and whether its name conflicts with a Profile already there. Nothing else
+    about the Household. The code stays live. Each request is a credential attempt by the Account
+    that presents the code, counted as lookUpShareCode counts it. Null when the code does not work,
+    when the Profile does not exist, and when the caller may not offer it. A device-bound session
+    and a disabled Account get FORBIDDEN.
+    """
+    profileSharePreview(profileId: ID!, shareCode: String!): ProfileSharePreview
+    """
+    The Profiles offered or shared to a Household, newest first, for its HouseholdAdmins and for
+    ServerAdmins. Everyone else gets an empty list. The HouseholdAdmins get only the offers still
+    waiting for a decision and the active shares: once an offer is declined, canceled, expired or
+    withdrawn, or a share has ended, it leaves their list. ServerAdmins get every status.
+    statuses keeps only shares in those statuses, and an offer past its expiry counts as EXPIRED.
+    Leave statuses out, or pass an empty list, to get every share the reader may list. Pass
+    [PENDING] for the offers waiting for a decision. visitorsOnly: true keeps
+    only shares of visitors: Profiles that belong to another Household, so the Household's own
+    Profiles are left out. Leave it out, or pass false, to get both. Pass visitorsOnly: true with
+    [PENDING, ACTIVE] for the Profiles shared with the Household, or waiting for its decision.
+    """
+    householdShares(
+        householdId: ID!
+        statuses: [ProfileShareStatus!]
+        visitorsOnly: Boolean
+        "The page size forward from after, or from the start. Not with last or before."
+        first: Int
+        after: String
+        "The page size backward from before, or from the end. Not with first or after."
+        last: Int
+        before: String
+    ): ProfileShareConnection!
+    """
+    A Profile's shares into every Household, newest first, for its managers and ServerAdmins. The
+    Account of a self-managed Personal Profile is one of its managers; the Account of a supervised
+    Personal Profile is not. Everyone else gets an empty list, including a HouseholdAdmin where the
+    Profile is available: householdShares gives them the share into their own Household.
+    statuses keeps only shares in those statuses, as householdShares does: pass [PENDING, ACTIVE]
+    for where the Profile is offered or available now.
+    """
+    profileShares(
+        profileId: ID!
+        statuses: [ProfileShareStatus!]
+        "The page size forward from after, or from the start. Not with last or before."
+        first: Int
+        after: String
+        "The page size backward from before, or from the end. Not with first or after."
+        last: Int
+        before: String
+    ): ProfileShareConnection!
+    """
+    A Household's live share codes, newest first, for its HouseholdAdmins and for ServerAdmins:
+    who issued each and when it expires, never the code. A code leaves the list once it is spent,
+    withdrawn, invalidated or past its expiry. Everyone else gets an empty list, and so does a
+    device-bound session.
+    """
+    householdShareCodes(
         householdId: ID!
         "The page size forward from after, or from the start. Not with last or before."
         first: Int
@@ -43,16 +98,13 @@ type Query {
         "The page size backward from before, or from the end. Not with first or after."
         last: Int
         before: String
-    ): ProfileShareConnection!
-    profileShares(
-        profileId: ID!
-        "The page size forward from after, or from the start. Not with last or before."
-        first: Int
-        after: String
-        "The page size backward from before, or from the end. Not with first or after."
-        last: Int
-        before: String
-    ): ProfileShareConnection!
+    ): ShareCodeConnection!
+    """
+    A share code's current status and metadata, including after it leaves the live list; never
+    the code itself. Only its Household's HouseholdAdmins and ServerAdmins may read it.
+    A missing code, an unauthorized caller or a device-bound session gets null.
+    """
+    shareCode(shareCodeId: ID!): ShareCode
     pendingManagerInvitationsForProfile(
         profileId: ID!
         "The page size forward from after, or from the start. Not with last or before."
@@ -70,8 +122,15 @@ type Query {
         last: Int
         before: String
     ): ManagerInvitationConnection!
+    """
+    A Household's active Devices, newest first, for its HouseholdAdmins and for ServerAdmins.
+    Everyone else gets an empty list. visitorsOnly: true keeps only the Devices that visitors
+    linked: people who are not members of the Household. Leave it out, or pass false, to get every
+    Device.
+    """
     householdDevices(
         householdId: ID!
+        visitorsOnly: Boolean
         "The page size forward from after, or from the start. Not with last or before."
         first: Int
         after: String

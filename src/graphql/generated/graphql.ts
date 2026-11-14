@@ -1097,7 +1097,7 @@ export type StreamingOptionsInput = {
   /** The audio language of this session. It wins over the Profile's language preferences and overrides. */
   audioLanguage?: Language | null | undefined;
   /**
-   * The viewer's HDR choice (ADR 0013). Only a fixed quality takes it: SDR plays an HDR source as an SDR encode,
+   * The viewer's HDR choice (ADR 0086). Only a fixed quality takes it: SDR plays an HDR source as an SDR encode,
    * and HDR keeps the source's HDR range when the client declares it. Auto and Original ignore it. Null for no
    * choice, which keeps the source's HDR range when the client declares it. The stream session's videoRange
    * names the range that plays. When the viewer switches from Auto to a fixed quality, the client sends the
@@ -1856,11 +1856,14 @@ type OrderedEdgeFields_ContinueWatchingEdge_Fragment = { cursor: string, orderKe
 
 type OrderedEdgeFields_MediaEdge_Fragment = { cursor: string, orderKey: string };
 
+type OrderedEdgeFields_ProfileShareEdge_Fragment = { cursor: string, orderKey: string };
+
 type OrderedEdgeFields_RecentlyAddedEdge_Fragment = { cursor: string, orderKey: string };
 
 export type OrderedEdgeFieldsFragment =
   | OrderedEdgeFields_ContinueWatchingEdge_Fragment
   | OrderedEdgeFields_MediaEdge_Fragment
+  | OrderedEdgeFields_ProfileShareEdge_Fragment
   | OrderedEdgeFields_RecentlyAddedEdge_Fragment
 ;
 
