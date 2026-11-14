@@ -1,4 +1,5 @@
 import { useQuery } from '@apollo/client/react'
+import { useCallback } from 'react'
 import {
   NotificationsChangedDocument,
   UnreadNotificationCountDocument,
@@ -7,11 +8,14 @@ import { useLiveList } from '../graphql/liveList'
 import { useLiveChanges } from '../graphql/useLiveChanges'
 
 /**
- * How many of the Account's Notifications are unread, as the server counts them. Each change
- * carries the whole count, so a change gives the count even before a read has. Zero until then: the
- * count is a hint, and it never shows a failure of its own.
+ * How many of the Account's Notifications are unread, as the server counts them; zero until a
+ * change or a read gives the count, since a hint shows no failure of its own. `receive` takes a
+ * count that the server answered outside a change, such as a mark's.
  */
-export function useUnreadNotificationCount({ skip }: { skip: boolean }): number {
+export function useUnreadNotificationCount({ skip }: { skip: boolean }): {
+  count: number
+  receive: (count: number) => void
+} {
   const live = useLiveList({
     query: UnreadNotificationCountDocument,
     variables: {},
@@ -20,11 +24,18 @@ export function useUnreadNotificationCount({ skip }: { skip: boolean }): number 
     apply: (data, count: number) => ({ ...data, unreadNotificationCount: count }),
     wholeAnswerFrom: (count) => ({ unreadNotificationCount: count }),
   })
+  const receive = useCallback(
+    (count: number) => {
+      if (skip) return
+      live.receive(count)
+    },
+    [skip, live],
+  )
   useLiveChanges(
     NotificationsChangedDocument,
     ({ data }) => {
       const count = data?.notificationsChanged?.unreadNotificationCount
-      if (typeof count === 'number') live.receive(count)
+      if (typeof count === 'number') receive(count)
     },
     { skip },
   )
@@ -35,5 +46,5 @@ export function useUnreadNotificationCount({ skip }: { skip: boolean }): number 
     // way. When that read then fails, the menu still leaves the count out.
     fetchPolicy: 'cache-and-network',
   })
-  return data?.unreadNotificationCount ?? 0
+  return { count: data?.unreadNotificationCount ?? 0, receive }
 }
