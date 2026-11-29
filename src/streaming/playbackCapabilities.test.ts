@@ -1,11 +1,16 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type {
   AudioCapabilityEntryInput,
   ClientCapabilityDeclarationInput,
   VideoCapabilityEntryInput,
 } from '../graphql/generated/graphql'
 import {
+  browseIn,
   CHROME_USER_AGENT,
+  type DecodingInfo,
+  FIREFOX_USER_AGENT,
+  HEADLESS_CHROME_USER_AGENT,
+  IPHONE_CHROME_USER_AGENT,
   IPHONE_SAFARI_HEVC_ANSWER,
   IPHONE_SAFARI_USER_AGENT,
   MINIMAL_DECLARATION,
@@ -13,7 +18,9 @@ import {
   smoothUpToFullHd,
 } from '../test/playbackCapabilities'
 import { giveElementTracks } from '../test/mediaTracks'
+import { browserDecodingInfo, createDecodingAnswers } from './decodingAnswers'
 import {
+  askVideoQuestions,
   browserPlaybackPlatform,
   declarePlaybackCapabilities,
   type DecodingAnswer,
@@ -22,16 +29,23 @@ import {
 
 const SAFARI =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15'
-const IPHONE_CHROME =
-  'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/141.0.0.0 Mobile/15E148 Safari/604.1'
-const FIREFOX =
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:144.0) Gecko/20100101 Firefox/144.0'
 const LINUX_CHROME =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36'
 const ANDROID_CHROME =
   'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36'
 
 const AV1_PROBE = 'video/mp4; codecs="av01.0.08M.08"'
+
+// A declaration writes a codec level as the major level × 10 plus the minor level. Level 5.1 is the
+// highest level that a picture tier needs: 3840×2160 at 60 fps.
+const HEVC_LEVEL_5_1 = 51
+const HEVC_LEVEL_5_2 = 52
+const HEVC_LEVEL_6_0 = 60
+const HEVC_LEVEL_6_1 = 61
+const HEVC_LEVEL_6_2 = 62
+const EVERY_SEARCHED_HEVC_LEVEL = [HEVC_LEVEL_6_2, HEVC_LEVEL_6_1, HEVC_LEVEL_6_0, HEVC_LEVEL_5_2]
+// The control question of a level search asks about level 8.5, which a codec string writes as L255.
+const HEVC_LEVEL_8_5 = 85
 
 type Decodes = (configuration: MediaDecodingConfiguration) => boolean
 
@@ -176,11 +190,25 @@ function decodingInfoLeavingUnanswered({
 // and HEVC Main 10 at level 5.1.
 const H264_AT_2160P60 = 'avc1.640034'
 const HEVC_MAIN_10_AT_2160P60 = 'hvc1.2.4.L153.'
+// H.264 High at level 3.1, the codec string of the question about a 1280×720 picture at 30 fps.
+const H264_AT_720P30 = 'avc1.64001F'
 
 // Picks the questions about the path that plays HLS, never the file questions of direct play.
 function hlsQuestionAbout(codec: string): PicksQuestions {
   return (configuration) =>
     configuration.type !== 'file' && codecOf(configuration).startsWith(codec)
+}
+
+// Refuses the first question that `refused` picks, and answers every other question as supported.
+function refusingOnce(refused: PicksQuestions) {
+  let hasRefused = false
+  return vi.fn((configuration: MediaDecodingConfiguration) => {
+    if (hasRefused || !refused(configuration)) {
+      return Promise.resolve(answer(true))
+    }
+    hasRefused = true
+    return Promise.resolve(answer(false))
+  })
 }
 
 type Answers = (configuration: MediaDecodingConfiguration) => DecodingAnswer
@@ -198,6 +226,116 @@ function isUhd(configuration: MediaDecodingConfiguration): boolean {
   return configuration.video?.height === 2160
 }
 
+// An HEVC codec string writes the level as 30 times the level number: level 6.2 is L186.
+function hevcMainCodec(level: number): string {
+  return `hvc1.1.6.L${level * 3}.B0`
+}
+
+function hevcMainTenCodec(level: number): string {
+  return `hvc1.2.4.L${level * 3}.B0`
+}
+
+function isHevcMain(codec: string): boolean {
+  return codec.startsWith('hvc1.1.')
+}
+
+function hevcLevelOf(configuration: MediaDecodingConfiguration): number {
+  const indicator = /^hvc1\.\d\.\d\.L(\d+)\./.exec(codecOf(configuration))?.[1]
+  return Number(indicator) / 3
+}
+
+// Compares each HEVC question's level with a decoder's maximum and ignores the picture, as WebKit on
+// Apple platforms does: smooth up to the maximum, and refused above it.
+function hevcDecoderUpTo(maximum: number): Answers {
+  return (configuration) => answer(hevcLevelOf(configuration) <= maximum)
+}
+
+type DecodingInfoFake = Mock<DecodingInfo>
+
+// Safari 26.6 on macOS refused HEVC Main and Main 10 at each level above 6.2 that it was asked
+// about, up to level 8.5, and refused sooner than it answered.
+function refusingHevcAboveLevelSixPointTwo(decodingInfo: DecodingInfo): DecodingInfoFake {
+  return vi.fn((configuration: MediaDecodingConfiguration) => {
+    if (codecOf(configuration).startsWith('hvc1') && hevcLevelOf(configuration) > HEVC_LEVEL_6_2) {
+      return Promise.resolve(answer(false))
+    }
+    return decodingInfo(configuration)
+  })
+}
+
+// Answers the control question of each HEVC level search as `control` does, and every other
+// question as Safari did.
+function decodingInfoAnsweringTheHevcControlQuestion(control: DecodingInfo): DecodingInfoFake {
+  const safari = decodingInfoAnsweringHevc(hevcDecoderUpTo(HEVC_LEVEL_6_2))
+  return vi.fn((configuration: MediaDecodingConfiguration) =>
+    hevcLevelOf(configuration) === HEVC_LEVEL_8_5 ? control(configuration) : safari(configuration),
+  )
+}
+
+// A level search asks about HEVC Main, about HEVC Main 10, or about one compatible base.
+type HevcLevelSearch = 'HEVC_MAIN' | 'HEVC_MAIN_10' | 'PQ' | 'HLG'
+
+function hevcLevelSearchOf(configuration: MediaDecodingConfiguration): HevcLevelSearch {
+  const transfer = configuration.video?.transferFunction
+  if (transfer === 'pq') {
+    return 'PQ'
+  }
+  if (transfer === 'hlg') {
+    return 'HLG'
+  }
+  return isHevcMain(codecOf(configuration)) ? 'HEVC_MAIN' : 'HEVC_MAIN_10'
+}
+
+function isHevcQuestion(configuration: MediaDecodingConfiguration): boolean {
+  return codecOf(configuration).startsWith('hvc1')
+}
+
+// Direct play asks at the levels that the searches found, so its first HEVC question comes after
+// every search has ended. That question is a file question. Before it, only a level search asks
+// about an HEVC level above 5.1.
+function hevcLevelSearchQuestions(decodingInfo: DecodingInfoFake): MediaDecodingConfiguration[] {
+  const configurations = decodingInfo.mock.calls.map(([configuration]) => configuration)
+  const directPlayStart = configurations.findIndex(
+    (configuration) => configuration.type === 'file' && isHevcQuestion(configuration),
+  )
+  const beforeDirectPlay =
+    directPlayStart === -1 ? configurations : configurations.slice(0, directPlayStart)
+  return beforeDirectPlay.filter(
+    (configuration) => isHevcQuestion(configuration) && hevcLevelOf(configuration) > HEVC_LEVEL_5_1,
+  )
+}
+
+// The levels that each HEVC level search asked about, in the order that it asked them.
+function hevcLevelsAskedBySearch(
+  decodingInfo: DecodingInfoFake,
+): Partial<Record<HevcLevelSearch, number[]>> {
+  const asked: Partial<Record<HevcLevelSearch, number[]>> = {}
+  for (const configuration of hevcLevelSearchQuestions(decodingInfo)) {
+    const search = hevcLevelSearchOf(configuration)
+    asked[search] = [...(asked[search] ?? []), hevcLevelOf(configuration)]
+  }
+  return asked
+}
+
+// AV1 writes its level as seq_level_idx: level 5.1, the highest level that a picture tier needs, is
+// 13.
+const AV1_LEVEL_5_1_INDEX = 13
+
+function av1LevelIndexesAsked(decodingInfo: DecodingInfoFake): number[] {
+  return decodingInfo.mock.calls
+    .map(([configuration]) => /^av01\.\d\.(\d{2})M\./.exec(codecOf(configuration))?.[1])
+    .filter((index) => index !== undefined)
+    .map((index) => Number(index))
+}
+
+// Each HEVC entry's compatible bases, beside the codec profiles that carry its levels.
+function hevcLevelsByBases(declaration: ClientCapabilityDeclarationInput) {
+  return familyEntries(declaration, 'HEVC').map(({ compatibleBases, codecProfiles }) => ({
+    compatibleBases,
+    codecProfiles,
+  }))
+}
+
 const UNSMOOTH_SOFTWARE_ANSWER: DecodingAnswer = {
   supported: true,
   smooth: false,
@@ -213,9 +351,9 @@ function smoothMainTenAndPowerEfficientMain(
   return IPHONE_SAFARI_HEVC_ANSWER
 }
 
-const UHD_AT_60_HEVC_MAIN_TEN_ENTRY = sdrVideoEntry({
+const UHD_AT_60_HEVC_MAIN_TEN_ENTRY_AT_LEVEL_6_2 = sdrVideoEntry({
   codecFamily: 'HEVC',
-  codecProfiles: hevcMainTen(51),
+  codecProfiles: hevcMainTen(HEVC_LEVEL_6_2),
   maxBitDepth: 10,
   maxWidth: 3840,
   maxHeight: 2160,
@@ -301,6 +439,11 @@ const UHD_AT_60_HEVC_ENTRY = sdrVideoEntry({
   maxHeight: 2160,
   maxFrameRate: 60,
 })
+
+const UHD_AT_60_HEVC_ENTRY_AT_LEVEL_6_2 = {
+  ...UHD_AT_60_HEVC_ENTRY,
+  codecProfiles: hevcProfiles(HEVC_LEVEL_6_2),
+}
 
 const UHD_AT_60_AV1_ENTRY = sdrVideoEntry({
   codecFamily: 'AV1',
@@ -753,19 +896,21 @@ describe('declarePlaybackCapabilities', () => {
   it('shouldDeclareMainTenAboveTheH264CapWhenWebKitAnswersMainTenSmoothAndMainOnlyPowerEfficient', async () => {
     const declaration = await declarePlaybackCapabilities(
       platformFixture({
-        decodingInfo: decodingInfoAnsweringHevc(
-          smoothMainTenAndPowerEfficientMain,
-          smoothUpToFullHd,
+        decodingInfo: refusingHevcAboveLevelSixPointTwo(
+          decodingInfoAnsweringHevc(smoothMainTenAndPowerEfficientMain, smoothUpToFullHd),
         ),
         userAgent: IPHONE_SAFARI_USER_AGENT,
       }),
     )
 
     expect(familyEntries(declaration, 'HEVC')).toEqual([
-      UHD_AT_60_HEVC_MAIN_TEN_ENTRY,
+      UHD_AT_60_HEVC_MAIN_TEN_ENTRY_AT_LEVEL_6_2,
       sdrVideoEntry({
         codecFamily: 'HEVC',
-        codecProfiles: hevcProfiles(41),
+        codecProfiles: [
+          { profile: 'HEVC_MAIN', maxLevel: 41 },
+          { profile: 'HEVC_MAIN_10', maxLevel: HEVC_LEVEL_6_2 },
+        ],
         maxBitDepth: 10,
         maxFrameRate: 60,
       }),
@@ -775,35 +920,30 @@ describe('declarePlaybackCapabilities', () => {
   it('shouldDeclareSmoothMainTenAloneWhenWebKitAnswersNoH264TierSmooth', async () => {
     const declaration = await declarePlaybackCapabilities(
       platformFixture({
-        decodingInfo: decodingInfoAnsweringHevc(
-          smoothMainTenAndPowerEfficientMain,
-          () => UNSMOOTH_SOFTWARE_ANSWER,
+        decodingInfo: refusingHevcAboveLevelSixPointTwo(
+          decodingInfoAnsweringHevc(
+            smoothMainTenAndPowerEfficientMain,
+            () => UNSMOOTH_SOFTWARE_ANSWER,
+          ),
         ),
         userAgent: IPHONE_SAFARI_USER_AGENT,
       }),
     )
 
-    expect(familyEntries(declaration, 'HEVC')).toEqual([UHD_AT_60_HEVC_MAIN_TEN_ENTRY])
+    expect(familyEntries(declaration, 'HEVC')).toEqual([UHD_AT_60_HEVC_MAIN_TEN_ENTRY_AT_LEVEL_6_2])
   })
 
   it('shouldDeclareHevcAboveTheHighestTierH264KeepsUpWithWhenWebKitAnswersHevcSmooth', async () => {
     const declaration = await declarePlaybackCapabilities(
       platformFixture({
-        decodingInfo: decodingInfoAnsweringHevc(() => answer(true), smoothUpToFullHd),
+        decodingInfo: refusingHevcAboveLevelSixPointTwo(
+          decodingInfoAnsweringHevc(() => answer(true), smoothUpToFullHd),
+        ),
         userAgent: IPHONE_SAFARI_USER_AGENT,
       }),
     )
 
-    expect(familyEntries(declaration, 'HEVC')).toEqual([
-      sdrVideoEntry({
-        codecFamily: 'HEVC',
-        codecProfiles: hevcProfiles(51),
-        maxBitDepth: 10,
-        maxWidth: 3840,
-        maxHeight: 2160,
-        maxFrameRate: 60,
-      }),
-    ])
+    expect(familyEntries(declaration, 'HEVC')).toEqual([UHD_AT_60_HEVC_ENTRY_AT_LEVEL_6_2])
   })
 
   it('shouldDropHevcWhenWebKitDecodesItOnlyWithDroppedFramesAndNotPowerEfficiently', async () => {
@@ -819,7 +959,7 @@ describe('declarePlaybackCapabilities', () => {
 
   it.each([
     ['Chrome', CHROME_USER_AGENT],
-    ['Firefox', FIREFOX],
+    ['Firefox', FIREFOX_USER_AGENT],
   ])('shouldDropHevcWhen%sAnswersItPowerEfficientButNotSmooth', async (_, userAgent) => {
     const declaration = await declarePlaybackCapabilities(
       platformFixture({
@@ -990,7 +1130,7 @@ describe('declarePlaybackCapabilities', () => {
 
   it.each([
     ['Chrome', CHROME_USER_AGENT],
-    ['Firefox', FIREFOX],
+    ['Firefox', FIREFOX_USER_AGENT],
   ])('shouldDropAv1When%sRefusesItEvenWhenMediaSourceAcceptsIt', async (_, userAgent) => {
     const declaration = await declarePlaybackCapabilities(
       platformFixture({
@@ -1103,8 +1243,8 @@ describe('declarePlaybackCapabilities', () => {
     const ANDROID_CHROME_156 = ANDROID_CHROME.replace('Chrome/141', 'Chrome/156')
     const CHROME_OS_156 =
       'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36'
-    const MAC_FIREFOX_157 = FIREFOX.replaceAll('144.0', '157.0')
-    const MAC_FIREFOX_156 = FIREFOX.replaceAll('144.0', '156.0')
+    const MAC_FIREFOX_157 = FIREFOX_USER_AGENT.replaceAll('144.0', '157.0')
+    const MAC_FIREFOX_156 = FIREFOX_USER_AGENT.replaceAll('144.0', '156.0')
     const LINUX_FIREFOX_157 =
       'Mozilla/5.0 (X11; Linux x86_64; rv:157.0) Gecko/20100101 Firefox/157.0'
     const LINUX_WEBKIT =
@@ -1257,12 +1397,21 @@ describe('declarePlaybackCapabilities', () => {
 
   it.each([
     ['Safari', SAFARI],
-    ['ChromeOnTheIphone', IPHONE_CHROME],
+    ['ChromeOnTheIphone', IPHONE_CHROME_USER_AGENT],
   ])('shouldDeclareStereoOpusWhen%sConfirmsSurroundOpus', async (_, userAgent) => {
     const declaration = await declarePlaybackCapabilities(platformFixture({ userAgent }))
 
     expect(audioEntry(declaration, 'OPUS')?.maxChannels).toBe(2)
     expect(audioEntry(declaration, 'AAC')?.maxChannels).toBe(6)
+  })
+
+  it.each([
+    ['Chromium', CHROME_USER_AGENT],
+    ['HeadlessChromium', HEADLESS_CHROME_USER_AGENT],
+  ])('shouldDeclareSurroundOpusWhen%sConfirmsSurroundOpus', async (_, userAgent) => {
+    const declaration = await declarePlaybackCapabilities(platformFixture({ userAgent }))
+
+    expect(audioEntry(declaration, 'OPUS')?.maxChannels).toBe(6)
   })
 
   it('shouldNotDeclareAlacWhenTheBrowserDoesNotConfirmIt', async () => {
@@ -1926,6 +2075,484 @@ describe('declarePlaybackCapabilities', () => {
     expect(familyEntries(declaration, 'HEVC')).toEqual([UHD_AT_60_HEVC_ENTRY])
   })
 
+  describe('HEVC levels above the needed level', () => {
+    it('shouldDeclareLevelSixPointTwoForEveryHevcProfileOfEveryHevcEntryWhenWebKitAnswersItSmooth', async () => {
+      const declaration = await declarePlaybackCapabilities(
+        hdrPlatformFixture({
+          decodingInfo: refusingHevcAboveLevelSixPointTwo(
+            hdrBrowser({ dolbyVision: ['dvh1.05', 'dvh1.08'] }),
+          ),
+          userAgent: SAFARI,
+        }),
+      )
+
+      expect(familyEntries(declaration, 'HEVC')).toEqual([
+        UHD_AT_60_HEVC_ENTRY_AT_LEVEL_6_2,
+        hdrVideoEntry({
+          codecProfiles: hevcMainTen(HEVC_LEVEL_6_2),
+          dolbyVisionProfiles: [
+            { profile: 'PROFILE_5', maxLevel: 9 },
+            { profile: 'PROFILE_8_1', maxLevel: 9 },
+            { profile: 'PROFILE_8_4', maxLevel: 9 },
+          ],
+        }),
+      ])
+    })
+
+    it('shouldAskNoLowerHevcLevelWhenWebKitAnswersLevelSixPointTwoSmooth', async () => {
+      const decodingInfo = decodingInfoAnsweringHevc(hevcDecoderUpTo(HEVC_LEVEL_6_2))
+
+      await declarePlaybackCapabilities(platformFixture({ decodingInfo, userAgent: SAFARI }))
+
+      expect(hevcLevelsAskedBySearch(decodingInfo)).toEqual({
+        HEVC_MAIN: [HEVC_LEVEL_8_5, HEVC_LEVEL_6_2],
+        HEVC_MAIN_10: [HEVC_LEVEL_8_5, HEVC_LEVEL_6_2],
+      })
+    })
+
+    it('shouldAskNoLowerHevcLevelWhenWebKitAnswersLevelSixPointTwoSmoothAndPlaysHevcFiles', async () => {
+      const decodingInfo = refusingHevcAboveLevelSixPointTwo(
+        filePlayingDecodingInfo(WEBKIT_FILE_TYPES),
+      )
+
+      await declarePlaybackCapabilities(
+        platformFixture({
+          decodingInfo,
+          canPlayType: canPlayTypeOf(WEBKIT_FILE_TYPES),
+          userAgent: SAFARI,
+        }),
+      )
+
+      expect(hevcLevelsAskedBySearch(decodingInfo)).toEqual({
+        HEVC_MAIN: [HEVC_LEVEL_8_5, HEVC_LEVEL_6_2],
+        HEVC_MAIN_10: [HEVC_LEVEL_8_5, HEVC_LEVEL_6_2],
+      })
+    })
+
+    it('shouldAskTheControlQuestionAt2160p60BeforeTheFirstLevelOfEachHevcLevelSearchWhenWebKitRefusesIt', async () => {
+      const decodingInfo = refusingHevcAboveLevelSixPointTwo(hdrBrowser())
+
+      await declarePlaybackCapabilities(hdrPlatformFixture({ decodingInfo, userAgent: SAFARI }))
+
+      const controlThenLevelSixPointTwo = [HEVC_LEVEL_8_5, HEVC_LEVEL_6_2]
+      expect(hevcLevelsAskedBySearch(decodingInfo)).toEqual({
+        HEVC_MAIN: controlThenLevelSixPointTwo,
+        HEVC_MAIN_10: controlThenLevelSixPointTwo,
+        PQ: controlThenLevelSixPointTwo,
+        HLG: controlThenLevelSixPointTwo,
+      })
+      const controlPictures = hevcLevelSearchQuestions(decodingInfo)
+        .filter((configuration) => hevcLevelOf(configuration) === HEVC_LEVEL_8_5)
+        .map(({ video }) => ({
+          width: video?.width,
+          height: video?.height,
+          framerate: video?.framerate,
+        }))
+      const uhdAtSixty = { width: 3840, height: 2160, framerate: 60 }
+      expect(controlPictures).toEqual([uhdAtSixty, uhdAtSixty, uhdAtSixty, uhdAtSixty])
+    })
+
+    it('shouldAskNoHevcLevelAndDeclareTheNeededLevelsWhenWebKitAnswersEveryHevcQuestionSmooth', async () => {
+      // WebKit's GStreamer port, or an Apple decoder that reports no maximum level, answers level 8.5
+      // as it answers every other level.
+      const decodingInfo = hdrBrowser()
+
+      const declaration = await declarePlaybackCapabilities(
+        hdrPlatformFixture({ decodingInfo, userAgent: SAFARI }),
+      )
+
+      expect(hevcLevelsAskedBySearch(decodingInfo)).toEqual({
+        HEVC_MAIN: [HEVC_LEVEL_8_5],
+        HEVC_MAIN_10: [HEVC_LEVEL_8_5],
+        PQ: [HEVC_LEVEL_8_5],
+        HLG: [HEVC_LEVEL_8_5],
+      })
+      expect(hevcLevelsByBases(declaration)).toEqual([
+        { compatibleBases: ['SDR'], codecProfiles: hevcProfiles(HEVC_LEVEL_5_1) },
+        { compatibleBases: ['PQ', 'HLG'], codecProfiles: hevcMainTen(HEVC_LEVEL_5_1) },
+      ])
+    })
+
+    it.each([
+      [
+        'AnswersTheControlQuestionWithDroppedFrames',
+        () => Promise.resolve(UNSMOOTH_SOFTWARE_ANSWER),
+      ],
+      [
+        'AnswersTheControlQuestionPowerEfficientButNotSmooth',
+        () => Promise.resolve(IPHONE_SAFARI_HEVC_ANSWER),
+      ],
+      [
+        'RejectsTheControlQuestion',
+        () => Promise.reject(new TypeError('Unsupported configuration')),
+      ],
+      ['LeavesTheControlQuestionUnansweredAtTheDeadline', () => NEVER_ANSWERED],
+    ])(
+      'shouldAskNoHevcLevelAndDeclareTheNeededLevelsWhenWebKit%s',
+      async (_, controlAnswer: () => Promise<DecodingAnswer>) => {
+        vi.useFakeTimers()
+        const decodingInfo = decodingInfoAnsweringTheHevcControlQuestion(controlAnswer)
+        const declaration = declarePlaybackCapabilities(
+          platformFixture({ decodingInfo, userAgent: SAFARI }),
+        )
+
+        await vi.advanceTimersByTimeAsync(3_000)
+
+        expect(familyEntries(await declaration, 'HEVC')).toEqual([UHD_AT_60_HEVC_ENTRY])
+        expect(hevcLevelsAskedBySearch(decodingInfo)).toEqual({
+          HEVC_MAIN: [HEVC_LEVEL_8_5],
+          HEVC_MAIN_10: [HEVC_LEVEL_8_5],
+        })
+      },
+    )
+
+    it.each([
+      ['Main', hevcMainCodec(HEVC_LEVEL_8_5), HEVC_LEVEL_6_2, HEVC_LEVEL_5_1],
+      ['MainTen', hevcMainTenCodec(HEVC_LEVEL_8_5), HEVC_LEVEL_5_1, HEVC_LEVEL_6_2],
+    ])(
+      'shouldDeclareTheSearchedLevelOnlyForHevc%sWhenWebKitRefusesOnlyItsControlQuestion',
+      async (_, refusedControl, mainLevel, mainTenLevel) => {
+        const decodingInfo = decodingInfoAnsweringTheHevcControlQuestion((configuration) =>
+          Promise.resolve(answer(codecOf(configuration) !== refusedControl)),
+        )
+
+        const declaration = await declarePlaybackCapabilities(
+          platformFixture({ decodingInfo, userAgent: SAFARI }),
+        )
+
+        expect(familyEntries(declaration, 'HEVC')).toEqual([
+          {
+            ...UHD_AT_60_HEVC_ENTRY,
+            codecProfiles: [
+              { profile: 'HEVC_MAIN', maxLevel: mainLevel },
+              { profile: 'HEVC_MAIN_10', maxLevel: mainTenLevel },
+            ],
+          },
+        ])
+      },
+    )
+
+    it('shouldDeclareTheNeededLevelForAnHdrEntryWhenWebKitAnswersTheControlQuestionOfOneOfItsCompatibleBasesSmooth', async () => {
+      const declaration = await declarePlaybackCapabilities(
+        hdrPlatformFixture({
+          decodingInfo: decodingInfoAnsweringTheHevcControlQuestion((configuration) =>
+            Promise.resolve(answer(configuration.video?.transferFunction === 'hlg')),
+          ),
+          userAgent: SAFARI,
+        }),
+      )
+
+      expect(hevcLevelsByBases(declaration)).toEqual([
+        { compatibleBases: ['SDR'], codecProfiles: hevcProfiles(HEVC_LEVEL_6_2) },
+        { compatibleBases: ['PQ', 'HLG'], codecProfiles: hevcMainTen(HEVC_LEVEL_5_1) },
+      ])
+    })
+
+    it('shouldDeclareTheFirstSmoothHevcLevelWhenWebKitRefusesOrAnswersUnsmoothAtEachLevelAboveIt', async () => {
+      const answersAboveLevelFivePointTwo: Record<number, DecodingAnswer> = {
+        [HEVC_LEVEL_6_2]: answer(false),
+        [HEVC_LEVEL_6_1]: UNSMOOTH_SOFTWARE_ANSWER,
+        [HEVC_LEVEL_6_0]: answer(false),
+      }
+      const decodingInfo = refusingHevcAboveLevelSixPointTwo(
+        decodingInfoAnsweringHevc(
+          (configuration) =>
+            answersAboveLevelFivePointTwo[hevcLevelOf(configuration)] ?? answer(true),
+        ),
+      )
+
+      const declaration = await declarePlaybackCapabilities(
+        platformFixture({ decodingInfo, userAgent: SAFARI }),
+      )
+
+      expect(familyEntries(declaration, 'HEVC')).toEqual([
+        { ...UHD_AT_60_HEVC_ENTRY, codecProfiles: hevcProfiles(HEVC_LEVEL_5_2) },
+      ])
+      expect(hevcLevelsAskedBySearch(decodingInfo)).toEqual({
+        HEVC_MAIN: [HEVC_LEVEL_8_5, ...EVERY_SEARCHED_HEVC_LEVEL],
+        HEVC_MAIN_10: [HEVC_LEVEL_8_5, ...EVERY_SEARCHED_HEVC_LEVEL],
+      })
+    })
+
+    it('shouldDeclareTheNeededHevcLevelWhenWebKitRefusesEveryLevelAboveIt', async () => {
+      const decodingInfo = decodingInfoAnsweringHevc(hevcDecoderUpTo(HEVC_LEVEL_5_1))
+
+      const declaration = await declarePlaybackCapabilities(
+        platformFixture({ decodingInfo, userAgent: SAFARI }),
+      )
+
+      expect(familyEntries(declaration, 'HEVC')).toEqual([UHD_AT_60_HEVC_ENTRY])
+      expect(hevcLevelsAskedBySearch(decodingInfo)).toEqual({
+        HEVC_MAIN: [HEVC_LEVEL_8_5, ...EVERY_SEARCHED_HEVC_LEVEL],
+        HEVC_MAIN_10: [HEVC_LEVEL_8_5, ...EVERY_SEARCHED_HEVC_LEVEL],
+      })
+    })
+
+    it.each([
+      ['RejectsLevelSixPointTwo', () => Promise.reject(new TypeError('Unsupported configuration'))],
+      ['LeavesLevelSixPointTwoUnansweredAtTheDeadline', () => NEVER_ANSWERED],
+    ])(
+      'shouldDeclareTheNeededHevcLevelAndAskNoLowerLevelWhenWebKit%s',
+      async (_, levelSixPointTwoAnswer: () => Promise<DecodingAnswer>) => {
+        vi.useFakeTimers()
+        const levelSixPointTwoCodecs = [
+          hevcMainCodec(HEVC_LEVEL_6_2),
+          hevcMainTenCodec(HEVC_LEVEL_6_2),
+        ]
+        const smoothUpToLevelSixPointTwo = decodingInfoAnsweringHevc(
+          hevcDecoderUpTo(HEVC_LEVEL_6_2),
+        )
+        const decodingInfo = vi.fn((configuration: MediaDecodingConfiguration) =>
+          levelSixPointTwoCodecs.includes(codecOf(configuration))
+            ? levelSixPointTwoAnswer()
+            : smoothUpToLevelSixPointTwo(configuration),
+        )
+        const declaration = declarePlaybackCapabilities(
+          platformFixture({ decodingInfo, userAgent: SAFARI }),
+        )
+
+        await vi.advanceTimersByTimeAsync(3_000)
+
+        expect(familyEntries(await declaration, 'HEVC')).toEqual([UHD_AT_60_HEVC_ENTRY])
+        expect(hevcLevelsAskedBySearch(decodingInfo)).toEqual({
+          HEVC_MAIN: [HEVC_LEVEL_8_5, HEVC_LEVEL_6_2],
+          HEVC_MAIN_10: [HEVC_LEVEL_8_5, HEVC_LEVEL_6_2],
+        })
+      },
+    )
+
+    // The HEVC direct-play questions start after the HEVC level searches end. An unanswered level
+    // question therefore delays the direct-play questions past the deadline. No answer counts after
+    // the deadline.
+    it('shouldDeclareNoHevcDirectPlayButKeepTheMainTenLevelWhenWebKitLeavesTheHevcMainLevelQuestionUnansweredAtTheDeadline', async () => {
+      vi.useFakeTimers()
+      const answers = refusingHevcAboveLevelSixPointTwo(filePlayingDecodingInfo(WEBKIT_FILE_TYPES))
+      const isHevcMainLevelSixPointTwoQuestion = (configuration: MediaDecodingConfiguration) =>
+        configuration.type !== 'file' && codecOf(configuration) === hevcMainCodec(HEVC_LEVEL_6_2)
+      const declaration = declarePlaybackCapabilities(
+        platformFixture({
+          decodingInfo: vi.fn((configuration: MediaDecodingConfiguration) =>
+            isHevcMainLevelSixPointTwoQuestion(configuration)
+              ? NEVER_ANSWERED
+              : answers(configuration),
+          ),
+          canPlayType: canPlayTypeOf(WEBKIT_FILE_TYPES),
+          userAgent: SAFARI,
+        }),
+      )
+
+      await vi.advanceTimersByTimeAsync(3_000)
+
+      expect(familyEntries(await declaration, 'HEVC')).toEqual([
+        {
+          ...UHD_AT_60_HEVC_ENTRY,
+          codecProfiles: [
+            { profile: 'HEVC_MAIN', maxLevel: HEVC_LEVEL_5_1 },
+            { profile: 'HEVC_MAIN_10', maxLevel: HEVC_LEVEL_6_2 },
+          ],
+        },
+      ])
+      expect(directPlayOf((await declaration).video)).toEqual([
+        { codecFamily: 'H264', containers: ['MP4'], sampleEntries: ['AVC1'] },
+        { codecFamily: 'HEVC', containers: [], sampleEntries: [] },
+        { codecFamily: 'AV1', containers: [], sampleEntries: [] },
+      ])
+    })
+
+    it('shouldDeclareTheNeededHevcLevelWhenTheBrowserAnswersEachSearchedLevelSmoothOnlyBelow2160p60', async () => {
+      const declaration = await declarePlaybackCapabilities(
+        platformFixture({
+          decodingInfo: refusingHevcAboveLevelSixPointTwo(
+            decodingInfoAnsweringHevc((configuration) => {
+              const isLevelAboveTheTiers = hevcLevelOf(configuration) > HEVC_LEVEL_5_1
+              const is2160p60 = isUhd(configuration) && configuration.video?.framerate === 60
+              return answer(!(isLevelAboveTheTiers && is2160p60))
+            }),
+          ),
+          userAgent: SAFARI,
+        }),
+      )
+
+      expect(familyEntries(declaration, 'HEVC')).toEqual([UHD_AT_60_HEVC_ENTRY])
+    })
+
+    it('shouldDeclareTheNeededHevcLevelWhenWebKitAnswersEachSearchedLevelPowerEfficientButNotSmooth', async () => {
+      const declaration = await declarePlaybackCapabilities(
+        platformFixture({
+          decodingInfo: refusingHevcAboveLevelSixPointTwo(
+            decodingInfoAnsweringHevc((configuration) =>
+              hevcLevelOf(configuration) > HEVC_LEVEL_5_1
+                ? IPHONE_SAFARI_HEVC_ANSWER
+                : answer(true),
+            ),
+          ),
+          userAgent: SAFARI,
+        }),
+      )
+
+      expect(familyEntries(declaration, 'HEVC')).toEqual([UHD_AT_60_HEVC_ENTRY])
+    })
+
+    it.each([
+      ['BelowMainTen', HEVC_LEVEL_6_0, HEVC_LEVEL_6_2],
+      ['AboveMainTen', HEVC_LEVEL_6_2, HEVC_LEVEL_6_0],
+    ])(
+      'shouldDeclareEachHevcProfileAtTheLevelOfItsOwnSearchWhenWebKitAnswersMainSmoothUpToALevel%s',
+      async (_, mainMaximum, mainTenMaximum) => {
+        const declaration = await declarePlaybackCapabilities(
+          platformFixture({
+            decodingInfo: decodingInfoAnsweringHevc((configuration) => {
+              const maximum = isHevcMain(codecOf(configuration)) ? mainMaximum : mainTenMaximum
+              return hevcDecoderUpTo(maximum)(configuration)
+            }),
+            userAgent: SAFARI,
+          }),
+        )
+
+        expect(familyEntries(declaration, 'HEVC')).toEqual([
+          {
+            ...UHD_AT_60_HEVC_ENTRY,
+            codecProfiles: [
+              { profile: 'HEVC_MAIN', maxLevel: mainMaximum },
+              { profile: 'HEVC_MAIN_10', maxLevel: mainTenMaximum },
+            ],
+          },
+        ])
+      },
+    )
+
+    it('shouldDeclareTheLowerLevelOfItsCompatibleBasesForAnHdrEntryWhenWebKitAnswersPqAndHlgSmoothUpToDifferentLevels', async () => {
+      const declaration = await declarePlaybackCapabilities(
+        hdrPlatformFixture({
+          decodingInfo: decodingInfoAnsweringHevc((configuration) => {
+            const isHlg = configuration.video?.transferFunction === 'hlg'
+            return hevcDecoderUpTo(isHlg ? HEVC_LEVEL_6_0 : HEVC_LEVEL_6_2)(configuration)
+          }),
+          userAgent: SAFARI,
+        }),
+      )
+
+      expect(hevcLevelsByBases(declaration)).toEqual([
+        { compatibleBases: ['SDR'], codecProfiles: hevcProfiles(HEVC_LEVEL_6_2) },
+        { compatibleBases: ['PQ', 'HLG'], codecProfiles: hevcMainTen(HEVC_LEVEL_6_0) },
+      ])
+    })
+
+    it('shouldDeclareTheNeededLevelForAnHdrEntryWhenOneOfItsCompatibleBasesAnswersNoLevelAboveItSmooth', async () => {
+      const declaration = await declarePlaybackCapabilities(
+        hdrPlatformFixture({
+          decodingInfo: decodingInfoAnsweringHevc((configuration) => {
+            const isHlg = configuration.video?.transferFunction === 'hlg'
+            return hevcDecoderUpTo(isHlg ? HEVC_LEVEL_5_1 : HEVC_LEVEL_6_2)(configuration)
+          }),
+          userAgent: SAFARI,
+        }),
+      )
+
+      expect(hevcLevelsByBases(declaration)).toEqual([
+        { compatibleBases: ['SDR'], codecProfiles: hevcProfiles(HEVC_LEVEL_6_2) },
+        { compatibleBases: ['PQ', 'HLG'], codecProfiles: hevcMainTen(HEVC_LEVEL_5_1) },
+      ])
+    })
+
+    it('shouldDeclareTheLevelOfThePqSearchForAnHdrEntryThatListsOnlyPqWhenWebKitPlaysNoHlg', async () => {
+      const declaration = await declarePlaybackCapabilities(
+        hdrPlatformFixture({
+          decodingInfo: refusingHevcAboveLevelSixPointTwo(hdrBrowser({ bases: ['PQ'] })),
+          userAgent: SAFARI,
+        }),
+      )
+
+      expect(hevcLevelsByBases(declaration)).toEqual([
+        { compatibleBases: ['SDR'], codecProfiles: hevcProfiles(HEVC_LEVEL_6_2) },
+        { compatibleBases: ['PQ'], codecProfiles: hevcMainTen(HEVC_LEVEL_6_2) },
+      ])
+    })
+
+    it('shouldDeclareTheNeededLevelForAnHdrEntryThatListsOnlyDolbyVisionWhenWebKitAnswersEveryBaseSmoothAboveIt', async () => {
+      // No entry lists PQ or HLG, because the browser refuses both at every level that a picture
+      // needs. Their level searches still find level 6.2.
+      const declaration = await declarePlaybackCapabilities(
+        hdrPlatformFixture({
+          decodingInfo: refusingHevcAboveLevelSixPointTwo(
+            decodingInfoAnsweringHevc(
+              (configuration) =>
+                answer(
+                  configuration.video?.transferFunction === undefined ||
+                    hevcLevelOf(configuration) > HEVC_LEVEL_5_1,
+                ),
+              (configuration) => answer(!/^(dvh1\.08|dav1)/.test(codecOf(configuration))),
+            ),
+          ),
+          userAgent: SAFARI,
+        }),
+      )
+
+      expect(familyEntries(declaration, 'HEVC')).toEqual([
+        UHD_AT_60_HEVC_ENTRY_AT_LEVEL_6_2,
+        hdrVideoEntry({
+          codecProfiles: hevcMainTen(HEVC_LEVEL_5_1),
+          compatibleBases: [],
+          dolbyVisionProfiles: [{ profile: 'PROFILE_5', maxLevel: 9 }],
+        }),
+      ])
+    })
+
+    it.each([
+      ['Chrome', CHROME_USER_AGENT],
+      ['Firefox', FIREFOX_USER_AGENT],
+    ])(
+      'shouldAskNoHevcLevelAboveTheNeededLevelWhen%sAnswersEveryLevelSmooth',
+      async (_, userAgent) => {
+        const decodingInfo = decodingInfoAnsweringHevc(hevcDecoderUpTo(HEVC_LEVEL_6_2))
+
+        const declaration = await declarePlaybackCapabilities(
+          hdrPlatformFixture({ decodingInfo, userAgent }),
+        )
+
+        expect(hevcLevelsAskedBySearch(decodingInfo)).toEqual({})
+        expect(hevcLevelsByBases(declaration)).toEqual([
+          { compatibleBases: ['SDR'], codecProfiles: hevcProfiles(HEVC_LEVEL_5_1) },
+          { compatibleBases: ['PQ', 'HLG'], codecProfiles: hevcMainTen(HEVC_LEVEL_5_1) },
+        ])
+      },
+    )
+
+    it('shouldDeclareH264AndAv1AtTheLevelsTheirPicturesNeedAndAskAv1AboutNoHigherLevelWhenWebKitAnswersThemSmoothAtEveryLevel', async () => {
+      const decodingInfo = refusingHevcAboveLevelSixPointTwo(decodingInfoAnswering(() => true))
+
+      const declaration = await declarePlaybackCapabilities(
+        platformFixture({ decodingInfo, userAgent: SAFARI }),
+      )
+
+      expect(declaration.video).toEqual([
+        DECLARATION_OF_EVERY_TIER.video[0],
+        UHD_AT_60_HEVC_ENTRY_AT_LEVEL_6_2,
+        DECLARATION_OF_EVERY_TIER.video[2],
+      ])
+      expect(Math.max(...av1LevelIndexesAsked(decodingInfo))).toBe(AV1_LEVEL_5_1_INDEX)
+    })
+
+    it('shouldDeclareLevelSixPointTwoWhenWebKitRefusesAtOnceAndAnswersJustBeforeTheDeadline', async () => {
+      vi.useFakeTimers()
+      const declaration = declarePlaybackCapabilities(
+        platformFixture({
+          decodingInfo: refusingHevcAboveLevelSixPointTwo(
+            () =>
+              new Promise<DecodingAnswer>((resolve) => {
+                setTimeout(() => resolve(answer(true)), 2_999)
+              }),
+          ),
+          userAgent: SAFARI,
+        }),
+      )
+
+      await vi.advanceTimersByTimeAsync(2_999)
+
+      expect(familyEntries(await declaration, 'HEVC')).toEqual([UHD_AT_60_HEVC_ENTRY_AT_LEVEL_6_2])
+    })
+  })
+
   describe('direct play', () => {
     it('shouldDeclareMp4AndMatroskaDirectPlayWithEachSampleEntryWhenTheVideoElementPlaysThemLikeChromium', async () => {
       const declaration = await declarePlaybackCapabilities(
@@ -1956,6 +2583,18 @@ describe('declarePlaybackCapabilities', () => {
         ],
         selectsAudioTrackInDirectPlay: false,
       })
+    })
+
+    it('shouldAskTheAv1FileQuestionsOfBothBitDepthsAtTheLevelThePictureNeedsWhenTheVideoElementPlaysThemLikeChromium', async () => {
+      const decodingInfo = filePlayingDecodingInfo(CHROMIUM_FILE_TYPES)
+
+      await declarePlaybackCapabilities(
+        filePlayingPlatform({ plays: CHROMIUM_FILE_TYPES, decodingInfo }),
+      )
+
+      expect(new Set(fileQuestionCodecs(decodingInfo, 'av01'))).toEqual(
+        new Set(['av01.0.13M.08', 'av01.0.13M.10']),
+      )
     })
 
     it('shouldListHvc1AndAvc1ButNotHev1OrAvc3WhenWebKitPlaysOnlyThoseSampleEntriesFromAFile', async () => {
@@ -2051,7 +2690,9 @@ describe('declarePlaybackCapabilities', () => {
     it('shouldDeclareHdrDirectPlayInASeparateEntryWithoutDolbyVisionWhenTheHlsEntryListsDolbyVisionProfiles', async () => {
       const declaration = await declarePlaybackCapabilities(
         hdrPlatformFixture({
-          decodingInfo: hdrBrowser({ dolbyVision: ['dvh1.05', 'dvh1.08'] }),
+          decodingInfo: refusingHevcAboveLevelSixPointTwo(
+            hdrBrowser({ dolbyVision: ['dvh1.05', 'dvh1.08'] }),
+          ),
           canPlayType: canPlayTypeOf(WEBKIT_FILE_TYPES),
           userAgent: SAFARI,
         }),
@@ -2059,11 +2700,12 @@ describe('declarePlaybackCapabilities', () => {
 
       expect(familyEntries(declaration, 'HEVC')).toEqual([
         {
-          ...UHD_AT_60_HEVC_ENTRY,
+          ...UHD_AT_60_HEVC_ENTRY_AT_LEVEL_6_2,
           directPlayContainers: ['MP4'],
           directPlaySampleEntries: ['HVC1'],
         },
         hdrVideoEntry({
+          codecProfiles: hevcMainTen(HEVC_LEVEL_6_2),
           dolbyVisionProfiles: [
             { profile: 'PROFILE_5', maxLevel: 9 },
             { profile: 'PROFILE_8_1', maxLevel: 9 },
@@ -2071,6 +2713,7 @@ describe('declarePlaybackCapabilities', () => {
           ],
         }),
         hdrVideoEntry({
+          codecProfiles: hevcMainTen(HEVC_LEVEL_6_2),
           hls: false,
           directPlayContainers: ['MP4'],
           directPlaySampleEntries: ['HVC1'],
@@ -2146,6 +2789,108 @@ describe('declarePlaybackCapabilities', () => {
 
       expect(directPlayOf(familyEntries(declaration, 'HEVC'))).toEqual([
         { codecFamily: 'HEVC', containers: [], sampleEntries: [] },
+      ])
+    })
+
+    it('shouldAskTheHevcFileQuestionsAtTheLevelTheEntryDeclaresWhenWebKitDeclaresLevelSixPointTwo', async () => {
+      const decodingInfo = refusingHevcAboveLevelSixPointTwo(
+        filePlayingDecodingInfo(WEBKIT_FILE_TYPES),
+      )
+
+      const declaration = await declarePlaybackCapabilities(
+        platformFixture({
+          decodingInfo,
+          canPlayType: canPlayTypeOf(WEBKIT_FILE_TYPES),
+          userAgent: SAFARI,
+        }),
+      )
+
+      expect(fileQuestionCodecs(decodingInfo, 'hvc1')).toEqual([
+        hevcMainCodec(HEVC_LEVEL_6_2),
+        hevcMainTenCodec(HEVC_LEVEL_6_2),
+      ])
+      expect(directPlayOf(familyEntries(declaration, 'HEVC'))).toEqual([
+        { codecFamily: 'HEVC', containers: ['MP4'], sampleEntries: ['HVC1'] },
+      ])
+    })
+
+    it('shouldAskEachHevcFileQuestionAtTheLevelTheEntryDeclaresForItsOwnProfileWhenWebKitAnswersMainAndMainTenSmoothUpToDifferentLevels', async () => {
+      const hls = decodingInfoAnsweringHevc((configuration) => {
+        const maximum = isHevcMain(codecOf(configuration)) ? HEVC_LEVEL_6_0 : HEVC_LEVEL_6_2
+        return hevcDecoderUpTo(maximum)(configuration)
+      })
+      const files = filePlayingDecodingInfo(WEBKIT_FILE_TYPES)
+      const decodingInfo = vi.fn((configuration: MediaDecodingConfiguration) =>
+        configuration.type === 'file' ? files(configuration) : hls(configuration),
+      )
+
+      const declaration = await declarePlaybackCapabilities(
+        platformFixture({
+          decodingInfo,
+          canPlayType: canPlayTypeOf(WEBKIT_FILE_TYPES),
+          userAgent: SAFARI,
+        }),
+      )
+
+      expect(fileQuestionCodecs(decodingInfo, 'hvc1')).toEqual([
+        hevcMainCodec(HEVC_LEVEL_6_0),
+        hevcMainTenCodec(HEVC_LEVEL_6_2),
+      ])
+      expect(directPlayOf(familyEntries(declaration, 'HEVC'))).toEqual([
+        { codecFamily: 'HEVC', containers: ['MP4'], sampleEntries: ['HVC1'] },
+      ])
+    })
+
+    it('shouldDeclareNoHevcDirectPlayWhenWebKitDecodesTheFileAtTheLevelTheEntryDeclaresOnlyWithDroppedFrames', async () => {
+      const answers = refusingHevcAboveLevelSixPointTwo(filePlayingDecodingInfo(WEBKIT_FILE_TYPES))
+      const isHevcFileQuestionAboveLevelFivePointOne = (
+        configuration: MediaDecodingConfiguration,
+      ) =>
+        configuration.type === 'file' &&
+        codecOf(configuration).startsWith('hvc1') &&
+        hevcLevelOf(configuration) > HEVC_LEVEL_5_1
+
+      const declaration = await declarePlaybackCapabilities(
+        platformFixture({
+          decodingInfo: vi.fn((configuration: MediaDecodingConfiguration) =>
+            isHevcFileQuestionAboveLevelFivePointOne(configuration)
+              ? Promise.resolve(UNSMOOTH_SOFTWARE_ANSWER)
+              : answers(configuration),
+          ),
+          canPlayType: canPlayTypeOf(WEBKIT_FILE_TYPES),
+          userAgent: SAFARI,
+        }),
+      )
+
+      expect(familyEntries(declaration, 'HEVC')).toEqual([UHD_AT_60_HEVC_ENTRY_AT_LEVEL_6_2])
+    })
+
+    it('shouldDeclareNoHdrDirectPlayWhenWebKitDecodesTheHdrFileAtTheLevelTheEntryDeclaresOnlyWithDroppedFrames', async () => {
+      const answers = refusingHevcAboveLevelSixPointTwo(hdrBrowser())
+      const isHdrFileQuestionAboveLevelFivePointOne = (configuration: MediaDecodingConfiguration) =>
+        configuration.type === 'file' &&
+        configuration.video?.transferFunction !== undefined &&
+        hevcLevelOf(configuration) > HEVC_LEVEL_5_1
+
+      const declaration = await declarePlaybackCapabilities(
+        hdrPlatformFixture({
+          decodingInfo: vi.fn((configuration: MediaDecodingConfiguration) =>
+            isHdrFileQuestionAboveLevelFivePointOne(configuration)
+              ? Promise.resolve(UNSMOOTH_SOFTWARE_ANSWER)
+              : answers(configuration),
+          ),
+          canPlayType: canPlayTypeOf(WEBKIT_FILE_TYPES),
+          userAgent: SAFARI,
+        }),
+      )
+
+      expect(familyEntries(declaration, 'HEVC')).toEqual([
+        {
+          ...UHD_AT_60_HEVC_ENTRY_AT_LEVEL_6_2,
+          directPlayContainers: ['MP4'],
+          directPlaySampleEntries: ['HVC1'],
+        },
+        hdrVideoEntry({ codecProfiles: hevcMainTen(HEVC_LEVEL_6_2) }),
       ])
     })
 
@@ -2255,6 +3000,382 @@ describe('declarePlaybackCapabilities', () => {
       ])
     })
   })
+
+  describe('answers kept for the page', () => {
+    it('shouldSendTheBrowserNoQuestionThatItAnsweredAsSupportedWhenItDeclaresAgain', async () => {
+      const browser = hdrBrowser({ dolbyVision: ['dvh1.05', 'dvh1.08', 'dav1.10'] })
+      const { ask } = createDecodingAnswers({ decodingInfo: browser })
+      const platform = hdrPlatformFixture({
+        decodingInfo: ask,
+        userAgent: SAFARI,
+        canPlayType: () => 'probably',
+      })
+      const first = await declarePlaybackCapabilities(platform)
+      const answeredAsSupported = questionsAnsweredAsSupported(browser)
+      browser.mockClear()
+
+      const second = await declarePlaybackCapabilities(platform)
+
+      expect(answeredAsSupported).not.toEqual([])
+      for (const [askedAgain] of browser.mock.calls) {
+        expect(answeredAsSupported).not.toContainEqual(askedAgain)
+      }
+      expect(second).toEqual(first)
+    })
+
+    it('shouldDeclareH264AsABrowserThatNeverRefusedWhenTheBrowserRefusedAnH264QuestionAtTheFirstDeclarationOnly', async () => {
+      const browser = refusingOnce(hlsQuestionAbout(H264_AT_720P30))
+      const { ask } = createDecodingAnswers({ decodingInfo: browser })
+      const platform = platformFixture({ decodingInfo: ask, userAgent: SAFARI })
+      const neverRefused = familyEntries(
+        await declarePlaybackCapabilities(platformFixture({ userAgent: SAFARI })),
+        'H264',
+      )
+      const first = await declarePlaybackCapabilities(platform)
+      expect(familyEntries(first, 'H264')).not.toEqual(neverRefused)
+
+      const second = await declarePlaybackCapabilities(platform)
+
+      expect(familyEntries(second, 'H264')).toEqual(neverRefused)
+    })
+
+    it('shouldDeclareH264AV1AndAudioAsWithoutThePagesAnswersWhenTheBrowserSettlesNoHevcQuestion', async () => {
+      vi.useFakeTimers()
+      const browser = decodingInfoLeavingUnanswered({
+        unanswered: (configuration) => codecOf(configuration).startsWith('hvc1'),
+        otherwise: hdrBrowser(),
+      })
+      const declareAtTheDeadline = async (decodingInfo: DecodingInfo) => {
+        const declaration = declarePlaybackCapabilities(
+          hdrPlatformFixture({ decodingInfo, userAgent: SAFARI }),
+        )
+        await vi.advanceTimersByTimeAsync(3_000)
+        return declaration
+      }
+      const withoutThePagesAnswers = await declareAtTheDeadline(browser)
+      expect(familyEntries(withoutThePagesAnswers, 'AV1')).not.toEqual([])
+
+      const declaration = await declareAtTheDeadline(
+        createDecodingAnswers({ decodingInfo: browser }).ask,
+      )
+
+      expect(familyEntries(declaration, 'H264')).toEqual(
+        familyEntries(withoutThePagesAnswers, 'H264'),
+      )
+      expect(familyEntries(declaration, 'AV1')).toEqual(
+        familyEntries(withoutThePagesAnswers, 'AV1'),
+      )
+      expect(declaration.audio).toEqual(withoutThePagesAnswers.audio)
+    })
+
+    it('shouldAnswerAQuestionLeftUnansweredAtTheFirstDeadlineFromItsLateAnswerWhenItDeclaresAgain', async () => {
+      vi.useFakeTimers()
+      const isLate = hlsQuestionAbout(H264_AT_2160P60)
+      const browser = vi.fn((configuration: MediaDecodingConfiguration) => {
+        if (isLate(configuration)) {
+          return new Promise<DecodingAnswer>((resolve) => {
+            setTimeout(() => resolve(answer(true)), 3_500)
+          })
+        }
+        return Promise.resolve(answer(true))
+      })
+      const { ask } = createDecodingAnswers({ decodingInfo: browser })
+      const platform = platformFixture({ decodingInfo: ask, userAgent: SAFARI })
+      const first = declarePlaybackCapabilities(platform)
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(
+        familyEntries(await first, 'H264').map(({ maxHeight, maxFrameRate }) => ({
+          maxHeight,
+          maxFrameRate,
+        })),
+      ).toEqual([
+        { maxHeight: 2160, maxFrameRate: 30 },
+        { maxHeight: 1080, maxFrameRate: 60 },
+      ])
+      await vi.advanceTimersByTimeAsync(500)
+
+      const second = declarePlaybackCapabilities(platform)
+      await vi.advanceTimersByTimeAsync(3_000)
+
+      expect(familyEntries(await second, 'H264')).toEqual([
+        sdrVideoEntry({
+          codecProfiles: h264Profiles(52),
+          maxWidth: 3840,
+          maxHeight: 2160,
+          maxFrameRate: 60,
+        }),
+      ])
+      expect(browser.mock.calls.filter(([configuration]) => isLate(configuration))).toHaveLength(1)
+    })
+
+    it('shouldAskOnlyTheHdrQuestionsWhenTheDisplayShowsHdrAtALaterDeclaration', async () => {
+      const browser = hdrBrowser()
+      const { ask } = createDecodingAnswers({ decodingInfo: browser })
+      await declarePlaybackCapabilities(platformFixture({ decodingInfo: ask, userAgent: SAFARI }))
+      browser.mockClear()
+
+      const declaration = await declarePlaybackCapabilities(
+        hdrPlatformFixture({ decodingInfo: ask, userAgent: SAFARI }),
+      )
+
+      const asked = browser.mock.calls.map(([configuration]) => configuration)
+      expect(asked).not.toEqual([])
+      expect(asked.filter((configuration) => !isHdrQuestion(configuration))).toEqual([])
+      expect(declaration).toEqual(
+        await declarePlaybackCapabilities(hdrPlatformFixture({ userAgent: SAFARI })),
+      )
+    })
+
+    it('shouldAskOnlyTheAudioQuestionsAtTheNewChannelCountWhenTheOutputPlaysMoreChannelsAtALaterDeclaration', async () => {
+      const browser = decodingInfoAnswering(() => true)
+      const { ask } = createDecodingAnswers({ decodingInfo: browser })
+      await declarePlaybackCapabilities(
+        platformFixture({
+          decodingInfo: ask,
+          userAgent: SAFARI,
+          audioOutputChannels: () => Promise.resolve(2),
+        }),
+      )
+      browser.mockClear()
+
+      const declaration = await declarePlaybackCapabilities(
+        platformFixture({
+          decodingInfo: ask,
+          userAgent: SAFARI,
+          audioOutputChannels: () => Promise.resolve(6),
+        }),
+      )
+
+      expect(browser.mock.calls.map(([configuration]) => configuration.audio?.channels)).toEqual([
+        '6',
+        '6',
+        '6',
+        '6',
+        '6',
+        '6',
+      ])
+      expect(audioEntry(declaration, 'AAC')?.maxChannels).toBe(6)
+    })
+  })
+})
+
+function questionsAnsweredAsSupported(browser: DecodingInfoFake): MediaDecodingConfiguration[] {
+  return browser.mock.calls
+    .filter((_, index) => {
+      const settled = browser.mock.settledResults[index]
+      return settled.type === 'fulfilled' && settled.value.supported
+    })
+    .map(([configuration]) => configuration)
+}
+
+function isHdrQuestion(configuration: MediaDecodingConfiguration): boolean {
+  return (
+    configuration.video?.transferFunction !== undefined ||
+    /^(dvh1|dav1)/.test(codecOf(configuration))
+  )
+}
+
+// Refuses HEVC above level 6.2, as the fakes that stand for Safari do. Decodes Dolby Vision profiles
+// 5, 8 and 10, so that a declaration lists an entry for each. Answers every other question smooth.
+function safariAnswers(): DecodingInfoFake {
+  return refusingHevcAboveLevelSixPointTwo(
+    hdrBrowser({ dolbyVision: ['dvh1.05', 'dvh1.08', 'dav1.10'] }),
+  )
+}
+
+// Safari on a Mac with an HDR display, whose media element plays every file type.
+function safariOnAMac(
+  decodingInfo: DecodingInfo,
+  overrides: Partial<PlaybackPlatform> = {},
+): PlaybackPlatform {
+  return hdrPlatformFixture({
+    decodingInfo,
+    userAgent: SAFARI,
+    canPlayType: () => 'probably',
+    ...overrides,
+  })
+}
+
+function questionsSentTo(browser: DecodingInfoFake): MediaDecodingConfiguration[] {
+  return browser.mock.calls.map(([configuration]) => configuration)
+}
+
+function isVideoQuestion(configuration: MediaDecodingConfiguration): boolean {
+  return configuration.video !== undefined
+}
+
+function questionsRefusedBy(browser: DecodingInfoFake): MediaDecodingConfiguration[] {
+  return questionsSentTo(browser).filter((_, index) => {
+    const settled = browser.mock.settledResults[index]
+    return settled.type === 'fulfilled' && !settled.value.supported
+  })
+}
+
+describe('askVideoQuestions', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('shouldSendTheBrowserEveryVideoQuestionThatADeclarationSendsWhenAskedForTheSamePlatform', async () => {
+    const declaring = safariAnswers()
+    await declarePlaybackCapabilities(safariOnAMac(declaring))
+    const asking = safariAnswers()
+
+    await askVideoQuestions(safariOnAMac(asking))
+
+    const sent = questionsSentTo(asking)
+    expect(sent).toEqual(questionsSentTo(declaring).filter(isVideoQuestion))
+    expect(sent.some(isHdrQuestion)).toBe(true)
+    expect(hevcLevelSearchQuestions(asking)).not.toEqual([])
+    expect(sent.some((configuration) => configuration.type === 'file')).toBe(true)
+  })
+
+  it('shouldSendTheBrowserEveryVideoQuestionThatADeclarationSendsWhenTheMediaElementPlaysHlsOnAnSdrDisplay', async () => {
+    const readings = {
+      hlsJsSupported: false,
+      nativeHlsSupported: true,
+      displaysHighDynamicRange: false,
+    }
+    const declaring = safariAnswers()
+    await declarePlaybackCapabilities(safariOnAMac(declaring, readings))
+    const asking = safariAnswers()
+
+    await askVideoQuestions(safariOnAMac(asking, readings))
+
+    const sent = questionsSentTo(asking)
+    expect(sent).not.toEqual([])
+    expect(sent).toEqual(questionsSentTo(declaring).filter(isVideoQuestion))
+  })
+
+  it('shouldNeverReadTheAudioOutputWhenAskingTheVideoQuestions', async () => {
+    const audioOutputChannels = vi.fn(() => Promise.resolve(8))
+
+    await askVideoQuestions(safariOnAMac(safariAnswers(), { audioOutputChannels }))
+
+    expect(audioOutputChannels).not.toHaveBeenCalled()
+  })
+
+  it('shouldResolveWhenTheBrowserRejectsEveryQuestion', async () => {
+    const browser = vi.fn<DecodingInfo>(() =>
+      Promise.reject(new TypeError('Unsupported configuration')),
+    )
+
+    const asking = askVideoQuestions(safariOnAMac(browser))
+
+    await expect(asking).resolves.toBeUndefined()
+    expect(browser).toHaveBeenCalled()
+  })
+
+  it('shouldResolveAtTheDeadlineOfADeclarationWhenTheBrowserLeavesEveryQuestionUnanswered', async () => {
+    vi.useFakeTimers()
+    const browser = vi.fn<DecodingInfo>(() => NEVER_ANSWERED)
+    let settled = false
+
+    void askVideoQuestions(safariOnAMac(browser)).then(() => {
+      settled = true
+    })
+
+    await vi.advanceTimersByTimeAsync(2_999)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(settled).toBe(true)
+  })
+
+  it('shouldAskNothingWhenThePlatformLacksDecodingInfo', async () => {
+    const canPlayType = vi.fn<PlaybackPlatform['canPlayType']>(() => 'probably')
+    const mediaSourceTypeSupported = vi.fn(() => true)
+    const audioOutputChannels = vi.fn(() => Promise.resolve(8))
+
+    await askVideoQuestions(
+      playbackPlatformFixture({
+        userAgent: SAFARI,
+        canPlayType,
+        mediaSourceTypeSupported,
+        audioOutputChannels,
+      }),
+    )
+
+    expect(canPlayType).not.toHaveBeenCalled()
+    expect(mediaSourceTypeSupported).not.toHaveBeenCalled()
+    expect(audioOutputChannels).not.toHaveBeenCalled()
+  })
+
+  describe('with the answers kept for the page', () => {
+    it('shouldSendTheBrowserOnlyAudioQuestionsAndTheVideoQuestionsItRefusesWhenADeclarationFollowsTheVideoQuestions', async () => {
+      const browser = safariAnswers()
+      const { ask } = createDecodingAnswers({ decodingInfo: browser })
+      await askVideoQuestions(safariOnAMac(ask))
+      browser.mockClear()
+
+      await declarePlaybackCapabilities(safariOnAMac(ask))
+
+      const audioQuestions = questionsSentTo(browser).filter(
+        (configuration) => !isVideoQuestion(configuration),
+      )
+      expect(audioQuestions).not.toEqual([])
+      expect(questionsSentTo(browser).filter(isVideoQuestion)).not.toEqual([])
+      expect(questionsAnsweredAsSupported(browser).filter(isVideoQuestion)).toEqual([])
+    })
+
+    it('shouldDeclareWhatADeclarationWithoutTheVideoQuestionsDeclaresWhenTheVideoQuestionsCameFirst', async () => {
+      const { ask } = createDecodingAnswers({ decodingInfo: safariAnswers() })
+      await askVideoQuestions(safariOnAMac(ask))
+
+      const declaration = await declarePlaybackCapabilities(safariOnAMac(ask))
+
+      expect(declaration).toEqual(await declarePlaybackCapabilities(safariOnAMac(safariAnswers())))
+    })
+
+    it('shouldShareTheVideoQuestionsStillOutWhenADeclarationStartsBeforeTheBrowserRefusesAny', async () => {
+      vi.useFakeTimers()
+      const safari = safariAnswers()
+      // Safari answered one HEVC question in about 5 ms, one question after another.
+      const browser = vi.fn<DecodingInfo>(
+        (configuration) =>
+          new Promise((resolve) => {
+            setTimeout(() => resolve(safari(configuration)), 5)
+          }),
+      )
+      const { ask } = createDecodingAnswers({ decodingInfo: browser })
+      const asking = askVideoQuestions(safariOnAMac(ask))
+      await vi.advanceTimersByTimeAsync(50)
+      const sentBeforeTheDeclaration = browser.mock.calls.length
+      expect(questionsRefusedBy(browser)).toEqual([])
+
+      const declaration = declarePlaybackCapabilities(safariOnAMac(ask))
+      await vi.advanceTimersByTimeAsync(3_000)
+      await asking
+
+      const videoQuestions = questionsSentTo(browser)
+        .filter(isVideoQuestion)
+        .map((configuration) => JSON.stringify(configuration))
+      expect(sentBeforeTheDeclaration).toBeGreaterThan(0)
+      expect(sentBeforeTheDeclaration).toBeLessThan(videoQuestions.length)
+      expect(
+        videoQuestions.filter((question, index) => videoQuestions.indexOf(question) !== index),
+      ).toEqual([])
+      vi.useRealTimers()
+      expect(await declaration).toEqual(
+        await declarePlaybackCapabilities(safariOnAMac(safariAnswers())),
+      )
+    })
+
+    it('shouldAskTheQuestionsOfTheNewReadingWhenTheDisplayShowsHdrOnlyAtTheDeclaration', async () => {
+      const browser = safariAnswers()
+      const { ask } = createDecodingAnswers({ decodingInfo: browser })
+      await askVideoQuestions(safariOnAMac(ask, { displaysHighDynamicRange: false }))
+      browser.mockClear()
+
+      const declaration = await declarePlaybackCapabilities(safariOnAMac(ask))
+
+      const supportedVideoQuestions = questionsAnsweredAsSupported(browser).filter(isVideoQuestion)
+      expect(supportedVideoQuestions).not.toEqual([])
+      expect(
+        supportedVideoQuestions.filter((configuration) => !isHdrQuestion(configuration)),
+      ).toEqual([])
+      expect(declaration).toEqual(await declarePlaybackCapabilities(safariOnAMac(safariAnswers())))
+    })
+  })
 })
 
 // The content types that Chromium's video element plays as files, as Playwright's Chromium 156
@@ -2320,6 +3441,16 @@ function directPlayOf(entries: readonly VideoCapabilityEntryInput[]) {
     containers: directPlayContainers ?? [],
     sampleEntries: directPlaySampleEntries ?? [],
   }))
+}
+
+// The sorted codec strings of the file questions whose codec string starts with `codec`.
+function fileQuestionCodecs(decodingInfo: DecodingInfoFake, codec: string): string[] {
+  return decodingInfo.mock.calls
+    .map(([configuration]) => configuration)
+    .filter((configuration) => configuration.type === 'file')
+    .map(codecOf)
+    .filter((asked) => asked.startsWith(codec))
+    .toSorted()
 }
 
 // An AudioContext whose default output plays maxChannelCount channels, and whose close() settles
@@ -2482,7 +3613,7 @@ describe('browserPlaybackPlatform', () => {
 
   // Chrome's user agent names AppleWebKit too, and Android reports a Linux platform.
   it.each([
-    ['Firefox', FIREFOX, 'Linux x86_64'],
+    ['Firefox', FIREFOX_USER_AGENT, 'Linux x86_64'],
     ['Chrome', LINUX_CHROME, 'Linux x86_64'],
     ['ChromeOnAndroid', ANDROID_CHROME, 'Linux armv81'],
   ])(
@@ -2541,7 +3672,7 @@ describe('browserPlaybackPlatform', () => {
   // Firefox lists audio tracks behind media.track.enabled, but only one of a file's tracks, and
   // Chromium lists them behind an experimental flag.
   it.each([
-    ['Firefox', FIREFOX],
+    ['Firefox', FIREFOX_USER_AGENT],
     ['Chrome', LINUX_CHROME],
   ])('shouldSelectNoAudioTrackInDirectPlayWhen%sListsAudioTracks', (_, userAgent) => {
     vi.stubGlobal('navigator', { userAgent })
@@ -2562,6 +3693,45 @@ describe('browserPlaybackPlatform', () => {
 
     expect(platform.selectsAudioTrackInDirectPlay).toBe(false)
   })
+
+  it('shouldSendTheBrowserEachQuestionOnceWhenTwoDeclarationsAskThroughThePagesAnswers', async () => {
+    const decodingInfo = decodingInfoAnswering(() => true)
+    browseIn({ userAgent: SAFARI, platform: 'MacIntel', decodingInfo })
+    const pageAnswers = createDecodingAnswers({ decodingInfo: browserDecodingInfo })
+    await declarePlaybackCapabilities(
+      browserPlaybackPlatform(document.createElement('video'), pageAnswers),
+    )
+    const askedForTheFirst = decodingInfo.mock.calls.length
+
+    await declarePlaybackCapabilities(
+      browserPlaybackPlatform(document.createElement('video'), pageAnswers),
+    )
+
+    expect(askedForTheFirst).toBeGreaterThan(0)
+    expect(decodingInfo).toHaveBeenCalledTimes(askedForTheFirst)
+  })
+
+  it.each([
+    ['SafariOnAMac', SAFARI, 'MacIntel'],
+    ['SafariOnTheIphone', IPHONE_SAFARI_USER_AGENT, 'iPhone'],
+    ['ChromeOnAMac', CHROME_USER_AGENT, 'MacIntel'],
+    ['Firefox', FIREFOX_USER_AGENT, 'MacIntel'],
+    ['WebKitOnLinux', SAFARI, 'Linux x86_64'],
+  ])(
+    'shouldAskTheBrowserEveryQuestionOfEveryDeclarationWhen%sPlaysWithoutThePagesAnswers',
+    async (_, userAgent, platform) => {
+      const decodingInfo = decodingInfoAnswering(() => true)
+      browseIn({ userAgent, platform, decodingInfo })
+      const binding = browserPlaybackPlatform(document.createElement('video'))
+      await declarePlaybackCapabilities(binding)
+      const askedForTheFirst = decodingInfo.mock.calls.length
+
+      await declarePlaybackCapabilities(binding)
+
+      expect(askedForTheFirst).toBeGreaterThan(0)
+      expect(decodingInfo).toHaveBeenCalledTimes(2 * askedForTheFirst)
+    },
+  )
 
   it('shouldLeaveDecodingInfoAbsentWhenTheBrowserOffersNoMediaCapabilities', () => {
     vi.stubGlobal('navigator', { userAgent: SAFARI, platform: 'MacIntel' })
