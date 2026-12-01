@@ -39,7 +39,7 @@ const MULTIVARIANT_WITH_TRACKS = [
   '',
 ].join('\n')
 
-function levelPlaylist(durationSeconds: number): string {
+function singleSegmentLevelPlaylist(durationSeconds: number): string {
   return [
     '#EXTM3U',
     '#EXT-X-VERSION:7',
@@ -91,7 +91,7 @@ function createdStartPosition(call: Request): number | undefined {
 interface PlayerRoutes {
   operations?: Record<string, unknown>
   multivariant?: string
-  durationSeconds?: number
+  levelPlaylist?: string
   levelPlaylistAnswered?: Promise<void>
 }
 
@@ -101,7 +101,7 @@ async function routePlayer(
   {
     operations = {},
     multivariant = MULTIVARIANT,
-    durationSeconds = 2824,
+    levelPlaylist = singleSegmentLevelPlaylist(2824),
     levelPlaylistAnswered = Promise.resolve(),
   }: PlayerRoutes = {},
 ): Promise<void> {
@@ -118,7 +118,7 @@ async function routePlayer(
     await levelPlaylistAnswered
     return route.fulfill({
       contentType: 'application/vnd.apple.mpegurl',
-      body: levelPlaylist(durationSeconds),
+      body: levelPlaylist,
     })
   })
   await page.route(
@@ -1107,7 +1107,7 @@ for (const viewport of [
     request,
   }) => {
     await page.setViewportSize(viewport)
-    await openPlayer(page, request, { durationSeconds: 7471 })
+    await openPlayer(page, request, { levelPlaylist: singleSegmentLevelPlaylist(7471) })
     const timecode = page.getByText('0:00:00 / 2:04:31')
     await expect(timecode).toBeAttached()
 
