@@ -39,7 +39,7 @@ const MULTIVARIANT_WITH_TRACKS = [
   '',
 ].join('\n')
 
-function levelPlaylist(durationSeconds: number): string {
+function singleSegmentLevelPlaylist(durationSeconds: number): string {
   return [
     '#EXTM3U',
     '#EXT-X-VERSION:7',
@@ -91,7 +91,7 @@ function createdStartPosition(call: Request): number | undefined {
 interface PlayerRoutes {
   operations?: Record<string, unknown>
   multivariant?: string
-  durationSeconds?: number
+  levelPlaylist?: string
   levelPlaylistAnswered?: Promise<void>
 }
 
@@ -101,7 +101,7 @@ async function routePlayer(
   {
     operations = {},
     multivariant = MULTIVARIANT,
-    durationSeconds = 2824,
+    levelPlaylist = singleSegmentLevelPlaylist(2824),
     levelPlaylistAnswered = Promise.resolve(),
   }: PlayerRoutes = {},
 ): Promise<void> {
@@ -118,7 +118,7 @@ async function routePlayer(
     await levelPlaylistAnswered
     return route.fulfill({
       contentType: 'application/vnd.apple.mpegurl',
-      body: levelPlaylist(durationSeconds),
+      body: levelPlaylist,
     })
   })
   await page.route(
@@ -244,9 +244,18 @@ async function serveTheFirstMediaSegment(
   }
 }
 
+// hls.js ends a stream once its last segment arrives, and then the element's duration is that
+// segment's ten seconds of media. Only the first of these segments arrives, so a skip forward
+// waits for media instead of ending playback.
+const A_STREAM_THAT_GOES_ON = segmentedLevelPlaylist(2824)
+
 // The click on the movie's Play link lets the player start playback without a press on Play.
-async function openPlayerFromThePlayLink(page: Page, request: APIRequestContext): Promise<void> {
-  await routePlayer(page, request, { operations: { MovieDetail: MOVIE_DETAIL } })
+async function openPlayerFromThePlayLink(
+  page: Page,
+  request: APIRequestContext,
+  routes: PlayerRoutes = {},
+): Promise<void> {
+  await routePlayer(page, request, { operations: { MovieDetail: MOVIE_DETAIL }, ...routes })
   await serveTheFirstMediaSegment(page)
   await page.goto('/movie/m1')
   await page.getByRole('link', { name: 'Play' }).click()
@@ -732,7 +741,7 @@ test('after a click on Forward 10 seconds, a held Space pauses and skips no furt
   page,
   request,
 }) => {
-  await openPlayerFromThePlayLink(page, request)
+  await openPlayerFromThePlayLink(page, request, { levelPlaylist: A_STREAM_THAT_GOES_ON })
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible()
   const video = page.locator('video')
   await page.getByRole('button', { name: 'Forward 10 seconds' }).click()
@@ -753,7 +762,7 @@ test('a clicked Forward 10 seconds shows no focus ring while Space plays and pau
   page,
   request,
 }) => {
-  await openPlayerFromThePlayLink(page, request)
+  await openPlayerFromThePlayLink(page, request, { levelPlaylist: A_STREAM_THAT_GOES_ON })
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible()
   const forward = page.getByRole('button', { name: 'Forward 10 seconds' })
   await forward.click()
@@ -1107,7 +1116,7 @@ for (const viewport of [
     request,
   }) => {
     await page.setViewportSize(viewport)
-    await openPlayer(page, request, { durationSeconds: 7471 })
+    await openPlayer(page, request, { levelPlaylist: singleSegmentLevelPlaylist(7471) })
     const timecode = page.getByText('0:00:00 / 2:04:31')
     await expect(timecode).toBeAttached()
 
