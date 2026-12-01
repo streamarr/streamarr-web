@@ -244,9 +244,18 @@ async function serveTheFirstMediaSegment(
   }
 }
 
+// hls.js ends a stream once its last segment arrives, and then the element's duration is that
+// segment's ten seconds of media. Only the first of these segments arrives, so a skip forward
+// waits for media instead of ending playback.
+const A_STREAM_THAT_GOES_ON = segmentedLevelPlaylist(2824)
+
 // The click on the movie's Play link lets the player start playback without a press on Play.
-async function openPlayerFromThePlayLink(page: Page, request: APIRequestContext): Promise<void> {
-  await routePlayer(page, request, { operations: { MovieDetail: MOVIE_DETAIL } })
+async function openPlayerFromThePlayLink(
+  page: Page,
+  request: APIRequestContext,
+  routes: PlayerRoutes = {},
+): Promise<void> {
+  await routePlayer(page, request, { operations: { MovieDetail: MOVIE_DETAIL }, ...routes })
   await serveTheFirstMediaSegment(page)
   await page.goto('/movie/m1')
   await page.getByRole('link', { name: 'Play' }).click()
@@ -732,7 +741,7 @@ test('after a click on Forward 10 seconds, a held Space pauses and skips no furt
   page,
   request,
 }) => {
-  await openPlayerFromThePlayLink(page, request)
+  await openPlayerFromThePlayLink(page, request, { levelPlaylist: A_STREAM_THAT_GOES_ON })
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible()
   const video = page.locator('video')
   await page.getByRole('button', { name: 'Forward 10 seconds' }).click()
@@ -753,7 +762,7 @@ test('a clicked Forward 10 seconds shows no focus ring while Space plays and pau
   page,
   request,
 }) => {
-  await openPlayerFromThePlayLink(page, request)
+  await openPlayerFromThePlayLink(page, request, { levelPlaylist: A_STREAM_THAT_GOES_ON })
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible()
   const forward = page.getByRole('button', { name: 'Forward 10 seconds' })
   await forward.click()
