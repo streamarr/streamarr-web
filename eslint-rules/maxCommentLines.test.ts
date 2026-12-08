@@ -36,6 +36,18 @@ ruleTester.run('max-comment-lines', maxCommentLines, {
       code: lines('// one', '//', '// two', '//', '// three'),
     },
     {
+      name: 'shouldAllowALineCommentRunWhenATripleSlashLineTakesItPastThreeLines',
+      code: lines('// one', '///', '// two', '// three'),
+    },
+    {
+      name: 'shouldAllowTripleSlashLinesWhenTheyHoldNoText',
+      code: lines('///', '///', '///', '///'),
+    },
+    {
+      name: 'shouldAllowALineCommentRunWhenItsDelimiterLinesEndInWhitespace',
+      code: lines('// one', '//\t', '///\t', '// two', '// three'),
+    },
+    {
       name: 'shouldEndALineCommentRunWhenABlankLineFollows',
       code: lines('// one', '// two', '// three', '', '// four'),
     },
