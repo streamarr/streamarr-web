@@ -13,8 +13,8 @@ interface CommentBlock {
 }
 
 const MAX_LINES = 3
-// After `//`, or between `/*` and `*/`, a line holding only these is a delimiter line.
-const DELIMITERS = { line: /^\s*$/, block: /^\s*\*?\s*$/ }
+// After `//`, or between `/*` and `*/`, a line that trims to one of these is a delimiter line.
+const DELIMITER_LINES = { line: [''], block: ['', '*'] }
 const LICENSE_NOTICE = /\b(?:Copyright|License|SPDX)/
 
 export const maxCommentLines: Rule.RuleModule = {
@@ -92,8 +92,9 @@ function standsAlone(lines: string[], comment: Comment): boolean {
 }
 
 function textLines(comment: Comment): number {
-  const delimiters = DELIMITERS[comment.kind]
-  return SourceCode.splitLines(comment.value).filter((line) => !delimiters.test(line)).length
+  const delimiters = DELIMITER_LINES[comment.kind]
+  const lines = SourceCode.splitLines(comment.value)
+  return lines.filter((line) => !delimiters.includes(line.trim())).length
 }
 
 function isLicenseNotice(block: CommentBlock): boolean {
