@@ -104,6 +104,12 @@ function textLines(comment: Comment): number {
 }
 
 function isLicenseNotice(text: string, block: CommentBlock): boolean {
-  const leadsTheFile = text.slice(0, block.comments[0].start).trim() === ''
-  return leadsTheFile && block.comments.some((comment) => LICENSE_NOTICE.test(comment.value))
+  return (
+    leadsTheFile(text, block.comments[0]) &&
+    block.comments.some((comment) => LICENSE_NOTICE.test(comment.value))
+  )
+}
+
+function leadsTheFile(text: string, comment: Comment): boolean {
+  return text.slice(0, comment.start).trim() === ''
 }
