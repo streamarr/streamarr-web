@@ -371,12 +371,9 @@ interface Askers {
 }
 
 /**
- * What this browser plays over HLS, and from MP4 and WebM files in its own media element, built for
- * each playback session from the platform's answers. Each declaration reads the display and the
- * audio output again, so a changed reading asks other questions. The platform may answer a question
- * that it answered earlier in the page, for an earlier declaration or for `askVideoQuestions`.
- * Never rejects: each probe the browser rejects or leaves unanswered counts as unconfirmed, and a
- * browser without decodingInfo gets the minimal declaration.
+ * What this browser plays over HLS and from files, built for each playback session from fresh
+ * readings of the display and audio output. Never rejects: a probe the browser rejects or leaves
+ * unanswered is unconfirmed, and a browser without decodingInfo gets the minimal declaration.
  */
 export async function declarePlaybackCapabilities(
   platform: PlaybackPlatform,
@@ -386,11 +383,9 @@ export async function declarePlaybackCapabilities(
 }
 
 /**
- * Asks the video questions that `declarePlaybackCapabilities` asks under the same readings of the
- * platform, and discards what they would declare. Asks no audio question and never reads the audio
- * output: reading it creates an AudioContext, which a page must not create before the viewer starts
- * playback. Settles once the questions settle or at the deadline of a declaration, and never
- * rejects. A platform without decodingInfo gets no question.
+ * Asks the video questions `declarePlaybackCapabilities` asks and discards what they would declare.
+ * Never rejects, and never reads the audio output: that creates an AudioContext, which a page must
+ * not create before the viewer starts playback.
  */
 export async function askVideoQuestions(platform: PlaybackPlatform): Promise<void> {
   const { decodingInfo } = platform
@@ -613,12 +608,9 @@ async function searchLevels({
   return { eightBit: eightBitLevel, tenBit: tenBitLevel, bases: new Map(bases) }
 }
 
-// A browser that reads no level answers level 8.5 as it answers every other level, so the search
-// asks about other levels only after the browser refuses level 8.5.
-// The browser answers no faster when asked every level at once, so the search asks one level at a
-// time and stops at the first smooth answer. A missing answer is never evidence, so a question
-// that the browser rejects or leaves unanswered ends the search without a level. Power efficiency
-// never raises a level.
+// A browser that reads no level answers 8.5 like any other level, so the search runs only after it
+// refuses 8.5. Asking every level at once is no faster, so it asks one at a time until the first
+// smooth answer; a rejected or unanswered question ends the search without a level.
 async function searchLevel(ask: (level: number) => Promise<ProbeAnswer>): Promise<number | null> {
   if (!isRefusal(await ask(HEVC_CONTROL_LEVEL))) {
     return null
@@ -830,20 +822,9 @@ type AnswerOf<T> = (answers: T) => ProbeAnswer
 
 type KeepsUp<T> = (answers: T, answerOf: AnswerOf<T>) => boolean
 
-// Safari on iOS 27.2, on a phone that decodes HEVC in hardware, answers HEVC Main and Main 10
-// supported and power-efficient but never smooth, at every tier from 720p30 to 2160p60. On WebKit a
-// power-efficient HEVC answer therefore keeps up, but power efficiency says which decoder runs, not
-// how fast: a phone that decodes 1080p in hardware may still drop frames at 2160p60. So a
-// power-efficient HEVC answer keeps up only up to the highest H.264 tier WebKit answers smooth.
-// That cap measures no decode throughput: WebKit's Cocoa decodingInfo answers H.264 smooth once
-// the codec string passes its support checks and VideoToolbox is available, whatever the picture
-// size or frame rate. The cap therefore holds power-efficient HEVC to the highest H.264
-// configuration WebKit accepts. If WebKit answers no H.264 tier smooth, power-efficient HEVC is
-// dropped and the server encodes instead. WebKit on Apple platforms answers an HEVC question
-// smooth when its level is at most the decoder's maximum playback level, and does not read the
-// picture. So once a profile answers smooth at any tier, its smooth answers are its ceiling and
-// power efficiency no longer stands in for them. Its level searches can then raise its level above
-// the tiers' levels. Elsewhere only a smooth answer keeps up.
+// iOS Safari answers hardware HEVC power-efficient but never smooth, so on WebKit power efficiency
+// stands in for smooth HEVC up to the highest H.264 tier answered smooth, until a profile answers
+// smooth at any tier (docs/research/webkit-decoding-info.md). Elsewhere only smooth keeps up.
 function keepsUpOn<T extends { tier: PictureTier }>({
   platform,
   family,
@@ -905,11 +886,9 @@ function isRefusal(answer: ProbeAnswer): boolean {
   return answer !== null && !answer.supported
 }
 
-// H.264 is the server's encode, so without an answer that keeps up it keeps its lowest tier the
-// browser answered supported, at most full HD and never over a refused tier, and full HD when no
-// H.264 probe was answered at all. AV1 keeps its lowest tier only on WebKit, when every answer was a refusal and the playing path
-// corroborates it; a supported but unsmooth answer is not under-reporting, and an unanswered probe
-// is not an answer.
+// H.264 is the server's encode, so without an answer that keeps up it keeps its lowest supported
+// tier up to full HD, never over a refused tier, or full HD when no probe answered. AV1 keeps its
+// lowest tier only on WebKit, when every answer was a refusal and the playing path corroborates it.
 function tiersWithoutAnswerThatKeepsUp({
   platform,
   family,
@@ -1274,14 +1253,9 @@ const SAMPLE_ENTRIES: Record<string, readonly { sampleEntry: VideoSampleEntry; f
     av01: [{ sampleEntry: 'AV01', fourCc: 'av01' }],
   }
 
-// Direct play reuses each entry's limits, so the media element must play a file at the entry's
-// widest picture for every stream the entry accepts. A sample entry counts only when the element
-// plays every such stream from it, and MP4 counts only beside a sample entry, as the server
-// requires. Matroska counts only as WebM, whose video among the declared families is AV1.
-// Direct play never carries Dolby Vision until a real Dolby Vision file proves that a browser
-// applies its RPUs: one that shows them without RPUs shows wrong colours and reports no error, so
-// no format attempt recovers. An HDR entry that lists Dolby Vision profiles stays for HLS, and a
-// separate entry without them applies to direct play.
+// Direct play reuses each entry's limits, so the element must play the entry's widest picture for
+// every stream it accepts. It carries no Dolby Vision until a file proves a browser applies its
+// RPUs: one that drops them shows wrong colours with no error, so no format attempt recovers.
 async function withVideoDirectPlay({
   platform,
   family,
@@ -1381,10 +1355,9 @@ async function playsEveryFile({
   return answers.every((answer) => keepsUpFromFile({ platform, family, ...answer }))
 }
 
-// A file answer keeps up when it is smooth. Power efficiency stands in for smoothness only for
-// HEVC on WebKit, and only where the HLS answer to the same question was not smooth either: the
-// entry then holds the H.264 cap, which a file decoder that drops frames below the HLS one's
-// smooth ceiling would not.
+// Power efficiency stands in for a smooth file answer only for HEVC on WebKit where the HLS answer
+// was not smooth either: the entry then holds the H.264 cap, which a file decoder dropping frames
+// below the HLS one's smooth ceiling would not.
 function keepsUpFromFile({
   platform,
   family,
@@ -1536,10 +1509,8 @@ interface MediaSourceType {
 }
 
 /**
- * Binds the platform facts to this browser and a video element. Any video element of the page gives
- * the same facts, so the element need not be the one that plays the stream. Where the browser
- * offers decodingInfo, the binding asks through `pageAnswers` when the page keeps them, and sends
- * the browser every question otherwise.
+ * Binds the platform facts to this browser and any video element of the page, which need not be
+ * the one that plays the stream. Questions go through `pageAnswers` when the page keeps them.
  */
 export function browserPlaybackPlatform(
   video: HTMLVideoElement,

@@ -23,12 +23,9 @@ const WRITE_PROBE_KEY = 'streamarr_reload_probe'
 const WRITE_PROBE_VALUE = `${ROUTER_RELOAD_KEY_PREFIX}Importing a module script failed.`
 
 /**
- * Where the page keeps decoding answers, asks the video questions of a capability declaration once
- * the page has loaded, so that the first playback session finds them answered. Calls
- * `loadCapabilities` only then, because the capabilities module imports hls.js. Asks nothing once
- * the router has reloaded the tab after a failed import, or when sessionStorage cannot be read and
- * written. Settles once the questions settle, and never rejects: after a failure, each playback
- * session asks for itself.
+ * Asks a declaration's video questions once the page loads, so the first playback session finds
+ * them answered; `loadCapabilities` waits too because it imports hls.js. Never rejects, and asks
+ * nothing once the router can no longer reload the tab after a failed import.
  */
 export async function askVideoQuestionsAfterLoad({
   pageAnswers,
@@ -43,10 +40,9 @@ export async function askVideoQuestionsAfterLoad({
     return
   }
   await loaded(page)
-  // Safari remembers an error response to a module request until the page reloads, so a failed
-  // import here also fails the play route's import. Only a reload recovers. The router reloads once
-  // in a tab, and marks sessionStorage before it does. Where sessionStorage cannot be read or
-  // refuses the mark, the router cannot reload at all.
+  // Safari remembers a failed module request until the page reloads, so a failed import here also
+  // fails the play route's. Only the router's one reload per tab recovers, and it needs a
+  // sessionStorage mark it can write.
   if (!routerCanStillReload(page)) {
     return
   }

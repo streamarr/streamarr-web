@@ -66,11 +66,9 @@ function isFullHdAtThirtyFrames(configuration: MediaDecodingConfiguration): bool
   return configuration.video?.width === 1920 && configuration.video.framerate === 30
 }
 
-// Maximum bitrates in bits per second, keyed by the level each codec string carries: H.264 Table
-// A-1 (MaxBR × cpbBrVclFactor 1250 for the High profile), H.265 Table A.8 (Main-tier MaxBR ×
-// CpbVclFactor 1000), AV1 Annex A.3 (MainMbps), and WebKit's AV1 table, which counts a megabit as
-// 2^20 bits and refuses a configuration above it before asking the decoder (WebCore
-// AV1Utilities.cpp).
+// Bits per second by codec-string level: H.264 Table A-1 (High profile MaxBR × 1250), H.265 Table
+// A.8 (Main-tier MaxBR × 1000), AV1 Annex A.3 (MainMbps), and WebKit's AV1 table, which counts a
+// megabit as 2^20 bits and refuses anything above it unasked (WebCore AV1Utilities.cpp).
 const LEVEL_BITRATE_MAXIMUMS: Record<string, number> = {
   '64001F': 17_500_000,
   '640028': 25_000_000,
@@ -481,12 +479,9 @@ const UHD_AT_60_AV1_HDR_ENTRY = hdrVideoEntry({
   codecProfiles: av1Main(51),
 })
 
-// An HDR10 stream is 10-bit PQ in BT.2020 primaries with SMPTE ST 2086 static metadata, and an HLG
-// stream is 10-bit HLG in BT.2020 primaries with no static metadata. An AV1 codecs parameter also
-// names the colour (AV1 Codec ISO Media File Format Binding): 4:2:0 chroma, BT.2020 primaries (9),
-// PQ (16) or HLG (18) transfer, the BT.2020 non-constant-luminance matrix (9) and limited range.
-// Omitted, those fields mean BT.709, and Chromium refuses a question whose codec string and colour
-// disagree.
+// An AV1 codecs parameter names the colour too (AV1 Codec ISO Media File Format Binding): BT.2020
+// primaries (9), PQ (16) or HLG (18) transfer, matrix (9). Omitted, those fields mean BT.709, and
+// Chromium refuses a question whose codec string and colour disagree.
 const AV1_TRANSFER_CHARACTERISTICS: Record<CompatibleBase, string> = { PQ: '16', HLG: '18' }
 
 function asksAbout(configuration: MediaDecodingConfiguration, base: CompatibleBase): boolean {

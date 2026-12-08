@@ -6,21 +6,16 @@ type DecodingInfo = NonNullable<PlaybackPlatform['decodingInfo']>
 /** The answers a browser gave to decodingInfo while the page stays open. */
 export interface DecodingAnswers {
   /**
-   * Answers as the browser's decodingInfo does. A question that the browser answered as supported
-   * gets that answer without another call. The browser gets one question at a time, in the order of
-   * the asks, and each question has a turn of 250 ms. While a question is unsettled past its turn,
-   * no question waits: each goes to the browser at once. A refusal or a rejection is not kept, so
-   * the next ask of that question goes to the browser again.
+   * Answers as the browser's decodingInfo does, reusing a supported answer. Questions go to the
+   * browser one at a time in ask order, each with a 250 ms turn; while one outlasts its turn, none
+   * waits. A refusal or a rejection is not kept, so the next ask goes to the browser again.
    */
   ask: DecodingInfo
 }
 
-// WebKit answers its questions one at a time. A synchronous canPlayType or isTypeSupported call
-// for a type not asked before waits behind every pending question
-// (docs/research/webkit-decoding-info.md). A question that never settles would hold back every
-// later question, so once its turn passes every question goes out at once until the browser
-// settles it. Safari 26.6 took 114 ms over one question of a page's first declaration, so a shorter
-// turn would give up on a browser that works.
+// WebKit answers one question at a time, and a synchronous canPlayType or isTypeSupported call for
+// a new type waits behind them all (docs/research/webkit-decoding-info.md). Safari 26.6 took 114 ms
+// over one question of a page's first declaration, so a shorter turn would give up on it.
 const QUESTION_TURN_MS = 250
 
 interface Question {
@@ -44,10 +39,9 @@ export function browserDecodingInfo(
  * where the browser lacks MediaCapabilities.
  */
 export function browserDecodingAnswers(): DecodingAnswers | undefined {
-  // The source study of Apple's WebKit found no run-time input to the client's questions except
-  // page settings, and WebKit keeps no answer itself (docs/research/webkit-decoding-info.md).
-  // Chromium bases an answer on how earlier playback went. No source study covers Firefox or
-  // WebKit's other ports, such as GStreamer on Linux.
+  // A source study found that Apple's WebKit answers from page settings alone and keeps no answer
+  // (docs/research/webkit-decoding-info.md). Chromium answers from how earlier playback went, and
+  // no study covers Firefox or WebKit's other ports, such as GStreamer on Linux.
   const onApplesWebKit =
     isWebKit(navigator.userAgent) && /^(?:Mac|iPhone|iPad|iPod)/.test(navigator.platform)
   if (!onApplesWebKit || !('mediaCapabilities' in navigator)) {

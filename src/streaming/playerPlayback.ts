@@ -41,11 +41,9 @@ const PLAYBACK_START_TIMEOUT_MS = 30_000
 const PLAYBACK_STATUS_INTERVAL_MS = 500
 // The server's default target segment duration, for a player that keeps the playlist to itself.
 const DEFAULT_SEGMENT_SECONDS = 6
-// By the server's defaults, it replaces a job attempt that stores nothing for 10 s and gives the
-// replacement up to 22 s to store its first segment, so a stall it can still end ends within about
-// 32 s and one segment's transfer. Once the buffer is empty, hls.js abandons a segment request
-// whose first byte takes 10 s and may ask another variant for the segment, which starts the
-// server's count again, so no request may live to hear the server give up on the segment.
+// By the server's defaults, a stall it can still end ends within about 32 s and one segment's
+// transfer. hls.js abandons a slow segment request and may ask another variant, restarting the
+// server's count, so no request lives to hear the server give up; the player keeps its own limit.
 const STALL_LIMIT_MS = 45_000
 
 const PLAYBACK_FAILURE_MESSAGE = "Playback couldn't start. Try again."
@@ -271,10 +269,9 @@ function startSessionPlayback({
   // A browser can finish a seek before it fires the seek's queued waiting event, so a seek that
   // finished without the media to play on waits until playback resumes.
   let seekUnresumed = false
-  // The position of the seek whose seeking event has fired and whose seeked event has not. The
-  // element keeps such a seek running for as long as no media comes, so its stall limit fails it
-  // like any stall. hls.js and the browser's own controls seek without the player, so for their
-  // seeks the element's events are the only signal.
+  // A seek between its seeking and seeked events runs while no media comes, so the stall limit
+  // fails it like any stall. hls.js and the browser's own controls seek without the player, so the
+  // element's events are the only signal for their seeks.
   let seekUnderwayTo: number | null = null
   // hls.js stops loading after a fatal error, so a failure that ended playback leaves the stream
   // to attach again before it can play.
@@ -565,10 +562,9 @@ function startSessionPlayback({
     stall = started
   }
 
-  // The element fires the seeking event from a queued task, which then starts the seek's own
-  // limit. An earlier stall's status read can answer before that task runs, so a running limit
-  // starts again here, as the viewer seeks. A browser that ignores the seek fires no event, and
-  // the stall keeps a limit.
+  // The seeking event fires from a queued task that starts the seek's own limit, and an earlier
+  // stall's status read can answer before it runs, so a running limit starts again here. A browser
+  // that ignores the seek fires no event, and the stall keeps a limit.
   function seek(seconds: number) {
     video.currentTime = seconds
     if (!stall) return
@@ -839,10 +835,9 @@ function startSessionPlayback({
     }
   }
 
-  // A player that cannot switch the file's audio track moves to HLS for the chosen one. Direct play
-  // goes on until the server has started that stream session, and goes on for good when it refuses.
-  // The server ends direct play as it answers, so a failure of the file meanwhile waits for the
-  // answer, and belongs to the source it came from. Resolves whether playback moved to the track.
+  // A player that cannot switch the file's audio track moves to HLS for it: direct play goes on
+  // until the server starts that stream session, or for good if it refuses. A file failure waits
+  // for the answer and belongs to its own source. Resolves whether playback moved to the track.
   async function switchAudioTrack(
     audioTrackPosition: number,
     generation: number,
@@ -1204,10 +1199,9 @@ function startSessionPlayback({
     startupDeadline.end()
   }
 
-  // The browser cancels an ordinary request when it unloads the page, and the page runs no more
-  // script once it is gone, so the destroy goes out at once with keepalive, ahead of any reports.
-  // The session playback listens until its session is released, because a stopped one may still
-  // hold it after the Player has gone.
+  // The browser cancels an ordinary request as it unloads the page, so the destroy goes out at once
+  // with keepalive, ahead of any reports. Playback listens until its session is released, because a
+  // stopped one may still hold it after the Player has gone.
   function destroyBeforeThePageGoes() {
     // A report that reaches the server after the destroy only meets a closed session.
     reportCancellation.abort()
@@ -1651,12 +1645,9 @@ async function handleSourceFileError({
   }
 }
 
-// The element also calls a source unsupported when the server refused it, as with a 404 for a file
-// that has gone or a 503, and a refused file says nothing about its format. Only a file whose first
-// byte arrives is one the element could not open. The response headers prove nothing: its body can
-// still stall, fail or end empty, so the deadline covers the first byte itself. An HTML page is a
-// gateway's sign-in or error page, never the file: the server answers with the container's media
-// type. Other types still count, since a proxy may rewrite them on a file that does arrive.
+// The element calls a refused source (a 404 or a 503) unsupported too, so only a file whose first
+// byte arrives within the deadline counts against its format; headers alone prove nothing. An HTML
+// page is a gateway's sign-in or error page, but other types count: a proxy may rewrite them.
 async function isSourceFileDelivered(url: string, signal: AbortSignal): Promise<boolean> {
   const check = new AbortController()
   const deadline = setTimeout(() => check.abort(), SOURCE_FILE_CHECK_TIMEOUT_MS)

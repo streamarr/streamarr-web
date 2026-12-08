@@ -21,12 +21,9 @@ interface StoreRequest {
 }
 
 /**
- * Stores each audio or subtitle switch in the player as the Profile's override for the episode or
- * movie playing, never for its season or series, so resuming it keeps the switch and the next
- * episode starts from the wider levels (ADR 0043). Switches store one at a time, in the order the
- * viewer made them. A track that names no language of the server's table stores nothing, and so
- * do an audio switch that playback never moved to, Subtitles Off for a title that already stores
- * Off, and a switch still waiting when the store resets for another Profile or account.
+ * Stores each audio or subtitle switch, in order, as the Profile's override for the playing episode
+ * or movie, never its season or series (ADR 0043). Skips a track with no language in the server's
+ * table, a switch playback never made or already stored, and one pending across a store reset.
  */
 export function useLanguageSwitchReport(
   mediaTitle: PlayableMediaTitle | undefined,
