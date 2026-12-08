@@ -64,6 +64,10 @@ ruleTester.run('max-comment-lines', maxCommentLines, {
       code: lines('/* one', '   two */', '// three', '// four'),
     },
     {
+      name: 'shouldCountABlockCommentAloneWhenItFollowsALineCommentRun',
+      code: lines('// one', '// two', '// three', '/* four */'),
+    },
+    {
       name: 'shouldCountEachBlockCommentAloneWhenBlockCommentsAreStacked',
       code: lines('/* one */', '/* two */', '/* three */', '/* four */'),
     },
@@ -78,6 +82,10 @@ ruleTester.run('max-comment-lines', maxCommentLines, {
     {
       name: 'shouldExemptALicenseNoticeWhenItHoldsSpdx',
       code: lines('// SPDX-FileContributor: one', '// two', '// three', '// four'),
+    },
+    {
+      name: 'shouldExemptALicenseNoticeWhenALaterLineOfTheRunHoldsTheKeyword',
+      code: lines('// one', '// two', '// Licensed under three', '// four'),
     },
     {
       name: 'shouldAllowADirectiveWhenItHoldsOneLine',
@@ -98,6 +106,11 @@ ruleTester.run('max-comment-lines', maxCommentLines, {
     {
       name: 'shouldCountALineOfSlashesWhenALineCommentRunHoldsIt',
       code: lines('// one', '// two', '// three', '// /'),
+      errors: [{ messageId: 'tooManyLines', data: { count: 4 }, line: 1, endLine: 4 }],
+    },
+    {
+      name: 'shouldCountALineOfFourSlashesWhenALineCommentRunHoldsIt',
+      code: lines('// one', '// two', '// three', '////'),
       errors: [{ messageId: 'tooManyLines', data: { count: 4 }, line: 1, endLine: 4 }],
     },
     {
