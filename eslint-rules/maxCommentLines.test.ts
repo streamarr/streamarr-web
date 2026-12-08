@@ -63,14 +63,8 @@ ruleTester.run('max-comment-lines', maxCommentLines, {
       code: lines('// SPDX-FileContributor: one', '// two', '// three', '// four'),
     },
     {
-      name: 'shouldExemptADirectiveWhenItStandsAlone',
-      code: lines(
-        '/* eslint-disable no-console --',
-        '   two',
-        '   three',
-        '   four */',
-        "console.log('kept')",
-      ),
+      name: 'shouldAllowADirectiveWhenItHoldsOneLine',
+      code: lines('// eslint-disable-next-line no-console -- one reason', "console.log('kept')"),
     },
   ],
   invalid: [
@@ -78,6 +72,16 @@ ruleTester.run('max-comment-lines', maxCommentLines, {
       name: 'shouldReportABlockCommentWhenItHoldsFourLinesOfText',
       code: lines('/*', ' * one', ' * two', ' * three', ' * four', ' */'),
       errors: [{ messageId: 'tooManyLines', data: { count: 4 }, line: 1, endLine: 6 }],
+    },
+    {
+      name: 'shouldCountALineOfStarsWhenABlockCommentHoldsIt',
+      code: lines('/*', ' * one', ' * two', ' * three', ' **', ' */'),
+      errors: [{ messageId: 'tooManyLines', data: { count: 4 }, line: 1, endLine: 6 }],
+    },
+    {
+      name: 'shouldCountALineOfSlashesWhenALineCommentRunHoldsIt',
+      code: lines('// one', '// two', '// three', '// /'),
+      errors: [{ messageId: 'tooManyLines', data: { count: 4 }, line: 1, endLine: 4 }],
     },
     {
       name: 'shouldCountTextOnTheDelimiterLinesWhenABlockOpensAndClosesBesideIt',
@@ -100,6 +104,17 @@ ruleTester.run('max-comment-lines', maxCommentLines, {
       name: 'shouldReportALineCommentRunWhenItHoldsFourLinesOfText',
       code: lines('function f() {', '  // one', '  // two', '    // three', '  // four', '}'),
       errors: [{ messageId: 'tooManyLines', data: { count: 4 }, line: 2, endLine: 5 }],
+    },
+    {
+      name: 'shouldReportADirectiveWhenItsReasonRunsPastThreeLines',
+      code: lines(
+        '/* eslint-disable no-console --',
+        '   two',
+        '   three',
+        '   four */',
+        "console.log('kept')",
+      ),
+      errors: [{ messageId: 'tooManyLines', data: { count: 4 }, line: 1, endLine: 4 }],
     },
     {
       name: 'shouldCountADirectiveWhenItEndsALongerLineCommentRun',

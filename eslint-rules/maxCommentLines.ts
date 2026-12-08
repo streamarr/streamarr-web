@@ -1,6 +1,10 @@
 import { SourceCode, type Rule } from 'eslint'
 
-type Comment = ReturnType<SourceCode['getAllComments']>[number]
+interface Comment {
+  readonly kind: 'line' | 'block'
+  readonly value: string
+  readonly loc: ReturnType<SourceCode['getLoc']>
+}
 
 interface CommentBlock {
   readonly comments: Comment[]
@@ -8,15 +12,14 @@ interface CommentBlock {
 }
 
 const MAX_LINES = 3
-const HOLDS_TEXT = /[^\s*/]/
+// After `//`, or between `/*` and `*/`, a line holding only these is a delimiter line.
+const DELIMITERS = { line: /^\s*$/, block: /^\s*\*?\s*$/ }
 const LICENSE_NOTICE = /\b(?:Copyright|License|SPDX)/
-
-// ESLint's JavaScript SourceCode implements this TextSourceCode method; its typings leave it out.
-type DirectiveAwareSourceCode = SourceCode & { getInlineConfigNodes(): Comment[] }
 
 export const maxCommentLines: Rule.RuleModule = {
   meta: {
     type: 'suggestion',
+    languages: ['js/js'],
     docs: { description: `Limit each comment to ${MAX_LINES} lines of text` },
     schema: [],
     messages: {
@@ -26,34 +29,36 @@ export const maxCommentLines: Rule.RuleModule = {
     },
   },
   create(context) {
-    const sourceCode = context.sourceCode as DirectiveAwareSourceCode
-    const directives = new Set(sourceCode.getInlineConfigNodes())
+    const sourceCode = context.sourceCode
+    const check = () => {
+      for (const block of commentBlocks(sourceCode)) {
+        const count = block.comments.reduce((sum, comment) => sum + textLines(comment), 0)
+        if (count <= MAX_LINES || isLicenseNotice(block)) continue
 
-    return {
-      Program() {
-        for (const block of commentBlocks(sourceCode)) {
-          const count = block.comments.reduce((sum, comment) => sum + textLines(comment), 0)
-          if (count <= MAX_LINES || isExempt(block, directives)) continue
-
-          context.report({
-            loc: {
-              start: sourceCode.getLoc(block.comments[0]).start,
-              end: sourceCode.getLoc(block.last).end,
-            },
-            messageId: 'tooManyLines',
-            data: { count },
-          })
-        }
-      },
+        context.report({
+          loc: { start: block.comments[0].loc.start, end: block.last.loc.end },
+          messageId: 'tooManyLines',
+          data: { count },
+        })
+      }
     }
+    return { Program: check }
   },
+}
+
+function commentsOf(sourceCode: SourceCode): Comment[] {
+  return sourceCode.getAllComments().map((comment) => ({
+    kind: comment.type === 'Line' ? 'line' : 'block',
+    value: comment.value,
+    loc: sourceCode.getLoc(comment),
+  }))
 }
 
 function commentBlocks(sourceCode: SourceCode): CommentBlock[] {
   const blocks: CommentBlock[] = []
   let block: CommentBlock | null = null
-  for (const comment of sourceCode.getAllComments()) {
-    if (block === null || !continuesRun(sourceCode, block.last, comment)) {
+  for (const comment of commentsOf(sourceCode)) {
+    if (block === null || !continuesRun(sourceCode.lines, block.last, comment)) {
       block = { comments: [], last: comment }
       blocks.push(block)
     }
@@ -63,26 +68,26 @@ function commentBlocks(sourceCode: SourceCode): CommentBlock[] {
   return blocks
 }
 
-function continuesRun(sourceCode: SourceCode, previous: Comment, comment: Comment): boolean {
+function continuesRun(lines: string[], previous: Comment, comment: Comment): boolean {
   return (
-    previous.type === 'Line' &&
-    comment.type === 'Line' &&
-    sourceCode.getLoc(comment).start.line === sourceCode.getLoc(previous).end.line + 1 &&
-    standsAlone(sourceCode, previous) &&
-    standsAlone(sourceCode, comment)
+    previous.kind === 'line' &&
+    comment.kind === 'line' &&
+    comment.loc.start.line === previous.loc.end.line + 1 &&
+    standsAlone(lines, previous) &&
+    standsAlone(lines, comment)
   )
 }
 
-function standsAlone(sourceCode: SourceCode, comment: Comment): boolean {
-  const { line, column } = sourceCode.getLoc(comment).start
-  return sourceCode.lines[line - 1].slice(0, column).trim() === ''
+function standsAlone(lines: string[], comment: Comment): boolean {
+  const { line, column } = comment.loc.start
+  return lines[line - 1].slice(0, column).trim() === ''
 }
 
 function textLines(comment: Comment): number {
-  return SourceCode.splitLines(comment.value).filter((line) => HOLDS_TEXT.test(line)).length
+  const delimiters = DELIMITERS[comment.kind]
+  return SourceCode.splitLines(comment.value).filter((line) => !delimiters.test(line)).length
 }
 
-function isExempt(block: CommentBlock, directives: Set<Comment>): boolean {
-  if (block.comments.length === 1 && directives.has(block.last)) return true
+function isLicenseNotice(block: CommentBlock): boolean {
   return block.comments.some((comment) => LICENSE_NOTICE.test(comment.value))
 }
