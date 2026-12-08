@@ -24,8 +24,8 @@ const WRITE_PROBE_VALUE = `${ROUTER_RELOAD_KEY_PREFIX}Importing a module script 
 
 /**
  * Asks a declaration's video questions once the page loads, so the first playback session finds
- * them answered; `loadCapabilities` waits too because it imports hls.js. Never rejects, and asks
- * nothing once the router can no longer reload the tab after a failed import.
+ * them answered, and only then calls `loadCapabilities`, which imports hls.js. Never rejects, and
+ * asks nothing once the router can no longer reload the tab after a failed import.
  */
 export async function askVideoQuestionsAfterLoad({
   pageAnswers,

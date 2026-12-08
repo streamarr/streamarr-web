@@ -887,8 +887,8 @@ function isRefusal(answer: ProbeAnswer): boolean {
 }
 
 // H.264 is the server's encode, so without an answer that keeps up it keeps its lowest supported
-// tier up to full HD, never over a refused tier, or full HD when no probe answered. AV1 keeps its
-// lowest tier only on WebKit, when every answer was a refusal and the playing path corroborates it.
+// tier up to full HD, never over a refused tier, or full HD when no H.264 probe answered. AV1 keeps
+// its lowest tier only on WebKit, when every answer refused and the playing path corroborates it.
 function tiersWithoutAnswerThatKeepsUp({
   platform,
   family,

@@ -479,7 +479,7 @@ const UHD_AT_60_AV1_HDR_ENTRY = hdrVideoEntry({
   codecProfiles: av1Main(51),
 })
 
-// An AV1 codecs parameter names the colour too (AV1 Codec ISO Media File Format Binding): BT.2020
+// An AV1 codecs parameter names the colour (AV1 Codec ISO Media File Format Binding): BT.2020
 // primaries (9), PQ (16) or HLG (18) transfer, matrix (9). Omitted, those fields mean BT.709, and
 // Chromium refuses a question whose codec string and colour disagree.
 const AV1_TRANSFER_CHARACTERISTICS: Record<CompatibleBase, string> = { PQ: '16', HLG: '18' }
