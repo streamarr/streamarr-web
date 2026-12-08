@@ -15,10 +15,9 @@ const FAILURE_MESSAGE = "Couldn't update the watched state."
 type TitleDetailDocument =
   typeof MovieDetailDocument | typeof SeriesDetailDocument | typeof SeasonDetailDocument
 
-// markWatched/markUnwatched take any item id; the server cascades a series or season to its
-// episodes. The payload's item and its related items update the cache at once. The title's page
-// then reads again, because a read sent before the mark can answer with the earlier watch state.
-// That read is a request of its own: Apollo would otherwise let it share a read still in flight.
+// The server cascades a mark on a series or season to its episodes. The title's page reads again
+// because a read sent before the mark can answer with the earlier watch state, in a request of its
+// own because Apollo would otherwise let it share a read still in flight.
 export function useWatchedToggle(id: string, titleDetail: TitleDetailDocument) {
   const readTitleAgain = [
     { query: titleDetail, variables: { id }, context: { queryDeduplication: false } },

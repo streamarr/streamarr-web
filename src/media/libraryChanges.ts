@@ -17,12 +17,9 @@ export interface LibraryChangeListener {
 }
 
 /**
- * Applies every Library's additions and removals to the cache until the returned function runs:
- * an added Library joins each cached Library list once, and a removed one leaves every cached view,
- * together with the Continue Watching and media details its titles may have fed, which read again
- * (`removeFromLibraryViews`). Every selected Profile may receive these changes, and an added Library
- * carries only what every Profile reads, never its administration. A refusal or a normal end stops
- * the changes; the views keep what they last read.
+ * Applies every Library's additions and removals to the cache until the returned function runs.
+ * An added Library carries only what every Profile reads, never its administration. A refusal or
+ * a normal end stops the changes, and the views keep what they last read.
  */
 export function subscribeToLibraryChanges(
   client: ApolloClient,
@@ -40,12 +37,9 @@ export function subscribeToLibraryChanges(
 }
 
 /**
- * Applies every Library's status changes, additions and removals to the cache until the returned
- * function runs. Only a session that may administer the server (`canManageServer`) may receive
- * status changes or read a Library's administration. Each change carries the Library's
- * administration, so an added Library holds every field the administration inventory reads, and
- * normalization carries a Library's status, scan times and name to every view of it. Additions and
- * removals reach each cached Library list as `subscribeToLibraryChanges` says.
+ * `subscribeToLibraryChanges` plus status changes, for a session that may administer the server
+ * (`canManageServer`). Each change carries the Library's administration, so an added Library holds
+ * every field the administration inventory reads.
  */
 export function subscribeToAdministeredLibraryChanges(
   client: ApolloClient,
@@ -96,11 +90,9 @@ function subscribeToLibraryRemovals(
 }
 
 /**
- * Runs one Library change subscription through the shared transport and applies each change it
- * delivers until the returned function runs. With errorPolicy 'all', a change whose field failed
- * arrives with its errors, and the operation keeps running: the change applies whatever data it
- * carries, a null field carries none, and the transport reports the change missed so the active
- * queries read again. A result without data ends the operation and reaches `onStop`, if given.
+ * Applies each change one Library subscription delivers until the returned function runs. A change
+ * whose field failed applies the data it carries and keeps the operation running, and the active
+ * queries read again; a result without data ends the operation and reaches `onStop`.
  */
 function subscribeToLibraryChange<TData>(
   client: ApolloClient,

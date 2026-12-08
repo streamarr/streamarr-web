@@ -15,12 +15,9 @@ function readsOf(query: ObservableQuery): { count: number } {
 }
 
 /**
- * Reads every active query again beside the screens that watch it, and settles once every read
- * has. A fresh answer reaches each screen through the cache. A failed read leaves each screen on
- * its last result, because only a query's own refetch puts its error in front of its screen. A
- * query that already failed reads through its own refetch. A forbidden answer is a refusal
- * rather than an interruption, so that query reads again through its screen to show the refusal.
- * The error link already routes the other refusals.
+ * Reads every active query again and settles once every read has. A failed read leaves each screen
+ * on its last result, but a query that already failed, or whose answer is forbidden, reads again
+ * through its own refetch so that its screen shows the error.
  */
 export function readActiveQueriesAgain(client: ApolloClient): Promise<unknown> {
   return Promise.allSettled(

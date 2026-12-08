@@ -396,10 +396,9 @@ export function useLibraryItems({
     resetReadsOnceSettled()
   }
 
-  // Apollo keys its reads by entity, in records with no limit that only a reset of its reads
-  // clears. The next read after a reset rereads the whole window, so the reset waits for the
-  // view to settle, or for many titles to have gone, and makes that read at once, leaving later
-  // pages to read only themselves.
+  // Apollo's per-entity read records grow until a reset of its reads, and the next read after a
+  // reset rereads the whole window. So the reset waits for the view to settle, or for many titles
+  // to have gone, and makes that read at once; later pages then read only themselves.
   const pendingReset = useRef<ReturnType<typeof setTimeout>>(undefined)
   const unloadedSinceReset = useRef(0)
   function resetReadsOnceSettled() {

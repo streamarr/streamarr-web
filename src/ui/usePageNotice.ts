@@ -1,12 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 
 /**
- * A page's notice and the heading it returns focus to. A change often removes the element that
- * had focus, such as the button of a row that the change took away, and focus then falls to the
- * page's body. Announcing the change moves focus to the page's heading only then. Focus that is
- * still on an element of the page stays there, so a person who moved on keeps their place and
- * hears the notice from its status. Dismissing the notice takes its own button away, so the same
- * rule follows a dismissal.
+ * A page's notice and the heading it returns focus to, only when focus fell to the page's body, as
+ * when a change or a dismissal removed the focused element. Focus still on the page stays, so a
+ * person who moved on keeps their place and hears the notice from its status.
  */
 export function usePageNotice() {
   // Each announcement counts, so that the same words a second time are a new notice.

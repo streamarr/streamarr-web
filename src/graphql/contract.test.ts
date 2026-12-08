@@ -34,10 +34,8 @@ describe('the pinned GraphQL contract', () => {
   })
 
   it.each(documents)('validates $path against the pinned schema', ({ path, document }) => {
-    // graphql-codegen already treats every `.graphql` file under src/ as one combined document
-    // set (documents: 'src/**/*.graphql' in codegen.ts), so a fragment defined in one file and
-    // spread by an operation in another is a normal, supported shape here — merge with every
-    // other file before validating, or a shared fragment file would always read as unused.
+    // codegen.ts reads every `.graphql` file under src/ as one document set, so a fragment may live
+    // in another file than its spreads; validated alone, a shared fragment would read as unused.
     const others = documents.filter((other) => other.path !== path).map((other) => other.document)
     expect(validate(schema, concatAST([document, ...others])).map(String)).toEqual([])
   })
