@@ -88,6 +88,10 @@ ruleTester.run('max-comment-lines', maxCommentLines, {
       code: lines('// one', '// two', '// Licensed under three', '// four'),
     },
     {
+      name: 'shouldExemptALicenseNoticeWhenOnlyBlankLinesPrecedeIt',
+      code: lines('', '  ', '/*', ' * Copyright 2026 one', ' * two', ' * three', ' * four', ' */'),
+    },
+    {
       name: 'shouldAllowADirectiveWhenItHoldsOneLine',
       code: lines('// eslint-disable-next-line no-console -- one reason', "console.log('kept')"),
     },
@@ -167,6 +171,29 @@ ruleTester.run('max-comment-lines', maxCommentLines, {
       code: lines('// one license', '// two', '// three', '// four'),
       errors: [{ messageId: 'tooManyLines', data: { count: 4 }, line: 1, endLine: 4 }],
     },
+    {
+      name: 'shouldReportALicenseNoticeWhenCodePrecedesIt',
+      code: lines(
+        "import a from 'a'",
+        '/*',
+        ' * Copyright 2026 one',
+        ' * two',
+        ' * three',
+        ' * four',
+        ' */',
+      ),
+      errors: [{ messageId: 'tooManyLines', data: { count: 4 }, line: 2, endLine: 7 }],
+    },
+    {
+      name: 'shouldReportALicenseNoticeWhenCodePrecedesItOnItsFirstLine',
+      code: lines('const a = 1 /* Copyright 2026 one', '   two', '   three', '   four */'),
+      errors: [{ messageId: 'tooManyLines', data: { count: 4 }, line: 1, endLine: 4 }],
+    },
+    {
+      name: 'shouldReportALicenseNoticeWhenAnotherCommentPrecedesIt',
+      code: lines('// one', '', '// Licensed under two', '// three', '// four', '// five'),
+      errors: [{ messageId: 'tooManyLines', data: { count: 4 }, line: 3, endLine: 6 }],
+    },
   ],
 })
 
@@ -179,11 +206,20 @@ new RuleTester({ plugins: { css }, language: 'css/css' }).run(
         name: 'shouldAllowACssCommentWhenItHoldsThreeLinesOfText',
         code: lines('/*', ' * one', ' *', ' * two', ' * three', ' */', 'a {}'),
       },
+      {
+        name: 'shouldExemptALicenseNoticeWhenItOpensACssFile',
+        code: lines('/*', ' * Copyright 2026 one', ' * two', ' * three', ' * four', ' */', 'a {}'),
+      },
     ],
     invalid: [
       {
         name: 'shouldReportACssCommentWhenItHoldsFourLinesOfText',
         code: lines('a {}', '/*', ' * one', ' * two', ' * three', ' * four', ' */'),
+        errors: [{ messageId: 'tooManyLines', data: { count: 4 }, line: 2, endLine: 7 }],
+      },
+      {
+        name: 'shouldReportALicenseNoticeWhenACssRulePrecedesIt',
+        code: lines('a {}', '/*', ' * Copyright 2026 one', ' * two', ' * three', ' * four', ' */'),
         errors: [{ messageId: 'tooManyLines', data: { count: 4 }, line: 2, endLine: 7 }],
       },
     ],

@@ -5,6 +5,7 @@ interface Comment {
   readonly kind: 'line' | 'block'
   readonly value: string
   readonly loc: ReturnType<SourceCode['getLoc']>
+  readonly start: number
 }
 
 interface CommentBlock {
@@ -38,7 +39,7 @@ export const maxCommentLines: Rule.RuleModule = {
     const check = () => {
       for (const block of commentBlocks(sourceCode)) {
         const count = block.comments.reduce((sum, comment) => sum + textLines(comment), 0)
-        if (count <= MAX_LINES || isLicenseNotice(block)) continue
+        if (count <= MAX_LINES || isLicenseNotice(sourceCode.text, block)) continue
 
         context.report({
           loc: { start: block.comments[0].loc.start, end: block.last.loc.end },
@@ -57,12 +58,14 @@ function commentsOf(sourceCode: SourceCode | CSSSourceCode): Comment[] {
       kind: 'block',
       value: comment.value,
       loc: sourceCode.getLoc(comment),
+      start: sourceCode.getRange(comment)[0],
     }))
   }
   return sourceCode.getAllComments().map((comment) => ({
     kind: comment.type === 'Line' ? 'line' : 'block',
     value: comment.value,
     loc: sourceCode.getLoc(comment),
+    start: sourceCode.getRange(comment)[0],
   }))
 }
 
@@ -100,6 +103,7 @@ function textLines(comment: Comment): number {
   return lines.filter((line) => !isDelimiterLine[comment.kind](line)).length
 }
 
-function isLicenseNotice(block: CommentBlock): boolean {
-  return block.comments.some((comment) => LICENSE_NOTICE.test(comment.value))
+function isLicenseNotice(text: string, block: CommentBlock): boolean {
+  const leadsTheFile = text.slice(0, block.comments[0].start).trim() === ''
+  return leadsTheFile && block.comments.some((comment) => LICENSE_NOTICE.test(comment.value))
 }
