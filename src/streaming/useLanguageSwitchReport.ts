@@ -22,8 +22,8 @@ interface StoreRequest {
 
 /**
  * Stores each audio or subtitle switch, in order, as the Profile's override for the playing episode
- * or movie, never its season or series (ADR 0043). Skips a track with no language in the server's
- * table, a switch playback never made or already stored, and one pending across a store reset.
+ * or movie (ADR 0043). Skips a track with no language in the server's table, an audio switch that
+ * playback never moved to, Subtitles Off on a title already Off, and one pending at a store reset.
  */
 export function useLanguageSwitchReport(
   mediaTitle: PlayableMediaTitle | undefined,
