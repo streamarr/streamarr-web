@@ -24,6 +24,10 @@ ruleTester.run('max-comment-lines', maxCommentLines, {
       code: lines('/**', ' * one', ' *', ' * two', ' * @returns three', ' */'),
     },
     {
+      name: 'shouldAllowABlockCommentWhenItHoldsThreeLinesOfCommentMarkers',
+      code: lines('/*', '   //', '   /*', '   //', ' */'),
+    },
+    {
       name: 'shouldAllowALineCommentRunWhenItHoldsThreeLinesOfText',
       code: lines('// one', '// two', '// three', 'const a = 1'),
     },
@@ -83,6 +87,11 @@ ruleTester.run('max-comment-lines', maxCommentLines, {
       name: 'shouldCountALineOfSlashesWhenALineCommentRunHoldsIt',
       code: lines('// one', '// two', '// three', '// /'),
       errors: [{ messageId: 'tooManyLines', data: { count: 4 }, line: 1, endLine: 4 }],
+    },
+    {
+      name: 'shouldCountCommentMarkersAsTextWhenABlockCommentHoldsThem',
+      code: lines('/*', '   //', '   /*', '   //', '   one', ' */'),
+      errors: [{ messageId: 'tooManyLines', data: { count: 4 }, line: 1, endLine: 6 }],
     },
     {
       name: 'shouldCountTextOnTheDelimiterLinesWhenABlockOpensAndClosesBesideIt',
