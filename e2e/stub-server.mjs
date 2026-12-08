@@ -1,11 +1,6 @@
-// Deterministic API stub for the browser E2E: speaks just enough of the server's auth contract
-// to drive the service worker's renewal decisions. The spec switches behavior through
-// POST /__test/mode, which also invalidates the simulated access token. It also accepts the
-// GraphQL WebSocket upgrade, so a spec can prove the dev proxy forwards one: GET /__test/socket
-// reports each upgrade's headers and the live operations, and POST /__test/socket/publish sends
-// a change to every live operation of a name. It records each playback session a page destroys,
-// because Playwright does not report the keepalive request a page sends while it unloads: GET
-// /__test/destroyed-playback-sessions lists them, and DELETE clears the list.
+// Deterministic API stub for the browser specs: just enough of the server's auth contract to drive
+// the service worker's renewal decisions. It records each playback session a page destroys because
+// Playwright does not report the keepalive request a page sends while it unloads.
 import { createServer } from 'node:http'
 import { WebSocketServer } from 'ws'
 

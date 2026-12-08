@@ -1,8 +1,6 @@
-// Records real Safari's decodingInfo answers on a Mac. CI runs Playwright's WebKit build instead,
-// which is not Safari. Allow remote automation once with `safaridriver --enable`, then run:
-//   safaridriver -p 4444 &
-//   node e2e/record-safari-decoding-info.ts
-// SAFARIDRIVER_URL names another driver address. The exit status is 1 whenever the spec would fail.
+// Records real Safari's decodingInfo answers on a Mac, since Playwright's WebKit is not Safari.
+// AGENTS.md lists the safaridriver steps, and SAFARIDRIVER_URL names another driver address. The
+// exit status is 1 whenever the spec would fail.
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import {

@@ -18,9 +18,8 @@ import {
 } from './sevenOneChannelOrder'
 
 // A browser declares 8 channels for an audio codec only when its decoder hands a 7.1 stream to the
-// audio graph in the right order (streamarr/streamarr-web#29). This spec plays a synthetic 7.1
-// stream in each codec that can carry 7.1 to a browser, and fails when the result differs from the
-// one recorded for this browser and platform in seven-one-channel-order.md.
+// audio graph in the right order (streamarr/streamarr-web#29). Fails when a codec's result differs
+// from the one recorded for this browser and platform in seven-one-channel-order.md.
 
 const CODECS = Object.keys(CODEC_FIXTURES) as ChannelOrderCodec[]
 const PLATFORMS: Partial<Record<NodeJS.Platform, string>> = { darwin: 'macOS', linux: 'Linux' }

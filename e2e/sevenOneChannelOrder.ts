@@ -3,11 +3,9 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
-// The synthetic 7.1 stream of seven-one-channel-order.spec.ts and the rule that judges what a
-// browser's audio graph read from it. After a second of silence, each channel in FFmpeg's 7.1
-// order carries a tone for a second while the others are silent, and two seconds of silence end
-// the stream. WebKit on Linux drops about the first second of audio and runs its graph up to a
-// second behind the element, so the silence keeps every tone inside what the graph hears.
+// The spec's synthetic 7.1 stream: after a second of silence, each channel in FFmpeg's 7.1 order
+// carries a one-second tone, and two seconds of silence end it. WebKit on Linux drops about the
+// first second and runs its graph up to a second behind the element; the silence absorbs both.
 
 export const SEVEN_ONE_CHANNELS = [
   'front left',
@@ -165,17 +163,15 @@ const LEVEL_FLOOR_DB = -160
 // A reading within 0.1 s of either end of a tone may also hear the neighbouring tone.
 const TONE_EDGE_SECONDS = 0.1
 // Each tone lasts 1 s, and WebKit on Linux drops about half a second of the Opus stream. A run
-// heard for less than a quarter of a tone, such as a tone leaking late into another output, is no
-// tone. Only the time between neighbouring readings that hear the same output, at most 0.1 s
-// apart, counts towards how long a run was heard.
+// heard for less than a quarter of a tone is a tone leaking late into another output. Only
+// readings of the same output at most 0.1 s apart add to how long a run was heard.
 const MIN_TONE_SECONDS = 0.25
 const MAX_READING_GAP_SECONDS = 0.1
 
 /**
  * Judges whether the tones reached outputs 1 to 8 in turn, each at least 20 dB above every other
- * output. A tone is a run of readings with one loudest output, heard for at least 0.25 s. The
- * order the tones arrive in identifies each one, so a graph that runs behind the element is judged
- * the same as one that keeps up.
+ * output. A tone is a run of readings with one loudest output, identified by its arrival order, so
+ * a graph that runs behind the element is judged the same as one that keeps up.
  */
 export function judgeChannelOrder(measurement: ChannelOrderMeasurement): ChannelOrderVerdict {
   if (measurement.playbackError) {

@@ -11,10 +11,9 @@ import type {
 } from '../src/graphql/generated/graphql'
 import { STUB_URL } from './ports'
 
-// The unit tests answer the declaration's direct-play questions with fakes. This spec asks each
-// engine the real questions, then hands its media element a real file for each container and
-// sample entry, so a value the engine declares but cannot play fails here. The files come from
-// e2e/fixtures/direct-play/generate.sh. It never retries, so a crash fails it too.
+// Asks each engine the declaration's real direct-play questions, then plays a real file for each
+// container and sample entry, so a value an engine declares but cannot play fails here. The files
+// come from e2e/fixtures/direct-play/generate.sh. It never retries, so a crash fails it too.
 
 test.describe.configure({ retries: 0 })
 test.use({ serviceWorkers: 'block' })
@@ -408,10 +407,9 @@ const PLAYER_OPERATIONS: Record<string, unknown> = {
   },
 }
 
-// Opens the player on the playback session `playbackSessionFor` answers for the declaration the
-// player sends, a direct-play session unless it says otherwise, with a source file that
-// `serveSource` answers, and returns each format failure the player reports. Each audio track
-// switch the player asks for lands in `switches`, and the server answers it with HLS.
+// Opens the player on the session `playbackSessionFor` answers for the player's declaration, direct
+// play by default, with the file `serveSource` answers. Returns each format failure the player
+// reports; each audio track switch lands in `switches`, and the server answers it with HLS.
 async function openDirectPlay(
   page: Page,
   request: APIRequestContext,

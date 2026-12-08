@@ -2,11 +2,9 @@ import Hls from 'hls.js'
 import { hlsPlaybackConfig } from '../src/streaming/hlsPlaybackConfig'
 import type { ChannelOrderMeasurement, LevelReading } from './sevenOneChannelOrder'
 
-// The page of seven-one-channel-order.spec.ts, which Vite's dev server serves. It plays the stream
-// named by the `stream` query parameter through hls.js on Media Source Extensions with the
-// player's hls.js settings, and reads each channel through a ChannelSplitterNode. The Start
-// button's click is the user gesture that lets the AudioContext run and the element play. The
-// `deadline` query parameter shortens the 30 s the page waits for the end of the stream.
+// The page of seven-one-channel-order.spec.ts: it plays the `stream` query parameter's stream with
+// the player's hls.js settings and reads each channel through a ChannelSplitterNode. The Start
+// click is the user gesture that lets the AudioContext run and the element play.
 
 declare global {
   interface Window {
