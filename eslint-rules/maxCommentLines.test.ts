@@ -1,3 +1,4 @@
+import css from '@eslint/css'
 import { ESLint, RuleTester } from 'eslint'
 import { dirname } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -135,6 +136,26 @@ ruleTester.run('max-comment-lines', maxCommentLines, {
   ],
 })
 
+new RuleTester({ plugins: { css }, language: 'css/css' }).run(
+  'max-comment-lines in CSS',
+  maxCommentLines,
+  {
+    valid: [
+      {
+        name: 'shouldAllowACssCommentWhenItHoldsThreeLinesOfText',
+        code: lines('/*', ' * one', ' *', ' * two', ' * three', ' */', 'a {}'),
+      },
+    ],
+    invalid: [
+      {
+        name: 'shouldReportACssCommentWhenItHoldsFourLinesOfText',
+        code: lines('a {}', '/*', ' * one', ' * two', ' * three', ' * four', ' */'),
+        errors: [{ messageId: 'tooManyLines', data: { count: 4 }, line: 2, endLine: 7 }],
+      },
+    ],
+  },
+)
+
 describe('eslint.config.js', () => {
   const eslint = new ESLint({ cwd: dirname(import.meta.dirname) })
 
@@ -145,6 +166,7 @@ describe('eslint.config.js', () => {
     'e2e/stub-server.mjs',
     'postcss.config.cjs',
     'eslint.config.js',
+    'src/streaming/PlaybackData.module.css',
   ])('shouldReportLongCommentsAsErrorsWhenLinting %s', async (filePath) => {
     const config: unknown = await eslint.calculateConfigForFile(filePath)
 
@@ -155,6 +177,7 @@ describe('eslint.config.js', () => {
     'src/graphql/generated/graphql.ts',
     'src/api/generated/openapi.d.ts',
     'src/routeTree.gen.ts',
+    'src/styles/tokens.generated.css',
   ])('shouldSkipLongCommentsWhenLintingGeneratedFile %s', async (filePath) => {
     expect(await eslint.isPathIgnored(filePath)).toBe(true)
   })

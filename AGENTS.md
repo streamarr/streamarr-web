@@ -12,7 +12,7 @@
 - `node e2e/record-safari-seven-one-channel-order.ts` — records real Safari's rows of `e2e/seven-one-channel-order.md` the same way; needs FFmpeg with libopus
 - `npx playwright test -c playwright.replay.config.ts` — replays a library scan's live updates, and a scroll through a large library, in Chromium and WebKit, and reports main-thread time and memory; on demand, never in CI. `REPLAY_BUILD=1` measures the production bundle; `REPLAY_TITLES` and `REPLAY_RATE` size the scan, `REPLAY_LIBRARY` the scrolled library
 - `npm run format` — Prettier; format before committing. `npm run format:check` is the CI gate
-- `npm run lint` — ESLint: type-checked typescript-eslint and React Hooks rules (`eslint.config.js`)
+- `npm run lint` — ESLint: type-checked typescript-eslint and React Hooks rules, and the comment limit in script and CSS (`eslint.config.js`)
 - `npm run typecheck` — TypeScript, no emit, for both the app and the `tsconfig.e2e.json` project
 - `npm run build` — production bundle (Vite)
 - `npm run schema:pull` — refresh `src/graphql/schema/` (the server's `.graphqls` files + `PROVENANCE`) from the pinned server commit

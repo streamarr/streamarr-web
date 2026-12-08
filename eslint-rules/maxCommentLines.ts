@@ -1,3 +1,4 @@
+import type { CSSSourceCode } from '@eslint/css'
 import { SourceCode, type Rule } from 'eslint'
 
 interface Comment {
@@ -19,7 +20,7 @@ const LICENSE_NOTICE = /\b(?:Copyright|License|SPDX)/
 export const maxCommentLines: Rule.RuleModule = {
   meta: {
     type: 'suggestion',
-    languages: ['js/js'],
+    languages: ['js/js', 'css/css'],
     docs: { description: `Limit each comment to ${MAX_LINES} lines of text` },
     schema: [],
     messages: {
@@ -29,7 +30,7 @@ export const maxCommentLines: Rule.RuleModule = {
     },
   },
   create(context) {
-    const sourceCode = context.sourceCode
+    const sourceCode: SourceCode | CSSSourceCode = context.sourceCode
     const check = () => {
       for (const block of commentBlocks(sourceCode)) {
         const count = block.comments.reduce((sum, comment) => sum + textLines(comment), 0)
@@ -42,11 +43,18 @@ export const maxCommentLines: Rule.RuleModule = {
         })
       }
     }
-    return { Program: check }
+    return { Program: check, StyleSheet: check }
   },
 }
 
-function commentsOf(sourceCode: SourceCode): Comment[] {
+function commentsOf(sourceCode: SourceCode | CSSSourceCode): Comment[] {
+  if (!('getAllComments' in sourceCode)) {
+    return (sourceCode.comments ?? []).map((comment) => ({
+      kind: 'block',
+      value: comment.value,
+      loc: sourceCode.getLoc(comment),
+    }))
+  }
   return sourceCode.getAllComments().map((comment) => ({
     kind: comment.type === 'Line' ? 'line' : 'block',
     value: comment.value,
@@ -54,7 +62,7 @@ function commentsOf(sourceCode: SourceCode): Comment[] {
   }))
 }
 
-function commentBlocks(sourceCode: SourceCode): CommentBlock[] {
+function commentBlocks(sourceCode: SourceCode | CSSSourceCode): CommentBlock[] {
   const blocks: CommentBlock[] = []
   let block: CommentBlock | null = null
   for (const comment of commentsOf(sourceCode)) {
