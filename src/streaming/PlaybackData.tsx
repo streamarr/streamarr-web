@@ -80,11 +80,9 @@ const counts = new Intl.NumberFormat('en-US')
 const pixelRatios = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 
 /**
- * The playback-data panel over the video: how the server delivers the stream and why, what the
- * player reports of it, and what the browser reports of the screen. `stream` is null while no
- * stream is attached. It takes focus on Close as it opens, and Close or Escape hands focus back to
- * the control that had it. Escape closes it wherever focus is, unless `closesOnEscape` is false
- * because a menu that Escape closes first is open.
+ * The playback-data panel over the video; `stream` is null while no stream is attached. Escape
+ * closes it wherever focus is, unless `closesOnEscape` is false because a menu that Escape closes
+ * first is open. Close or Escape hands focus back to the control that had it.
  */
 export function PlaybackData({
   videoRef,

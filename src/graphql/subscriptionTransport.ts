@@ -15,13 +15,9 @@ const SERVER_FAILURE = 1011
 const RESUBSCRIBE_CODES = new Set(['SUBSCRIPTION_OVERFLOW', 'AUTHORIZATION_UNAVAILABLE'])
 
 /**
- * The WebSocket side of the GraphQL client. One lazy socket carries every subscription operation
- * and lives no longer than the identity that opened it.
- *
- * The socket opens when the first operation starts and closes when the last one ends. A consumer
- * attaches by running a subscription document through the shared Apollo client, for example with
- * `useSubscription`. Its operation lives as long as the component that runs it, and it moves to
- * each replacement socket without the consumer doing anything.
+ * One lazy socket carries every subscription operation: it opens with the first operation, closes
+ * with the last, and lives no longer than the identity that opened it. Operations run through the
+ * shared Apollo client and move to each replacement socket without the consumer doing anything.
  */
 export interface SubscriptionTransport {
   /** The terminating link for subscription operations. */
@@ -34,17 +30,15 @@ export interface SubscriptionTransport {
    */
   replaceSocket(): void
   /**
-   * Calls the listener each time live operations may have missed changes: a socket has sent the
-   * subscribe frames of the live operations, and a change committed before then reached no
-   * operation; or an operation delivered a change with field errors, and the change arrived
-   * without the data that failed. The listener reads again.
+   * Calls the listener, which reads again, each time live operations may have missed changes: once
+   * a socket has sent their subscribe frames, since earlier changes reached no operation, and when
+   * a change arrives with field errors, without the data that failed.
    */
   onMissedChanges(listener: () => void): () => void
   /**
-   * Reports missed changes once the operations started so far have sent their subscribe frames on
-   * the open socket. An operation that replaces one that ended misses every change committed
-   * between the two, and an open socket reports nothing for a new operation on its own. A socket
-   * that is not open yet reports once it connects.
+   * Reports missed changes once the operations started so far have subscribed on the open socket,
+   * or once a socket that is not open yet connects. An open socket reports nothing for a new
+   * operation on its own, though one that replaces an ended operation missed the changes between.
    */
   reportMissedChangesOnceSubscribed(): void
 }

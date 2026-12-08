@@ -66,12 +66,9 @@ interface HeldOperation {
 
 const IDENTITY_GENERATION = 'identityGeneration'
 
-// The browser installs the new identity's cookie when a switch's response arrives, before the
-// client reads it, so an operation the earlier identity sends from the switch's start until the
-// store reset could act as the new identity. Each operation keeps the identity generation it began
-// under, and the gate admits it before every send, a CSRF retry included. While a switch is
-// underway it holds operations until the answer: a failed switch sends them, and a successful one
-// refuses them, and every later one until the reset.
+// The new identity's cookie lands with a switch's response, before the store resets, so an
+// operation begun under the earlier identity could act as the new one. Sends wait out a switch:
+// a failed one sends what it held, and a successful one refuses every send until the reset.
 class IdentitySwitchGate {
   private generation = 0
   // A sign-in or sign-out outdates every switch begun before it.

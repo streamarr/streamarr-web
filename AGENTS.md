@@ -12,7 +12,7 @@
 - `node e2e/record-safari-seven-one-channel-order.ts` — records real Safari's rows of `e2e/seven-one-channel-order.md` the same way; needs FFmpeg with libopus
 - `npx playwright test -c playwright.replay.config.ts` — replays a library scan's live updates, and a scroll through a large library, in Chromium and WebKit, and reports main-thread time and memory; on demand, never in CI. `REPLAY_BUILD=1` measures the production bundle; `REPLAY_TITLES` and `REPLAY_RATE` size the scan, `REPLAY_LIBRARY` the scrolled library
 - `npm run format` — Prettier; format before committing. `npm run format:check` is the CI gate
-- `npm run lint` — ESLint: type-checked typescript-eslint and React Hooks rules (`eslint.config.js`)
+- `npm run lint` — ESLint: type-checked typescript-eslint and React Hooks rules, and the comment limit in script and CSS (`eslint.config.js`)
 - `npm run typecheck` — TypeScript, no emit, for both the app and the `tsconfig.e2e.json` project
 - `npm run build` — production bundle (Vite)
 - `npm run schema:pull` — refresh `src/graphql/schema/` (the server's `.graphqls` files + `PROVENANCE`) from the pinned server commit
@@ -143,15 +143,22 @@ race. Re-check the generation — or the `isCurrent()` callback a caller was han
 
 ### Code Style
 - Prettier enforces formatting (`.prettierrc.json`: no semicolons, single quotes, 100 columns) and fails CI through `npm run format:check`
-- ESLint also runs in CI and fails the build (`eslint.config.js`). A disable comment names one rule and states the reason on the line above it
+- ESLint also runs in CI and fails the build (`eslint.config.js`, with this repository's own rules in `eslint-rules/`). A disable comment names one rule and states the reason on the line above it
 - No manual formatting debates — the formatter is always right
 - Vendored and generated files are outside both tools (`.prettierignore`, `globalIgnores`) — never format or lint-fix them
 - Comments explain non-obvious contracts or why an implementation must be unusual; they do not
   narrate names, control flow, tests, or duplicate ADR and policy text
-- Use TSDoc (`/** */`) only for caller-visible contracts; keep implementation rationale as a concise
-  local comment beside the relevant code
-- If a comment has to defend fragile code, fix or encode the invariant instead — prefer tests and
-  static enforcement over prose that can drift
+- Use TSDoc (`/** */`) only for caller-visible contracts; keep implementation rationale as a
+  concise local comment beside the relevant code
+- A comment, TSDoc included, holds at most three lines of text. Its tags count. A line does not
+  count when it holds nothing but whitespace and at most one delimiter: `/*`, `/**`, `*/` or a lone
+  `*` in a block comment, `//` or `///` in a line comment. The lint check fails the build past the
+  limit; generated code is exempt, and so is a license notice that is a file's first comment, before
+  any code
+- Answer a review finding, or a comment that defends fragile code, with a change to the code, a
+  test, an ADR or an issue — never with a new or longer comment. Prefer tests and static
+  enforcement over prose that can drift
+- Delete unused code rather than commenting it out; Git keeps it
 - Don't add TSDoc/comments to code you didn't change
 
 ### TypeScript Language

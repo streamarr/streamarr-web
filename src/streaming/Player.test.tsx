@@ -622,10 +622,9 @@ async function videoWhen(
   return fakeMedia(video)
 }
 
-// jsdom's media element has no timeline and cannot load or play. Own currentTime, readyState,
-// paused and ended let tests observe the seek, move the playhead, load the stream, press play and
-// reach the end; load() resets the element as a browser does, firing emptied but no pause, and
-// play() and pause() flip paused.
+// jsdom's media element has no timeline and cannot load or play, so the fake owns currentTime,
+// readyState, paused and ended. load() resets the element as a browser does, firing emptied but no
+// pause, and play() and pause() flip paused.
 function fakeMedia(video: HTMLVideoElement): HTMLVideoElement {
   Object.defineProperty(video, 'currentTime', { writable: true, value: 0, configurable: true })
   Object.defineProperty(video, 'paused', { writable: true, value: true, configurable: true })

@@ -64,12 +64,9 @@ function Authenticated() {
       }),
     [client, subscriptions],
   )
-  // Watch state belongs to a Profile, and Library changes require one, so the changes follow
-  // whichever Profile is selected. A store reset refetches the selection, and the earlier value
-  // holds until the next one arrives. Library status changes reach only a session that may
-  // administer the server. A remount subscribes again to the same documents and joins their live
-  // operations, but a change of capability replaces them with other documents, which miss the
-  // changes committed in between, so the active queries read again once those subscribe.
+  // The changes follow whichever Profile is selected; the earlier one holds while a store reset
+  // refetches it. A remount joins the same live operations, but a change of capability swaps the
+  // documents, which miss the changes in between, so the active queries read again.
   const me = useMe()
   const current = (me.data ?? me.previousData)?.me
   const profileId = current?.selectedProfile?.id

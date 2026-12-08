@@ -6,9 +6,9 @@ const renewalCoreThresholds = { statements: 95, branches: 95, functions: 95, lin
 
 export default defineConfig({
   test: {
-    // Unit tests only, including those of the browser specs' helpers: the Playwright specs under
-    // e2e/ run through their own runner.
-    include: ['src/**/*.test.{ts,tsx}', 'e2e/**/*.test.ts'],
+    // Unit tests only, including those of the browser specs' helpers and the lint rules: the
+    // Playwright specs under e2e/ run through their own runner.
+    include: ['src/**/*.test.{ts,tsx}', 'e2e/**/*.test.ts', 'eslint-rules/**/*.test.ts'],
     environment: 'jsdom',
     environmentOptions: {
       jsdom: {
@@ -23,7 +23,7 @@ export default defineConfig({
     setupFiles: ['./vitest.setup.ts'],
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.{ts,tsx}'],
+      include: ['src/**/*.{ts,tsx}', 'eslint-rules/**/*.ts'],
       exclude: [
         'src/test/**',
         'src/graphql/generated/**',

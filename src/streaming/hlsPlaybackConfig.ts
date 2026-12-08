@@ -10,11 +10,9 @@ import type {
   VideoSelectionOption,
 } from 'hls.js'
 
-// The server answers a request for a starting variant's first segment once that whole segment is
-// stored, so its first byte arrives only when the variant has started. The server replaces a
-// starting variant that stores nothing within its producer stall threshold plus one target
-// segment duration (16 s by default); the rest covers the request reaching the server before it
-// starts counting.
+// A starting variant's first byte arrives once its first segment is stored whole, and the server
+// replaces one that stores nothing within its producer stall threshold plus one target segment
+// duration (16 s by default). The rest covers the request reaching the server before it counts.
 const STARTING_VARIANT_WAIT_MS = 20_000
 // hls.js otherwise keeps a variant that failed out of its choices for the rest of the session. The
 // expiry covers a variant whose failure made hls.js switch variants; a timed-out request that
@@ -155,10 +153,9 @@ function firstByteWaitMs(defaultWaitMs: number, untilBufferRunsOutMs: number): n
   )
 }
 
-// hls.js samples a segment's bandwidth over its whole load less at most its time-to-first-byte
-// estimate, so a first byte later than the default wait, which only a starting variant's wait lets
-// arrive, would count the producer's startup as transfer time. Reporting that wait as the estimate
-// leaves the sample to the transfer alone, and a sample of the estimate's own value leaves it as is.
+// hls.js samples bandwidth over a segment's load less at most its time-to-first-byte estimate, so a
+// first byte that only a starting variant's longer wait lets arrive would count the producer's
+// startup as transfer time. Reporting that wait as the estimate leaves the transfer alone.
 function reportStartingVariantWaitAsEstimate(
   stats: LoaderStats,
   defaultWaitMs: number,

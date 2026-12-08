@@ -1,9 +1,11 @@
+import css from '@eslint/css'
 import js from '@eslint/js'
 import prettier from 'eslint-config-prettier'
 import reactHooks from 'eslint-plugin-react-hooks'
 import { defineConfig, globalIgnores } from 'eslint/config'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
+import { maxCommentLines } from './eslint-rules/maxCommentLines.ts'
 
 export default defineConfig(
   // Vendored or generated: other tools own these files.
@@ -16,9 +18,16 @@ export default defineConfig(
     'src/graphql/generated/',
     'src/api/generated/',
     'src/routeTree.gen.ts',
+    'src/styles/tokens.generated.css',
   ]),
-  js.configs.recommended,
+  { files: ['**/*.css'], plugins: { css }, language: 'css/css' },
   {
+    plugins: { streamarr: { rules: { 'max-comment-lines': maxCommentLines } } },
+    rules: { 'streamarr/max-comment-lines': 'error' },
+  },
+  {
+    files: ['**/*.{js,mjs,cjs,ts,tsx}'],
+    extends: [js.configs.recommended],
     // The router closes over a client that is assigned after the closure is created.
     rules: { 'prefer-const': ['error', { ignoreReadBeforeAssign: true }] },
   },
@@ -54,6 +63,7 @@ export default defineConfig(
       'playwright.replay.config.ts',
       'playwright.audio-end.config.ts',
       'codegen.ts',
+      'eslint-rules/**/*.ts',
     ],
     languageOptions: {
       parserOptions: { projectService: false, project: './tsconfig.e2e.json' },

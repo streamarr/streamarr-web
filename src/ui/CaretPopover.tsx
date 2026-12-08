@@ -50,12 +50,9 @@ const NO_EXPLAINED_ROWS: ExplainedRows = { hovered: null, tapped: null, focused:
 type Side = 'above' | 'below'
 
 /**
- * A menu of options above the anchor that opened it, its caret pointing down at the anchor, or
- * below the anchor with the caret pointing up. A menu placed below opens above instead where the
- * screen ends too close under the anchor to show a row and leaves more room above it.
- * Focus starts on the chosen row, and moves there, or else to the nearest row, when the focused row
- * goes. Choosing, Escape or Shift+Tab returns focus to the anchor. A press or focus outside the
- * menu and its anchor dismisses it.
+ * A menu above or below its anchor, caret pointing at it; one placed below flips above when no row
+ * fits under the anchor and more room is above. Choosing, Escape or Shift+Tab returns focus to the
+ * anchor, and a press or focus outside the menu and its anchor dismisses it.
  */
 export function CaretPopover<Id>({
   id,

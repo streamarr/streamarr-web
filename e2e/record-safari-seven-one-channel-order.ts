@@ -1,10 +1,6 @@
-// Records how real Safari's decoders hand a 7.1 stream to the audio graph, on a Mac, with the page
-// and judge of seven-one-channel-order.spec.ts. CI runs Playwright's WebKit build instead, which is
-// not Safari. Allow remote automation once with `safaridriver --enable`, then run:
-//   safaridriver -p 4444 &
-//   node e2e/record-safari-seven-one-channel-order.ts
-// Needs FFmpeg with libopus. It prints one row of seven-one-channel-order.md for each codec, and
-// exits 1 when a result differs from the last row recorded for Safari on macOS.
+// Records real Safari's rows of seven-one-channel-order.md on a Mac with the spec's page and judge,
+// since Playwright's WebKit is not Safari. AGENTS.md lists the steps. It exits 1 when a result
+// differs from the last row recorded for Safari on macOS.
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'

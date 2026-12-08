@@ -104,12 +104,9 @@ function useLiveInventoryChanges(): LiveInventoryStop | null {
 }
 
 /**
- * The inventory as of entry or reload, kept current by live changes: no polling and no refetch
- * on focus. A failed refetch keeps the last inventory, so callers disable maintenance while
- * `error` is set. `liveStop` says why live changes stopped, if they did. The server replays
- * nothing a late subscriber missed, so the inventory reads again once the changes subscribe.
- * A library whose administration a change failed to resolve stays listed without it until the
- * inventory reads again, and a failure of that read is `error`.
+ * The inventory, kept current by live changes and read again once they subscribe. A failed read
+ * keeps the last inventory and sets `error`, so callers disable maintenance while it is set.
+ * `liveStop` says why live changes stopped, if they did.
  */
 export function useAdminLibraries() {
   const liveStop = useLiveInventoryChanges()
@@ -132,12 +129,9 @@ function leaveTheFailureToTheQuery() {
 }
 
 /**
- * One in-flight library command per caller. A null result means the request failed, was refused,
- * was a duplicate, or outlived the caller; creation's userErrors ride the returned payload. Scan
- * and refresh success means the server started the operation, not that it finished: the returned
- * library shows the busy status unless a live change already reported that the run ended. Stop
- * success likewise means the server stored the stop: the returned library shows STOPPING until
- * the run's admitted work finishes.
+ * One in-flight library command per caller; null means it failed, was refused, was a duplicate or
+ * outlived the caller. A scan, refresh or stop succeeds once the server starts it, so the returned
+ * library shows the busy status or STOPPING unless a live change already reported the run's end.
  */
 export function useLibraryCommands() {
   const client = useApolloClient()
@@ -295,10 +289,9 @@ function currentLibrary(
   )
 }
 
-// The returned library, or the status a refusal carries, writes into the cache unless a live
-// change for the library arrived during the request: that change can already say the run ended.
-// The write happens in the mutation's own cache update, so the library shows its new status by
-// the time the command returns.
+// The returned library, or a refusal's status, writes into the cache in the mutation's own update,
+// unless a live change for the library arrived during the request: that change can already say
+// the run ended.
 function operationOutcome(cache: ApolloCache, libraryId: string) {
   const liveChangesBefore = liveChangeCount(cache, libraryId)
   const missedChangesBefore = missedChangeCount(cache)

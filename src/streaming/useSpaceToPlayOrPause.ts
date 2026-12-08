@@ -8,13 +8,9 @@ const CONTROL = 'button, input, select, textarea'
 const POINTER_FOCUS = 'data-pointer-focus'
 
 /**
- * Space keeps its usual meaning on a button or form control that the viewer reached by keyboard,
- * or that sits in a menu, unless the button is aria-disabled. Anywhere else, Space calls `toggle`
- * once for each press while `enabled`, and does nothing while not.
- *
- * A button or form control outside a menu that focus reached without the keyboard carries
- * `data-pointer-focus` until focus leaves it. Space plays and pauses there, so that control must
- * not show a focus ring.
+ * Space keeps its usual meaning on a keyboard-reached or menu button or form control that is not
+ * aria-disabled; elsewhere it calls `toggle` once per press while `enabled`. A pointer-focused
+ * control carries `data-pointer-focus` and must show no focus ring, because Space plays there.
  */
 export function useSpaceToPlayOrPause(enabled: boolean, toggle: () => void): void {
   const onSpace = useEffectEvent(() => {
