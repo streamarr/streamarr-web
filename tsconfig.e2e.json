@@ -9,6 +9,7 @@
     "playwright.config.ts",
     "playwright.replay.config.ts",
     "playwright.audio-end.config.ts",
-    "codegen.ts"
+    "codegen.ts",
+    "eslint-rules"
   ]
 }

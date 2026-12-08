@@ -143,15 +143,20 @@ race. Re-check the generation — or the `isCurrent()` callback a caller was han
 
 ### Code Style
 - Prettier enforces formatting (`.prettierrc.json`: no semicolons, single quotes, 100 columns) and fails CI through `npm run format:check`
-- ESLint also runs in CI and fails the build (`eslint.config.js`). A disable comment names one rule and states the reason on the line above it
+- ESLint also runs in CI and fails the build (`eslint.config.js`, with this repository's own rules in `eslint-rules/`). A disable comment names one rule and states the reason on the line above it
 - No manual formatting debates — the formatter is always right
 - Vendored and generated files are outside both tools (`.prettierignore`, `globalIgnores`) — never format or lint-fix them
 - Comments explain non-obvious contracts or why an implementation must be unusual; they do not
   narrate names, control flow, tests, or duplicate ADR and policy text
-- Use TSDoc (`/** */`) only for caller-visible contracts; keep implementation rationale as a concise
-  local comment beside the relevant code
-- If a comment has to defend fragile code, fix or encode the invariant instead — prefer tests and
-  static enforcement over prose that can drift
+- Use TSDoc (`/** */`) only for caller-visible contracts; keep implementation rationale as a
+  concise local comment beside the relevant code
+- A comment, TSDoc included, holds at most three lines of text. Its tags count; lines that hold
+  only delimiters do not. The lint check fails the build past the limit; generated code and license
+  notices are exempt
+- Answer a review finding, or a comment that defends fragile code, with a change to the code, a
+  test, an ADR or an issue — never with a new or longer comment. Prefer tests and static
+  enforcement over prose that can drift
+- Delete unused code rather than commenting it out; Git keeps it
 - Don't add TSDoc/comments to code you didn't change
 
 ### TypeScript Language

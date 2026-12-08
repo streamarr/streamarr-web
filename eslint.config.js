@@ -4,6 +4,7 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import { defineConfig, globalIgnores } from 'eslint/config'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
+import { maxCommentLines } from './eslint-rules/maxCommentLines.ts'
 
 export default defineConfig(
   // Vendored or generated: other tools own these files.
@@ -18,6 +19,10 @@ export default defineConfig(
     'src/routeTree.gen.ts',
   ]),
   js.configs.recommended,
+  {
+    plugins: { streamarr: { rules: { 'max-comment-lines': maxCommentLines } } },
+    rules: { 'streamarr/max-comment-lines': 'error' },
+  },
   {
     // The router closes over a client that is assigned after the closure is created.
     rules: { 'prefer-const': ['error', { ignoreReadBeforeAssign: true }] },
@@ -54,6 +59,7 @@ export default defineConfig(
       'playwright.replay.config.ts',
       'playwright.audio-end.config.ts',
       'codegen.ts',
+      'eslint-rules/**/*.ts',
     ],
     languageOptions: {
       parserOptions: { projectService: false, project: './tsconfig.e2e.json' },
