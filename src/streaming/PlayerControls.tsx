@@ -126,7 +126,7 @@ export function PlayerControls({
   onTrackChosen?: (chosen: ChosenTrack) => void
   /** The subtitle rendition the Subtitles picker marks; null marks Off. */
   markedSubtitles: number | null
-  /** Hears the subtitle rendition the viewer picks, or Off; the player turns it on. */
+  /** Hears every subtitle pick, Off included, even of the marked row; the player turns it on. */
   onChooseSubtitles: (id: number | null) => void
   playbackDataShown: boolean
   onTogglePlaybackData: () => void
@@ -304,11 +304,7 @@ export function PlayerControls({
             choosable={pickerOffersChoice('subtitles', choices)}
             open={openPicker === 'subtitles'}
             onOpenChange={(open) => onOpenPicker(open ? 'subtitles' : null)}
-            onChoose={(id) => {
-              if (id !== markedSubtitles) {
-                onChooseSubtitles(id)
-              }
-            }}
+            onChoose={onChooseSubtitles}
           />
           <ChoicePicker
             name="Settings"

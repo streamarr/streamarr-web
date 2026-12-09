@@ -100,6 +100,18 @@ function markedSubtitles(selection: SubtitleSelection, { subtitles }: StreamTrac
   return subtitles.selected === selection.shown ? selection.marked : subtitles.selected
 }
 
+// Off again, or the rendition already picked. Off marked by the forced rule is no pick yet.
+function repeatsChoice(
+  current: SubtitleChoice,
+  picked: number | null,
+  selection: SubtitleSelection,
+): boolean {
+  if (picked === null) {
+    return current.kind === 'off'
+  }
+  return current.kind === 'rendition' && selection.marked === picked
+}
+
 function startingChoice(start: PlaybackStart): ChoiceRequest {
   return { start, quality: 'AUTO' }
 }
@@ -171,14 +183,15 @@ export function Player({
   const reportTrackChosen = useLanguageSwitchReport(mediaTitle)
   const subtitleMode = usePlayerSubtitleMode(mediaTitle)
   const [pickedSubtitles, setPickedSubtitles] = useState<PickedSubtitles | null>(null)
-  const subtitlesFor = (subtitleChoice: SubtitleChoice) =>
+  const subtitlesFor = (viewerChoice: SubtitleChoice) =>
     subtitleSelection({
       renditions: streamTracks.subtitles.options,
       mode: subtitleMode,
       audioLanguage: playingAudio(streamTracks)?.language,
-      choice: subtitleChoice,
+      choice: viewerChoice,
     })
-  const subtitles = subtitlesFor(subtitleChoiceFrom(pickedSubtitles, choice.start))
+  const subtitleChoice = subtitleChoiceFrom(pickedSubtitles, choice.start)
+  const subtitles = subtitlesFor(subtitleChoice)
   // Before paint: hls.js reports the switch at once, so the picker never marks the rendition it ends.
   useLayoutEffect(() => {
     tracks?.selectSubtitles(subtitles.shown)
@@ -257,6 +270,9 @@ export function Player({
   }
 
   function chooseSubtitles(id: number | null) {
+    if (repeatsChoice(subtitleChoice, id, subtitles)) {
+      return
+    }
     if (id === null) {
       pickSubtitles({ kind: 'off' })
       reportTrackChosen({ kind: 'subtitles-off' })
