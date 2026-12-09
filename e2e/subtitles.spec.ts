@@ -151,6 +151,8 @@ async function routeMedia(page: Page): Promise<void> {
       body: mediaPlaylist((index) => `segment${index}.m4s`, ['#EXT-X-MAP:URI="init.mp4"']),
     }),
   )
+  // Registered first, since the route registered last answers a request that several match.
+  await page.route(/\/api\/stream\/e2e\/segment\d+\.m4s/, () => new Promise(() => undefined))
   for (const [segment, fixture] of [
     ['init.mp4', 'initialization-segment.mp4'],
     ['segment0.m4s', 'media-segment.m4s'],
@@ -160,7 +162,6 @@ async function routeMedia(page: Page): Promise<void> {
       route.fulfill({ contentType: 'video/mp4', path }),
     )
   }
-  await page.route(/\/api\/stream\/e2e\/segment\d+\.m4s/, () => new Promise(() => undefined))
   await page.route(/\/api\/stream\/e2e\/subtitles\/\d\/stream\.m3u8/, (route) =>
     route.fulfill({
       contentType: 'application/vnd.apple.mpegurl',
@@ -192,9 +193,8 @@ async function openPlayer(page: Page, request: APIRequestContext, mode: Subtitle
   )
   await page.goto('/play/file-1?episode=e1')
   await modesRead
-  await expect(page.getByRole('button', { name: 'Subtitles: Off' })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'Subtitles: Off' })).not.toHaveAttribute(
     'aria-disabled',
-    'false',
   )
 }
 
