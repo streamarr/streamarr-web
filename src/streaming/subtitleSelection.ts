@@ -84,7 +84,7 @@ function pickedRendition(
       rendition.sdh === picked.sdh &&
       sameLanguage(picked.language, rendition.language),
   )
-  return alike.find((rendition) => rendition.label === picked.label) ?? alike[0]
+  return alike.find((rendition) => rendition.name === picked.name) ?? alike[0]
 }
 
 // A code outside the language table has no language, so only the same code matches it.
