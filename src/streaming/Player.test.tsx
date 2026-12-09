@@ -5856,6 +5856,33 @@ describe('Player', () => {
         expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
       })
 
+      it('shouldStoreOffWhenTheViewerPicksOffWhileOnlyAForcedRenditionShows', async () => {
+        const { user, inputs } = await playEpisodeIn({ seasonMode: 'ALWAYS' })
+        await waitFor(() => expect(shownRendition()).toBe('English Forced'))
+
+        await pickTrack(user, /^Subtitles/, 'Off')
+
+        await waitFor(() => expect(inputs).toEqual([{ itemId: 'e1', subtitleMode: 'FORCED' }]))
+        expect(shownRendition()).toBe('English Forced')
+      })
+
+      it('shouldStoreNothingMoreWhenTheViewerPicksTheSubtitleChoiceInUseAgain', async () => {
+        const { user, inputs } = await playEpisodeIn({ seasonMode: 'ALWAYS' })
+        await pickTrack(user, /^Subtitles/, 'English')
+        await pickTrack(user, /^Subtitles/, 'English')
+        await pickTrack(user, /^Subtitles/, 'Off')
+
+        await pickTrack(user, /^Subtitles/, 'Off')
+
+        await waitFor(() =>
+          expect(inputs).toEqual([
+            { itemId: 'e1', subtitleLanguage: 'EN', subtitleMode: 'ALWAYS' },
+            { itemId: 'e1', subtitleMode: 'FORCED' },
+          ]),
+        )
+        expect(shownRendition()).toBe('English Forced')
+      })
+
       it('shouldStoreNothingWhileTheForcedRuleTurnsForcedRenditionsOnAndOff', async () => {
         const { user, inputs } = await playEpisodeIn({ titleMode: 'FORCED' })
         await waitFor(() => expect(shownRendition()).toBe('English Forced'))
