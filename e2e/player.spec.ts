@@ -165,6 +165,7 @@ const PLAYER_OPERATIONS: Record<string, unknown> = {
             transcodeMode: 'REMUX',
             videoRange: 'SDR',
             mediaEndSeconds: null,
+            startingSubtitleRendition: null,
           },
         },
       },

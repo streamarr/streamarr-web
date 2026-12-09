@@ -88,6 +88,7 @@ for (const codec of ['aac', 'flac']) {
                         transcodeMode: 'REMUX',
                         videoRange: 'SDR',
                         mediaEndSeconds: null,
+                        startingSubtitleRendition: null,
                       },
                     },
                   },

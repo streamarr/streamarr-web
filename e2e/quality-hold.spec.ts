@@ -106,6 +106,7 @@ function playbackSession(choice: string) {
         transcodeMode: choice === 'ORIGINAL' ? 'REMUX' : 'VIDEO_TRANSCODE',
         videoRange: 'SDR',
         mediaEndSeconds: null,
+        startingSubtitleRendition: null,
       },
     },
   }

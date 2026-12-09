@@ -136,13 +136,15 @@ interface TimelineReport {
   state: string
 }
 
-function serveSession(): TimelineReport[] {
+type StreamSessionFields = Parameters<typeof readyPlaybackSession>[0]['streamSession']
+
+function serveSession(streamSession: StreamSessionFields = SESSION): TimelineReport[] {
   server.use(
     graphql.mutation('CreatePlaybackSession', () =>
       HttpResponse.json({
         data: {
           createPlaybackSession: {
-            playbackSession: readyPlaybackSession({ streamSession: SESSION }),
+            playbackSession: readyPlaybackSession({ streamSession }),
             userErrors: [],
           },
         },
@@ -238,7 +240,10 @@ function replacementStream(replacement: number) {
 
 // The format failure report answers with the attempt that replaces the refused stream, already
 // Ready on `stream`, and with the choices the server names for it.
-function replaceTheRefusedStream(choices: Partial<PlaybackChoices>, stream = replacementStream(1)) {
+function replaceTheRefusedStream(
+  choices: Partial<PlaybackChoices>,
+  stream: StreamSessionFields = replacementStream(1),
+) {
   server.use(
     graphql.mutation('ReportPlaybackFormatFailure', ({ variables }) => {
       const { playbackSessionId } = (variables as { input: ReportPlaybackFormatFailureInput }).input
@@ -5988,9 +5993,11 @@ describe('Player', () => {
         expect(hls.loadSource).toHaveBeenCalledOnce()
       })
 
-      async function playOriginalThatTheServerReplaces() {
+      async function playOriginalThatTheServerReplaces(
+        replacement: StreamSessionFields = replacementStream(1),
+      ) {
         servePlaybackChoices()
-        replaceTheRefusedStream(ORIGINAL_CHANGED_TO_AUTO)
+        replaceTheRefusedStream(ORIGINAL_CHANGED_TO_AUTO, replacement)
         serveOverrides({ titleMode: 'FORCED' })
         const rendered = renderWithProviders(
           <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
@@ -6044,6 +6051,80 @@ describe('Player', () => {
         offerRenditions({ subtitles: [ENGLISH_FORCED, ENGLISH, FRENCH_FORCED] })
 
         await waitFor(() => expect(shownRendition()).toBe('English'))
+      })
+
+      // As the server names the full rendition that its subtitle mode and language start.
+      const STARTS_ENGLISH = { name: 'English', language: 'en' }
+
+      async function playEpisodeThatStartsEnglish() {
+        serveSession({ ...SESSION, startingSubtitleRendition: STARTS_ENGLISH })
+        const inputs = serveOverrides({ seasonMode: 'ALWAYS' })
+        const rendered = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await attachedVideo()
+        offerRenditions()
+        await waitFor(() => expect(shownRendition()).toBe('English'))
+        return { ...rendered, inputs }
+      }
+
+      it('shouldShowTheRenditionTheStreamSessionStartsWithAndMarkIt', async () => {
+        const { user } = await playEpisodeThatStartsEnglish()
+
+        const menu = await openPicker(
+          user,
+          screen.getByRole('button', { name: 'Subtitles: English' }),
+        )
+
+        expect(within(menu).getByRole('menuitemradio', { checked: true })).toHaveTextContent(
+          'English',
+        )
+      })
+
+      it('shouldStoreNothingWhenTheViewerPicksTheRenditionTheStreamSessionStartedWith', async () => {
+        const { user, inputs } = await playEpisodeThatStartsEnglish()
+
+        await pickTrack(user, /^Subtitles/, 'English')
+        await pickTrack(user, /^Audio/, 'Français')
+
+        await waitFor(() => expect(inputs).toEqual([{ itemId: 'e1', audioLanguage: 'FR' }]))
+        expect(shownRendition()).toBe('English')
+      })
+
+      it('shouldShowTheForcedRenditionAndStoreForcedWhenTheViewerTurnsOffTheStartingRendition', async () => {
+        const { user, inputs } = await playEpisodeThatStartsEnglish()
+
+        await pickTrack(user, /^Subtitles/, 'Off')
+
+        await waitFor(() => expect(inputs).toEqual([{ itemId: 'e1', subtitleMode: 'FORCED' }]))
+        expect(shownRendition()).toBe('English Forced')
+        expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+      })
+
+      it('shouldTurnOnTheRenditionThatTheStreamSessionReplacingARefusedOneStartsWith', async () => {
+        await playOriginalThatTheServerReplaces({
+          ...replacementStream(1),
+          startingSubtitleRendition: STARTS_ENGLISH,
+        })
+        await waitFor(() => expect(shownRendition()).toBe('English Forced'))
+
+        await replaceTheStreamSession()
+
+        await waitFor(() => expect(shownRendition()).toBe('English'))
+        expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
+      })
+
+      it('shouldKeepFullSubtitlesOffInAStreamSessionThatStartsWithARenditionAfterTheViewerPickedOff', async () => {
+        const { user } = await playOriginalThatTheServerReplaces({
+          ...replacementStream(1),
+          startingSubtitleRendition: STARTS_ENGLISH,
+        })
+        await pickTrack(user, /^Subtitles/, 'Off')
+
+        await replaceTheStreamSession()
+
+        await waitFor(() => expect(shownRendition()).toBe('English Forced'))
+        expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
       })
     })
   })

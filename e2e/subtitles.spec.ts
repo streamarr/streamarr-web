@@ -89,7 +89,16 @@ function subtitleModes(mode: SubtitleMode) {
   }
 }
 
-function playerOperations(mode: SubtitleMode): Record<string, unknown> {
+// The title's subtitle mode, and the full rendition the server starts by it; none by default.
+interface PlayerStart {
+  mode: SubtitleMode
+  startingSubtitleRendition?: { name: string; language: string }
+}
+
+function playerOperations({
+  mode,
+  startingSubtitleRendition,
+}: PlayerStart): Record<string, unknown> {
   return {
     CreatePlaybackSession: {
       createPlaybackSession: {
@@ -110,6 +119,9 @@ function playerOperations(mode: SubtitleMode): Record<string, unknown> {
               transcodeMode: 'REMUX',
               videoRange: 'SDR',
               mediaEndSeconds: null,
+              startingSubtitleRendition: startingSubtitleRendition
+                ? { __typename: 'SubtitleRendition', ...startingSubtitleRendition }
+                : null,
             },
           },
         },
@@ -177,10 +189,10 @@ async function routeMedia(page: Page): Promise<void> {
   })
 }
 
-async function openPlayer(page: Page, request: APIRequestContext, mode: SubtitleMode) {
+async function openPlayer(page: Page, request: APIRequestContext, start: PlayerStart) {
   await request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })
   await request.post(`${STUB_URL}/api/auth/refresh`)
-  const operations = playerOperations(mode)
+  const operations = playerOperations(start)
   await page.route('**/graphql', async (route) => {
     const data = operations[operationName(route.request())]
     return data ? route.fulfill({ json: { data } }) : route.continue()
@@ -193,7 +205,7 @@ async function openPlayer(page: Page, request: APIRequestContext, mode: Subtitle
   )
   await page.goto('/play/file-1?episode=e1')
   await modesRead
-  await expect(page.getByRole('button', { name: 'Subtitles: Off' })).not.toHaveAttribute(
+  await expect(page.getByRole('button', { name: /^Subtitles/ })).not.toHaveAttribute(
     'aria-disabled',
   )
 }
@@ -232,7 +244,7 @@ test('the mode Forced only shows the forced cues in the audio language, and foll
   page,
   request,
 }) => {
-  await openPlayer(page, request, 'FORCED')
+  await openPlayer(page, request, { mode: 'FORCED' })
 
   await expect.poll(() => shownCues(page)).toEqual(['Forced English line'])
 
@@ -246,7 +258,7 @@ test('the mode Off shows no subtitle track, after an audio switch too', async ({
   page,
   request,
 }) => {
-  await openPlayer(page, request, 'OFF')
+  await openPlayer(page, request, { mode: 'OFF' })
   await expect.poll(() => firstFrameDecoded(page)).toBe(true)
   expect(await showingTracks(page)).toEqual([])
 
@@ -260,7 +272,7 @@ test('Off in the Subtitles picker hides the full cues and shows the forced cues,
   page,
   request,
 }) => {
-  await openPlayer(page, request, 'FORCED')
+  await openPlayer(page, request, { mode: 'FORCED' })
   await pick(page, /^Subtitles/, 'English')
   await expect.poll(() => shownCues(page)).toEqual(['Full English line'])
 
@@ -269,4 +281,18 @@ test('Off in the Subtitles picker hides the full cues and shows the forced cues,
   await expect.poll(() => shownCues(page)).toEqual(['Forced English line'])
   await page.getByRole('button', { name: 'Subtitles: Off' }).click()
   await expect(page.getByRole('menuitemradio', { checked: true })).toHaveText('Off')
+})
+
+test('the rendition that the stream session starts with shows its cues, and the picker marks it', async ({
+  page,
+  request,
+}) => {
+  await openPlayer(page, request, {
+    mode: 'ALWAYS',
+    startingSubtitleRendition: { name: 'English', language: 'en' },
+  })
+
+  await expect.poll(() => shownCues(page)).toEqual(['Full English line'])
+  await page.getByRole('button', { name: 'Subtitles: English' }).click()
+  await expect(page.getByRole('menuitemradio', { checked: true })).toHaveText('English')
 })
