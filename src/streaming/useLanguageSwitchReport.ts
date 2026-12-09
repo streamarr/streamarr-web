@@ -22,8 +22,8 @@ interface StoreRequest {
 
 /**
  * Stores each audio or subtitle switch, in order, as the Profile's override for the playing title
- * (ADR 0043). Skips a forced rendition, a track with no language in the server's table, an audio
- * switch playback never moved to, and one pending at a store reset; Subtitles Off may store nothing.
+ * (ADR 0096). Skips a forced rendition outside the audio's language, a track with no language in the
+ * server's table, an audio switch playback never moved to, and one pending at a store reset.
  */
 export function useLanguageSwitchReport(
   mediaTitle: PlayableMediaTitle | undefined,
@@ -110,16 +110,29 @@ async function overrideChange({
       const language = languageOfTrack(chosen.language)
       return language && { audioLanguage: language }
     }
-    case 'subtitles': {
-      const language = languageOfTrack(chosen.language)
-      if (!language || chosen.forced) {
-        return undefined
-      }
-      return { subtitleLanguage: language, subtitleMode: 'ALWAYS' }
-    }
+    case 'subtitles':
+      return subtitlesOnChange(chosen)
     case 'subtitles-off':
       return subtitlesOffChange(await subtitleModes(client, mediaTitle))
   }
+}
+
+// A forced rendition stores FORCED only when FORCED brings it back: in the playing audio's language.
+function subtitlesOnChange({
+  language,
+  forced,
+  audioLanguage,
+}: Extract<ChosenTrack, { kind: 'subtitles' }>): OverrideChange | undefined {
+  const subtitleLanguage = languageOfTrack(language)
+  if (!subtitleLanguage) {
+    return undefined
+  }
+  if (!forced) {
+    return { subtitleLanguage, subtitleMode: 'ALWAYS' }
+  }
+  return subtitleLanguage === languageOfTrack(audioLanguage)
+    ? { subtitleMode: 'FORCED' }
+    : undefined
 }
 
 interface SubtitleModes {

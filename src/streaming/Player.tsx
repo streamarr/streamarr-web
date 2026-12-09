@@ -124,12 +124,12 @@ function pickedChoiceOf(id: number | null, { subtitles }: StreamTracks): PickedC
   return rendition && { kind: 'rendition', rendition }
 }
 
-function chosenSubtitles(picked: PickedChoice): ChosenTrack {
+function chosenSubtitles(picked: PickedChoice, audioLanguage: string | undefined): ChosenTrack {
   if (picked.kind === 'off') {
     return { kind: 'subtitles-off' }
   }
   const { language, forced } = picked.rendition
-  return { kind: 'subtitles', language, forced }
+  return { kind: 'subtitles', language, forced, audioLanguage }
 }
 
 function startingChoice(start: PlaybackStart): ChoiceRequest {
@@ -298,7 +298,7 @@ export function Player({
     if (repeatsChoice(subtitleChoice, id, subtitles)) {
       return
     }
-    reportTrackChosen(chosenSubtitles(picked))
+    reportTrackChosen(chosenSubtitles(picked, playingAudio(streamTracks)?.language))
   }
 
   function seek(seconds: number) {

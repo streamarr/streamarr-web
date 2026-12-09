@@ -49,7 +49,13 @@ export type ChosenTrack =
       /** Resolves whether playback moved to the track, which a server may refuse. */
       moved: Promise<boolean>
     }
-  | { kind: 'subtitles'; language?: string; forced: boolean }
+  | {
+      kind: 'subtitles'
+      language?: string
+      forced: boolean
+      /** The language of the audio that plays when the viewer picks the track. */
+      audioLanguage?: string
+    }
   | { kind: 'subtitles-off' }
 
 const PLAYBACK_DATA = 'playback-data'
