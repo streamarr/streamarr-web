@@ -15,6 +15,7 @@ import { PlaybackNotice } from './PlaybackNotice'
 import { declarePlaybackCapabilities, type PlaybackPlatform } from './playbackCapabilities'
 import styles from './Player.module.css'
 import {
+  type ChosenTrack,
   PlayerControls,
   type PickerKind,
   type PlayerTitle,
@@ -110,6 +111,24 @@ function repeatsChoice(
     return current.kind === 'off'
   }
   return current.kind === 'rendition' && selection.marked === picked
+}
+
+type PickedChoice = Exclude<SubtitleChoice, { kind: 'unpicked' }>
+
+function pickedChoiceOf(id: number | null, { subtitles }: StreamTracks): PickedChoice | undefined {
+  if (id === null) {
+    return { kind: 'off' }
+  }
+  const rendition = subtitles.options.find((option) => option.id === id)
+  return rendition && { kind: 'rendition', rendition }
+}
+
+function chosenSubtitles(picked: PickedChoice): ChosenTrack {
+  if (picked.kind === 'off') {
+    return { kind: 'subtitles-off' }
+  }
+  const { language, forced } = picked.rendition
+  return { kind: 'subtitles', language, forced }
 }
 
 function startingChoice(start: PlaybackStart): ChoiceRequest {
@@ -263,27 +282,19 @@ export function Player({
     setChoice({ start: choice.start, quality: picked, resumeFrom: playback.resumePoint() })
   }
 
-  // A pick applies at once, even where the rule shows the same: the element may show its own.
-  function pickSubtitles(picked: SubtitleChoice) {
-    setPickedSubtitles({ start: choice.start, choice: picked })
-    tracks?.selectSubtitles(subtitlesFor(picked).shown)
-  }
-
+  // A pick applies at once, a repeat too, since the element may have left it from its own controls.
+  // Only a new choice changes the viewer's choice and is stored.
   function chooseSubtitles(id: number | null) {
+    const picked = pickedChoiceOf(id, streamTracks)
+    if (!picked) {
+      return
+    }
+    tracks?.selectSubtitles(subtitlesFor(picked).shown)
     if (repeatsChoice(subtitleChoice, id, subtitles)) {
       return
     }
-    if (id === null) {
-      pickSubtitles({ kind: 'off' })
-      reportTrackChosen({ kind: 'subtitles-off' })
-      return
-    }
-    const rendition = streamTracks.subtitles.options.find((option) => option.id === id)
-    if (!rendition) {
-      return
-    }
-    pickSubtitles({ kind: 'rendition', rendition })
-    reportTrackChosen({ kind: 'subtitles', language: rendition.language, forced: rendition.forced })
+    setPickedSubtitles({ start: choice.start, choice: picked })
+    reportTrackChosen(chosenSubtitles(picked))
   }
 
   function seek(seconds: number) {
