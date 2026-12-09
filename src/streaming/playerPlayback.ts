@@ -26,6 +26,7 @@ import { hlsPlaybackConfig } from './hlsPlaybackConfig'
 import { type DynamicRangeChoice, hlsVideoPreference } from './hlsVideoPreference'
 import { DECLARATION_REFUSAL_TYPENAMES } from './playbackCapabilities'
 import type { QualityChoices } from './qualityChoices'
+import type { StartingRendition } from './subtitleSelection'
 import {
   hlsTrackSource,
   type ListedAudioTrack,
@@ -62,6 +63,8 @@ export type SourcePhase =
       videoRange: VideoRange
       /** The container of a directly played file; null for HLS. */
       sourceContainer: SourceContainer | null
+      /** The full subtitle rendition the stream session starts with; null when it starts none. */
+      startingSubtitleRendition: StartingRendition | null
       playbackSessionId: string
       streamSessionId: string
       /** Reads what the player reports of the attached stream now. */
@@ -784,6 +787,10 @@ function startSessionPlayback({
       sourceContainer:
         streamSession.__typename === 'DirectPlayStreamSession'
           ? streamSession.sourceContainer
+          : null,
+      startingSubtitleRendition:
+        streamSession.__typename === 'HlsStreamSession'
+          ? streamSession.startingSubtitleRendition
           : null,
       playbackSessionId: playback.id,
       streamSessionId: streamSession.id,

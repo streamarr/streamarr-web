@@ -101,7 +101,8 @@ function markedSubtitles(selection: SubtitleSelection, { subtitles }: StreamTrac
   return subtitles.selected === selection.shown ? selection.marked : subtitles.selected
 }
 
-// Off again, or the rendition already picked. Off marked by the forced rule is no pick yet.
+// Off again, or the rendition already marked, picked or started. Off marked by the forced rule is
+// no pick yet.
 function repeatsChoice(
   current: SubtitleChoice,
   picked: number | null,
@@ -110,7 +111,7 @@ function repeatsChoice(
   if (picked === null) {
     return current.kind === 'off'
   }
-  return current.kind === 'rendition' && selection.marked === picked
+  return selection.marked === picked
 }
 
 type PickedChoice = Exclude<SubtitleChoice, { kind: 'unpicked' }>
@@ -175,6 +176,8 @@ export function Player({
   const [playbackDataScreen, setPlaybackDataScreen] = useState<PlaybackDataScreen | null>(null)
   const tracks = sourcePhase.at === 'attached' ? sourcePhase.tracks : null
   const qualities = sourcePhase.at === 'attached' ? sourcePhase.qualities : null
+  const startingSubtitles =
+    sourcePhase.at === 'attached' ? sourcePhase.startingSubtitleRendition : null
   const quality = {
     offered: qualities?.offered ?? [],
     selected: qualities?.playing ?? choice.quality,
@@ -208,6 +211,7 @@ export function Player({
       mode: subtitleMode,
       audioLanguage: playingAudio(streamTracks)?.language,
       choice: viewerChoice,
+      startingRendition: startingSubtitles,
     })
   const subtitleChoice = subtitleChoiceFrom(pickedSubtitles, choice.start)
   const subtitles = subtitlesFor(subtitleChoice)

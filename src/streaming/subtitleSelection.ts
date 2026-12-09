@@ -39,7 +39,7 @@ export function subtitleSelection({
   /** The language code of the audio that plays. */
   audioLanguage?: string
   choice: SubtitleChoice
-  startingRendition?: StartingRendition
+  startingRendition?: StartingRendition | null
 }): SubtitleSelection {
   const chosen = chosenRendition(renditions, choice, startingRendition)
   if (chosen) {
@@ -51,13 +51,13 @@ export function subtitleSelection({
 function chosenRendition(
   renditions: readonly SubtitleOption[],
   choice: SubtitleChoice,
-  startingRendition: StartingRendition | undefined,
+  startingRendition: StartingRendition | null | undefined,
 ): SubtitleOption | undefined {
   switch (choice.kind) {
     case 'off':
       return undefined
     case 'unpicked':
-      return startingRendition && namedRendition(renditions, startingRendition)
+      return startingRendition ? namedRendition(renditions, startingRendition) : undefined
     case 'rendition':
       return pickedRendition(renditions, choice.rendition)
   }

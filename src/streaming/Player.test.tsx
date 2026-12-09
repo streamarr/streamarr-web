@@ -4469,6 +4469,23 @@ describe('Player', () => {
       },
     )
 
+    it('shouldShowTheTrackTheStreamSessionStartsWithOnTheNativePath', async () => {
+      hls.supported = false
+      serveSession({ ...SESSION, startingSubtitleRendition: { name: 'English', language: 'en' } })
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      const english: FakeTextTrack = {
+        kind: 'subtitles',
+        label: 'English',
+        language: 'en',
+        mode: 'disabled',
+      }
+      giveElementTracks(renderedVideo(), { text: [english] })
+      await nativeVideo()
+
+      await waitFor(() => expect(english.mode).toBe('showing'))
+      expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
+    })
+
     it('shouldSwitchSubtitlesFromThePicker', async () => {
       serveSession()
       const { user } = renderWithProviders(
