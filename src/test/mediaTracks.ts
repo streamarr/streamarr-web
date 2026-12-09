@@ -50,7 +50,8 @@ export function giveElementTracks(
 
 /**
  * Adds tracks to an element's track list, as a browser does once it reads them from a stream: at
- * the end, or before the track at `at`, since a browser keeps the list in the stream's order.
+ * the end, or before the track at `at` to keep the stream's order, and announces each in an
+ * `addtrack` event that carries it.
  */
 export function listTracks<Track extends object>(
   list: EventTarget,
@@ -61,5 +62,7 @@ export function listTracks<Track extends object>(
   listed.splice(at ?? listed.length, 0, ...tracks)
   tracks.forEach((track) => announceSwitches(track, list))
   Object.assign(list, listed, { length: listed.length })
-  list.dispatchEvent(new Event('addtrack'))
+  for (const track of tracks) {
+    list.dispatchEvent(Object.assign(new Event('addtrack'), { track }))
+  }
 }
