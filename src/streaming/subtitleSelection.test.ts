@@ -52,6 +52,19 @@ describe('subtitleSelection', () => {
     ).toEqual({ shown: namedEn.id, marked: namedEn.id })
   })
 
+  it('shouldFindThePickedRenditionByItsNameAmongRenditionsWithTheSameLabel', () => {
+    const namedEn = rendition({ id: 3, label: 'English', name: 'en', language: 'en' })
+
+    expect(
+      subtitleSelection({
+        renditions: [namedEn, ENGLISH],
+        mode: 'FORCED',
+        audioLanguage: 'en',
+        choice: picked(ENGLISH),
+      }),
+    ).toEqual({ shown: ENGLISH.id, marked: ENGLISH.id })
+  })
+
   it('shouldApplyTheForcedRuleWhenTheStreamSessionNamesARenditionItDoesNotList', () => {
     expect(
       subtitleSelection({

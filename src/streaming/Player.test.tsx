@@ -6156,6 +6156,25 @@ describe('Player', () => {
         expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
       })
 
+      it('shouldShowTheRenditionTheViewerPicksAmongTwoWithTheSameLabel', async () => {
+        serveSession()
+        serveOverrides({ titleMode: 'FORCED' })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await attachedVideo()
+        offerRenditions({ subtitles: [{ name: 'en', lang: 'en' }, ENGLISH, ENGLISH_FORCED] })
+        const rows = within(
+          await openPicker(user, screen.getByRole('button', { name: /^Subtitles/ })),
+        ).getAllByRole('menuitemradio', { name: 'English' })
+
+        await user.click(rows[1])
+
+        await waitFor(() => expect(shownRendition()).toBe('English'))
+        const menu = await openPicker(user, screen.getByRole('button', { name: /^Subtitles/ }))
+        expect(within(menu).getAllByRole('menuitemradio', { name: 'English' })[1]).toBeChecked()
+      })
+
       it('shouldTurnOnTheRenditionThatTheStreamSessionReplacingARefusedOneStartsWith', async () => {
         await playOriginalThatTheServerReplaces({
           ...replacementStream(1),
