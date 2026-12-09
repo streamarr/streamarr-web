@@ -5884,6 +5884,23 @@ describe('Player', () => {
         expect(screen.getByRole('button', { name: 'Subtitles: French Forced' })).toBeInTheDocument()
       })
 
+      it('shouldStartNoNewStreamSessionWhenTheViewerTurnsSubtitlesOnAndOff', async () => {
+        const log = servePlaybackChoices()
+        serveOverrides({ titleMode: 'FORCED' })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await showingVideo(choiceStreamUrl(1))
+        offerRenditions()
+
+        await pickTrack(user, /^Subtitles/, 'English')
+        await pickTrack(user, /^Subtitles/, 'Off')
+
+        await waitFor(() => expect(shownRendition()).toBe('English Forced'))
+        expect(log).toEqual(['create AUTO'])
+        expect(hls.loadSource).toHaveBeenCalledOnce()
+      })
+
       async function playOriginalThatTheServerReplaces() {
         servePlaybackChoices()
         replaceTheRefusedStream(ORIGINAL_CHANGED_TO_AUTO)
