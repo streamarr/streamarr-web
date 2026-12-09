@@ -182,10 +182,12 @@ function servePlaybackChoices({
   playing = (requested) => requested,
   formatChange = () => null,
   offered = OFFERED_FOR_FULL_HD,
+  startingSubtitleRendition = () => null,
 }: {
   playing?: (requested: VideoQuality) => VideoQuality
   formatChange?: (requested: VideoQuality) => PlaybackFormatChange | null
   offered?: VideoQuality[]
+  startingSubtitleRendition?: (creation: number) => StreamSessionFields['startingSubtitleRendition']
 } = {}): string[] {
   const log: string[] = []
   server.use(
@@ -205,6 +207,7 @@ function servePlaybackChoices({
                 ...SESSION,
                 id: `sess-${number}`,
                 streamUrl: choiceStreamUrl(number),
+                startingSubtitleRendition: startingSubtitleRendition(number),
               },
               requestedChoice: requested,
               playbackChoice: playing(requested),
@@ -6130,6 +6133,27 @@ describe('Player', () => {
         await waitFor(() => expect(inputs).toEqual([{ itemId: 'e1', subtitleMode: 'FORCED' }]))
         expect(shownRendition()).toBe('English Forced')
         expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+      })
+
+      it('shouldKeepTheStartingRenditionTheViewerPickedInTheStreamSessionOfAnotherQualityThatStartsNone', async () => {
+        servePlaybackChoices({
+          startingSubtitleRendition: (creation) => (creation === 1 ? STARTS_ENGLISH : null),
+        })
+        serveOverrides({ seasonMode: 'ALWAYS' })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await showingVideo(choiceStreamUrl(1))
+        offerRenditions()
+        await waitFor(() => expect(shownRendition()).toBe('English'))
+        await pickTrack(user, /^Subtitles/, 'English')
+
+        await pickQuality(user, '720p')
+        await showingVideo(choiceStreamUrl(2))
+        offerRenditions({ subtitles: [ENGLISH_FORCED, ENGLISH, FRENCH_FORCED] })
+
+        await waitFor(() => expect(shownRendition()).toBe('English'))
+        expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
       })
 
       it('shouldTurnOnTheRenditionThatTheStreamSessionReplacingARefusedOneStartsWith', async () => {
