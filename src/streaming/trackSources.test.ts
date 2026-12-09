@@ -71,7 +71,16 @@ describe('hlsTrackSource', () => {
         selected: 1,
       },
       subtitles: {
-        options: [{ id: 0, label: 'English (SDH)', language: 'en', forced: false, sdh: false }],
+        options: [
+          {
+            id: 0,
+            label: 'English (SDH)',
+            name: 'English (SDH)',
+            language: 'en',
+            forced: false,
+            sdh: false,
+          },
+        ],
         selected: null,
       },
     })
@@ -91,11 +100,25 @@ describe('hlsTrackSource', () => {
     )
 
     expect(source.read().subtitles.options).toEqual([
-      { id: 0, label: 'English', language: 'en', forced: false, sdh: false },
-      { id: 1, label: 'English Forced', language: 'en', forced: true, sdh: false },
-      { id: 2, label: 'English CC', language: 'en-US', forced: false, sdh: true },
-      { id: 3, label: 'Signs', language: 'eng', forced: false, sdh: false },
-      { id: 4, label: 'Unknown', language: undefined, forced: true, sdh: false },
+      { id: 0, label: 'English', name: 'English', language: 'en', forced: false, sdh: false },
+      {
+        id: 1,
+        label: 'English Forced',
+        name: 'English Forced',
+        language: 'en',
+        forced: true,
+        sdh: false,
+      },
+      {
+        id: 2,
+        label: 'English CC',
+        name: 'English CC',
+        language: 'en-US',
+        forced: false,
+        sdh: true,
+      },
+      { id: 3, label: 'Signs', name: 'Signs', language: 'eng', forced: false, sdh: false },
+      { id: 4, label: 'Unknown', name: 'Unknown', language: undefined, forced: true, sdh: false },
     ])
   })
 
@@ -225,8 +248,15 @@ describe('nativeTrackSource', () => {
       },
       subtitles: {
         options: [
-          { id: 0, label: 'English', language: 'en', forced: false, sdh: false },
-          { id: 1, label: 'English (SDH)', language: 'en', forced: false, sdh: true },
+          { id: 0, label: 'English', name: 'English', language: 'en', forced: false, sdh: false },
+          {
+            id: 1,
+            label: 'English (SDH)',
+            name: 'English (SDH)',
+            language: 'en',
+            forced: false,
+            sdh: true,
+          },
         ],
         selected: 1,
       },

@@ -3,10 +3,11 @@ import type { SubtitleMode } from '../graphql/generated/graphql'
 import { type SubtitleChoice, subtitleSelection } from './subtitleSelection'
 import type { SubtitleOption } from './trackSources'
 
+// A rendition whose NAME is its label unless `name` says otherwise.
 function rendition(
   overrides: Partial<SubtitleOption> & Pick<SubtitleOption, 'id' | 'label'>,
 ): SubtitleOption {
-  return { forced: false, sdh: false, ...overrides }
+  return { name: overrides.label, forced: false, sdh: false, ...overrides }
 }
 
 const ENGLISH = rendition({ id: 0, label: 'English', language: 'en' })
@@ -17,8 +18,8 @@ const RENDITIONS = [ENGLISH, ENGLISH_FORCED, FRENCH_FORCED]
 const UNPICKED: SubtitleChoice = { kind: 'unpicked' }
 const OFF: SubtitleChoice = { kind: 'off' }
 
-function picked({ label, language, forced, sdh }: SubtitleOption): SubtitleChoice {
-  return { kind: 'rendition', rendition: { label, language, forced, sdh } }
+function picked({ label, name, language, forced, sdh }: SubtitleOption): SubtitleChoice {
+  return { kind: 'rendition', rendition: { label, name, language, forced, sdh } }
 }
 
 const FORCED_ONLY = { shown: ENGLISH_FORCED.id, marked: null }
@@ -35,6 +36,20 @@ describe('subtitleSelection', () => {
         startingRendition: { name: 'English', language: 'en' },
       }),
     ).toEqual({ shown: ENGLISH.id, marked: ENGLISH.id })
+  })
+
+  it('shouldFindTheRenditionTheStreamSessionNamesByItsNameWhenItsLabelDiffers', () => {
+    const namedEn = rendition({ id: 3, label: 'English', name: 'en', language: 'en' })
+
+    expect(
+      subtitleSelection({
+        renditions: [ENGLISH_FORCED, namedEn],
+        mode: 'ALWAYS',
+        audioLanguage: 'en',
+        choice: UNPICKED,
+        startingRendition: { name: 'en', language: 'en' },
+      }),
+    ).toEqual({ shown: namedEn.id, marked: namedEn.id })
   })
 
   it('shouldApplyTheForcedRuleWhenTheStreamSessionNamesARenditionItDoesNotList', () => {

@@ -9,6 +9,8 @@ interface TrackOption {
 
 /** A subtitle track, and whether it is forced or SDH. */
 export interface SubtitleOption extends TrackOption {
+  /** The rendition's NAME, or the element track's label, as the stream gives it. */
+  name: string
   forced: boolean
   sdh: boolean
 }
@@ -84,6 +86,7 @@ export function hlsTrackSource(hls: HlsTracks): TrackSource {
       subtitles: choice(
         hls.subtitleTracks.map((track, index) => ({
           ...hlsTrackOption(track, index),
+          name: track.name,
           forced: track.forced === true,
           sdh: track.characteristics?.split(',').includes(SDH_CHARACTERISTIC) === true,
         })),
@@ -181,6 +184,7 @@ export function nativeTrackSource(video: HTMLVideoElement): TrackSource {
         subtitles: choice(
           subtitles.map((track, index) => ({
             ...elementTrackOption(track, index),
+            name: track.label,
             forced: false,
             sdh: track.kind === 'captions',
           })),

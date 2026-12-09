@@ -68,7 +68,7 @@ function namedRendition(
   { name, language }: StartingRendition,
 ): SubtitleOption | undefined {
   return renditions.find(
-    (rendition) => rendition.label === name && rendition.language === (language ?? undefined),
+    (rendition) => rendition.name === name && rendition.language === (language ?? undefined),
   )
 }
 
