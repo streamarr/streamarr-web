@@ -2,7 +2,7 @@ import type {
   OriginalDocumentFormat,
   PlaybackSessionFieldsFragment,
 } from '../graphql/generated/graphql'
-import type { SubtitleOption } from './trackSources'
+import { renditionLabel, type SubtitleOption } from './trackSources'
 
 type ReadyStreamSession = Extract<
   PlaybackSessionFieldsFragment['currentFormatAttempt'],
@@ -98,11 +98,12 @@ function drawnDocument(
 }
 
 function layerOption(track: SubtitleTrack, id: number): SubtitleOption {
+  const language = track.language ?? undefined
   return {
     id,
     name: track.name,
-    label: track.name,
-    language: track.language ?? undefined,
+    label: renditionLabel({ name: track.name, language }, id),
+    language,
     forced: track.forced,
     sdh: false,
   }

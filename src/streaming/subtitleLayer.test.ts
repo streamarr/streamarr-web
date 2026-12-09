@@ -169,6 +169,17 @@ describe('playerSubtitles', () => {
     )
   })
 
+  it('shouldLabelATrackThatOnlyTheLayerShowsByItsLanguageWhenItsNameIsItsLanguageCode', () => {
+    const named = track({ name: 'en' }, 'ASS')
+
+    expect(playerSubtitles({ renditions: [], tracks: [named], layerFormats: ASS_ONLY })).toEqual([
+      {
+        option: { id: 0, name: 'en', label: 'English', language: 'en', forced: false, sdh: false },
+        showing: layerDocument(named),
+      },
+    ])
+  })
+
   it('shouldOfferNoTrackThatNeitherARenditionNorTheLayerShows', () => {
     expect(
       playerSubtitles({ renditions: [], tracks: [DIALOGUE, MOV_TEXT], layerFormats: ASS_ONLY }),
