@@ -442,6 +442,19 @@ describe('nativeTrackSource', () => {
     expect([english.mode, forced.mode]).toEqual(['disabled', 'showing'])
   })
 
+  // WebKit lists a metadata track when timed metadata arrives in the stream.
+  it('shouldLeaveTheSubtitlesAloneWhenTheElementListsATrackOfAnotherKind', () => {
+    const video = document.createElement('video')
+    const english = englishTrack()
+    const { textTracks } = giveElementTracks(video, { text: [english] })
+    nativeTrackSource(video, STAYS_ATTACHED).selectSubtitles(null)
+    english.mode = 'showing'
+
+    listTracks(textTracks, [{ kind: 'metadata', label: '', language: '', mode: 'hidden' }])
+
+    expect(english.mode).toBe('showing')
+  })
+
   it('shouldKeepShowingAForcedTrackItIsAskedToShow', () => {
     const video = document.createElement('video')
     const forced = forcedTrack()

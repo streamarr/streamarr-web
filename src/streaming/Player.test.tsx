@@ -4537,6 +4537,30 @@ describe('Player', () => {
       expect(screen.getByRole('button', { name: 'Subtitles: English Forced' })).toBeInTheDocument()
     })
 
+    it('shouldKeepTheTrackTheElementShowsByItselfWhenTimedMetadataArrivesOnTheNativePath', async () => {
+      hls.supported = false
+      serveSession()
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      const english: FakeTextTrack = {
+        kind: 'subtitles',
+        label: 'English',
+        language: 'en',
+        mode: 'disabled',
+      }
+      const { textTracks } = giveElementTracks(renderedVideo(), { text: [english] })
+      await nativeVideo()
+      act(() => {
+        english.mode = 'showing'
+      })
+
+      act(() =>
+        listTracks(textTracks, [{ kind: 'metadata', label: '', language: '', mode: 'hidden' }]),
+      )
+
+      expect(english.mode).toBe('showing')
+      expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
+    })
+
     it('shouldShowTheTrackTheStreamSessionStartsWithOnTheNativePath', async () => {
       hls.supported = false
       serveSession({ ...SESSION, startingSubtitleRendition: { name: 'English', language: 'en' } })
