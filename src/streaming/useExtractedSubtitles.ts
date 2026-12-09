@@ -60,6 +60,8 @@ export function useExtractedSubtitles({
         playbackSessionId,
         onExtraction: setExtraction,
         onFailure: onNotice,
+        window,
+        document,
       }),
     [client, subscriptions, onNotice],
   )

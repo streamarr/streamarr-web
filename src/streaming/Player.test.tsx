@@ -10712,6 +10712,34 @@ describe('Player', () => {
       expect(hls.loadSource).toHaveBeenCalledTimes(1)
     })
 
+    it('shouldOfferWhatTheReadFindsWhenTheNetworkReturns', async () => {
+      serveSession()
+      const reads: boolean[] = []
+      let extracted = false
+      server.use(
+        graphql.query('PlaybackSubtitleExtraction', () => {
+          reads.push(extracted)
+          return HttpResponse.json({
+            data: { playbackSession: extracted ? extractionOn(SESSION.id) : null },
+          })
+        }),
+      )
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+      )
+      await playingAt(42)
+      await waitFor(() => expect(reads).toEqual([false]))
+      extracted = true
+
+      window.dispatchEvent(new Event('online'))
+
+      expect(await subtitleRows(user)).toEqual([
+        ['Off', 'true'],
+        ['English', 'false'],
+        ['Français', 'false'],
+      ])
+    })
+
     it('shouldStopFollowingTheExtractionWhenThePlayerCloses', async () => {
       serveSession()
       const { unmount } = renderWithProviders(

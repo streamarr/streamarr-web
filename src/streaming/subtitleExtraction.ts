@@ -5,6 +5,7 @@ import {
   PlaybackSubtitleExtractionFinishedDocument,
   type SubtitleExtractionFieldsFragment,
 } from '../graphql/generated/graphql'
+import { installRevalidation } from '../graphql/revalidation'
 import type { SubscriptionTransport } from '../graphql/subscriptionTransport'
 
 /** A subtitle track that finished extracting after its stream session started (ADR 0097). */
@@ -23,7 +24,9 @@ export interface SubtitleExtraction {
   tracks: readonly ExtractedSubtitleTrack[]
 }
 
-interface FollowedPlaybackSession {
+type PageEvents = Pick<Parameters<typeof installRevalidation>[0], 'window' | 'document'>
+
+interface FollowedPlaybackSession extends PageEvents {
   client: ApolloClient
   subscriptions: Pick<
     SubscriptionTransport,
@@ -37,7 +40,7 @@ interface FollowedPlaybackSession {
 
 /**
  * Follows the subtitle extraction of the playback session's current stream session: it subscribes,
- * then reads the playback session whenever the socket may have missed the announcement. Returns the
+ * then reads the playback session on each gap that the app's queries read again on. Returns the
  * function that stops following.
  */
 export function followSubtitleExtraction({
@@ -46,6 +49,8 @@ export function followSubtitleExtraction({
   playbackSessionId,
   onExtraction,
   onFailure,
+  window,
+  document,
 }: FollowedPlaybackSession): () => void {
   let stopped = false
   const hear = (
@@ -66,19 +71,24 @@ export function followSubtitleExtraction({
       errorPolicy: 'all',
     })
     .subscribe({ next: ({ data, error }) => hear(data?.playbackSubtitleExtractionFinished, error) })
-  const read = () =>
-    client
-      .query({
-        query: PlaybackSubtitleExtractionDocument,
-        variables: { id: playbackSessionId },
-        fetchPolicy: 'no-cache',
-        errorPolicy: 'all',
-        context: { queryDeduplication: false },
-      })
-      .then(({ data, error }) => hear(data?.playbackSession, error))
-      // A read that never answered waits for the next report of missed changes.
-      .catch(() => undefined)
-  const stopReading = subscriptions.onMissedChanges(() => void read())
+  const read = async () => {
+    const { data, error } = await client.query({
+      query: PlaybackSubtitleExtractionDocument,
+      variables: { id: playbackSessionId },
+      fetchPolicy: 'no-cache',
+      errorPolicy: 'all',
+      context: { queryDeduplication: false },
+    })
+    hear(data?.playbackSession, error)
+  }
+  // Every read starts here, so revalidation already knows of each one in flight.
+  const stopReading = installRevalidation({
+    refetchActive: read,
+    isReading: () => false,
+    onMissedChanges: (listener) => subscriptions.onMissedChanges(listener),
+    window,
+    document,
+  })
   subscriptions.reportMissedChangesOnceSubscribed()
   return () => {
     stopped = true
