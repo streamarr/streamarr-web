@@ -1,4 +1,5 @@
 import type { SubtitleMode } from '../graphql/generated/graphql'
+import { languageOfTrack } from '../languages/languages'
 import type { SubtitleOption } from './trackSources'
 
 /** A subtitle rendition as the viewer picked it, which a new stream session lists again. */
@@ -8,7 +9,7 @@ export type PickedRendition = Omit<SubtitleOption, 'id'>
 export type SubtitleChoice =
   { kind: 'unpicked' } | { kind: 'off' } | { kind: 'rendition'; rendition: PickedRendition }
 
-/** The subtitle rendition that a stream session starts with, by its name and its language. */
+/** The subtitle rendition that a stream session starts with, by its NAME and its LANGUAGE. */
 export interface StartingRendition {
   name: string
   language?: string | null
@@ -20,13 +21,82 @@ export interface SubtitleSelection {
   marked: number | null
 }
 
-export function subtitleSelection(input: {
+/**
+ * The subtitle rendition the player turns on (ADR 0096, ADR 0097): the viewer's pick, else the one
+ * the stream session starts with. Without either, it shows the forced rendition in the playing
+ * audio's language unless the mode is `OFF` or unknown, and the picker marks Off meanwhile.
+ */
+export function subtitleSelection({
+  renditions,
+  mode,
+  audioLanguage,
+  choice,
+  startingRendition,
+}: {
   renditions: readonly SubtitleOption[]
+  /** The episode's or movie's subtitle mode; none while it is unknown. */
   mode?: SubtitleMode
+  /** The language code of the audio that plays. */
   audioLanguage?: string
   choice: SubtitleChoice
   startingRendition?: StartingRendition
 }): SubtitleSelection {
-  void input
-  throw new Error('Not implemented')
+  const chosen = chosenRendition(renditions, choice, startingRendition)
+  if (chosen) {
+    return { shown: chosen.id, marked: chosen.id }
+  }
+  return { shown: forcedRendition(renditions, mode, audioLanguage)?.id ?? null, marked: null }
+}
+
+function chosenRendition(
+  renditions: readonly SubtitleOption[],
+  choice: SubtitleChoice,
+  startingRendition: StartingRendition | undefined,
+): SubtitleOption | undefined {
+  switch (choice.kind) {
+    case 'off':
+      return undefined
+    case 'unpicked':
+      return startingRendition && namedRendition(renditions, startingRendition)
+    case 'rendition':
+      return pickedRendition(renditions, choice.rendition)
+  }
+}
+
+function namedRendition(
+  renditions: readonly SubtitleOption[],
+  { name, language }: StartingRendition,
+): SubtitleOption | undefined {
+  return renditions.find(
+    (rendition) => rendition.label === name && rendition.language === (language ?? undefined),
+  )
+}
+
+// The same rendition in another stream session of the file: one of its language, forced and SDH,
+// and of its name when several are.
+function pickedRendition(
+  renditions: readonly SubtitleOption[],
+  picked: PickedRendition,
+): SubtitleOption | undefined {
+  const alike = renditions.filter(
+    (rendition) =>
+      rendition.forced === picked.forced &&
+      rendition.sdh === picked.sdh &&
+      languageOfTrack(rendition.language) === languageOfTrack(picked.language),
+  )
+  return alike.find((rendition) => rendition.label === picked.label) ?? alike[0]
+}
+
+function forcedRendition(
+  renditions: readonly SubtitleOption[],
+  mode: SubtitleMode | undefined,
+  audioLanguage: string | undefined,
+): SubtitleOption | undefined {
+  const language = languageOfTrack(audioLanguage)
+  if (mode === undefined || mode === 'OFF' || language === undefined) {
+    return undefined
+  }
+  return renditions.find(
+    (rendition) => rendition.forced && languageOfTrack(rendition.language) === language,
+  )
 }
