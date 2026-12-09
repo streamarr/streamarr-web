@@ -137,9 +137,9 @@ export interface PlayerPlayback {
   chooseDynamicRange: (choice: DynamicRangeChoice) => void
   /**
    * Replaces the stream session that plays with one that plays a subtitle track, from where the
-   * viewer watches. Resolves whether playback moved to another stream session.
+   * viewer watches. Settles once playback moved to another stream session or played on.
    */
-  switchSubtitleTrack: (request: SubtitleTrackSwitch) => Promise<boolean>
+  switchSubtitleTrack: (request: SubtitleTrackSwitch) => Promise<void>
 }
 
 /**
@@ -950,10 +950,10 @@ function startSessionPlayback({
   async function switchSubtitleTrack({
     streamSessionId,
     subtitleTrackPosition,
-  }: SubtitleTrackSwitch): Promise<boolean> {
+  }: SubtitleTrackSwitch): Promise<void> {
     await replacementUnderWay
-    if (streamSessionId !== sessionId) return false
-    return replaceStreamSession(sourceGeneration, {
+    if (streamSessionId !== sessionId) return
+    await replaceStreamSession(sourceGeneration, {
       audioTrackPosition: null,
       send: (replaced) =>
         requestSubtitleTrackSwitch({

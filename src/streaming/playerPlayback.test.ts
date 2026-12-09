@@ -287,12 +287,11 @@ describe('startPlayerPlayback', () => {
       const playing = startPlaying({ video })
       await playingFrom(video, 120)
 
-      const moved = await playing.switchSubtitleTrack({
+      await playing.switchSubtitleTrack({
         streamSessionId: 'an-earlier-stream-session',
         subtitleTrackPosition: 3,
       })
 
-      expect(moved).toBe(false)
       expect(switches).toEqual([])
       expect(hls.loadSource).toHaveBeenCalledOnce()
     })
