@@ -18,6 +18,10 @@ const HLS_TRACK_EVENTS = [
 
 type FakeHls = HlsTracks & { emit: (event: string) => void }
 
+// The CHARACTERISTICS of an SDH rendition, as the server writes them.
+const SDH =
+  'public.accessibility.transcribes-spoken-dialog,public.accessibility.describes-music-and-sound'
+
 // As hls.js parses an EXT-X-MEDIA tag: a rendition without a NAME takes its LANGUAGE as its name.
 function parsedRendition({ NAME, LANGUAGE }: { NAME?: string; LANGUAGE?: string }) {
   return { name: NAME || LANGUAGE || '', lang: LANGUAGE }
@@ -67,10 +71,60 @@ describe('hlsTrackSource', () => {
         selected: 1,
       },
       subtitles: {
-        options: [{ id: 0, label: 'English (SDH)', language: 'en' }],
+        options: [{ id: 0, label: 'English (SDH)', language: 'en', forced: false, sdh: false }],
         selected: null,
       },
     })
+  })
+
+  it('shouldReportEachRenditionsLanguageAndWhetherItIsForcedOrSdh', () => {
+    const source = hlsTrackSource(
+      fakeHls({
+        subtitleTracks: [
+          { name: 'English', lang: 'en', forced: false },
+          { name: 'English Forced', lang: 'en', forced: true },
+          { name: 'English CC', lang: 'en-US', forced: false, characteristics: SDH },
+          { name: 'Signs', lang: 'eng', forced: false, characteristics: 'public.easy-to-read' },
+          { name: 'Unknown', forced: true },
+        ],
+      }),
+    )
+
+    expect(source.read().subtitles.options).toEqual([
+      { id: 0, label: 'English', language: 'en', forced: false, sdh: false },
+      { id: 1, label: 'English Forced', language: 'en', forced: true, sdh: false },
+      { id: 2, label: 'English CC', language: 'en-US', forced: false, sdh: true },
+      { id: 3, label: 'Signs', language: 'eng', forced: false, sdh: false },
+      { id: 4, label: 'Unknown', language: undefined, forced: true, sdh: false },
+    ])
+  })
+
+  it('shouldTurnOffEveryRenditionThatHlsTurnsOnByItself', () => {
+    const hls = fakeHls({ subtitleTracks: [{ name: 'English' }, { name: 'English Forced' }] })
+    hlsTrackSource(hls)
+
+    hls.subtitleTrack = 1
+    hls.emit(Hls.Events.SUBTITLE_TRACK_SWITCH)
+    expect(hls.subtitleTrack).toBe(-1)
+
+    hls.subtitleTrack = 0
+    hls.emit(Hls.Events.SUBTITLE_TRACKS_UPDATED)
+    expect(hls.subtitleTrack).toBe(-1)
+  })
+
+  it('shouldKeepHlsOnTheRenditionTheSourceWasLastAskedFor', () => {
+    const hls = fakeHls({ subtitleTracks: [{ name: 'English' }, { name: 'English Forced' }] })
+    const source = hlsTrackSource(hls)
+
+    source.selectSubtitles(0)
+    hls.subtitleTrack = 1
+    hls.emit(Hls.Events.SUBTITLE_TRACK_SWITCH)
+    expect(hls.subtitleTrack).toBe(0)
+
+    source.selectSubtitles(null)
+    hls.subtitleTrack = 0
+    hls.emit(Hls.Events.SUBTITLE_TRACKS_UPDATED)
+    expect(hls.subtitleTrack).toBe(-1)
   })
 
   it('shouldNameAnUnnamedTrackByItsLanguageThenByItsPlace', () => {
@@ -163,8 +217,8 @@ describe('nativeTrackSource', () => {
       },
       subtitles: {
         options: [
-          { id: 0, label: 'English', language: 'en' },
-          { id: 1, label: 'English (SDH)', language: 'en' },
+          { id: 0, label: 'English', language: 'en', forced: false, sdh: false },
+          { id: 1, label: 'English (SDH)', language: 'en', forced: false, sdh: true },
         ],
         selected: 1,
       },

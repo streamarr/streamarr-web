@@ -7,6 +7,12 @@ interface TrackOption {
   language?: string
 }
 
+/** A subtitle track, and whether it is forced or SDH. */
+export interface SubtitleOption extends TrackOption {
+  forced: boolean
+  sdh: boolean
+}
+
 /** The tracks of one kind a stream offers, and the one in use; null when none is. */
 interface TrackChoice {
   options: readonly TrackOption[]
@@ -43,7 +49,7 @@ const HLS_TRACK_EVENTS = [
 
 const HLS_SUBTITLES_OFF = -1
 
-type HlsTrack = Pick<MediaPlaylist, 'name' | 'lang'>
+type HlsTrack = Pick<MediaPlaylist, 'name' | 'lang' | 'characteristics'> & { forced?: boolean }
 
 /** The part of an hls.js instance that lists the stream's tracks and switches between them. */
 export interface HlsTracks {

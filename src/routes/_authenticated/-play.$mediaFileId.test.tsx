@@ -10,6 +10,7 @@ import type {
 import { createDecodingAnswers, type DecodingAnswers } from '../../streaming/decodingAnswers'
 import { deferred } from '../../test/deferred'
 import { hls } from '../../test/fakeHls'
+import { profileLanguagesFixture } from '../../test/languageFixtures'
 import { meFixture } from '../../test/meFixture'
 import { browseIn, type DecodingInfo, MAC_SAFARI_USER_AGENT } from '../../test/playbackCapabilities'
 import { renderAppAt } from '../../test/render'
@@ -27,6 +28,14 @@ function serveApp() {
     ),
     graphql.query('Me', () => HttpResponse.json({ data: { me: ME } })),
     graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
+    graphql.query('PlayerSubtitleModes', ({ variables }) =>
+      HttpResponse.json({
+        data: {
+          ...(variables.movie ? { movie: null } : { episode: null }),
+          me: { __typename: 'Me', languagePreferences: profileLanguagesFixture() },
+        },
+      }),
+    ),
     graphql.mutation('CreatePlaybackSession', () =>
       HttpResponse.json({
         data: {

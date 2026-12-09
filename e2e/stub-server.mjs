@@ -83,6 +83,18 @@ function languageTabs({ id, movie, series, season }) {
   }
 }
 
+// The player reads the episode's or movie's subtitle mode, and the wider levels' for Subtitles Off.
+function playerSubtitleModes({ id, movie }) {
+  const title = (typename, titleId) => ({
+    __typename: typename,
+    id: titleId,
+    selectedProfileState: { __typename: 'SelectedProfileState', languagePreference },
+  })
+  const me = { __typename: 'Me', languagePreferences: profileLanguages }
+  if (movie) return { movie: title('Movie', id), me }
+  return { episode: { ...title('Episode', id), season: title('Season', 'season-1') }, me }
+}
+
 const libraries = [
   { __typename: 'Library', id: 'movies', name: 'Movies', type: 'MOVIE' },
   { __typename: 'Library', id: 'series', name: 'TV Series', type: 'SERIES' },
@@ -211,6 +223,9 @@ function route(request, response, raw) {
     if (operationName === 'Libraries') return json(response, 200, { data: { libraries } })
     if (operationName === 'LanguageTabs') {
       return json(response, 200, { data: languageTabs(variables) })
+    }
+    if (operationName === 'PlayerSubtitleModes') {
+      return json(response, 200, { data: playerSubtitleModes(variables) })
     }
     if (operationName === 'Home') {
       return json(response, 200, {
