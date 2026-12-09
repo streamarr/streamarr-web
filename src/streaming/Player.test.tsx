@@ -10681,7 +10681,7 @@ describe('Player', () => {
           userErrors: [],
         },
       ])
-      renderEpisode()
+      const { user } = renderEpisode()
       const video = await playingAt(42)
       await announceTheExtraction()
       await switchedByItselfTo(replacementStream(1))
@@ -10689,6 +10689,9 @@ describe('Player', () => {
       loadFirstFrame(video)
 
       expect(notice()).toHaveTextContent(SUBTITLE_TRACK_SWITCHED_NOTICE)
+      expect(marksIn(await openQualityMenu(user))).toEqual([
+        'Original: To show subtitles, Quality changed to Auto.',
+      ])
     })
 
     it('shouldKeepPlayingAndShowTheServersWordsWhenADeliveryFailsThenOfferWhatTheReadAfterItFinds', async () => {
