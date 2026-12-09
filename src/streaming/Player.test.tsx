@@ -6411,7 +6411,9 @@ describe('Player', () => {
         return { layer, drawn }
       }
 
-      function serveLayerSession(): string[] {
+      type LayerStartingRendition = { name: string; language: string | null } | null
+
+      function serveLayerSession(startingSubtitleRendition: LayerStartingRendition): string[] {
         const log: string[] = []
         server.use(
           graphql.mutation('CreatePlaybackSession', () => {
@@ -6420,7 +6422,11 @@ describe('Player', () => {
               data: {
                 createPlaybackSession: {
                   playbackSession: readyPlaybackSession({
-                    streamSession: { ...SESSION, ...subtitlesOf(SESSION.id) },
+                    streamSession: {
+                      ...SESSION,
+                      ...subtitlesOf(SESSION.id),
+                      startingSubtitleRendition,
+                    },
                   }),
                   userErrors: [],
                 },
@@ -6444,8 +6450,12 @@ describe('Player', () => {
         return hls.subtitleTracks[hls.subtitleTrack]?.name
       }
 
-      async function playWithLayer(modes: SubtitleModes, layer?: SubtitleLayer) {
-        const log = serveLayerSession()
+      async function playWithLayer(
+        modes: SubtitleModes,
+        layer?: SubtitleLayer,
+        startingRendition: LayerStartingRendition = null,
+      ) {
+        const log = serveLayerSession(startingRendition)
         serveOverrides(modes)
         const modesRead = answerDelivered('PlayerSubtitleModes')
         const rendered = renderWithProviders(
@@ -6492,6 +6502,15 @@ describe('Player', () => {
         await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 2)]))
         expect(shownRendition()).toBeUndefined()
         expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+      })
+
+      it('shouldDrawTheAssTrackWhoseRenditionTheStreamSessionStartsWithAndMarkIt', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        await playWithLayer({ seasonMode: 'ALWAYS' }, layer, { name: 'Signs', language: 'en' })
+
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+        expect(shownRendition()).toBeUndefined()
+        expect(screen.getByRole('button', { name: 'Subtitles: Signs' })).toBeInTheDocument()
       })
 
       it('shouldDrawNothingUnderTheModeOff', async () => {
