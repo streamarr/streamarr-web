@@ -356,13 +356,14 @@ export function Player({
     reportTrackChosen(chosenSubtitles(picked, audioLanguage))
   }
 
-  // The pick is the viewer's choice at once, so whichever stream session lists it shows it.
+  // The pick is the viewer's choice at once, so whichever stream session lists it shows it. As with
+  // a rendition, a forced track picked again is stored again.
   function chooseExtractedSubtitles(track: ExtractedSubtitleTrack) {
     const { name, language, forced } = track
     const rendition: PickedRendition = { name, label: name, language, forced }
     setPickedSubtitles({ start: choice.start, choice: { kind: 'rendition', rendition } })
     extracted.choose(track)
-    if (picksAgain(subtitleChoice, rendition)) {
+    if (!forced && picksAgain(subtitleChoice, rendition)) {
       return
     }
     reportTrackChosen({
