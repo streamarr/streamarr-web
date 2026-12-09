@@ -15,7 +15,7 @@ export type SessionSubtitles = Pick<ReadyStreamSession, 'subtitleTracks' | 'font
 /** A text subtitle track of the media file, as a stream session lists it. */
 export type SubtitleTrack = SessionSubtitles['subtitleTracks'][number]
 
-/** What the subtitle layer draws: one track's original document, and every font that its stream session lists. */
+/** What the subtitle layer draws: a track's original document, and its stream session's fonts. */
 export interface LayerSubtitle {
   documentUrl: string
   fontUrls: readonly string[]
