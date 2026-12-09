@@ -129,7 +129,7 @@ function forcedUnderOtherAudio(
     picked.kind === 'rendition' &&
     picked.rendition.forced &&
     earlier?.start === start &&
-    earlier.audioLanguage !== audioLanguage
+    languageOfTrack(earlier.audioLanguage) !== languageOfTrack(audioLanguage)
   )
 }
 
