@@ -791,6 +791,15 @@ export const OrderMediaBy = {
 } as const;
 
 export type OrderMediaBy = typeof OrderMediaBy[keyof typeof OrderMediaBy];
+/** The format of an original document. */
+export const OriginalDocumentFormat = {
+  /** An ASS document, which an ASS or an SSA track has, served as text/x-ssa. */
+  Ass: 'ASS',
+  /** A SubRip document, served as application/x-subrip. */
+  Subrip: 'SUBRIP'
+} as const;
+
+export type OriginalDocumentFormat = typeof OriginalDocumentFormat[keyof typeof OriginalDocumentFormat];
 /** How a format attempt delivers one track. */
 export const PlaybackDelivery = {
   /** A stream copy of the source's track. */
