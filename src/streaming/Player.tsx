@@ -67,6 +67,8 @@ interface PlaybackStart {
 interface PickedSubtitles {
   start: PlaybackStart
   choice: SubtitleChoice
+  /** The language code of the audio that played at the pick. */
+  audioLanguage?: string
 }
 
 const UNPICKED: SubtitleChoice = { kind: 'unpicked' }
@@ -115,6 +117,21 @@ function repeatsChoice(
 }
 
 type PickedChoice = Exclude<SubtitleChoice, { kind: 'unpicked' }>
+
+// What a forced rendition stores follows the audio that plays, so a forced pick again under other
+// audio than the earlier pick is no repeat.
+function forcedUnderOtherAudio(
+  picked: PickedChoice,
+  earlier: PickedSubtitles | null,
+  { start, audioLanguage }: { start: PlaybackStart; audioLanguage: string | undefined },
+): boolean {
+  return (
+    picked.kind === 'rendition' &&
+    picked.rendition.forced &&
+    earlier?.start === start &&
+    earlier.audioLanguage !== audioLanguage
+  )
+}
 
 function pickedChoiceOf(id: number | null, { subtitles }: StreamTracks): PickedChoice | undefined {
   if (id === null) {
@@ -287,20 +304,22 @@ export function Player({
   }
 
   // A pick applies at once, a repeat too, since the element may have left it from its own controls.
-  // Every pick becomes the viewer's choice for the start; only a new one is stored, or a forced one
-  // again, since what a forced rendition stores follows the audio that plays.
+  // Every pick becomes the viewer's choice for the start; only a new one is stored.
   function chooseSubtitles(id: number | null) {
     const picked = pickedChoiceOf(id, streamTracks)
     if (!picked) {
       return
     }
+    const audioLanguage = playingAudio(streamTracks)?.language
     tracks?.selectSubtitles(subtitlesFor(picked).shown)
-    setPickedSubtitles({ start: choice.start, choice: picked })
-    const forced = picked.kind === 'rendition' && picked.rendition.forced
-    if (!forced && repeatsChoice(subtitleChoice, id, subtitles)) {
+    setPickedSubtitles({ start: choice.start, choice: picked, audioLanguage })
+    if (
+      repeatsChoice(subtitleChoice, id, subtitles) &&
+      !forcedUnderOtherAudio(picked, pickedSubtitles, { start: choice.start, audioLanguage })
+    ) {
       return
     }
-    reportTrackChosen(chosenSubtitles(picked, playingAudio(streamTracks)?.language))
+    reportTrackChosen(chosenSubtitles(picked, audioLanguage))
   }
 
   function seek(seconds: number) {
