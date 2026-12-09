@@ -181,9 +181,17 @@ function shownRenditionOf(offered: readonly PlayerSubtitle[], id: number | null)
   return showing?.by === 'rendition' ? showing.rendition : null
 }
 
-function drawnDocumentOf(offered: readonly PlayerSubtitle[], id: number | null): string | null {
-  const showing = showingOf(offered, id)
-  return showing?.by === 'layer' ? showing.documentUrl : null
+// A rendition that the element shows by itself, from its own controls, takes the layer's place.
+function drawnDocumentOf(
+  offered: readonly PlayerSubtitle[],
+  selection: SubtitleSelection,
+  { subtitles }: StreamTracks,
+): string | null {
+  const showing = showingOf(offered, selection.shown)
+  if (showing?.by !== 'layer' || subtitles.selected !== null) {
+    return null
+  }
+  return showing.documentUrl
 }
 
 // Off again, or the rendition already marked, picked or started. Off marked by the forced rule is
@@ -613,7 +621,7 @@ export function Player({
       <SubtitleLayerView
         videoRef={videoRef}
         layer={subtitleLayer}
-        documentUrl={drawnDocumentOf(offeredSubtitles, subtitles.shown)}
+        documentUrl={drawnDocumentOf(offeredSubtitles, subtitles, streamTracks)}
         fonts={sessionSubtitles.fonts}
       />
       {videoState.buffering && <BufferingRing />}

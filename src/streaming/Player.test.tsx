@@ -6513,6 +6513,45 @@ describe('Player', () => {
         expect(screen.getByRole('button', { name: 'Subtitles: Signs' })).toBeInTheDocument()
       })
 
+      it.each([
+        { elementShows: 'English', chip: 'Subtitles: English' },
+        { elementShows: 'Signs', chip: 'Subtitles: Signs' },
+      ] as const)(
+        'shouldStopDrawingWhenTheElementShowsARenditionByItselfOnTheNativePath $elementShows',
+        async ({ elementShows, chip }) => {
+          hls.supported = false
+          const { layer, drawn } = fakeSubtitleLayer()
+          serveLayerSession(null)
+          serveOverrides({ seasonMode: 'OFF' })
+          const modesRead = answerDelivered('PlayerSubtitleModes')
+          const { user } = renderWithProviders(
+            <Player
+              playbackPlatform={withoutDecodingInfo}
+              mediaFileId="abcd"
+              mediaTitle={EPISODE}
+              subtitleLayer={layer}
+            />,
+          )
+          const renditions: Record<'English' | 'Signs', FakeTextTrack> = {
+            English: { kind: 'subtitles', label: 'English', language: 'en', mode: 'disabled' },
+            Signs: { kind: 'subtitles', label: 'Signs', language: 'en', mode: 'disabled' },
+          }
+          giveElementTracks(renderedVideo(), { text: [renditions.English, renditions.Signs] })
+          await nativeVideo()
+          await modesRead
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+
+          act(() => {
+            renditions[elementShows].mode = 'showing'
+          })
+
+          expect(drawn).toEqual([])
+          expect(renditions[elementShows].mode).toBe('showing')
+          expect(screen.getByRole('button', { name: chip })).toBeInTheDocument()
+        },
+      )
+
       it('shouldDrawNothingUnderTheModeOff', async () => {
         const { layer, drawn } = fakeSubtitleLayer()
         await playWithLayer({ seasonMode: 'OFF' }, layer)
