@@ -287,17 +287,17 @@ export function Player({
   }
 
   // A pick applies at once, a repeat too, since the element may have left it from its own controls.
-  // Only a new choice changes the viewer's choice and is stored.
+  // Every pick becomes the viewer's choice for the start; only a new one is stored.
   function chooseSubtitles(id: number | null) {
     const picked = pickedChoiceOf(id, streamTracks)
     if (!picked) {
       return
     }
     tracks?.selectSubtitles(subtitlesFor(picked).shown)
+    setPickedSubtitles({ start: choice.start, choice: picked })
     if (repeatsChoice(subtitleChoice, id, subtitles)) {
       return
     }
-    setPickedSubtitles({ start: choice.start, choice: picked })
     reportTrackChosen(chosenSubtitles(picked))
   }
 
