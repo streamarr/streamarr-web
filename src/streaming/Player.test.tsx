@@ -6472,6 +6472,30 @@ describe('Player', () => {
         return { ...rendered, log }
       }
 
+      // On the native path, where the element lists the stream's renditions as its own tracks.
+      async function playWithLayerOnTheNativePath(
+        modes: SubtitleModes,
+        layer: SubtitleLayer,
+        tracks: Parameters<typeof giveElementTracks>[1],
+      ) {
+        hls.supported = false
+        serveLayerSession(null)
+        serveOverrides(modes)
+        const modesRead = answerDelivered('PlayerSubtitleModes')
+        const rendered = renderWithProviders(
+          <Player
+            playbackPlatform={withoutDecodingInfo}
+            mediaFileId="abcd"
+            mediaTitle={EPISODE}
+            subtitleLayer={layer}
+          />,
+        )
+        const lists = giveElementTracks(renderedVideo(), tracks)
+        await nativeVideo()
+        await modesRead
+        return { ...rendered, ...lists }
+      }
+
       it('shouldDrawAnAssTrackTheViewerPicksFromItsOriginalDocumentWithEveryListedFont', async () => {
         const { layer, drawn } = fakeSubtitleLayer()
         const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
@@ -6519,26 +6543,14 @@ describe('Player', () => {
       ] as const)(
         'shouldStopDrawingWhenTheElementShowsARenditionByItselfOnTheNativePath $elementShows',
         async ({ elementShows, chip }) => {
-          hls.supported = false
           const { layer, drawn } = fakeSubtitleLayer()
-          serveLayerSession(null)
-          serveOverrides({ seasonMode: 'OFF' })
-          const modesRead = answerDelivered('PlayerSubtitleModes')
-          const { user } = renderWithProviders(
-            <Player
-              playbackPlatform={withoutDecodingInfo}
-              mediaFileId="abcd"
-              mediaTitle={EPISODE}
-              subtitleLayer={layer}
-            />,
-          )
           const renditions: Record<'English' | 'Signs', FakeTextTrack> = {
             English: { kind: 'subtitles', label: 'English', language: 'en', mode: 'disabled' },
             Signs: { kind: 'subtitles', label: 'Signs', language: 'en', mode: 'disabled' },
           }
-          giveElementTracks(renderedVideo(), { text: [renditions.English, renditions.Signs] })
-          await nativeVideo()
-          await modesRead
+          const { user } = await playWithLayerOnTheNativePath({ seasonMode: 'OFF' }, layer, {
+            text: [renditions.English, renditions.Signs],
+          })
           await pickTrack(user, /^Subtitles/, 'Signs')
           await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
 
@@ -6553,26 +6565,14 @@ describe('Player', () => {
       )
 
       it('shouldTurnOffTheForcedRenditionThatWebKitShowsByItselfWhileTheLayerDrawsItsTrack', async () => {
-        hls.supported = false
         const { layer, drawn } = fakeSubtitleLayer()
-        serveLayerSession(null)
-        serveOverrides({ titleMode: 'FORCED' })
-        const modesRead = answerDelivered('PlayerSubtitleModes')
-        renderWithProviders(
-          <Player
-            playbackPlatform={withoutDecodingInfo}
-            mediaFileId="abcd"
-            mediaTitle={EPISODE}
-            subtitleLayer={layer}
-          />,
-        )
         const forced: FakeTextTrack = {
           kind: 'forced',
           label: 'Signs Forced',
           language: 'en',
           mode: 'showing',
         }
-        giveElementTracks(renderedVideo(), {
+        await playWithLayerOnTheNativePath({ titleMode: 'FORCED' }, layer, {
           audio: [{ label: 'English', language: 'en', enabled: true }],
           text: [
             { kind: 'subtitles', label: 'English', language: 'en', mode: 'disabled' },
@@ -6580,8 +6580,6 @@ describe('Player', () => {
             forced,
           ],
         })
-        await nativeVideo()
-        await modesRead
 
         await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 2)]))
         expect(forced.mode).toBe('disabled')
