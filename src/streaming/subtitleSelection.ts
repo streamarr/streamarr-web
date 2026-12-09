@@ -56,13 +56,14 @@ function chosenRendition(
   choice: SubtitleChoice,
   startingRendition: StartingRendition | null | undefined,
 ): SubtitleOption | undefined {
+  const started = startingRendition ? namedRendition(renditions, startingRendition) : undefined
   switch (choice.kind) {
     case 'off':
       return undefined
     case 'unpicked':
-      return startingRendition ? namedRendition(renditions, startingRendition) : undefined
+      return started
     case 'rendition':
-      return pickedRendition(renditions, choice.rendition)
+      return pickedRendition(renditions, choice.rendition) ?? started
   }
 }
 

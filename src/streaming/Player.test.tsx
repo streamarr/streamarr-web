@@ -10774,6 +10774,36 @@ describe('Player', () => {
       })
     })
 
+    it('shouldShowThePreferredTrackWhenTheStreamSessionAnAudioSwitchMovesToDoesNotListTheViewersPick', async () => {
+      serveSubtitleMode('OFF')
+      const target = {
+        ...replacementStream(2),
+        startingSubtitleRendition: { name: 'English', language: 'en' },
+      }
+      const switches = serveSubtitleTrackSwitch([playingOn(target)])
+      serveOverrideStores()
+      const { user, video, answerTheAudioSwitch } = await extractionDuringAnAudioSwitch({
+        switchingTo: replacementStream(1),
+      })
+      await pickSubtitles(user, 'Français')
+      answerTheAudioSwitch()
+      await attachedVideo(replacementStream(1).streamUrl)
+
+      await announceTheExtraction(
+        extractionOn(replacementStream(1).id, {
+          tracks: preferring('English').filter(({ name }) => name === 'English'),
+        }),
+      )
+
+      await waitFor(() => expect(switches).toHaveLength(1))
+      expect(switches[0]).toMatchObject({ subtitleTrackPosition: 2 })
+      await attachedVideo(target.streamUrl)
+      loadMetadata(video)
+      offerHlsTracks({ subtitles: [{ name: 'English', lang: 'en' }] })
+      expect(hls.subtitleTrack).toBe(0)
+      expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
+    })
+
     it('shouldKeepOfferingTheTracksOfTheStreamSessionThatPlaysWhenAReadForTheOneBeforeItAnswersLast', async () => {
       serveSubtitleMode('OFF')
       serveOverrideStores()

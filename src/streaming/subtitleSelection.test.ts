@@ -257,6 +257,20 @@ describe('subtitleSelection', () => {
       }),
     ).toEqual(FORCED_ONLY)
   })
+
+  it('shouldTurnOnTheRenditionTheStreamSessionNamesWhenThePickedRenditionIsNotListed', () => {
+    const german = rendition({ id: 5, label: 'Deutsch', language: 'de' })
+
+    expect(
+      subtitleSelection({
+        renditions: RENDITIONS,
+        mode: 'FORCED',
+        audioLanguage: 'en',
+        choice: picked(german),
+        startingRendition: { name: 'English', language: 'en' },
+      }),
+    ).toEqual({ shown: ENGLISH.id, marked: ENGLISH.id })
+  })
 })
 
 describe('extractedTrackToSwitchTo', () => {
