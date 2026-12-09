@@ -282,9 +282,8 @@ export function nativeTrackSource(video: HTMLVideoElement, detached: AbortSignal
   // WebKit picks subtitles by itself just before it announces each subtitle track it lists. A pick
   // from its own menu announces no track, so the viewer's pick there stands.
   const keepChosenSubtitles = (event: Event) => {
-    const added: unknown = Reflect.get(event, 'track')
     const tracks = subtitleTracksOf(video)
-    if (tracks.some((track) => track === added)) {
+    if (announcesOneOf(event, tracks)) {
       showOnly(tracks, chosenSubtitles)
     }
   }
@@ -330,6 +329,11 @@ export function nativeTrackSource(video: HTMLVideoElement, detached: AbortSignal
       showOnly(tracks, chosenSubtitles)
     },
   }
+}
+
+// lib.dom's Event does not carry the track that an addtrack event announces.
+function announcesOneOf(event: Event, tracks: readonly unknown[]): boolean {
+  return tracks.includes(Reflect.get(event, 'track'))
 }
 
 function showOnly(tracks: readonly TextTrack[], shown: TextTrack | undefined) {
