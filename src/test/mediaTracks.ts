@@ -28,6 +28,7 @@ function announceSwitches(track: object, list: EventTarget) {
     Object.defineProperty(track, switchKey, {
       get: () => value,
       set: (next: unknown) => {
+        if (next === value) return
         value = next
         list.dispatchEvent(new Event('change'))
       },
