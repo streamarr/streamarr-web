@@ -287,7 +287,8 @@ export function Player({
   }
 
   // A pick applies at once, a repeat too, since the element may have left it from its own controls.
-  // Every pick becomes the viewer's choice for the start; only a new one is stored.
+  // Every pick becomes the viewer's choice for the start; only a new one is stored, or a forced one
+  // again, since what a forced rendition stores follows the audio that plays.
   function chooseSubtitles(id: number | null) {
     const picked = pickedChoiceOf(id, streamTracks)
     if (!picked) {
@@ -295,7 +296,8 @@ export function Player({
     }
     tracks?.selectSubtitles(subtitlesFor(picked).shown)
     setPickedSubtitles({ start: choice.start, choice: picked })
-    if (repeatsChoice(subtitleChoice, id, subtitles)) {
+    const forced = picked.kind === 'rendition' && picked.rendition.forced
+    if (!forced && repeatsChoice(subtitleChoice, id, subtitles)) {
       return
     }
     reportTrackChosen(chosenSubtitles(picked, playingAudio(streamTracks)?.language))
