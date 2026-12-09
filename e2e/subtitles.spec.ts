@@ -207,6 +207,22 @@ async function shownCues(page: Page): Promise<string[]> {
   )
 }
 
+// The label of each text track that the element shows.
+async function showingTracks(page: Page): Promise<string[]> {
+  return page.locator('video').evaluate((video: HTMLVideoElement) =>
+    Array.from(video.textTracks)
+      .filter((track) => track.mode === 'showing')
+      .map((track) => track.label),
+  )
+}
+
+// The player applies the mode as hls.js lists the renditions, before the first frame decodes.
+async function firstFrameDecoded(page: Page): Promise<boolean> {
+  return page
+    .locator('video')
+    .evaluate((video: HTMLVideoElement) => video.readyState >= video.HAVE_CURRENT_DATA)
+}
+
 async function pick(page: Page, chip: RegExp, row: string) {
   await page.getByRole('button', { name: chip }).click()
   await page.getByRole('menuitemradio', { name: row, exact: true }).click()
@@ -226,17 +242,18 @@ test('the mode Forced only shows the forced cues in the audio language, and foll
   await expect.poll(() => shownCues(page)).toEqual(['Forced French line'])
 })
 
-test('the mode Off shows no cues, after an audio switch too', async ({ page, request }) => {
+test('the mode Off shows no subtitle track, after an audio switch too', async ({
+  page,
+  request,
+}) => {
   await openPlayer(page, request, 'OFF')
-  // Long enough for the forced cues to load, had the player turned their rendition on.
-  await page.waitForTimeout(1_000)
-  expect(await shownCues(page)).toEqual([])
+  await expect.poll(() => firstFrameDecoded(page)).toBe(true)
+  expect(await showingTracks(page)).toEqual([])
 
   await pick(page, /^Audio/, 'Français')
 
   await expect(page.getByRole('button', { name: 'Audio: Français' })).toBeVisible()
-  await page.waitForTimeout(1_000)
-  expect(await shownCues(page)).toEqual([])
+  expect(await showingTracks(page)).toEqual([])
 })
 
 test('Off in the Subtitles picker hides the full cues and shows the forced cues, and the picker marks Off', async ({
