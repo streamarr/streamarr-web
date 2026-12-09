@@ -5978,6 +5978,37 @@ describe('Player', () => {
         await waitFor(() => expect(inputs).toEqual([{ itemId: 'e1', audioLanguage: 'FR' }]))
       })
 
+      it('shouldStoreForcedEvenUnderAWiderOffWhenTheViewerPicksTheForcedRenditionInTheAudiosLanguage', async () => {
+        serveSession()
+        const inputs = serveOverrides({ seasonMode: 'OFF' })
+        const modesRead = answerDelivered('PlayerSubtitleModes')
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await attachedVideo()
+        await modesRead
+        offerRenditions()
+
+        await pickTrack(user, /^Subtitles/, 'English Forced')
+
+        await waitFor(() => expect(inputs).toEqual([{ itemId: 'e1', subtitleMode: 'FORCED' }]))
+        expect(shownRendition()).toBe('English Forced')
+      })
+
+      it('shouldStoreForcedOverTheFullSubtitleStoredBeforeWhenTheViewerPicksTheForcedRenditionInTheAudiosLanguage', async () => {
+        const { user, inputs } = await playEpisodeIn({ seasonMode: 'ALWAYS' })
+        await pickTrack(user, /^Subtitles/, 'English')
+
+        await pickTrack(user, /^Subtitles/, 'English Forced')
+
+        await waitFor(() =>
+          expect(inputs).toEqual([
+            { itemId: 'e1', subtitleLanguage: 'EN', subtitleMode: 'ALWAYS' },
+            { itemId: 'e1', subtitleMode: 'FORCED' },
+          ]),
+        )
+      })
+
       it('shouldKeepAForcedRenditionInAnotherLanguageThanTheAudioAndStoreNothingForIt', async () => {
         const { user, inputs } = await playEpisodeIn({ titleMode: 'FORCED' })
         await waitFor(() => expect(shownRendition()).toBe('English Forced'))
