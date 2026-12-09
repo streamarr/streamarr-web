@@ -82,9 +82,15 @@ function pickedRendition(
     (rendition) =>
       rendition.forced === picked.forced &&
       rendition.sdh === picked.sdh &&
-      languageOfTrack(rendition.language) === languageOfTrack(picked.language),
+      sameLanguage(picked.language, rendition.language),
   )
   return alike.find((rendition) => rendition.label === picked.label) ?? alike[0]
+}
+
+// A code outside the language table has no language, so only the same code matches it.
+function sameLanguage(code: string | undefined, other: string | undefined): boolean {
+  const language = languageOfTrack(code)
+  return language === undefined ? code === other : language === languageOfTrack(other)
 }
 
 function forcedRendition(
