@@ -601,7 +601,10 @@ export function Player({
         openPicker={openPicker}
         onOpenPicker={setPicker}
         onTrackChosen={reportTrackChosen}
-        markedSubtitles={markedSubtitles(subtitles, streamTracks)}
+        subtitles={{
+          options: streamTracks.subtitles.options,
+          selected: markedSubtitles(subtitles, streamTracks),
+        }}
         onChooseSubtitles={chooseSubtitles}
         playbackDataShown={playbackDataScreen !== null}
         onTogglePlaybackData={togglePlaybackData}
