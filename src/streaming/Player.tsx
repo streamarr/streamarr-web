@@ -365,7 +365,12 @@ export function Player({
     if (picksAgain(subtitleChoice, rendition)) {
       return
     }
-    reportTrackChosen({ kind: 'subtitles', language, forced })
+    reportTrackChosen({
+      kind: 'subtitles',
+      language,
+      forced,
+      audioLanguage: playingAudio(streamTracks)?.language,
+    })
   }
 
   function seek(seconds: number) {

@@ -10888,6 +10888,28 @@ describe('Player', () => {
       expect(overrides).toEqual([FRENCH_OVERRIDE])
     })
 
+    it('shouldStoreForcedWhenTheViewerPicksAnExtractedForcedTrackInThePlayingAudiosLanguage', async () => {
+      serveSession()
+      serveSubtitleMode('OFF')
+      serveSubtitleTrackSwitch([playingOn(replacementStream(1))])
+      const overrides = serveOverrideStores()
+      const { user } = renderEpisode()
+      await playingAt(42)
+      offerHlsTracks({ audio: [{ name: 'English', lang: 'en' }], audioTrack: 0 })
+      await announceTheExtraction(
+        extractionOn(SESSION.id, {
+          tracks: [
+            ...EXTRACTED,
+            { position: 4, name: 'English Forced', language: 'en', forced: true },
+          ],
+        }),
+      )
+
+      await pickSubtitles(user, 'English Forced')
+
+      await waitFor(() => expect(overrides).toEqual([{ itemId: 'e1', subtitleMode: 'FORCED' }]))
+    })
+
     it('shouldShowThePickedExtractedTrackAgainWhenTheViewerChangesQualityAfterward', async () => {
       serveSession()
       serveSubtitleTrackSwitch([playingOn(startingOn({ name: 'Français', language: 'fr' }))])
