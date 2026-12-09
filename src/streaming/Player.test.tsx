@@ -6098,6 +6098,20 @@ describe('Player', () => {
         )
       })
 
+      it('shouldShowTheStartingRenditionWhenItsNameIsItsLanguageCode', async () => {
+        serveSession({ ...SESSION, startingSubtitleRendition: { name: 'en', language: 'en' } })
+        serveOverrides({ seasonMode: 'ALWAYS' })
+        renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await attachedVideo()
+
+        offerRenditions({ subtitles: [{ name: 'en', lang: 'en' }, ENGLISH_FORCED, FRENCH_FORCED] })
+
+        await waitFor(() => expect(shownRendition()).toBe('en'))
+        expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
+      })
+
       it('shouldStoreNothingWhenTheViewerPicksTheRenditionTheStreamSessionStartedWith', async () => {
         const { user, inputs } = await playEpisodeThatStartsEnglish()
 

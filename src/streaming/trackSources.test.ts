@@ -99,6 +99,14 @@ describe('hlsTrackSource', () => {
     ])
   })
 
+  it('shouldKeepTheNameOfARenditionNamedAfterItsLanguageCodeWhileItsLabelNamesTheLanguage', () => {
+    const source = hlsTrackSource(fakeHls({ subtitleTracks: [{ name: 'en', lang: 'en' }] }))
+
+    expect(source.read().subtitles.options).toEqual([
+      { id: 0, label: 'English', name: 'en', language: 'en', forced: false, sdh: false },
+    ])
+  })
+
   it('shouldTurnOffEveryRenditionThatHlsTurnsOnByItself', () => {
     const hls = fakeHls({ subtitleTracks: [{ name: 'English' }, { name: 'English Forced' }] })
     hlsTrackSource(hls)
