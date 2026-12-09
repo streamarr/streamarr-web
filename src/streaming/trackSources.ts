@@ -287,7 +287,7 @@ export function nativeTrackSource(video: HTMLVideoElement, detached: AbortSignal
       showOnly(tracks, chosenSubtitles)
     }
   }
-  const stopKeeping = listenToTrackList(video.textTracks, keepChosenSubtitles)
+  const stopKeeping = listenToTrackList(video.textTracks, TRACK_LIST_EVENTS, keepChosenSubtitles)
   detached.addEventListener('abort', stopKeeping, { once: true })
   return {
     read: unchangedUntilDifferent(() => {
@@ -311,7 +311,7 @@ export function nativeTrackSource(video: HTMLVideoElement, detached: AbortSignal
     }),
     subscribe: (onChange) => {
       const stops = [audioTrackListOf(video), video.textTracks].map((list) =>
-        listenToTrackList(list, onChange),
+        listenToTrackList(list, TRACK_LIST_EVENTS, onChange),
       )
       return () => stops.forEach((stop) => stop())
     },
@@ -359,16 +359,20 @@ function isForcedOnly(track: TextTrack): boolean {
   return kind === 'forced'
 }
 
-function listenToTrackList(list: unknown, onChange: () => void): () => void {
+function listenToTrackList(
+  list: unknown,
+  types: readonly string[],
+  onEvent: () => void,
+): () => void {
   if (!(list instanceof EventTarget)) {
     return () => undefined
   }
-  for (const type of TRACK_LIST_EVENTS) {
-    list.addEventListener(type, onChange)
+  for (const type of types) {
+    list.addEventListener(type, onEvent)
   }
   return () => {
-    for (const type of TRACK_LIST_EVENTS) {
-      list.removeEventListener(type, onChange)
+    for (const type of types) {
+      list.removeEventListener(type, onEvent)
     }
   }
 }
