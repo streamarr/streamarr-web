@@ -10359,9 +10359,9 @@ describe('Player', () => {
       }
     }
 
-    const startingOn = (name: string, language: string) => ({
+    const startingOn = (startingSubtitleRendition: { name: string; language: string }) => ({
       ...replacementStream(1),
-      startingSubtitleRendition: { name, language },
+      startingSubtitleRendition,
     })
 
     function renderEpisode() {
@@ -10399,7 +10399,7 @@ describe('Player', () => {
       await user.click(within(menu).getByRole('menuitemradio', { name: row }))
     }
 
-    it('shouldOfferTheTracksThatFinishedExtractingOnceTheServerAnnouncesThem', async () => {
+    it('shouldOfferTheTracksThatFinishedExtractingWhenTheServerAnnouncesThem', async () => {
       serveSession()
       const { user } = renderWithProviders(
         <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
@@ -10418,13 +10418,15 @@ describe('Player', () => {
       ])
     })
 
-    it('shouldSubscribeForItsPlaybackSessionBeforeItReadsTheTracksThatFinishedExtracting', async () => {
+    it('shouldSubscribeForItsPlaybackSessionBeforeItReadsWhenPlaybackStarts', async () => {
       serveSession()
-      const subscribedAtEachRead: boolean[] = []
+      const reads: { subscribed: boolean; variables: unknown }[] = []
       server.use(
         graphql.query('PlaybackSubtitleExtraction', ({ variables }) => {
-          subscribedAtEachRead.push(graphqlSocket.isLive('PlaybackSubtitleExtractionFinished'))
-          expect(variables).toEqual({ id: PLAYBACK_ID })
+          reads.push({
+            subscribed: graphqlSocket.isLive('PlaybackSubtitleExtractionFinished'),
+            variables,
+          })
           return HttpResponse.json({ data: { playbackSession: extractionOn(SESSION.id) } })
         }),
       )
@@ -10441,7 +10443,7 @@ describe('Player', () => {
       expect(graphqlSocket.state.variables.get('PlaybackSubtitleExtractionFinished')).toEqual({
         playbackSessionId: PLAYBACK_ID,
       })
-      expect(subscribedAtEachRead).toEqual([true])
+      expect(reads).toEqual([{ subscribed: true, variables: { id: PLAYBACK_ID } }])
     })
 
     it('shouldOfferNoTrackWhenTheStreamSessionServesTheExtractionItself', async () => {
@@ -10486,7 +10488,9 @@ describe('Player', () => {
     it('shouldSwitchToTheSubtitlesByItselfWhereTheViewerWatchesWhenTheModeShowsThem', async () => {
       serveSession()
       serveSubtitleMode('ALWAYS')
-      const switches = serveSubtitleTrackSwitch([playingOn(startingOn('English', 'en'))])
+      const switches = serveSubtitleTrackSwitch([
+        playingOn(startingOn({ name: 'English', language: 'en' })),
+      ])
       renderEpisode()
       const video = await playingAt(42)
 
@@ -10542,7 +10546,7 @@ describe('Player', () => {
       serveSubtitleMode('OFF')
       const answered = deferred()
       const switches = serveSubtitleTrackSwitch(
-        [playingOn(startingOn('Français', 'fr'))],
+        [playingOn(startingOn({ name: 'Français', language: 'fr' }))],
         answered.promise,
       )
       const { user } = renderEpisode()
@@ -10614,12 +10618,12 @@ describe('Player', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 
-    it('shouldStoreThePickedTracksLanguageForThatEpisodeOnlyOnceTheServerMovesToIt', async () => {
+    it('shouldStoreThePickedTracksLanguageForThatEpisodeOnlyWhenTheServerMovesPlaybackToIt', async () => {
       serveSession()
       serveSubtitleMode('OFF')
       serveSubtitleTrackSwitch([
         playingOn(SESSION, [CAPACITY_REFUSAL_ERROR]),
-        playingOn(startingOn('Français', 'fr')),
+        playingOn(startingOn({ name: 'Français', language: 'fr' })),
       ])
       const overrides = serveOverrideStores()
       const { user } = renderEpisode()
