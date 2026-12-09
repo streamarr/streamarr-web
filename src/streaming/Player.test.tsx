@@ -6552,6 +6552,41 @@ describe('Player', () => {
         },
       )
 
+      it('shouldTurnOffTheForcedRenditionThatWebKitShowsByItselfWhileTheLayerDrawsItsTrack', async () => {
+        hls.supported = false
+        const { layer, drawn } = fakeSubtitleLayer()
+        serveLayerSession(null)
+        serveOverrides({ titleMode: 'FORCED' })
+        const modesRead = answerDelivered('PlayerSubtitleModes')
+        renderWithProviders(
+          <Player
+            playbackPlatform={withoutDecodingInfo}
+            mediaFileId="abcd"
+            mediaTitle={EPISODE}
+            subtitleLayer={layer}
+          />,
+        )
+        const forced: FakeTextTrack = {
+          kind: 'forced',
+          label: 'Signs Forced',
+          language: 'en',
+          mode: 'showing',
+        }
+        giveElementTracks(renderedVideo(), {
+          audio: [{ label: 'English', language: 'en', enabled: true }],
+          text: [
+            { kind: 'subtitles', label: 'English', language: 'en', mode: 'disabled' },
+            { kind: 'subtitles', label: 'Signs', language: 'en', mode: 'disabled' },
+            forced,
+          ],
+        })
+        await nativeVideo()
+        await modesRead
+
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 2)]))
+        expect(forced.mode).toBe('disabled')
+      })
+
       it('shouldDrawNothingUnderTheModeOff', async () => {
         const { layer, drawn } = fakeSubtitleLayer()
         await playWithLayer({ seasonMode: 'OFF' }, layer)

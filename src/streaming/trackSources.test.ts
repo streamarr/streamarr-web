@@ -351,6 +351,38 @@ describe('nativeTrackSource', () => {
     })
   })
 
+  it('shouldListATrackOfForcedSubtitlesAsAForcedSubtitleAndTurnItOffWhenWebKitShowsIt', () => {
+    const video = document.createElement('video')
+    const forced: FakeTextTrack = {
+      kind: 'forced',
+      label: 'English Forced',
+      language: 'en',
+      mode: 'showing',
+    }
+    giveElementTracks(video, {
+      text: [{ kind: 'subtitles', label: 'English', language: 'en', mode: 'disabled' }, forced],
+    })
+    const source = nativeTrackSource(video)
+
+    expect(source.read().subtitles).toEqual({
+      options: [
+        { id: 0, label: 'English', name: 'English', language: 'en', forced: false, sdh: false },
+        {
+          id: 1,
+          label: 'English Forced',
+          name: 'English Forced',
+          language: 'en',
+          forced: true,
+          sdh: false,
+        },
+      ],
+      selected: 1,
+    })
+
+    source.selectSubtitles(null)
+    expect(forced.mode).toBe('disabled')
+  })
+
   it('shouldReadNoTracksFromAnElementWithoutTrackLists', () => {
     const video = document.createElement('video')
     Object.defineProperty(video, 'audioTracks', { configurable: true, value: undefined })

@@ -5,7 +5,8 @@ export interface FakeAudioTrack {
 }
 
 export interface FakeTextTrack {
-  kind: TextTrackKind
+  /** WebKit gives a track of forced subtitles only the kind `forced`, outside lib.dom's kinds. */
+  kind: TextTrackKind | 'forced'
   label: string
   language: string
   mode: TextTrackMode

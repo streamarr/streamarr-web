@@ -288,7 +288,7 @@ export function nativeTrackSource(video: HTMLVideoElement): TrackSource {
           subtitles.map((track, index) => ({
             ...elementTrackOption(track, index),
             name: track.label,
-            forced: false,
+            forced: isForcedOnly(track),
             sdh: track.kind === 'captions',
           })),
           subtitles.findIndex((track) => track.mode === 'showing'),
@@ -329,8 +329,14 @@ function audioTracksOf(video: HTMLVideoElement): ElementAudioTrack[] {
 
 function subtitleTracksOf(video: HTMLVideoElement): TextTrack[] {
   return Array.from(video.textTracks).filter(
-    (track) => track.kind === 'subtitles' || track.kind === 'captions',
+    (track) => track.kind === 'subtitles' || track.kind === 'captions' || isForcedOnly(track),
   )
+}
+
+// WebKit gives a track of forced subtitles only the kind `forced`, and may show it by itself.
+function isForcedOnly(track: TextTrack): boolean {
+  const kind: string = track.kind
+  return kind === 'forced'
 }
 
 function listenToTrackList(list: unknown, onChange: () => void): () => void {
