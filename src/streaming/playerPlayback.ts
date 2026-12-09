@@ -964,10 +964,7 @@ function startSessionPlayback({
   // The source plays on until the server starts the stream session that replaces it, or for good
   // if it refuses. A failure of the source waits for the answer and belongs to that source.
   // Resolves whether playback moved to another stream session.
-  async function replaceStreamSession(
-    generation: number,
-    request: ReplacementRequest,
-  ): Promise<boolean> {
+  function replaceStreamSession(generation: number, request: ReplacementRequest): Promise<boolean> {
     if (
       cancelled ||
       generation !== sourceGeneration ||
@@ -976,7 +973,18 @@ function startSessionPlayback({
       !playbackSessionId ||
       !sessionId
     )
-      return false
+      return Promise.resolve(false)
+    return replaceAttachedStreamSession(generation, request, {
+      playbackSessionId,
+      streamSessionId: sessionId,
+    })
+  }
+
+  async function replaceAttachedStreamSession(
+    generation: number,
+    request: ReplacementRequest,
+    replaced: ReplacedStreamSession,
+  ): Promise<boolean> {
     const pending: PendingReplacement = {
       generation,
       audioTrackPosition: request.audioTrackPosition,
@@ -985,11 +993,8 @@ function startSessionPlayback({
       stalled: false,
     }
     pendingReplacement = pending
-    const replacedStreamSessionId = sessionId
-    const answer = await request.send({
-      playbackSessionId,
-      streamSessionId: replacedStreamSessionId,
-    })
+    const replacedStreamSessionId = replaced.streamSessionId
+    const answer = await request.send(replaced)
     if (pendingReplacement === pending) pendingReplacement = null
     if (cancelled || generation !== sourceGeneration) return false
     switch (answer.kind) {
