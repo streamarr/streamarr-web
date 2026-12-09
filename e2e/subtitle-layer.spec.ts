@@ -14,7 +14,8 @@ const FONT = `/api/stream/e2e/fonts/0?t=${TOKEN}`
 const SOURCE_FILE = `/api/stream/e2e/source.mp4?t=${TOKEN}`
 
 // A made-up sign: one magenta line in the session's font, centred on a quarter of the script's
-// width and height, with no outline or shadow.
+// width and height, with no outline or shadow. libass knows the variable font by its default
+// instance's family name, Space Grotesk Light.
 const MAGENTA = { red: 255, green: 0, blue: 255 }
 const LINE_AT = { x: 0.25, y: 0.25 }
 const SIGN_DOCUMENT = [
@@ -25,7 +26,7 @@ const SIGN_DOCUMENT = [
   '',
   '[V4+ Styles]',
   'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-  'Style: Sign,Space Grotesk,140,&H00FF00FF,&H00FF00FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1',
+  'Style: Sign,Space Grotesk Light,140,&H00FF00FF,&H00FF00FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1',
   '',
   '[Events]',
   'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
@@ -349,6 +350,22 @@ for (const { delivery, streamSession } of [
     await expect(page.getByRole('button', { name: 'Subtitles: Signs' })).toBeVisible()
   })
 }
+
+test('the layer draws the line in its fallback font when the font of the stream session cannot be read', async ({
+  page,
+  request,
+}) => {
+  await openPlayer(page, request, HLS_SESSION)
+  await page.route('**/api/stream/e2e/fonts/0*', (route) =>
+    route.fulfill({ contentType: 'font/woff2', body: 'not a font' }),
+  )
+  const fontRead = page.waitForResponse((response) => response.url().includes(FONT))
+
+  await pickSigns(page)
+
+  await fontRead
+  await expect.poll(() => lineColourShare(page)).toBeGreaterThan(0.05)
+})
 
 test('the layer keeps the line in its place over the picture after the window resizes', async ({
   page,
