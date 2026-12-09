@@ -21,9 +21,9 @@ interface StoreRequest {
 }
 
 /**
- * Stores each audio or subtitle switch, in order, as the Profile's override for the playing episode
- * or movie (ADR 0043). Skips a track with no language in the server's table, an audio switch
- * playback never moved to, and one pending at a store reset; Subtitles Off may store nothing.
+ * Stores each audio or subtitle switch, in order, as the Profile's override for the playing title
+ * (ADR 0043). Skips a forced rendition, a track with no language in the server's table, an audio
+ * switch playback never moved to, and one pending at a store reset; Subtitles Off may store nothing.
  */
 export function useLanguageSwitchReport(
   mediaTitle: PlayableMediaTitle | undefined,
@@ -112,7 +112,10 @@ async function overrideChange({
     }
     case 'subtitles': {
       const language = languageOfTrack(chosen.language)
-      return language && { subtitleLanguage: language, subtitleMode: 'ALWAYS' }
+      if (!language || chosen.forced) {
+        return undefined
+      }
+      return { subtitleLanguage: language, subtitleMode: 'ALWAYS' }
     }
     case 'subtitles-off':
       return subtitlesOffChange(await subtitleModes(client, mediaTitle))
