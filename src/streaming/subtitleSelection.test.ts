@@ -194,6 +194,25 @@ describe('subtitleSelection', () => {
     ).toEqual({ shown: 1, marked: 1 })
   })
 
+  it.each([
+    { pickedLanguage: 'qaa', listedLanguage: 'qab', expected: FORCED_ONLY },
+    { pickedLanguage: 'qaa', listedLanguage: 'qaa', expected: { shown: 3, marked: 3 } },
+  ])(
+    'shouldFindAPickedRenditionWithACodeOutsideTheLanguageTableOnlyByTheSameCode $listedLanguage',
+    ({ pickedLanguage, listedLanguage, expected }) => {
+      const listed = rendition({ id: 3, label: 'Commentary', language: listedLanguage })
+
+      expect(
+        subtitleSelection({
+          renditions: [...RENDITIONS, listed],
+          mode: 'FORCED',
+          audioLanguage: 'en',
+          choice: picked({ ...listed, language: pickedLanguage }),
+        }),
+      ).toEqual(expected)
+    },
+  )
+
   it('shouldApplyTheForcedRuleWhenThePickedRenditionIsNotListed', () => {
     const german = rendition({ id: 5, label: 'Deutsch', language: 'de' })
 
