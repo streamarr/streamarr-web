@@ -77,17 +77,22 @@ function namedRendition(
 
 // The same rendition in another stream session of the file: one of its language, forced and SDH,
 // and of its name when several are.
-function pickedRendition(
-  renditions: readonly SubtitleOption[],
+function pickedRendition<Rendition extends RenditionTraits>(
+  renditions: readonly Rendition[],
   picked: PickedRendition,
-): SubtitleOption | undefined {
+): Rendition | undefined {
   const alike = renditions.filter(
     (rendition) =>
       rendition.forced === picked.forced &&
-      (picked.sdh === undefined || rendition.sdh === picked.sdh) &&
-      sameLanguage(picked.language, rendition.language),
+      sameSdh(picked.sdh, rendition.sdh) &&
+      sameLanguage(picked.language, rendition.language ?? undefined),
   )
   return alike.find((rendition) => rendition.name === picked.name) ?? alike[0]
+}
+
+// Either side may not know whether a track is SDH, and then it matches both.
+function sameSdh(sdh: boolean | undefined, other: boolean | undefined): boolean {
+  return sdh === undefined || other === undefined || sdh === other
 }
 
 // A code outside the language table has no language, so only the same code matches it.
@@ -125,6 +130,11 @@ export function showsExtractedSubtitles({
 interface SubtitleTraits {
   language?: string | null
   forced: boolean
+}
+
+interface RenditionTraits extends SubtitleTraits {
+  name: string
+  sdh?: boolean
 }
 
 function forcedRendition<Track extends SubtitleTraits>(
