@@ -272,6 +272,32 @@ describe('startPlayerPlayback', () => {
     })
   })
 
+  describe('switchSubtitleTrack', () => {
+    it('shouldLeaveTheStreamPlayingWithoutAskingTheServerWhenAnotherStreamSessionPlaysNow', async () => {
+      const switches: unknown[] = []
+      server.use(
+        graphql.mutation('SwitchPlaybackSubtitleTrack', ({ variables }) => {
+          switches.push(variables)
+          return HttpResponse.json({
+            data: { switchPlaybackSubtitleTrack: { playbackSession: null, userErrors: [] } },
+          })
+        }),
+      )
+      const video = fakeMedia()
+      const playing = startPlaying({ video })
+      await playingFrom(video, 120)
+
+      const moved = await playing.switchSubtitleTrack({
+        streamSessionId: 'an-earlier-stream-session',
+        subtitleTrackPosition: 3,
+      })
+
+      expect(moved).toBe(false)
+      expect(switches).toEqual([])
+      expect(hls.loadSource).toHaveBeenCalledOnce()
+    })
+  })
+
   describe('chooseDynamicRange', () => {
     it('shouldAttachTheStreamAgainAtThePlayheadPreferringSdrWhenTheViewerChoosesSdr', async () => {
       const video = fakeMedia()
