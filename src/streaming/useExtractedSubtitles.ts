@@ -1,23 +1,15 @@
 import { useApolloClient } from '@apollo/client/react'
 import { useRouter } from '@tanstack/react-router'
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
-import type { SubtitleMode } from '../graphql/generated/graphql'
 import type { PlayerPlayback } from './playerPlayback'
 import {
   type ExtractedSubtitleTrack,
   followSubtitleExtraction,
   type SubtitleExtraction,
 } from './subtitleExtraction'
-import { showsExtractedSubtitles, type SubtitleChoice } from './subtitleSelection'
+import { extractedTrackToSwitchTo, type SubtitleChoice } from './subtitleSelection'
 
 const NO_TRACKS: readonly ExtractedSubtitleTrack[] = []
-
-/** What decides whether the extracted subtitles show without a pick. */
-interface SubtitlePreference {
-  mode?: SubtitleMode
-  audioLanguage?: string
-  choice: SubtitleChoice
-}
 
 export interface ExtractedSubtitles {
   /** Follows a playback session's subtitle extraction; returns the function that stops it. */
@@ -30,18 +22,18 @@ export interface ExtractedSubtitles {
 
 /**
  * The subtitle tracks that finish extracting while a stream session plays (ADR 0097). Once they do,
- * a preference that shows subtitles switches the stream session once by itself, letting the
- * Profile's preferences choose the track; otherwise the stream session plays on until a pick.
+ * the stream session switches once by itself to the viewer's pick or the track the server prefers;
+ * with neither, or after Off, it plays on until a pick.
  */
 export function useExtractedSubtitles({
   streamSessionId,
-  preference: { mode, audioLanguage, choice },
+  choice,
   playback,
   onNotice,
 }: {
   /** The stream session that plays; null while none is attached. */
   streamSessionId: string | null
-  preference: SubtitlePreference
+  choice: SubtitleChoice
   playback: RefObject<PlayerPlayback | null>
   onNotice: (text: string) => void
 }): ExtractedSubtitles {
@@ -72,13 +64,14 @@ export function useExtractedSubtitles({
 
   useEffect(() => {
     if (!offered || switchedFrom.current === offered.streamSessionId) return
-    if (!showsExtractedSubtitles({ tracks: offered.tracks, mode, audioLanguage, choice })) return
+    const track = extractedTrackToSwitchTo(offered.tracks, choice)
+    if (!track) return
     switchedFrom.current = offered.streamSessionId
     void playback.current?.switchSubtitleTrack({
       streamSessionId: offered.streamSessionId,
-      subtitleTrackPosition: null,
+      subtitleTrackPosition: track.position,
     })
-  }, [offered, mode, audioLanguage, choice, playback])
+  }, [offered, choice, playback])
 
   const choose = (track: ExtractedSubtitleTrack) => {
     if (!offered) return

@@ -247,11 +247,7 @@ export function Player({
   const videoState = useVideoState(videoRef)
   const extracted = useExtractedSubtitles({
     streamSessionId: sourcePhase.at === 'attached' ? sourcePhase.streamSessionId : null,
-    preference: {
-      mode: subtitleMode,
-      audioLanguage: playingAudio(streamTracks)?.language,
-      choice: subtitleChoice,
-    },
+    choice: subtitleChoice,
     playback: playbackRef,
     onNotice: announce,
   })

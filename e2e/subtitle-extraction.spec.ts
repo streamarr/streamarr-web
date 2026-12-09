@@ -127,7 +127,8 @@ async function followedPlaybackSessions(request: APIRequestContext): Promise<unk
     .map(({ variables }) => variables?.playbackSessionId)
 }
 
-async function announceTheExtraction(request: APIRequestContext) {
+// The server marks `preferred` as the track the Profile's preferences start on, else none.
+async function announceTheExtraction(request: APIRequestContext, preferred?: string) {
   await request.post(`${STUB_URL}/__test/socket/publish`, {
     data: {
       operationName: 'PlaybackSubtitleExtractionFinished',
@@ -145,6 +146,7 @@ async function announceTheExtraction(request: APIRequestContext) {
                 replacementSubtitleTracks: EXTRACTED.map((track) => ({
                   __typename: 'ReplacementSubtitleTrack',
                   ...track,
+                  preferred: track.name === preferred,
                 })),
               },
             },
@@ -212,21 +214,21 @@ test('a pick among the extracted tracks plays them from where the viewer watches
   await expect(page.getByRole('button', { name: 'Subtitles: English' })).toBeVisible()
 })
 
-test('the mode Always switches to the extracted subtitles by itself', async ({ page, request }) => {
+test('the track the server prefers plays by itself once extracted', async ({ page, request }) => {
   const switches = await openPlayer(page, request, {
     mode: 'ALWAYS',
     switchAnswer: PLAYING_ENGLISH,
   })
   await watchFrom(page, 4)
 
-  await announceTheExtraction(request)
+  await announceTheExtraction(request, 'English')
 
   await expect.poll(() => shownCues(page)).toEqual(['Full English line'])
   expect(switches).toEqual([
     {
       playbackSessionId: PLAYBACK_ID,
       streamSessionId: STARTED_ID,
-      subtitleTrackPosition: null,
+      subtitleTrackPosition: 0,
       positionSeconds: expect.any(Number),
     },
   ])

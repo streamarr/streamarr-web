@@ -10252,9 +10252,12 @@ describe('Player', () => {
     const PLAYBACK_ID = `playback-${SESSION.id}`
     const EPISODE = { kind: 'episode', id: 'e1' } as const
     const EXTRACTED = [
-      { position: 2, name: 'English', language: 'en', forced: false },
-      { position: 3, name: 'Français', language: 'fr', forced: false },
+      { position: 2, name: 'English', language: 'en', forced: false, preferred: false },
+      { position: 3, name: 'Français', language: 'fr', forced: false, preferred: false },
     ]
+    // The tracks with the one the Profile's preferences start on marked, as the server marks it.
+    const preferring = (name: string) =>
+      EXTRACTED.map((track) => ({ ...track, preferred: track.name === name }))
     const RENDITIONS: FakeHlsTrack[] = [
       { name: 'English', lang: 'en' },
       { name: 'Français', lang: 'fr' },
@@ -10496,7 +10499,7 @@ describe('Player', () => {
       )
     })
 
-    it('shouldSwitchToTheSubtitlesByItselfWhereTheViewerWatchesWhenTheModeShowsThem', async () => {
+    it('shouldSwitchByItselfToTheTrackTheServerPrefersWhereTheViewerWatches', async () => {
       serveSession()
       serveSubtitleMode('ALWAYS')
       const switches = serveSubtitleTrackSwitch([
@@ -10505,14 +10508,14 @@ describe('Player', () => {
       renderEpisode()
       const video = await playingAt(42)
 
-      await announceTheExtraction()
+      await announceTheExtraction(extractionOn(SESSION.id, { tracks: preferring('English') }))
 
       await switchedByItselfTo(replacementStream(1))
       expect(switches).toEqual([
         {
           playbackSessionId: PLAYBACK_ID,
           streamSessionId: SESSION.id,
-          subtitleTrackPosition: null,
+          subtitleTrackPosition: 2,
           positionSeconds: 42,
         },
       ])
@@ -10524,32 +10527,21 @@ describe('Player', () => {
       expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
     })
 
-    it('shouldSwitchByItselfWhenAForcedTrackIsInThePlayingAudiosLanguage', async () => {
+    it('shouldSendNoSwitchByItselfWhenTheServerPrefersNoTrack', async () => {
       serveSession()
-      serveSubtitleMode('FORCED')
-      const switches = serveSubtitleTrackSwitch([playingOn(replacementStream(1))])
-      renderEpisode()
-      await playingAt(42)
-      offerHlsTracks({ audio: [{ name: 'English', lang: 'en' }], audioTrack: 0 })
-
-      await announceTheExtraction(
-        extractionOn(SESSION.id, {
-          tracks: [
-            ...EXTRACTED,
-            { position: 4, name: 'English Forced', language: 'en', forced: true },
-          ],
-        }),
-      )
-
-      await switchedByItselfTo(replacementStream(1))
-      expect(switches).toEqual([
-        {
-          playbackSessionId: PLAYBACK_ID,
-          streamSessionId: SESSION.id,
-          subtitleTrackPosition: null,
-          positionSeconds: 42,
-        },
+      serveSubtitleMode('ALWAYS')
+      const switches = serveSubtitleTrackSwitch([
+        playingOn(startingOn({ name: 'Français', language: 'fr' })),
       ])
+      serveOverrideStores()
+      const { user } = renderEpisode()
+      await playingAt(42)
+      await announceTheExtraction()
+
+      await pickSubtitles(user, 'Français')
+
+      await attachedVideo(replacementStream(1).streamUrl)
+      expect(switches.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([3])
     })
 
     it('shouldPlayOnUntilTheServerStartsThePickedTrackWhereTheViewerWatchesWhenTheModeShowsNone', async () => {
@@ -10682,9 +10674,10 @@ describe('Player', () => {
       ])
       const { user } = renderEpisode()
       await playingAt(42)
-      await announceTheExtraction()
+      const preferringEnglish = extractionOn(SESSION.id, { tracks: preferring('English') })
+      await announceTheExtraction(preferringEnglish)
       await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
-      await announceTheExtraction()
+      await announceTheExtraction(preferringEnglish)
       await announce({
         data: { playbackSubtitleExtractionFinished: null },
         errors: [
@@ -10700,14 +10693,15 @@ describe('Player', () => {
       await pickSubtitles(user, 'Français')
 
       await attachedVideo(replacementStream(1).streamUrl)
-      expect(switches.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([null, 3])
+      expect(switches.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([2, 3])
     })
 
     // The extraction notice comes while an audio switch of a direct-play stream session waits for
     // its answer: a refusal that keeps the stream session, unless it switches to another one.
     async function extractionDuringAnAudioSwitch({
       switchingTo,
-    }: { switchingTo?: ReturnType<typeof replacementStream> } = {}) {
+      tracks = EXTRACTED,
+    }: { switchingTo?: ReturnType<typeof replacementStream>; tracks?: typeof EXTRACTED } = {}) {
       const sourceFile = {
         id: SESSION.id,
         streamUrl: '/api/stream/abcd/source.mp4?t=playback-token',
@@ -10745,7 +10739,9 @@ describe('Player', () => {
       await user.click(screen.getByRole('button', { name: 'Audio: English' }))
       await user.click(screen.getByRole('menuitemradio', { name: 'French' }))
       await waitFor(() => expect(audioSwitches).toHaveLength(1))
-      await announceTheExtraction(extractionOn(sourceFile.id, { kind: 'DirectPlayStreamSession' }))
+      await announceTheExtraction(
+        extractionOn(sourceFile.id, { kind: 'DirectPlayStreamSession', tracks }),
+      )
       await waitFor(() =>
         expect(screen.getByRole('button', { name: 'Subtitles: Off' })).not.toHaveAttribute(
           'aria-disabled',
@@ -10753,6 +10749,30 @@ describe('Player', () => {
       )
       return { user, video, answerTheAudioSwitch: audioAnswered.resolve }
     }
+
+    it('shouldSwitchByItselfToTheViewersPickWhenAnAudioSwitchMovesToAStreamSessionThatListsIt', async () => {
+      serveSubtitleMode('OFF')
+      const switches = serveSubtitleTrackSwitch([
+        playingOn(startingOn({ name: 'Français', language: 'fr' })),
+      ])
+      serveOverrideStores()
+      const { user, answerTheAudioSwitch } = await extractionDuringAnAudioSwitch({
+        switchingTo: replacementStream(1),
+      })
+      await pickSubtitles(user, 'Français')
+      answerTheAudioSwitch()
+      await attachedVideo(replacementStream(1).streamUrl)
+
+      await announceTheExtraction(
+        extractionOn(replacementStream(1).id, { tracks: preferring('English') }),
+      )
+
+      await waitFor(() => expect(switches).toHaveLength(1))
+      expect(switches[0]).toMatchObject({
+        streamSessionId: replacementStream(1).id,
+        subtitleTrackPosition: 3,
+      })
+    })
 
     it('shouldKeepOfferingTheTracksOfTheStreamSessionThatPlaysWhenAReadForTheOneBeforeItAnswersLast', async () => {
       serveSubtitleMode('OFF')
@@ -10796,7 +10816,9 @@ describe('Player', () => {
       const switches = serveSubtitleTrackSwitch([
         playingOn(startingOn({ name: 'English', language: 'en' })),
       ])
-      const { answerTheAudioSwitch } = await extractionDuringAnAudioSwitch()
+      const { answerTheAudioSwitch } = await extractionDuringAnAudioSwitch({
+        tracks: preferring('English'),
+      })
 
       answerTheAudioSwitch()
 
@@ -10805,7 +10827,7 @@ describe('Player', () => {
         {
           playbackSessionId: PLAYBACK_ID,
           streamSessionId: SESSION.id,
-          subtitleTrackPosition: null,
+          subtitleTrackPosition: 2,
           positionSeconds: 42,
         },
       ])
@@ -10819,7 +10841,9 @@ describe('Player', () => {
         answered.promise,
       )
       serveOverrideStores()
-      const { user, answerTheAudioSwitch } = await extractionDuringAnAudioSwitch()
+      const { user, answerTheAudioSwitch } = await extractionDuringAnAudioSwitch({
+        tracks: preferring('Français'),
+      })
 
       await pickSubtitles(user, 'Off')
       answerTheAudioSwitch()
@@ -10838,7 +10862,9 @@ describe('Player', () => {
         playingOn(startingOn({ name: 'Français', language: 'fr' })),
       ])
       serveOverrideStores()
-      const { user, video, answerTheAudioSwitch } = await extractionDuringAnAudioSwitch()
+      const { user, video, answerTheAudioSwitch } = await extractionDuringAnAudioSwitch({
+        tracks: preferring('English'),
+      })
 
       await pickSubtitles(user, 'Français')
       answerTheAudioSwitch()
@@ -10900,7 +10926,7 @@ describe('Player', () => {
         extractionOn(SESSION.id, {
           tracks: [
             ...EXTRACTED,
-            { position: 4, name: 'English Forced', language: 'en', forced: true },
+            { position: 4, name: 'English Forced', language: 'en', forced: true, preferred: false },
           ],
         }),
       )
@@ -10931,7 +10957,7 @@ describe('Player', () => {
         extractionOn(SESSION.id, {
           tracks: [
             ...EXTRACTED,
-            { position: 4, name: 'French Forced', language: 'fr', forced: true },
+            { position: 4, name: 'French Forced', language: 'fr', forced: true, preferred: false },
           ],
         }),
       )
@@ -11036,7 +11062,7 @@ describe('Player', () => {
       ])
       const { user } = renderEpisode()
       const video = await playingAt(42)
-      await announceTheExtraction()
+      await announceTheExtraction(extractionOn(SESSION.id, { tracks: preferring('English') }))
       await switchedByItselfTo(replacementStream(1))
 
       loadFirstFrame(video)

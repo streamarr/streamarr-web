@@ -146,11 +146,11 @@ export interface PlayerPlayback {
 
 /**
  * The stream session that a subtitle switch replaces, and the subtitle track it asks for, by its
- * position; null turns subtitles off.
+ * position.
  */
 export interface SubtitleTrackSwitch {
   streamSessionId: string
-  subtitleTrackPosition: number | null
+  subtitleTrackPosition: number
 }
 
 // A switch that replaces the stream session, which the server has not answered yet, and the

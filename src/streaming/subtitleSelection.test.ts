@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SubtitleMode } from '../graphql/generated/graphql'
 import {
-  showsExtractedSubtitles,
+  extractedTrackToSwitchTo,
   type SubtitleChoice,
   subtitleSelection,
 } from './subtitleSelection'
@@ -259,77 +259,34 @@ describe('subtitleSelection', () => {
   })
 })
 
-describe('showsExtractedSubtitles', () => {
-  const FULL_ENGLISH = { forced: false, language: 'en' }
-  const FORCED_ENGLISH = { forced: true, language: 'en' }
-  const FORCED_FRENCH = { forced: true, language: 'fr' }
+describe('extractedTrackToSwitchTo', () => {
+  const extracted = (name: string, language: string, preferred = false) => ({
+    name,
+    language,
+    forced: false,
+    preferred,
+  })
+  const ENGLISH_TRACK = extracted('English', 'en')
+  const FRENCH_TRACK = extracted('Français', 'fr', true)
+  const TRACKS = [ENGLISH_TRACK, FRENCH_TRACK]
 
-  it('shouldShowTheExtractedSubtitlesWhenTheModeIsAlways', () => {
-    expect(
-      showsExtractedSubtitles({
-        tracks: [FULL_ENGLISH],
-        mode: 'ALWAYS',
-        audioLanguage: 'fre',
-        choice: UNPICKED,
-      }),
-    ).toBe(true)
+  it('shouldSwitchToTheTrackTheServerPrefersWhenTheViewerPickedNothing', () => {
+    expect(extractedTrackToSwitchTo(TRACKS, UNPICKED)).toBe(FRENCH_TRACK)
   })
 
-  it('shouldShowTheExtractedSubtitlesWhenAForcedTrackIsInThePlayingAudiosLanguage', () => {
-    expect(
-      showsExtractedSubtitles({
-        tracks: [FULL_ENGLISH, FORCED_ENGLISH],
-        mode: 'FORCED',
-        audioLanguage: 'eng',
-        choice: UNPICKED,
-      }),
-    ).toBe(true)
+  it('shouldSwitchToNoTrackWhenTheServerPrefersNoneAndTheViewerPickedNothing', () => {
+    expect(extractedTrackToSwitchTo([ENGLISH_TRACK], UNPICKED)).toBeUndefined()
   })
 
-  it('shouldShowNoExtractedSubtitlesWhenNoForcedTrackIsInThePlayingAudiosLanguage', () => {
-    expect(
-      showsExtractedSubtitles({
-        tracks: [FULL_ENGLISH, FORCED_FRENCH],
-        mode: 'FORCED',
-        audioLanguage: 'eng',
-        choice: UNPICKED,
-      }),
-    ).toBe(false)
+  it('shouldSwitchToNoTrackWhenTheViewerPickedOff', () => {
+    expect(extractedTrackToSwitchTo(TRACKS, OFF)).toBeUndefined()
   })
 
-  it.each<SubtitleMode | undefined>(['OFF', undefined])(
-    'shouldShowNoExtractedSubtitlesWhenTheModeIs %s',
-    (mode) => {
-      expect(
-        showsExtractedSubtitles({
-          tracks: [FULL_ENGLISH, FORCED_ENGLISH],
-          mode,
-          audioLanguage: 'eng',
-          choice: UNPICKED,
-        }),
-      ).toBe(false)
-    },
-  )
-
-  it('shouldShowTheExtractedSubtitlesWhenTheViewerPickedARendition', () => {
-    expect(
-      showsExtractedSubtitles({
-        tracks: [FULL_ENGLISH],
-        mode: 'OFF',
-        audioLanguage: 'eng',
-        choice: picked(ENGLISH),
-      }),
-    ).toBe(true)
+  it('shouldSwitchToTheViewersPickWhenTheTracksListIt', () => {
+    expect(extractedTrackToSwitchTo(TRACKS, picked(ENGLISH))).toBe(ENGLISH_TRACK)
   })
 
-  it('shouldShowNoExtractedSubtitlesWhenTheViewerPickedOff', () => {
-    expect(
-      showsExtractedSubtitles({
-        tracks: [FULL_ENGLISH, FORCED_ENGLISH],
-        mode: 'ALWAYS',
-        audioLanguage: 'eng',
-        choice: OFF,
-      }),
-    ).toBe(false)
+  it('shouldSwitchToTheTrackTheServerPrefersWhenTheTracksDoNotListTheViewersPick', () => {
+    expect(extractedTrackToSwitchTo(TRACKS, picked(ENGLISH_FORCED))).toBe(FRENCH_TRACK)
   })
 })

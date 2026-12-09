@@ -102,29 +102,19 @@ function sameLanguage(code: string | undefined, other: string | undefined): bool
 }
 
 /**
- * Whether the viewer's choice, else the subtitle mode, shows a subtitle track that finished
- * extracting after the stream session started: a picked rendition does and Off does not; `ALWAYS`
- * does, and `FORCED` for a forced track in the playing audio's language.
+ * The track that finished extracting after the stream session started that a stream session
+ * switches to by itself (ADR 0097): none after Off, the viewer's pick where the tracks list it, else
+ * the one the server marks preferred.
  */
-export function showsExtractedSubtitles({
-  tracks,
-  mode,
-  audioLanguage,
-  choice,
-}: {
-  tracks: readonly SubtitleTraits[]
-  mode?: SubtitleMode
-  audioLanguage?: string
-  choice: SubtitleChoice
-}): boolean {
-  switch (choice.kind) {
-    case 'off':
-      return false
-    case 'rendition':
-      return true
-    case 'unpicked':
-      return mode === 'ALWAYS' || forcedRendition(tracks, mode, audioLanguage) !== undefined
+export function extractedTrackToSwitchTo<Track extends RenditionTraits & { preferred: boolean }>(
+  tracks: readonly Track[],
+  choice: SubtitleChoice,
+): Track | undefined {
+  if (choice.kind === 'off') {
+    return undefined
   }
+  const picked = choice.kind === 'rendition' ? pickedRendition(tracks, choice.rendition) : undefined
+  return picked ?? tracks.find((track) => track.preferred)
 }
 
 interface SubtitleTraits {

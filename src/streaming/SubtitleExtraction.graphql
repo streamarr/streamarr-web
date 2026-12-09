@@ -26,6 +26,7 @@ fragment SubtitleExtractionFields on PlaybackSession {
           name
           language
           forced
+          preferred
         }
       }
     }

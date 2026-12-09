@@ -19,6 +19,8 @@ export interface ExtractedSubtitleTrack {
   name: string
   language?: string
   forced: boolean
+  /** Whether the Profile's preferences would start a stream session on the track (ADR 0096). */
+  preferred: boolean
 }
 
 /** The subtitle tracks that finished extracting after the stream session started. */
@@ -110,11 +112,12 @@ function extractionIn(
   if (subtitleTracks.length > 0 || replacementSubtitleTracks.length === 0) return undefined
   return {
     streamSessionId: id,
-    tracks: replacementSubtitleTracks.map(({ position, name, language, forced }) => ({
+    tracks: replacementSubtitleTracks.map(({ position, name, language, forced, preferred }) => ({
       position,
       name,
       language: language ?? undefined,
       forced,
+      preferred,
     })),
   }
 }
