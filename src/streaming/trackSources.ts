@@ -14,14 +14,14 @@ export interface SubtitleOption extends TrackOption {
 }
 
 /** The tracks of one kind a stream offers, and the one in use; null when none is. */
-interface TrackChoice {
-  options: readonly TrackOption[]
+interface TrackChoice<Option extends TrackOption = TrackOption> {
+  options: readonly Option[]
   selected: number | null
 }
 
 export interface StreamTracks {
   audio: TrackChoice
-  subtitles: TrackChoice
+  subtitles: TrackChoice<SubtitleOption>
 }
 
 /** The audio and subtitle tracks of one attached stream. */
@@ -49,6 +49,9 @@ const HLS_TRACK_EVENTS = [
 
 const HLS_SUBTITLES_OFF = -1
 
+// The CHARACTERISTICS value that marks a rendition for the deaf and hard of hearing.
+const SDH_CHARACTERISTIC = 'public.accessibility.transcribes-spoken-dialog'
+
 type HlsTrack = Pick<MediaPlaylist, 'name' | 'lang' | 'characteristics'> & { forced?: boolean }
 
 /** The part of an hls.js instance that lists the stream's tracks and switches between them. */
@@ -61,7 +64,17 @@ export interface HlsTracks {
   subtitleTrack: number
 }
 
+// hls.js turns a rendition on by itself, by its DEFAULT attribute or by the element's text tracks,
+// so the source turns hls.js back to the rendition it was last asked for.
 export function hlsTrackSource(hls: HlsTracks): TrackSource {
+  let chosenSubtitles = HLS_SUBTITLES_OFF
+  const keepChosenSubtitles = () => {
+    if (hls.subtitleTrack !== chosenSubtitles) {
+      hls.subtitleTrack = chosenSubtitles
+    }
+  }
+  hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, keepChosenSubtitles)
+  hls.on(Hls.Events.SUBTITLE_TRACK_SWITCH, keepChosenSubtitles)
   return {
     read: unchangedUntilDifferent(() => ({
       audio: choice(
@@ -69,7 +82,11 @@ export function hlsTrackSource(hls: HlsTracks): TrackSource {
         hls.audioTrack,
       ),
       subtitles: choice(
-        hls.subtitleTracks.map((track, index) => hlsTrackOption(track, index)),
+        hls.subtitleTracks.map((track, index) => ({
+          ...hlsTrackOption(track, index),
+          forced: track.forced === true,
+          sdh: track.characteristics?.split(',').includes(SDH_CHARACTERISTIC) === true,
+        })),
         hls.subtitleTrack,
       ),
     })),
@@ -89,7 +106,8 @@ export function hlsTrackSource(hls: HlsTracks): TrackSource {
       return Promise.resolve(moves)
     },
     selectSubtitles: (id) => {
-      hls.subtitleTrack = id ?? HLS_SUBTITLES_OFF
+      chosenSubtitles = id ?? HLS_SUBTITLES_OFF
+      keepChosenSubtitles()
     },
   }
 }
@@ -161,7 +179,11 @@ export function nativeTrackSource(video: HTMLVideoElement): TrackSource {
           audio.findIndex((track) => track.enabled),
         ),
         subtitles: choice(
-          subtitles.map((track, index) => elementTrackOption(track, index)),
+          subtitles.map((track, index) => ({
+            ...elementTrackOption(track, index),
+            forced: false,
+            sdh: track.kind === 'captions',
+          })),
           subtitles.findIndex((track) => track.mode === 'showing'),
         ),
       }
@@ -232,7 +254,10 @@ function isElementAudioTrack(value: unknown): value is ElementAudioTrack {
   )
 }
 
-function choice(options: TrackOption[], selectedIndex: number): TrackChoice {
+function choice<Option extends TrackOption>(
+  options: Option[],
+  selectedIndex: number,
+): TrackChoice<Option> {
   const selected = selectedIndex >= 0 && selectedIndex < options.length ? selectedIndex : null
   return { options, selected }
 }
