@@ -29,7 +29,7 @@ import {
   type FakeAudioTrack,
   type FakeTextTrack,
   giveElementTracks,
-  listAudioTracks,
+  listTracks,
 } from '../test/mediaTracks'
 import {
   IPHONE_SAFARI_HEVC_ANSWER,
@@ -8982,7 +8982,7 @@ describe('Player', () => {
         { label: '', language: 'en', enabled: true },
         { label: '', language: 'fr', enabled: false },
       ]
-      act(() => listAudioTracks(audioTracks, audio))
+      act(() => listTracks(audioTracks, audio))
 
       loadFirstFrame(video)
 
@@ -8997,8 +8997,8 @@ describe('Player', () => {
       const video = await nativeVideo(SOURCE_FILE.streamUrl)
       const english: FakeAudioTrack = { label: '', language: 'en', enabled: false }
       const french: FakeAudioTrack = { label: '', language: 'fr', enabled: true }
-      act(() => listAudioTracks(audioTracks, [french]))
-      act(() => listAudioTracks(audioTracks, [english], { at: 0 }))
+      act(() => listTracks(audioTracks, [french]))
+      act(() => listTracks(audioTracks, [english], { at: 0 }))
 
       loadFirstFrame(video)
 
@@ -9016,7 +9016,7 @@ describe('Player', () => {
         { label: '', language: 'en', enabled: true },
         { label: '', language: 'fr', enabled: false },
       ]
-      act(() => listAudioTracks(audioTracks, audio))
+      act(() => listTracks(audioTracks, audio))
       await user.click(screen.getByRole('button', { name: 'Audio: English' }))
       await user.click(screen.getByRole('menuitemradio', { name: 'French' }))
 
@@ -9037,7 +9037,7 @@ describe('Player', () => {
         { label: '', language: 'en', enabled: true },
         { label: '', language: 'fr', enabled: false },
       ]
-      act(() => listAudioTracks(audioTracks, audio))
+      act(() => listTracks(audioTracks, audio))
       await user.click(screen.getByRole('button', { name: 'Audio: English' }))
       await user.click(screen.getByRole('menuitemradio', { name: 'English' }))
 
@@ -9055,7 +9055,7 @@ describe('Player', () => {
         { label: '', language: 'en', enabled: true },
         { label: '', language: 'fr', enabled: false },
       ]
-      act(() => listAudioTracks(audioTracks, audio))
+      act(() => listTracks(audioTracks, audio))
       failTheSourceFile(video, 3)
       await attachedVideo(replacementStream(1).streamUrl)
 
@@ -9086,7 +9086,7 @@ describe('Player', () => {
         const video = await nativeVideo(SOURCE_FILE.streamUrl)
         loadMetadata(video)
         act(() =>
-          listAudioTracks(
+          listTracks(
             audioTracks,
             languages.map((language, position) => ({
               label: '',
@@ -9482,7 +9482,7 @@ describe('Player', () => {
           { label: '', language: 'en', enabled: false },
           { label: '', language: 'fr', enabled: true },
         ]
-        act(() => listAudioTracks(audioTracks, audio))
+        act(() => listTracks(audioTracks, audio))
 
         loadFirstFrame(video)
 
@@ -10430,7 +10430,7 @@ describe('Player', () => {
         { label: '', language: 'en', enabled: true },
         { label: '', language: 'fr', enabled: false },
       ]
-      act(() => listAudioTracks(audioTracks, audio))
+      act(() => listTracks(audioTracks, audio))
       loadFirstFrame(video)
 
       await user.click(screen.getByRole('button', { name: 'Audio: English' }))

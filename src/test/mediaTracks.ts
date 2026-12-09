@@ -48,15 +48,15 @@ export function giveElementTracks(
 }
 
 /**
- * Adds tracks to an element's audio track list, as a browser does once it reads them from a file:
- * at the end, or before the track at `at`, since a browser keeps the list in the file's order.
+ * Adds tracks to an element's track list, as a browser does once it reads them from a stream: at
+ * the end, or before the track at `at`, since a browser keeps the list in the stream's order.
  */
-export function listAudioTracks(
+export function listTracks<Track extends object>(
   list: EventTarget,
-  tracks: FakeAudioTrack[],
+  tracks: Track[],
   { at }: { at?: number } = {},
 ) {
-  const listed = Array.from(list as unknown as ArrayLike<FakeAudioTrack>)
+  const listed = Array.from(list as unknown as ArrayLike<Track>)
   listed.splice(at ?? listed.length, 0, ...tracks)
   tracks.forEach((track) => announceSwitches(track, list))
   Object.assign(list, listed, { length: listed.length })
