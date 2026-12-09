@@ -6042,6 +6042,21 @@ describe('Player', () => {
         )
       })
 
+      it('shouldStoreForcedOnceWhenTheViewerPicksTheForcedRenditionInTheAudiosLanguageAgain', async () => {
+        const { user, inputs } = await playEpisodeIn({ seasonMode: 'OFF' })
+        await pickTrack(user, /^Subtitles/, 'English Forced')
+        await pickTrack(user, /^Subtitles/, 'English Forced')
+
+        await pickTrack(user, /^Audio/, 'Français')
+
+        await waitFor(() =>
+          expect(inputs).toEqual([
+            { itemId: 'e1', subtitleMode: 'FORCED' },
+            { itemId: 'e1', audioLanguage: 'FR' },
+          ]),
+        )
+      })
+
       it('shouldStartNoNewStreamSessionWhenTheViewerTurnsSubtitlesOnAndOff', async () => {
         const log = servePlaybackChoices()
         serveOverrides({ titleMode: 'FORCED' })
@@ -6169,6 +6184,29 @@ describe('Player', () => {
 
         await waitFor(() => expect(inputs).toEqual([{ itemId: 'e1', audioLanguage: 'FR' }]))
         expect(shownRendition()).toBe('English')
+      })
+
+      it('shouldStoreNothingWhenTheViewerPicksTheForcedRenditionTheStreamSessionStartedWith', async () => {
+        serveSession({
+          ...SESSION,
+          startingSubtitleRendition: { name: 'English Forced', language: 'eng' },
+        })
+        const inputs = serveOverrides({ seasonMode: 'FORCED' })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await attachedVideo()
+        offerRenditions()
+        await waitFor(() =>
+          expect(
+            screen.getByRole('button', { name: 'Subtitles: English Forced' }),
+          ).toBeInTheDocument(),
+        )
+
+        await pickTrack(user, /^Subtitles/, 'English Forced')
+        await pickTrack(user, /^Audio/, 'Français')
+
+        await waitFor(() => expect(inputs).toEqual([{ itemId: 'e1', audioLanguage: 'FR' }]))
       })
 
       it('shouldShowTheForcedRenditionAndStoreForcedWhenTheViewerTurnsOffTheStartingRendition', async () => {
