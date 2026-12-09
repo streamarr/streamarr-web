@@ -5978,7 +5978,7 @@ describe('Player', () => {
         await waitFor(() => expect(inputs).toEqual([{ itemId: 'e1', audioLanguage: 'FR' }]))
       })
 
-      it('shouldKeepAForcedRenditionTheViewerPicksAndStoreNothingForIt', async () => {
+      it('shouldKeepAForcedRenditionInAnotherLanguageThanTheAudioAndStoreNothingForIt', async () => {
         const { user, inputs } = await playEpisodeIn({ titleMode: 'FORCED' })
         await waitFor(() => expect(shownRendition()).toBe('English Forced'))
 
