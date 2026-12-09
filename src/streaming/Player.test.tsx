@@ -5111,13 +5111,16 @@ describe('Player', () => {
     const EPISODE = { kind: 'episode', id: 'e1' } as const
     const MOVIE = { kind: 'movie', id: 'm1' } as const
 
+    // As the server keeps them: a stored subtitle mode becomes the title's own mode.
     function serveOverrides(modes: SubtitleModes = {}) {
       const inputs: SetLanguageOverrideInput[] = []
+      let stored = modes
       server.use(
         graphql.mutation<SetLanguageOverrideMutation, SetLanguageOverrideMutationVariables>(
           'SetLanguageOverride',
           ({ variables: { input } }) => {
             inputs.push(input)
+            stored = { ...stored, titleMode: input.subtitleMode ?? stored.titleMode }
             return HttpResponse.json({
               data: { setLanguageOverride: { item: null, userErrors: [] } },
             })
@@ -5126,7 +5129,7 @@ describe('Player', () => {
         graphql.query<PlayerSubtitleModesQuery, PlayerSubtitleModesQueryVariables>(
           'PlayerSubtitleModes',
           ({ variables: { movie } }) =>
-            HttpResponse.json({ data: subtitleModesAnswer(movie, modes) }),
+            HttpResponse.json({ data: subtitleModesAnswer(movie, stored) }),
         ),
       )
       return inputs
@@ -5689,26 +5692,49 @@ describe('Player', () => {
       },
     )
 
-    it.each([
+    const TITLES_OWN_OFF = [
       { title: EPISODE, modes: { titleMode: 'OFF', seasonMode: 'FORCED' } },
       { title: MOVIE, modes: { titleMode: 'OFF', profileMode: 'ALWAYS' } },
-    ] satisfies { title: typeof EPISODE | typeof MOVIE; modes: SubtitleModes }[])(
+    ] satisfies { title: typeof EPISODE | typeof MOVIE; modes: SubtitleModes }[]
+
+    async function playTitleWithAudioInTwoLanguages(
+      title: typeof EPISODE | typeof MOVIE,
+      modes: SubtitleModes,
+    ) {
+      serveSession()
+      const inputs = serveOverrides(modes)
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={title} />,
+      )
+      await attachedVideo()
+      offerHlsTracks({
+        audio: [
+          { name: 'English', lang: 'en' },
+          { name: 'Deutsch', lang: 'de' },
+        ],
+        audioTrack: 0,
+        subtitles: [{ name: 'English', lang: 'en' }],
+      })
+      return { user, inputs }
+    }
+
+    it.each(TITLES_OWN_OFF)(
       'shouldKeepTheTitlesOwnOffWhenTheViewerTurnsSubtitlesOff $title.kind',
       async ({ title, modes }) => {
-        serveSession()
-        const inputs = serveOverrides(modes)
-        const { user } = renderWithProviders(
-          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={title} />,
-        )
-        await attachedVideo()
-        offerHlsTracks({
-          audio: [
-            { name: 'English', lang: 'en' },
-            { name: 'Deutsch', lang: 'de' },
-          ],
-          audioTrack: 0,
-          subtitles: [{ name: 'English', lang: 'en' }],
-        })
+        const { user, inputs } = await playTitleWithAudioInTwoLanguages(title, modes)
+
+        await pickTrack(user, /^Subtitles/, 'Off')
+        await pickTrack(user, /^Audio/, 'Deutsch')
+
+        expect(hls.subtitleTrack).toBe(-1)
+        await waitFor(() => expect(inputs).toEqual([{ itemId: title.id, audioLanguage: 'DE' }]))
+      },
+    )
+
+    it.each(TITLES_OWN_OFF)(
+      'shouldStoreForcedWhenTheViewerTurnsOffASubtitleTheyTurnedOnOverTheTitlesOwnOff $title.kind',
+      async ({ title, modes }) => {
+        const { user, inputs } = await playTitleWithAudioInTwoLanguages(title, modes)
         await pickTrack(user, /^Subtitles/, 'English')
 
         await pickTrack(user, /^Subtitles/, 'Off')
@@ -5718,6 +5744,7 @@ describe('Player', () => {
         await waitFor(() =>
           expect(inputs).toEqual([
             { itemId: title.id, subtitleLanguage: 'EN', subtitleMode: 'ALWAYS' },
+            { itemId: title.id, subtitleMode: 'FORCED' },
             { itemId: title.id, audioLanguage: 'DE' },
           ]),
         )
