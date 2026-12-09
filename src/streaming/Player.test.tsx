@@ -6027,6 +6027,21 @@ describe('Player', () => {
         expect(screen.getByRole('button', { name: 'Subtitles: French Forced' })).toBeInTheDocument()
       })
 
+      it('shouldStoreForcedWhenTheViewerPicksTheForcedRenditionAgainAfterSwitchingToItsAudiosLanguage', async () => {
+        const { user, inputs } = await playEpisodeIn({ seasonMode: 'OFF' })
+        await pickTrack(user, /^Subtitles/, 'French Forced')
+        await pickTrack(user, /^Audio/, 'Français')
+
+        await pickTrack(user, /^Subtitles/, 'French Forced')
+
+        await waitFor(() =>
+          expect(inputs).toEqual([
+            { itemId: 'e1', audioLanguage: 'FR' },
+            { itemId: 'e1', subtitleMode: 'FORCED' },
+          ]),
+        )
+      })
+
       it('shouldStartNoNewStreamSessionWhenTheViewerTurnsSubtitlesOnAndOff', async () => {
         const log = servePlaybackChoices()
         serveOverrides({ titleMode: 'FORCED' })
