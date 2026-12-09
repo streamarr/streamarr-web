@@ -64,6 +64,8 @@ Each build compiles these libraries, at the commits that JASSUB's repository pin
 - **HarfBuzz**, which shapes text. Source: <https://github.com/harfbuzz/harfbuzz>. License: the "Old MIT" license, served with HarfBuzz's copyright notices at `public/licenses/HarfBuzz-MIT.txt`.
 - **Brotli**, which decompresses WOFF2 fonts. Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors. Source: <https://github.com/google/brotli>. License: MIT, served at `public/licenses/Brotli-MIT.txt`.
 
+Some source files in these libraries carry their own notices under further licenses: MIT, the MIT Open Group and XFree86 licenses, Zlib, HPND, NTP, BSD-2-Clause and the Unlicense. JASSUB's build lists every notice with its `build/license_extract.sh`, but the package does not ship that list. `public/licenses/jassub-libraries-COPYRIGHT.txt` holds the same list, made by that script from the sources at the commits that the pinned JASSUB release builds, followed by the full text of each license it names.
+
 Modifications by Streamarr contributors: none.
 
 ## Liberation Sans (font)

@@ -14,6 +14,8 @@ const PINNED: Record<string, string> = {
   'LiberationSans-OFL.txt': '93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b',
   'SpaceGrotesk-OFL.txt': 'c6dec685825f73b18c20926fddc65e8315642e12986f15db0699170940a09efc',
   'jassub-MIT.txt': 'f300758600ecf59b736407f80f6dc8338a9879a062c6bcb16cc739d14814ec75',
+  'jassub-libraries-COPYRIGHT.txt':
+    'd89e63afb2f712905ac7ee2785af67967110625103f21ba8f48e364c4eaf0edc',
   'libass-ISC.txt': 'f7e30699d02798351e7f839e3d3bfeb29ce65e44efa7735c225464c4fd7dfe9c',
   'lucide-ISC.txt': 'b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57',
 }
