@@ -10776,6 +10776,27 @@ describe('Player', () => {
       ])
     })
 
+    it('shouldSendNoSwitchByItselfWhenTheViewerPicksOffWhileItWaitsForAnAudioSwitch', async () => {
+      serveSubtitleMode('ALWAYS')
+      const answered = deferred()
+      const switches = serveSubtitleTrackSwitch(
+        [playingOn(startingOn({ name: 'English', language: 'en' }))],
+        answered.promise,
+      )
+      serveOverrideStores()
+      const { user, answerTheAudioSwitch } = await extractionDuringAnAudioSwitch()
+
+      await pickSubtitles(user, 'Off')
+      answerTheAudioSwitch()
+      await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+      await pickSubtitles(user, 'English')
+
+      await waitFor(() => expect(switches).toHaveLength(1))
+      expect(switches[0]).toMatchObject({ subtitleTrackPosition: 2 })
+      answered.resolve()
+      await attachedVideo(replacementStream(1).streamUrl)
+    })
+
     it('shouldSendTheViewersPickInsteadOfTheWaitingSwitchByItselfWhenTheViewerPicksDuringAnAudioSwitch', async () => {
       serveSubtitleMode('ALWAYS')
       const switches = serveSubtitleTrackSwitch([

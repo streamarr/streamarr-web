@@ -140,6 +140,8 @@ export interface PlayerPlayback {
    * viewer watches. Settles once playback moved to another stream session or played on.
    */
   switchSubtitleTrack: (request: SubtitleTrackSwitch) => Promise<void>
+  /** Drops the subtitle switches that still wait for a replacement under way. */
+  withdrawSubtitleSwitches: () => void
 }
 
 /**
@@ -270,6 +272,7 @@ export function startPlayerPlayback(options: PlayerPlaybackOptions): PlayerPlayb
       playback.chooseDynamicRange(choice)
     },
     switchSubtitleTrack: (request) => playback.switchSubtitleTrack(request),
+    withdrawSubtitleSwitches: () => playback.withdrawSubtitleSwitches(),
   }
 }
 
@@ -300,7 +303,7 @@ function startSessionPlayback({
   let cancelled = false
   let pendingReplacement: PendingReplacement | null = null
   let replacementUnderWay: Promise<unknown> = Promise.resolve()
-  let subtitleSwitchesAsked = 0
+  let subtitleSwitchGeneration = 0
   let sessionId: string | null = null
   let playbackSessionId: string | null = null
   let stopFollowingSubtitleExtraction: (() => void) | undefined
@@ -953,9 +956,9 @@ function startSessionPlayback({
     streamSessionId,
     subtitleTrackPosition,
   }: SubtitleTrackSwitch): Promise<void> {
-    const asked = ++subtitleSwitchesAsked
+    const asked = ++subtitleSwitchGeneration
     await replacementUnderWay
-    if (asked !== subtitleSwitchesAsked || streamSessionId !== sessionId) return
+    if (asked !== subtitleSwitchGeneration || streamSessionId !== sessionId) return
     await replaceStreamSession(sourceGeneration, {
       audioTrackPosition: null,
       send: (replaced) =>
@@ -1458,6 +1461,9 @@ function startSessionPlayback({
     leavePage,
     chooseDynamicRange,
     switchSubtitleTrack,
+    withdrawSubtitleSwitches: () => {
+      subtitleSwitchGeneration += 1
+    },
   }
 }
 

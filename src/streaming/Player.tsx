@@ -345,6 +345,7 @@ export function Player({
     }
     const audioLanguage = playingAudio(streamTracks)?.language
     tracks?.selectSubtitles(subtitlesFor(picked).shown)
+    playbackRef.current?.withdrawSubtitleSwitches()
     setPickedSubtitles({ start: choice.start, choice: picked, audioLanguage })
     if (
       repeatsChoice(subtitleChoice, id, subtitles) &&
