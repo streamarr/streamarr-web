@@ -319,8 +319,18 @@ describe('hlsTrackSource', () => {
 })
 
 describe('nativeTrackSource', () => {
-  function forcedTrack(): FakeTextTrack {
-    return { kind: 'forced', label: 'English Forced', language: 'en', mode: 'disabled' }
+  function forcedTrack(overrides: Partial<FakeTextTrack> = {}): FakeTextTrack {
+    return {
+      kind: 'forced',
+      label: 'English Forced',
+      language: 'en',
+      mode: 'disabled',
+      ...overrides,
+    }
+  }
+
+  function englishTrack(): FakeTextTrack {
+    return { kind: 'subtitles', label: 'English', language: 'en', mode: 'disabled' }
   }
 
   it('shouldListTheElementsAudioTracksAndItsSubtitleAndCaptionTracks', () => {
@@ -394,26 +404,34 @@ describe('nativeTrackSource', () => {
     expect(forced.mode).toBe('disabled')
   })
 
-  it('shouldTurnOffAForcedTrackThatWebKitShowsByItselfWhileSubtitlesAreOff', () => {
+  it('shouldTurnOffATrackThatWebKitShowsByItselfWhenItListsTheTrack', () => {
     const video = document.createElement('video')
-    const forced = forcedTrack()
     const { textTracks } = giveElementTracks(video, {})
     nativeTrackSource(video, STAYS_ATTACHED).selectSubtitles(null)
-    listTracks(textTracks, [forced])
+    const forced = forcedTrack({ mode: 'showing' })
 
-    forced.mode = 'showing'
+    listTracks(textTracks, [forced])
 
     expect(forced.mode).toBe('disabled')
   })
 
-  it('shouldShowTheTrackItWasAskedForAgainWhenWebKitSwapsItForAForcedTrack', () => {
+  it('shouldShowTheTrackItWasAskedForAgainWhenWebKitListsATrackInItsPlace', () => {
     const video = document.createElement('video')
-    const english: FakeTextTrack = {
-      kind: 'subtitles',
-      label: 'English',
-      language: 'en',
-      mode: 'disabled',
-    }
+    const english = englishTrack()
+    const { textTracks } = giveElementTracks(video, { text: [english] })
+    nativeTrackSource(video, STAYS_ATTACHED).selectSubtitles(0)
+    const forced = forcedTrack({ mode: 'showing' })
+    english.mode = 'disabled'
+
+    listTracks(textTracks, [forced])
+
+    expect([english.mode, forced.mode]).toEqual(['showing', 'disabled'])
+  })
+
+  // WebKit's own Off shows the forced track in the audio's language.
+  it('shouldLeaveTheTracksTheViewerPicksInTheElementsOwnMenu', () => {
+    const video = document.createElement('video')
+    const english = englishTrack()
     const forced = forcedTrack()
     giveElementTracks(video, { text: [english, forced] })
     nativeTrackSource(video, STAYS_ATTACHED).selectSubtitles(0)
@@ -421,7 +439,7 @@ describe('nativeTrackSource', () => {
     english.mode = 'disabled'
     forced.mode = 'showing'
 
-    expect([english.mode, forced.mode]).toEqual(['showing', 'disabled'])
+    expect([english.mode, forced.mode]).toEqual(['disabled', 'showing'])
   })
 
   it('shouldKeepShowingAForcedTrackItIsAskedToShow', () => {
@@ -436,13 +454,13 @@ describe('nativeTrackSource', () => {
 
   it('shouldLeaveTheElementsTracksAloneOnceItsStreamDetaches', () => {
     const video = document.createElement('video')
-    const forced = forcedTrack()
-    giveElementTracks(video, { text: [forced] })
+    const { textTracks } = giveElementTracks(video, {})
     const attached = new AbortController()
     nativeTrackSource(video, attached.signal).selectSubtitles(null)
     attached.abort()
+    const forced = forcedTrack({ mode: 'showing' })
 
-    forced.mode = 'showing'
+    listTracks(textTracks, [forced])
 
     expect(forced.mode).toBe('showing')
   })

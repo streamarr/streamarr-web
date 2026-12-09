@@ -9,7 +9,7 @@ import type {
 } from '../graphql/generated/graphql'
 import { createApolloClient } from '../graphql/client'
 import { hls, resetFakeHls } from '../test/fakeHls'
-import { type FakeTextTrack, giveElementTracks } from '../test/mediaTracks'
+import { type FakeTextTrack, giveElementTracks, listTracks } from '../test/mediaTracks'
 import { MINIMAL_DECLARATION } from '../test/playbackCapabilities'
 import {
   destroyedPlaybackSession,
@@ -287,35 +287,24 @@ describe('startPlayerPlayback', () => {
         },
       }),
     },
-  ])(
-    'shouldKeepTheSubtitlesOfAStreamThatReplacesAnotherWhenWebKitShowsForcedOnes$path',
-    async ({ session }) => {
-      hls.supported = false
-      const video = fakeMedia()
-      const english: FakeTextTrack = {
-        kind: 'subtitles',
-        label: 'English',
-        language: 'en',
-        mode: 'disabled',
-      }
-      const forced: FakeTextTrack = {
-        kind: 'forced',
-        label: 'English Forced',
-        language: 'en',
-        mode: 'disabled',
-      }
-      giveElementTracks(video, { text: [english, forced] })
-      const replaced = await attachedTracks(video, session)
-      replaced.selectSubtitles(0)
-      playback?.stop()
-      const replacement = await attachedTracks(video, session)
-      replacement.selectSubtitles(null)
+  ])('shouldLeaveTheTracksTheElementListsAloneOnceThePlaybackStops$path', async ({ session }) => {
+    hls.supported = false
+    const video = fakeMedia()
+    const { textTracks } = giveElementTracks(video, {})
+    const tracks = await attachedTracks(video, session)
+    tracks.selectSubtitles(null)
+    playback?.stop()
+    const forced: FakeTextTrack = {
+      kind: 'forced',
+      label: 'English Forced',
+      language: 'en',
+      mode: 'showing',
+    }
 
-      forced.mode = 'showing'
+    listTracks(textTracks, [forced])
 
-      expect([english.mode, forced.mode]).toEqual(['disabled', 'disabled'])
-    },
-  )
+    expect(forced.mode).toBe('showing')
+  })
 
   describe('videoPreference', () => {
     it('shouldStartHlsJsPreferringTheDeclaredHdrRangesWhenTheViewerHasNotChosen', async () => {

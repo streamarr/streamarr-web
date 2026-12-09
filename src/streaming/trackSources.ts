@@ -275,19 +275,14 @@ interface ElementAudioTrack extends ElementTrack {
 
 /**
  * Reads the tracks a browser that plays HLS itself lists on the element. Until `detached` aborts, it
- * turns the element back to the subtitles it was last asked for whenever WebKit shows forced ones.
+ * turns the element back to the subtitles it was last asked for whenever the element lists a track.
  */
 export function nativeTrackSource(video: HTMLVideoElement, detached: AbortSignal): TrackSource {
   let chosenSubtitles: TextTrack | undefined
-  // WebKit's own menus never offer a track of forced subtitles, so it shows one only by its own
-  // automatic pick, which also turns off the track the source was asked to show.
-  const keepChosenSubtitles = () => {
-    const tracks = subtitleTracksOf(video)
-    if (tracks.some((track) => isForcedOnly(track) && track.mode === 'showing')) {
-      showOnly(tracks, chosenSubtitles)
-    }
-  }
-  const stopKeeping = listenToTrackList(video.textTracks, TRACK_LIST_EVENTS, keepChosenSubtitles)
+  // WebKit picks a track by itself just before it announces each track it lists. A pick from its own
+  // menu announces no track, so the viewer's pick there stands.
+  const keepChosenSubtitles = () => showOnly(subtitleTracksOf(video), chosenSubtitles)
+  const stopKeeping = listenToTrackList(video.textTracks, ['addtrack'], keepChosenSubtitles)
   detached.addEventListener('abort', stopKeeping, { once: true })
   return {
     read: unchangedUntilDifferent(() => {

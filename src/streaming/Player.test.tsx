@@ -4504,6 +4504,39 @@ describe('Player', () => {
       },
     )
 
+    // WebKit's own Off turns off the full track and shows the forced track in the audio's language.
+    it('shouldLeaveTheTracksThatTheViewerPicksOffInTheElementsOwnMenuOnTheNativePath', async () => {
+      hls.supported = false
+      serveSession()
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+      )
+      const english: FakeTextTrack = {
+        kind: 'subtitles',
+        label: 'English',
+        language: 'en',
+        mode: 'disabled',
+      }
+      const forced: FakeTextTrack = {
+        kind: 'forced',
+        label: 'English Forced',
+        language: 'en',
+        mode: 'disabled',
+      }
+      giveElementTracks(renderedVideo(), { text: [english, forced] })
+      await nativeVideo()
+      await user.click(screen.getByRole('button', { name: /^Subtitles/ }))
+      await user.click(screen.getByRole('menuitemradio', { name: 'English' }))
+
+      act(() => {
+        english.mode = 'disabled'
+        forced.mode = 'showing'
+      })
+
+      expect([english.mode, forced.mode]).toEqual(['disabled', 'showing'])
+      expect(screen.getByRole('button', { name: 'Subtitles: English Forced' })).toBeInTheDocument()
+    })
+
     it('shouldShowTheTrackTheStreamSessionStartsWithOnTheNativePath', async () => {
       hls.supported = false
       serveSession({ ...SESSION, startingSubtitleRendition: { name: 'English', language: 'en' } })
@@ -6585,7 +6618,7 @@ describe('Player', () => {
         expect(forced.mode).toBe('disabled')
       })
 
-      it('shouldKeepDrawingAndTurnOffTheForcedRenditionThatWebKitListsAndShowsOnlyLater', async () => {
+      it('shouldKeepDrawingAndTurnOffTheForcedRenditionThatWebKitShowsAsItListsItLater', async () => {
         const { layer, drawn } = fakeSubtitleLayer()
         const { textTracks } = await playWithLayerOnTheNativePath({ titleMode: 'FORCED' }, layer, {
           audio: [{ label: 'English', language: 'en', enabled: true }],
@@ -6595,13 +6628,10 @@ describe('Player', () => {
           kind: 'forced',
           label: 'Signs Forced',
           language: 'en',
-          mode: 'disabled',
+          mode: 'showing',
         }
-        act(() => listTracks(textTracks, [forced]))
 
-        act(() => {
-          forced.mode = 'showing'
-        })
+        act(() => listTracks(textTracks, [forced]))
 
         expect(forced.mode).toBe('disabled')
         expect(drawn).toEqual([drawing('sess-1', 2)])
@@ -8992,7 +9022,7 @@ describe('Player', () => {
       },
     )
 
-    it('shouldTurnOffTheForcedTrackThatWebKitListsAndShowsByItselfOnceTheFileLoads', async () => {
+    it('shouldTurnOffTheForcedTrackThatWebKitShowsAsItListsTheFilesTracks', async () => {
       serveDirectPlay()
       renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
       const { textTracks } = giveElementTracks(renderedVideo(), {})
@@ -9001,13 +9031,10 @@ describe('Player', () => {
         kind: 'forced',
         label: 'English Forced',
         language: 'en',
-        mode: 'disabled',
+        mode: 'showing',
       }
-      act(() => listTracks(textTracks, [forced]))
 
-      act(() => {
-        forced.mode = 'showing'
-      })
+      act(() => listTracks(textTracks, [forced]))
 
       expect(forced.mode).toBe('disabled')
       expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
