@@ -357,7 +357,7 @@ function isForcedOnly(track: TextTrack): boolean {
 function listenToTrackList(
   list: unknown,
   types: readonly string[],
-  onEvent: () => void,
+  onEvent: (event: Event) => void,
 ): () => void {
   if (!(list instanceof EventTarget)) {
     return () => undefined
