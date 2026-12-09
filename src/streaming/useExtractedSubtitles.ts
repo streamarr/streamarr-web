@@ -47,8 +47,11 @@ export function useExtractedSubtitles({
 }): ExtractedSubtitles {
   const client = useApolloClient()
   const { subscriptions } = useRouter().options.context
-  const [extraction, setExtraction] = useState<SubtitleExtraction | null>(null)
-  const offered = extraction?.streamSessionId === streamSessionId ? extraction : null
+  // By stream session, since a read answered for an earlier one can arrive after the current one's.
+  const [extractions, setExtractions] = useState<ReadonlyMap<string, SubtitleExtraction>>(
+    () => new Map(),
+  )
+  const offered = streamSessionId === null ? null : (extractions.get(streamSessionId) ?? null)
   // The stream session that a switch already left, so that it switches by itself at most once.
   const switchedFrom = useRef<string | null>(null)
 
@@ -58,7 +61,8 @@ export function useExtractedSubtitles({
         client,
         subscriptions,
         playbackSessionId,
-        onExtraction: setExtraction,
+        onExtraction: (extraction) =>
+          setExtractions((known) => new Map(known).set(extraction.streamSessionId, extraction)),
         onFailure: onNotice,
         window,
         document,

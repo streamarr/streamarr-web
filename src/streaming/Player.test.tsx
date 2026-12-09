@@ -10704,8 +10704,10 @@ describe('Player', () => {
     })
 
     // The extraction notice comes while an audio switch of a direct-play stream session waits for
-    // its answer, a refusal that keeps the stream session.
-    async function extractionDuringAnAudioSwitch() {
+    // its answer: a refusal that keeps the stream session, unless it switches to another one.
+    async function extractionDuringAnAudioSwitch({
+      switchingTo,
+    }: { switchingTo?: ReturnType<typeof replacementStream> } = {}) {
       const sourceFile = {
         id: SESSION.id,
         streamUrl: '/api/stream/abcd/source.mp4?t=playback-token',
@@ -10728,13 +10730,9 @@ describe('Player', () => {
         graphql.mutation('SwitchPlaybackAudioTrack', async ({ variables }) => {
           audioSwitches.push(variables)
           await audioAnswered.promise
+          const refusal = { playbackSession: directPlay, userErrors: [CAPACITY_REFUSAL_ERROR] }
           return HttpResponse.json({
-            data: {
-              switchPlaybackAudioTrack: {
-                playbackSession: directPlay,
-                userErrors: [CAPACITY_REFUSAL_ERROR],
-              },
-            },
+            data: { switchPlaybackAudioTrack: switchingTo ? playingOn(switchingTo) : refusal },
           })
         }),
       )
@@ -10755,6 +10753,43 @@ describe('Player', () => {
       )
       return { user, video, answerTheAudioSwitch: audioAnswered.resolve }
     }
+
+    it('shouldKeepOfferingTheTracksOfTheStreamSessionThatPlaysWhenAReadForTheOneBeforeItAnswersLast', async () => {
+      serveSubtitleMode('OFF')
+      serveOverrideStores()
+      const readAnswered = deferred()
+      server.use(
+        graphql.query('PlaybackSubtitleExtraction', async () => {
+          await readAnswered.promise
+          return HttpResponse.json({
+            data: {
+              playbackSession: extractionOn(SESSION.id, { kind: 'DirectPlayStreamSession' }),
+            },
+          })
+        }),
+      )
+      const { user, answerTheAudioSwitch } = await extractionDuringAnAudioSwitch({
+        switchingTo: replacementStream(1),
+      })
+      answerTheAudioSwitch()
+      await attachedVideo(replacementStream(1).streamUrl)
+      await announceTheExtraction(extractionOn(replacementStream(1).id))
+
+      const lateRead = answerDelivered('PlaybackSubtitleExtraction')
+      await act(async () => {
+        readAnswered.resolve()
+        await lateRead
+      })
+
+      expect(screen.getByRole('button', { name: 'Subtitles: Off' })).not.toHaveAttribute(
+        'aria-disabled',
+      )
+      expect(await subtitleRows(user)).toEqual([
+        ['Off', 'true'],
+        ['English', 'false'],
+        ['Français', 'false'],
+      ])
+    })
 
     it('shouldSwitchByItselfOnceAnAudioSwitchUnderWayKeepsTheStreamSession', async () => {
       serveSubtitleMode('ALWAYS')
