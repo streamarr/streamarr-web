@@ -4431,6 +4431,39 @@ describe('Player', () => {
       expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
     })
 
+    it.each([
+      { picked: 'Off', elementShows: 'showing', chip: 'Subtitles: English' },
+      { picked: 'English', elementShows: 'disabled', chip: 'Subtitles: Off' },
+    ] as const)(
+      'shouldApplyAPickAgainAfterTheElementChangedItOnTheNativePath $picked',
+      async ({ picked, elementShows, chip }) => {
+        hls.supported = false
+        serveSession()
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        const english: FakeTextTrack = {
+          kind: 'subtitles',
+          label: 'English',
+          language: 'en',
+          mode: 'disabled',
+        }
+        giveElementTracks(renderedVideo(), { text: [english] })
+        await nativeVideo()
+        await user.click(screen.getByRole('button', { name: /^Subtitles/ }))
+        await user.click(screen.getByRole('menuitemradio', { name: picked }))
+        act(() => {
+          english.mode = elementShows
+        })
+
+        await user.click(screen.getByRole('button', { name: chip }))
+        await user.click(screen.getByRole('menuitemradio', { name: picked }))
+
+        expect(english.mode).toBe(picked === 'Off' ? 'disabled' : 'showing')
+        expect(screen.getByRole('button', { name: `Subtitles: ${picked}` })).toBeInTheDocument()
+      },
+    )
+
     it('shouldSwitchSubtitlesFromThePicker', async () => {
       serveSession()
       const { user } = renderWithProviders(
