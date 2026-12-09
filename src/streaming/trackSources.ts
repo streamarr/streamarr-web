@@ -273,8 +273,22 @@ interface ElementAudioTrack extends ElementTrack {
   enabled: boolean
 }
 
-/** Reads the tracks a browser that plays HLS itself lists on the element. */
-export function nativeTrackSource(video: HTMLVideoElement): TrackSource {
+/**
+ * Reads the tracks a browser that plays HLS itself lists on the element. Until `detached` aborts, it
+ * turns the element back to the subtitles it was last asked for whenever WebKit shows forced ones.
+ */
+export function nativeTrackSource(video: HTMLVideoElement, detached: AbortSignal): TrackSource {
+  let chosenSubtitles: TextTrack | undefined
+  // WebKit's own menus never offer a track of forced subtitles, so it shows one only by its own
+  // automatic pick, which also turns off the track the source was asked to show.
+  const keepChosenSubtitles = () => {
+    const tracks = subtitleTracksOf(video)
+    if (tracks.some((track) => isForcedOnly(track) && track.mode === 'showing')) {
+      showOnly(tracks, chosenSubtitles)
+    }
+  }
+  const stopKeeping = listenToTrackList(video.textTracks, keepChosenSubtitles)
+  detached.addEventListener('abort', stopKeeping, { once: true })
   return {
     read: unchangedUntilDifferent(() => {
       const audio = audioTracksOf(video)
@@ -310,10 +324,16 @@ export function nativeTrackSource(video: HTMLVideoElement): TrackSource {
       return Promise.resolve(moves)
     },
     selectSubtitles: (id) => {
-      subtitleTracksOf(video).forEach((track, index) => {
-        track.mode = index === id ? 'showing' : 'disabled'
-      })
+      const tracks = subtitleTracksOf(video)
+      chosenSubtitles = id === null ? undefined : tracks[id]
+      showOnly(tracks, chosenSubtitles)
     },
+  }
+}
+
+function showOnly(tracks: readonly TextTrack[], shown: TextTrack | undefined) {
+  for (const track of tracks) {
+    track.mode = track === shown ? 'showing' : 'disabled'
   }
 }
 

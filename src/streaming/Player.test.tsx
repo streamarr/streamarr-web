@@ -6585,6 +6585,29 @@ describe('Player', () => {
         expect(forced.mode).toBe('disabled')
       })
 
+      it('shouldKeepDrawingAndTurnOffTheForcedRenditionThatWebKitListsAndShowsOnlyLater', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        const { textTracks } = await playWithLayerOnTheNativePath({ titleMode: 'FORCED' }, layer, {
+          audio: [{ label: 'English', language: 'en', enabled: true }],
+        })
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 2)]))
+        const forced: FakeTextTrack = {
+          kind: 'forced',
+          label: 'Signs Forced',
+          language: 'en',
+          mode: 'disabled',
+        }
+        act(() => listTracks(textTracks, [forced]))
+
+        act(() => {
+          forced.mode = 'showing'
+        })
+
+        expect(forced.mode).toBe('disabled')
+        expect(drawn).toEqual([drawing('sess-1', 2)])
+        expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+      })
+
       it('shouldDrawNothingUnderTheModeOff', async () => {
         const { layer, drawn } = fakeSubtitleLayer()
         await playWithLayer({ seasonMode: 'OFF' }, layer)
@@ -8968,6 +8991,27 @@ describe('Player', () => {
         expect(video.currentTime).toBe(seeksTo)
       },
     )
+
+    it('shouldTurnOffTheForcedTrackThatWebKitListsAndShowsByItselfOnceTheFileLoads', async () => {
+      serveDirectPlay()
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      const { textTracks } = giveElementTracks(renderedVideo(), {})
+      await nativeVideo(SOURCE_FILE.streamUrl)
+      const forced: FakeTextTrack = {
+        kind: 'forced',
+        label: 'English Forced',
+        language: 'en',
+        mode: 'disabled',
+      }
+      act(() => listTracks(textTracks, [forced]))
+
+      act(() => {
+        forced.mode = 'showing'
+      })
+
+      expect(forced.mode).toBe('disabled')
+      expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+    })
 
     // WebKit lists a file's audio tracks after the file's metadata and before its first frame.
     it('shouldSelectTheAudioTrackTheStreamDecisionNamesWhenTheFirstFrameLoads', async () => {
