@@ -370,13 +370,20 @@ function choice<Option extends TrackOption>(
 }
 
 function hlsTrackOption(track: HlsTrack, index: number): TrackOption {
-  // hls.js names a rendition that declares no NAME after its language code.
-  const name = track.name === track.lang ? undefined : track.name
   return {
     id: index,
-    label: trackLabel({ name, language: track.lang }, index),
+    label: renditionLabel({ name: track.name, language: track.lang }, index),
     language: track.lang || undefined,
   }
+}
+
+/** A rendition's label: its NAME, or its language when the NAME is only its language code. */
+export function renditionLabel(
+  { name, language }: { name: string; language?: string },
+  index: number,
+): string {
+  // hls.js names a rendition that declares no NAME after its language code.
+  return trackLabel({ name: name === language ? undefined : name, language }, index)
 }
 
 function elementTrackOption(track: ElementTrack, index: number): TrackOption {
