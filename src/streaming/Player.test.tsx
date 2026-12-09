@@ -10601,6 +10601,30 @@ describe('Player', () => {
       ])
     })
 
+    it('shouldSwitchByItselfOnceWhenTheServerRefusesThatSwitch', async () => {
+      serveSession()
+      serveSubtitleMode('ALWAYS')
+      const switches = serveSubtitleTrackSwitch([
+        playingOn(SESSION, [CAPACITY_REFUSAL_ERROR]),
+        playingOn(startingOn({ name: 'Français', language: 'fr' })),
+      ])
+      const { user } = renderEpisode()
+      await playingAt(42)
+      await announceTheExtraction()
+      await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+      await announceTheExtraction()
+      await announce({
+        data: { playbackSubtitleExtractionFinished: null },
+        errors: [{ message: DELIVERY_FAILURE, path: ['playbackSubtitleExtractionFinished'] }],
+      })
+      await waitFor(() => expect(notice()).toHaveTextContent(DELIVERY_FAILURE))
+
+      await pickSubtitles(user, 'Français')
+
+      await attachedVideo(replacementStream(1).streamUrl)
+      expect(switches.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([null, 3])
+    })
+
     it('shouldPlayTheStreamSessionInTheRefusalWhereTheViewerWatchesWhenTheServerEndedAnEncodeFirst', async () => {
       serveSession()
       serveSubtitleMode('OFF')
