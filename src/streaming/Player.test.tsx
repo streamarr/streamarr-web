@@ -6057,6 +6057,34 @@ describe('Player', () => {
         )
       })
 
+      it('shouldStoreForcedOnceWhenTheViewerPicksTheForcedRenditionAgainAfterAQualityChangeTagsTheSameAudioAnotherWay', async () => {
+        servePlaybackChoices()
+        const inputs = serveOverrides({ titleMode: 'OFF' })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await showingVideo(choiceStreamUrl(1))
+        offerRenditions()
+        await pickTrack(user, /^Subtitles/, 'English Forced')
+        await pickQuality(user, '720p')
+        await showingVideo(choiceStreamUrl(2))
+        offerHlsTracks({
+          audio: [{ name: 'English', lang: 'eng' }],
+          audioTrack: 0,
+          subtitles: RENDITIONS,
+        })
+
+        await pickTrack(user, /^Subtitles/, 'English Forced')
+        await pickTrack(user, /^Subtitles/, 'English')
+
+        await waitFor(() =>
+          expect(inputs).toEqual([
+            { itemId: 'e1', subtitleMode: 'FORCED' },
+            { itemId: 'e1', subtitleLanguage: 'EN', subtitleMode: 'ALWAYS' },
+          ]),
+        )
+      })
+
       it('shouldStartNoNewStreamSessionWhenTheViewerTurnsSubtitlesOnAndOff', async () => {
         const log = servePlaybackChoices()
         serveOverrides({ titleMode: 'FORCED' })
