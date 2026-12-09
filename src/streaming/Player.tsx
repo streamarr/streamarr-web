@@ -211,14 +211,6 @@ export function Player({
       }
     }
   }, [streamTracks, choice.start])
-  const openPicker =
-    picker !== null && pickerOffersChoice(picker, { ...streamTracks, qualities: quality.offered })
-      ? picker
-      : null
-  // A picker that loses its choices, or its stream with them, closes rather than reopen later.
-  if (picker !== openPicker) {
-    setPicker(null)
-  }
   const reportTrackChosen = useLanguageSwitchReport(mediaTitle)
   const subtitleMode = usePlayerSubtitleMode(mediaTitle)
   const [pickedSubtitles, setPickedSubtitles] = useState<PickedSubtitles | null>(null)
@@ -237,6 +229,14 @@ export function Player({
     tracks?.selectSubtitles(subtitles.shown)
   }, [tracks, subtitles.shown])
   const videoState = useVideoState(videoRef)
+  const openPicker =
+    picker !== null && pickerOffersChoice(picker, { ...streamTracks, qualities: quality.offered })
+      ? picker
+      : null
+  // A picker that loses its choices, or its stream with them, closes rather than reopen later.
+  if (picker !== openPicker) {
+    setPicker(null)
+  }
   // Playback data sits above the controls and takes taps, so the controls stay while it shows.
   const controlsHeld =
     videoState.paused ||
