@@ -126,7 +126,7 @@ export const DecisionReason = {
   AudioCodecNotDeclared: 'AUDIO_CODEC_NOT_DECLARED',
   /** The probe stored no codec string for the source's audio, which a playlist needs to describe a copy. */
   AudioCodecStringUnknown: 'AUDIO_CODEC_STRING_UNKNOWN',
-  /** The audio ends at least one segment before another stream of the source, so the encode pads it with silence to the end. */
+  /** The session's audio ends at least one segment before another stream of the source and before the session's media end, so the encode pads it with silence to that end. */
   AudioEndsEarly: 'AUDIO_ENDS_EARLY',
   /**
    * The client's maximum bitrate takes a lower audio step. The output can still exceed a maximum below the lowest
@@ -159,6 +159,11 @@ export const DecisionReason = {
    * hev1, or the probe stored no sample entry.
    */
   DirectPlaySampleEntryNotDeclared: 'DIRECT_PLAY_SAMPLE_ENTRY_NOT_DECLARED',
+  /**
+   * The subtitle mode starts a text subtitle track, which a player shows only as an HLS subtitle rendition until the
+   * client declares a subtitle layer.
+   */
+  DirectPlaySubtitleTrackNotDrawn: 'DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN',
   /**
    * No video capability entry that lists the file's source container accepts every property of the video stream as
    * it is, or the probe left one of those properties unknown.
@@ -232,7 +237,7 @@ export const DecisionReason = {
   VideoCodecStringUnknown: 'VIDEO_CODEC_STRING_UNKNOWN',
   /** The probe reported no codec name for the source's video. */
   VideoCodecUnknown: 'VIDEO_CODEC_UNKNOWN',
-  /** The source's video ends at least one segment before another stream of the source, so the encode holds its last frame to the end. */
+  /** The source's video ends at least one segment before another stream of the source and before the session's media end, so the encode holds its last frame to that end. */
   VideoEndsEarly: 'VIDEO_ENDS_EARLY',
   /** The source's frame rate is above the closest entry's maximum. */
   VideoFrameRateNotDeclared: 'VIDEO_FRAME_RATE_NOT_DECLARED',

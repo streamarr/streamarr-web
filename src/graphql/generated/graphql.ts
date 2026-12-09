@@ -142,8 +142,10 @@ export type CreatePlaybackSessionInput = {
   options?: StreamingOptionsInput | null | undefined;
   /**
    * Where playback starts, in seconds from the start of the media, such as the viewer's resume position.
-   * It must be 0 or more and less than the media's duration. The server refuses any other value with
-   * StartPositionOutOfRangeError. An HLS stream session starts its first job attempt at the segment that
+   * It must be 0 or more. The server refuses a value before 0 with StartPositionOutOfRangeError, and so
+   * does direct play for a value at or past the media's end. An HLS stream session at or past its media
+   * end has already ended normally and reports mediaEndSeconds. An HLS stream session starts its first
+   * job attempt at the segment that
    * holds this position, and its multivariant playlist marks the position with EXT-X-START. A direct-play
    * stream session returns the position, and the client seeks the file there. A later format attempt
    * starts at this position too, until the client reports a playback position in another second. Null
@@ -182,7 +184,7 @@ export type DecisionReason =
   | 'AUDIO_CODEC_NOT_DECLARED'
   /** The probe stored no codec string for the source's audio, which a playlist needs to describe a copy. */
   | 'AUDIO_CODEC_STRING_UNKNOWN'
-  /** The audio ends at least one segment before another stream of the source, so the encode pads it with silence to the end. */
+  /** The session's audio ends at least one segment before another stream of the source and before the session's media end, so the encode pads it with silence to that end. */
   | 'AUDIO_ENDS_EARLY'
   /**
    * The client's maximum bitrate takes a lower audio step. The output can still exceed a maximum below the lowest
@@ -215,6 +217,11 @@ export type DecisionReason =
    * hev1, or the probe stored no sample entry.
    */
   | 'DIRECT_PLAY_SAMPLE_ENTRY_NOT_DECLARED'
+  /**
+   * The subtitle mode starts a text subtitle track, which a player shows only as an HLS subtitle rendition until the
+   * client declares a subtitle layer.
+   */
+  | 'DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN'
   /**
    * No video capability entry that lists the file's source container accepts every property of the video stream as
    * it is, or the probe left one of those properties unknown.
@@ -288,7 +295,7 @@ export type DecisionReason =
   | 'VIDEO_CODEC_STRING_UNKNOWN'
   /** The probe reported no codec name for the source's video. */
   | 'VIDEO_CODEC_UNKNOWN'
-  /** The source's video ends at least one segment before another stream of the source, so the encode holds its last frame to the end. */
+  /** The source's video ends at least one segment before another stream of the source and before the session's media end, so the encode holds its last frame to that end. */
   | 'VIDEO_ENDS_EARLY'
   /** The source's frame rate is above the closest entry's maximum. */
   | 'VIDEO_FRAME_RATE_NOT_DECLARED'
@@ -1016,7 +1023,10 @@ export type StreamingOptionsInput = {
   maxHeight?: number | null | undefined;
   maxWidth?: number | null | undefined;
   quality?: VideoQuality | null | undefined;
-  /** The subtitle language of this session. Stored now; subtitles apply when they ship. */
+  /**
+   * The subtitle language of this session. A full subtitle track in it starts, whatever the subtitle mode. When the
+   * file holds no full track in it, the Profile's language preferences and overrides apply.
+   */
   subtitleLanguage?: Language | null | undefined;
 };
 
