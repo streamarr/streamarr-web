@@ -6,7 +6,7 @@ export const TOKEN = 'playback-token'
 
 // As the server writes a session with subtitle renditions, except that both audio renditions are
 // muxed into the one variant: a full English rendition, and a forced one in each audio language.
-const MULTIVARIANT = [
+export const MULTIVARIANT = [
   '#EXTM3U',
   '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="English",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES',
   '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Français",LANGUAGE="fr",DEFAULT=NO,AUTOSELECT=YES',
@@ -86,9 +86,16 @@ export function subtitleModes(mode: SubtitleMode) {
 
 // Ten seconds of black 720p H.264 and silent stereo AAC: the first video segment, from which
 // hls.js takes the timestamps that place every cue. Every later video segment never arrives.
-export async function routeMedia(page: Page): Promise<void> {
+// `multivariant` writes the multivariant playlist of each stream URL.
+export async function routeMedia(
+  page: Page,
+  multivariant: (url: URL) => string = () => MULTIVARIANT,
+): Promise<void> {
   await page.route('**/api/stream/**/multivariant.m3u8*', (route) =>
-    route.fulfill({ contentType: 'application/vnd.apple.mpegurl', body: MULTIVARIANT }),
+    route.fulfill({
+      contentType: 'application/vnd.apple.mpegurl',
+      body: multivariant(new URL(route.request().url())),
+    }),
   )
   await page.route(/\/api\/stream\/e2e\/stream\.m3u8/, (route) =>
     route.fulfill({

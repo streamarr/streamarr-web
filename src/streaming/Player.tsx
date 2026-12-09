@@ -36,6 +36,8 @@ import type { StreamTracks } from './trackSources'
 import { useStreamTracks } from './useStreamTracks'
 import { usePlayerSubtitleMode } from './usePlayerSubtitleMode'
 import type { PlayableMediaTitle } from './usePlayerTitle'
+import type { ExtractedSubtitleTrack } from './subtitleExtraction'
+import { useExtractedSubtitles } from './useExtractedSubtitles'
 import { useVideoState } from './useVideoState'
 
 const STARTING: SourcePhase = { at: 'starting' }
@@ -229,8 +231,23 @@ export function Player({
     tracks?.selectSubtitles(subtitles.shown)
   }, [tracks, subtitles.shown])
   const videoState = useVideoState(videoRef)
+  const extracted = useExtractedSubtitles({
+    streamSessionId: sourcePhase.at === 'attached' ? sourcePhase.streamSessionId : null,
+    preference: {
+      mode: subtitleMode,
+      audioLanguage: playingAudio(streamTracks)?.language,
+      choice: subtitleChoice,
+    },
+    playback: playbackRef,
+    onNotice: announce,
+  })
   const openPicker =
-    picker !== null && pickerOffersChoice(picker, { ...streamTracks, qualities: quality.offered })
+    picker !== null &&
+    pickerOffersChoice(picker, {
+      ...streamTracks,
+      qualities: quality.offered,
+      extractedSubtitles: extracted.tracks,
+    })
       ? picker
       : null
   // A picker that loses its choices, or its stream with them, closes rather than reopen later.
@@ -281,6 +298,7 @@ export function Player({
       onSourcePhase: reportSourcePhase,
       onOutputShown: followPlaybackSession(),
       onNotice: announce,
+      followSubtitleExtraction: extracted.follow,
     })
     playbackRef.current = playback
     return playback.stop
@@ -293,6 +311,7 @@ export function Player({
     choice,
     followPlaybackSession,
     announce,
+    extracted.follow,
   ])
 
   function chooseQuality(picked: VideoQuality) {
@@ -320,6 +339,18 @@ export function Player({
       return
     }
     reportTrackChosen(chosenSubtitles(picked, audioLanguage))
+  }
+
+  // Once playback moves to the picked track, the new stream session shows the track it starts with.
+  function chooseExtractedSubtitles(track: ExtractedSubtitleTrack) {
+    const { start } = choice
+    const moved = extracted.choose(track)
+    reportTrackChosen({ kind: 'subtitles', language: track.language, forced: track.forced, moved })
+    void moved.then((didMove) => {
+      if (didMove) {
+        setPickedSubtitles({ start, choice: UNPICKED })
+      }
+    })
   }
 
   function seek(seconds: number) {
@@ -407,6 +438,8 @@ export function Player({
         playbackDataShown={playbackDataScreen !== null}
         onTogglePlaybackData={togglePlaybackData}
         title={title}
+        extractedSubtitles={extracted.tracks}
+        onChooseExtractedSubtitles={chooseExtractedSubtitles}
       />
     </section>
   )

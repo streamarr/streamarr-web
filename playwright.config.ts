@@ -10,6 +10,7 @@ const CAPABILITY_SPECS = [
   'hdr-declaration.spec.ts',
   'seven-one-channel-order.spec.ts',
   'direct-play.spec.ts',
+  'subtitle-extraction.spec.ts',
   'subtitles.spec.ts',
 ]
 

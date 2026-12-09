@@ -8,7 +8,12 @@ const CONVERTED =
   "This video couldn't play in its original form, so a converted version is playing."
 const OPEN_THE_QUALITY_MENU = 'To choose another quality, open the Quality menu.'
 
-type Fallback = 'changed-to-auto' | 'converted' | 'dolby-vision-stripped' | 'audio-track-switched'
+type Fallback =
+  | 'changed-to-auto'
+  | 'converted'
+  | 'dolby-vision-stripped'
+  | 'audio-track-switched'
+  | 'subtitle-track-switched'
 
 const NOTICES: Record<Fallback, string> = {
   'changed-to-auto': `${CONVERTED} Quality is now set to Auto. ${OPEN_THE_QUALITY_MENU}`,
@@ -16,6 +21,7 @@ const NOTICES: Record<Fallback, string> = {
   'dolby-vision-stripped':
     "This video couldn't play in Dolby Vision, so the HDR version is playing.",
   'audio-track-switched': `The audio track you chose plays in a converted version. Quality is now set to Auto. ${OPEN_THE_QUALITY_MENU}`,
+  'subtitle-track-switched': `To show subtitles, a converted version is playing. Quality is now set to Auto. ${OPEN_THE_QUALITY_MENU}`,
 }
 
 const EXPLANATIONS: Record<Fallback, string> = {
@@ -25,6 +31,7 @@ const EXPLANATIONS: Record<Fallback, string> = {
   'dolby-vision-stripped': NOTICES['dolby-vision-stripped'],
   'audio-track-switched':
     'The audio track you chose plays in a converted version, so Quality changed to Auto.',
+  'subtitle-track-switched': 'To show subtitles, Quality changed to Auto.',
 }
 
 /** The explanation beside each playback choice whose output fell back during the viewing. */
@@ -59,6 +66,9 @@ function fallbackOf({ requested, playing, formatChange }: QualityChoices): Fallb
   }
   if (formatChange === 'AUDIO_TRACK_SWITCHED') {
     return 'audio-track-switched'
+  }
+  if (formatChange === 'SUBTITLE_TRACK_SWITCHED') {
+    return 'subtitle-track-switched'
   }
   return playing === requested ? 'converted' : 'changed-to-auto'
 }

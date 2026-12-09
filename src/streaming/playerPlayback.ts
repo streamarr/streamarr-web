@@ -17,6 +17,8 @@ import {
   type ReportStreamSessionTimelineMutationVariables,
   SwitchPlaybackAudioTrackDocument,
   type SwitchPlaybackAudioTrackInput,
+  SwitchPlaybackSubtitleTrackDocument,
+  type SwitchPlaybackSubtitleTrackInput,
   type SourceContainer,
   type VideoRange,
 } from '../graphql/generated/graphql'
@@ -130,6 +132,20 @@ export interface PlayerPlayback {
    * variant still plays HDR after an SDR choice, until the server can be asked for SDR.
    */
   chooseDynamicRange: (choice: DynamicRangeChoice) => void
+  /**
+   * Replaces the stream session that plays with one that plays a subtitle track, from where the
+   * viewer watches. Resolves whether playback moved to another stream session.
+   */
+  switchSubtitleTrack: (request: SubtitleTrackSwitch) => Promise<boolean>
+}
+
+/**
+ * The stream session that a subtitle switch replaces, and the subtitle track it asks for, by its
+ * position; null turns subtitles off.
+ */
+export interface SubtitleTrackSwitch {
+  streamSessionId: string
+  subtitleTrackPosition: number | null
 }
 
 // A switch that replaces the stream session, which the server has not answered yet, and the
@@ -143,10 +159,11 @@ interface PendingReplacement {
   stalled: boolean
 }
 
+// A refusal carries the playback session only when the server replaced the stream session anyway.
 type ReplacementAnswer =
   | { kind: 'started'; playback: PlaybackSessionFieldsFragment }
   | { kind: 'kept' }
-  | { kind: 'refused'; message: string }
+  | { kind: 'refused'; message: string; playback?: PlaybackSessionFieldsFragment }
   | { kind: 'lost' }
 
 // What a replacement asks the server for. Only an audio track switch names an audio track.
@@ -201,6 +218,8 @@ interface PlayerPlaybackOptions {
   onOutputShown: (qualities: QualityChoices) => void
   /** Shows the server's words when it refuses something the viewer asked for while playback goes on. */
   onNotice: (text: string) => void
+  /** Follows a playback session's subtitle extraction from its creation; returns how to stop. */
+  followSubtitleExtraction: (playbackSessionId: string) => () => void
 }
 
 interface SessionPlayback extends PlayerPlayback {
@@ -247,6 +266,7 @@ export function startPlayerPlayback(options: PlayerPlaybackOptions): PlayerPlayb
       dynamicRange = choice
       playback.chooseDynamicRange(choice)
     },
+    switchSubtitleTrack: (request) => playback.switchSubtitleTrack(request),
   }
 }
 
@@ -259,6 +279,7 @@ function startSessionPlayback({
   onSourcePhase,
   onOutputShown,
   onNotice,
+  followSubtitleExtraction,
   resumeFrom,
   onReplay,
   dynamicRange: initialDynamicRange,
@@ -277,6 +298,7 @@ function startSessionPlayback({
   let pendingReplacement: PendingReplacement | null = null
   let sessionId: string | null = null
   let playbackSessionId: string | null = null
+  let stopFollowingSubtitleExtraction: (() => void) | undefined
   let sourceGeneration = 0
   let reportingFormat = false
   let statusCheck: PlaybackStatusCheck | undefined
@@ -710,6 +732,7 @@ function startSessionPlayback({
         showFailure(refusalMessage(payload))
         return
       }
+      stopFollowingSubtitleExtraction = followSubtitleExtraction(initialPlayback.id)
       const playback = await awaitReadyPlayback(initialPlayback)
       if (cancelled) {
         return
@@ -919,6 +942,22 @@ function startSessionPlayback({
     if (answer.kind === 'started' || answer.kind === 'lost') fileAudioTrackToKeep = null
   }
 
+  function switchSubtitleTrack({
+    streamSessionId,
+    subtitleTrackPosition,
+  }: SubtitleTrackSwitch): Promise<boolean> {
+    if (streamSessionId !== sessionId) return Promise.resolve(false)
+    return replaceStreamSession(sourceGeneration, {
+      audioTrackPosition: null,
+      send: (replaced) =>
+        requestSubtitleTrackSwitch({
+          ...replaced,
+          subtitleTrackPosition,
+          positionSeconds: resumePoint().position,
+        }),
+    })
+  }
+
   // The source plays on until the server starts the stream session that replaces it, or for good
   // if it refuses. A failure of the source waits for the answer and belongs to that source.
   // Resolves whether playback moved to another stream session.
@@ -951,15 +990,16 @@ function startSessionPlayback({
     if (pendingReplacement === pending) pendingReplacement = null
     if (cancelled || generation !== sourceGeneration) return false
     switch (answer.kind) {
-      case 'started': {
-        beginHandover()
-        const playback = await awaitReadyPlayback(answer.playback)
-        if (cancelled) return false
-        adoptPlayback(playback)
+      case 'started':
+        await handOverTo(answer.playback)
         return playsAnotherStreamThan(replacedStreamSessionId)
-      }
       case 'refused':
         onNotice(answer.message)
+        // A replaced stream session that encodes ends first, so the server starts another.
+        if (answer.playback) {
+          await handOverTo(answer.playback)
+          return false
+        }
         failAfterTheReplacement(pending)
         return false
       case 'kept':
@@ -973,6 +1013,12 @@ function startSessionPlayback({
         await recoverLostReplacement(pending)
         return playsAnotherStreamThan(replacedStreamSessionId)
     }
+  }
+
+  async function handOverTo(replacement: PlaybackSessionFieldsFragment) {
+    beginHandover()
+    const playback = await awaitReadyPlayback(replacement)
+    if (!cancelled) adoptPlayback(playback)
   }
 
   // A stream that failed before its first frame played no track, so the track kept for it stands.
@@ -1037,6 +1083,18 @@ function startSessionPlayback({
     })
   }
 
+  function requestSubtitleTrackSwitch(input: SwitchPlaybackSubtitleTrackInput) {
+    return requestReplacement(async (signal) => {
+      const result = await client.mutate({
+        mutation: SwitchPlaybackSubtitleTrackDocument,
+        variables: { input },
+        fetchPolicy: 'no-cache',
+        context: { fetchOptions: { signal } },
+      })
+      return result.data?.switchPlaybackSubtitleTrack
+    })
+  }
+
   async function requestReplacement(
     send: (signal: AbortSignal) => Promise<ReplacementPayload | null | undefined>,
   ): Promise<ReplacementAnswer> {
@@ -1044,13 +1102,13 @@ function startSessionPlayback({
     const timer = setTimeout(() => deadline.abort(), PLAYBACK_START_TIMEOUT_MS)
     try {
       const payload = await send(AbortSignal.any([statusCancellation.signal, deadline.signal]))
-      const refusal = payload?.userErrors[0]
-      if (refusal) return { kind: 'refused', message: userErrorMessage(refusal) }
       // The server keeps a session that already plays the chosen track, or that moved on.
-      if (!payload?.playbackSession || attachedStreamIn(payload.playbackSession)) {
-        return { kind: 'kept' }
-      }
-      return { kind: 'started', playback: payload.playbackSession }
+      const playback = attachedStreamIn(payload?.playbackSession)
+        ? undefined
+        : (payload?.playbackSession ?? undefined)
+      const refusal = payload?.userErrors[0]
+      if (refusal) return { kind: 'refused', message: userErrorMessage(refusal), playback }
+      return playback ? { kind: 'started', playback } : { kind: 'kept' }
     } catch {
       return { kind: 'lost' }
     } finally {
@@ -1326,6 +1384,7 @@ function startSessionPlayback({
   }
 
   function endPlayback() {
+    stopFollowingSubtitleExtraction?.()
     cancelled = true
     statusCancellation.abort()
     stopStatusCheck()
@@ -1377,6 +1436,7 @@ function startSessionPlayback({
     seek,
     leavePage,
     chooseDynamicRange,
+    switchSubtitleTrack,
   }
 }
 

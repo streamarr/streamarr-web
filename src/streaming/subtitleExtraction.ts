@@ -1,0 +1,111 @@
+import type { ApolloClient, ErrorLike } from '@apollo/client'
+import { CombinedGraphQLErrors } from '@apollo/client/errors'
+import {
+  PlaybackSubtitleExtractionDocument,
+  PlaybackSubtitleExtractionFinishedDocument,
+  type SubtitleExtractionFieldsFragment,
+} from '../graphql/generated/graphql'
+import type { SubscriptionTransport } from '../graphql/subscriptionTransport'
+
+/** A subtitle track that finished extracting after its stream session started (ADR 0097). */
+export interface ExtractedSubtitleTrack {
+  /** The position by which a subtitle switch asks for the track. */
+  position: number
+  /** The NAME of the rendition that plays the track once a switch replaces the stream session. */
+  name: string
+  language?: string
+  forced: boolean
+}
+
+/** The subtitle tracks that finished extracting after the stream session started. */
+export interface SubtitleExtraction {
+  streamSessionId: string
+  tracks: readonly ExtractedSubtitleTrack[]
+}
+
+interface FollowedPlaybackSession {
+  client: ApolloClient
+  subscriptions: Pick<
+    SubscriptionTransport,
+    'onMissedChanges' | 'reportMissedChangesOnceSubscribed'
+  >
+  playbackSessionId: string
+  onExtraction: (extraction: SubtitleExtraction) => void
+  /** Hears the server's words when a delivery or a read of the playback session fails. */
+  onFailure: (message: string) => void
+}
+
+/**
+ * Follows the subtitle extraction of the playback session's current stream session: it subscribes,
+ * then reads the playback session whenever the socket may have missed the announcement. Returns the
+ * function that stops following.
+ */
+export function followSubtitleExtraction({
+  client,
+  subscriptions,
+  playbackSessionId,
+  onExtraction,
+  onFailure,
+}: FollowedPlaybackSession): () => void {
+  let stopped = false
+  const hear = (
+    playbackSession: SubtitleExtractionFieldsFragment | null | undefined,
+    error: ErrorLike | undefined,
+  ) => {
+    if (stopped) return
+    const message = serverMessageOf(error)
+    if (message) onFailure(message)
+    const extraction = extractionIn(playbackSession)
+    if (extraction) onExtraction(extraction)
+  }
+  const subscription = client
+    .subscribe({
+      query: PlaybackSubtitleExtractionFinishedDocument,
+      variables: { playbackSessionId },
+      fetchPolicy: 'no-cache',
+      errorPolicy: 'all',
+    })
+    .subscribe({ next: ({ data, error }) => hear(data?.playbackSubtitleExtractionFinished, error) })
+  const read = () =>
+    client
+      .query({
+        query: PlaybackSubtitleExtractionDocument,
+        variables: { id: playbackSessionId },
+        fetchPolicy: 'no-cache',
+        errorPolicy: 'all',
+        context: { queryDeduplication: false },
+      })
+      .then(({ data, error }) => hear(data?.playbackSession, error))
+      // A read that never answered waits for the next report of missed changes.
+      .catch(() => undefined)
+  const stopReading = subscriptions.onMissedChanges(() => void read())
+  subscriptions.reportMissedChangesOnceSubscribed()
+  return () => {
+    stopped = true
+    stopReading()
+    subscription.unsubscribe()
+  }
+}
+
+// A stream session that started with the extraction serves its tracks itself.
+function extractionIn(
+  playbackSession: SubtitleExtractionFieldsFragment | null | undefined,
+): SubtitleExtraction | undefined {
+  const attempt = playbackSession?.currentFormatAttempt
+  if (attempt?.__typename !== 'ReadyPlaybackFormatAttempt') return undefined
+  const { id, subtitleTracks, replacementSubtitleTracks } = attempt.streamSession
+  if (subtitleTracks.length > 0 || replacementSubtitleTracks.length === 0) return undefined
+  return {
+    streamSessionId: id,
+    tracks: replacementSubtitleTracks.map(({ position, name, language, forced }) => ({
+      position,
+      name,
+      language: language ?? undefined,
+      forced,
+    })),
+  }
+}
+
+function serverMessageOf(error: ErrorLike | undefined): string | undefined {
+  return CombinedGraphQLErrors.is(error) ? error.errors[0]?.message : undefined
+}
