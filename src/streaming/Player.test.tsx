@@ -11006,6 +11006,46 @@ describe('Player', () => {
       )
     })
 
+    it('shouldStoreForcedOnceWhenTheViewerPicksARefusedExtractedForcedTrackAgainUnderTheSameAudio', async () => {
+      serveSession()
+      serveSubtitleMode('OFF')
+      serveSubtitleTrackSwitch([
+        playingOn(SESSION, [CAPACITY_REFUSAL_ERROR]),
+        playingOn(SESSION, [CAPACITY_REFUSAL_ERROR]),
+      ])
+      const overrides = serveOverrideStores()
+      const { user } = renderEpisode()
+      await playingAt(42)
+      offerHlsTracks({
+        audio: [
+          { name: 'English', lang: 'en' },
+          { name: 'Français', lang: 'fr' },
+        ],
+        audioTrack: 0,
+      })
+      await announceTheExtraction(
+        extractionOn(SESSION.id, {
+          tracks: [
+            ...EXTRACTED,
+            { position: 4, name: 'English Forced', language: 'en', forced: true, preferred: false },
+          ],
+        }),
+      )
+      await pickSubtitles(user, 'English Forced')
+      await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+
+      await pickSubtitles(user, 'English Forced')
+      await user.click(screen.getByRole('button', { name: 'Audio: English' }))
+      await user.click(screen.getByRole('menuitemradio', { name: 'Français' }))
+
+      await waitFor(() =>
+        expect(overrides).toEqual([
+          { itemId: 'e1', subtitleMode: 'FORCED' },
+          { itemId: 'e1', audioLanguage: 'FR' },
+        ]),
+      )
+    })
+
     it('shouldShowThePickedExtractedTrackAgainWhenTheViewerChangesQualityAfterward', async () => {
       serveSession()
       serveSubtitleTrackSwitch([playingOn(startingOn({ name: 'Français', language: 'fr' }))])
