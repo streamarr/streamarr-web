@@ -311,22 +311,23 @@ export function Player({
       video,
       client,
       declareCapabilities: () => declarePlaybackCapabilities(playbackPlatform(video)),
-      createPlaybackSession: ({ capabilities, startPositionSeconds }) =>
-        createPlaybackSession({
+      createPlaybackSession: ({ capabilities, startPositionSeconds }) => {
+        playedPick.current = latestPickedSubtitles.current
+        return createPlaybackSession({
           variables: {
             input: {
               mediaFileId,
               capabilities,
               startPositionSeconds,
-              subtitleTrackPosition: pickedImageTrack(latestPickedSubtitles.current, choice.start)
-                ?.position,
+              subtitleTrackPosition: pickedImageTrack(playedPick.current, choice.start)?.position,
               options: {
                 quality: choice.quality,
                 audioLanguage: audioLanguageFrom(playingAudioLanguage.current, choice.start),
               },
             },
           },
-        }),
+        })
+      },
       startPositionSeconds,
       resumeFrom: choice.resumeFrom,
       onSourcePhase: reportSourcePhase,

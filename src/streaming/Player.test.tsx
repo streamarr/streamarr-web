@@ -11710,6 +11710,37 @@ describe('Player', () => {
         ).toBeInTheDocument()
       })
 
+      it('shouldMarkTheImageTrackThatTheNextPlaybackSessionDrawsWhenTheServerRefusesTheViewersNextPick', async () => {
+        const creations = serveImageTracks()
+        const answered = deferred()
+        const switches = serveSubtitleTrackSwitch(
+          [drawing(replacementStream(1)), drawing(choiceStream(2), [CAPACITY_REFUSAL_ERROR])],
+          answered.promise,
+        )
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        await pickSubtitles(user, 'English · PGS')
+        await waitFor(() => expect(switches).toHaveLength(1))
+        await pickQuality(user, '720p')
+        const video = await attachedVideo(choiceStreamUrl(2))
+        answered.resolve()
+        loadMetadata(video)
+        loadFirstFrame(video)
+
+        await pickSubtitles(user, 'English 2 · PGS')
+
+        await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+        expect(creations.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([
+          undefined,
+          4,
+        ])
+        expect(
+          await screen.findByRole('button', { name: 'Subtitles: English · PGS' }),
+        ).toBeInTheDocument()
+      })
+
       it('shouldSwitchToNoExtractedTrackByItselfWhenTheViewerPickedAnImageTrack', async () => {
         serveImageTracks()
         const switches = serveSubtitleTrackSwitch([
