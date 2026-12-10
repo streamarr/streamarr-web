@@ -10248,7 +10248,7 @@ describe('Player', () => {
     })
   })
 
-  describe('subtitle tracks that finish extracting', () => {
+  describe('subtitle tracks that only a new stream session plays', () => {
     const PLAYBACK_ID = `playback-${SESSION.id}`
     const EPISODE = { kind: 'episode', id: 'e1' } as const
     const EXTRACTED = [
