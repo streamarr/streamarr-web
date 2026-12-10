@@ -6517,6 +6517,20 @@ describe('Player', () => {
       await attachedVideo(replacementStream(1).streamUrl)
       expect(switches.map((input) => input.audioTrackPosition)).toEqual([1])
     })
+
+    it('shouldNeitherSwitchNorPlayOrPauseWhenTheViewerPressesSpaceOnADimmedReplacementAudioTrack', async () => {
+      const switches = serveAudioTrackSwitch({ answer: movedToCommentary })
+      const { user, video } = await playHlsAt(61, { replacementAudioTracks: [DESCRIBED] })
+      const paused = video.paused
+      const menu = await openAudioMenu(user)
+      await user.keyboard('{ArrowDown}')
+      expect(within(menu).getByRole('menuitemradio', { name: 'Described' })).toHaveFocus()
+
+      await user.keyboard(' ')
+
+      expect(video.paused).toBe(paused)
+      expect(switches).toEqual([])
+    })
   })
 
   describe('quality', () => {
