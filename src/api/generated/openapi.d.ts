@@ -292,6 +292,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stream/{sessionId}/fonts/{attachmentIndex}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getFont"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stream/{sessionId}/init.mp4": {
         parameters: {
             query?: never;
@@ -348,6 +364,54 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getMediaPlaylist"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/{sessionId}/subtitles/{trackNumber}/original": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOriginalDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/{sessionId}/subtitles/{trackNumber}/segment{segmentIndex}.vtt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSubtitleSegment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/{sessionId}/subtitles/{trackNumber}/stream.m3u8": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSubtitlePlaylist"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1161,6 +1225,66 @@ export interface operations {
             };
         };
     };
+    getFont: {
+        parameters: {
+            query: {
+                /** @description Playback token bound to this stream session */
+                t: string;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+                attachmentIndex: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The font. Its media type is the one that the media file states, parameters included, when that type names a font, and application/octet-stream otherwise */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/*": string;
+                    "font/*": string;
+                };
+            };
+            /** @description The requested byte range */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/*": string;
+                    "font/*": string;
+                };
+            };
+            /** @description Stream resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The requested range lies outside the font */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refusal: route on `code`, `message` is displayable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthErrorResponse"];
+                };
+            };
+        };
+    };
     getInitSegment: {
         parameters: {
             query: {
@@ -1255,6 +1379,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Authorization unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Refusal: route on `code`, `message` is displayable */
             default: {
                 headers: {
@@ -1315,6 +1446,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Authorization unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Refusal: route on `code`, `message` is displayable */
             default: {
                 headers: {
@@ -1355,6 +1493,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Authorization unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Refusal: route on `code`, `message` is displayable */
             default: {
                 headers: {
@@ -1375,6 +1520,158 @@ export interface operations {
             header?: never;
             path: {
                 sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description Stream resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authorization unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refusal: route on `code`, `message` is displayable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthErrorResponse"];
+                };
+            };
+        };
+    };
+    getOriginalDocument: {
+        parameters: {
+            query: {
+                /** @description Playback token bound to this stream session */
+                t: string;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+                trackNumber: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-subrip": string;
+                    "text/x-ssa": string;
+                };
+            };
+            /** @description The requested byte range */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-subrip": string;
+                    "text/x-ssa": string;
+                };
+            };
+            /** @description Stream resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The requested range lies outside the document */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refusal: route on `code`, `message` is displayable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthErrorResponse"];
+                };
+            };
+        };
+    };
+    getSubtitleSegment: {
+        parameters: {
+            query: {
+                /** @description Playback token bound to this stream session */
+                t: string;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+                trackNumber: number;
+                segmentIndex: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/vtt": string;
+                };
+            };
+            /** @description Stream resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refusal: route on `code`, `message` is displayable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthErrorResponse"];
+                };
+            };
+        };
+    };
+    getSubtitlePlaylist: {
+        parameters: {
+            query: {
+                /** @description Playback token bound to this stream session */
+                t: string;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+                trackNumber: number;
             };
             cookie?: never;
         };
@@ -1584,6 +1881,13 @@ export interface operations {
             };
             /** @description Stream resource not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authorization unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

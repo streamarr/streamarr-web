@@ -34,7 +34,10 @@ export const OFFERED_FOR_FULL_HD: PlaybackSessionFieldsFragment['offeredChoices'
   'LOW_360P',
 ]
 
-/** A playback session that plays Auto, as the viewer asked, from an SDR stream with no known end. */
+/**
+ * A playback session that plays Auto, as the viewer asked, from an SDR stream with no known end
+ * that starts no full subtitle.
+ */
 export function readyPlaybackSession({
   streamSession,
   id = `playback-${streamSession.id}`,
@@ -51,6 +54,7 @@ export function readyPlaybackSession({
       __typename: 'HlsStreamSession',
       videoRange: 'SDR',
       mediaEndSeconds: null,
+      startingSubtitleRendition: null,
       ...streamSession,
     },
   })

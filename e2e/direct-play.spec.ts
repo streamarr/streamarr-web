@@ -364,6 +364,7 @@ const HLS_SESSION = readyPlaybackSession({
   transcodeMode: 'REMUX',
   videoRange: 'SDR',
   mediaEndSeconds: null,
+  startingSubtitleRendition: null,
 })
 
 // As the server decides for the two-track file when the stream decision chooses the track at
@@ -384,6 +385,7 @@ const HLS_FALLBACK_SESSION = {
     transcodeMode: 'REMUX',
     videoRange: 'SDR',
     mediaEndSeconds: null,
+    startingSubtitleRendition: null,
   }),
   formatAttemptCount: 2,
 }

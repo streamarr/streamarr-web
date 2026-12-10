@@ -10,6 +10,7 @@ const CAPABILITY_SPECS = [
   'hdr-declaration.spec.ts',
   'seven-one-channel-order.spec.ts',
   'direct-play.spec.ts',
+  'subtitles.spec.ts',
 ]
 
 export default defineConfig({
@@ -33,8 +34,8 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-    // Firefox and WebKit run only the capability and direct-play specs, whose browser answers differ
-    // by engine.
+    // Firefox and WebKit run only the capability, direct-play and subtitle specs, whose browser
+    // answers differ by engine.
     {
       name: 'firefox',
       testMatch: CAPABILITY_SPECS,

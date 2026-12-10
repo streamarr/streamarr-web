@@ -1,6 +1,6 @@
 import { useApolloClient, useMutation } from '@apollo/client/react'
 import { Alert, Button } from '@mantine/core'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   CreatePlaybackSessionDocument,
   type Language,
@@ -15,6 +15,7 @@ import { PlaybackNotice } from './PlaybackNotice'
 import { declarePlaybackCapabilities, type PlaybackPlatform } from './playbackCapabilities'
 import styles from './Player.module.css'
 import {
+  type ChosenTrack,
   PlayerControls,
   type PickerKind,
   type PlayerTitle,
@@ -30,8 +31,10 @@ import { useControlsReach } from './useControlsReach'
 import { useIdle } from './useIdle'
 import { useLanguageSwitchReport } from './useLanguageSwitchReport'
 import { usePlaybackFallbacks } from './usePlaybackFallbacks'
+import { type SubtitleChoice, type SubtitleSelection, subtitleSelection } from './subtitleSelection'
 import type { StreamTracks } from './trackSources'
 import { useStreamTracks } from './useStreamTracks'
+import { usePlayerSubtitleMode } from './usePlayerSubtitleMode'
 import type { PlayableMediaTitle } from './usePlayerTitle'
 import { useVideoState } from './useVideoState'
 
@@ -59,6 +62,17 @@ interface PlaybackStart {
   startPositionSeconds?: number
 }
 
+// The viewer's subtitle choice from a start, which every later stream session of that start turns on
+// again: one that replaces a refused stream, a quality pick, a Retry or a page restored.
+interface PickedSubtitles {
+  start: PlaybackStart
+  choice: SubtitleChoice
+  /** The language code of the audio that played at the pick. */
+  audioLanguage?: string
+}
+
+const UNPICKED: SubtitleChoice = { kind: 'unpicked' }
+
 // A source phase with the start whose playback reported it, so a stream attached from an earlier
 // start is never taken for the current start's.
 interface ReportedPhase {
@@ -78,6 +92,61 @@ function audioLanguageFrom(
     return undefined
   }
   return playing.language
+}
+
+function subtitleChoiceFrom(picked: PickedSubtitles | null, start: PlaybackStart): SubtitleChoice {
+  return picked?.start === start ? picked.choice : UNPICKED
+}
+
+// The element can show a rendition by itself, from its own controls, and the picker marks that one.
+function markedSubtitles(selection: SubtitleSelection, { subtitles }: StreamTracks): number | null {
+  return subtitles.selected === selection.shown ? selection.marked : subtitles.selected
+}
+
+// Off again, or the rendition already marked, picked or started. Off marked by the forced rule is
+// no pick yet.
+function repeatsChoice(
+  current: SubtitleChoice,
+  picked: number | null,
+  selection: SubtitleSelection,
+): boolean {
+  if (picked === null) {
+    return current.kind === 'off'
+  }
+  return selection.marked === picked
+}
+
+type PickedChoice = Exclude<SubtitleChoice, { kind: 'unpicked' }>
+
+// What a forced rendition stores follows the audio that plays, so a forced pick again under other
+// audio than the earlier pick is no repeat.
+function forcedUnderOtherAudio(
+  picked: PickedChoice,
+  earlier: PickedSubtitles | null,
+  { start, audioLanguage }: { start: PlaybackStart; audioLanguage: string | undefined },
+): boolean {
+  return (
+    picked.kind === 'rendition' &&
+    picked.rendition.forced &&
+    earlier?.start === start &&
+    languageOfTrack(earlier.audioLanguage) !== languageOfTrack(audioLanguage)
+  )
+}
+
+function pickedChoiceOf(id: number | null, { subtitles }: StreamTracks): PickedChoice | undefined {
+  if (id === null) {
+    return { kind: 'off' }
+  }
+  const rendition = subtitles.options.find((option) => option.id === id)
+  return rendition && { kind: 'rendition', rendition }
+}
+
+function chosenSubtitles(picked: PickedChoice, audioLanguage: string | undefined): ChosenTrack {
+  if (picked.kind === 'off') {
+    return { kind: 'subtitles-off' }
+  }
+  const { language, forced } = picked.rendition
+  return { kind: 'subtitles', language, forced, audioLanguage }
 }
 
 function startingChoice(start: PlaybackStart): ChoiceRequest {
@@ -124,6 +193,8 @@ export function Player({
   const [playbackDataScreen, setPlaybackDataScreen] = useState<PlaybackDataScreen | null>(null)
   const tracks = sourcePhase.at === 'attached' ? sourcePhase.tracks : null
   const qualities = sourcePhase.at === 'attached' ? sourcePhase.qualities : null
+  const startingSubtitles =
+    sourcePhase.at === 'attached' ? sourcePhase.startingSubtitleRendition : null
   const quality = {
     offered: qualities?.offered ?? [],
     selected: qualities?.playing ?? choice.quality,
@@ -149,6 +220,22 @@ export function Player({
     setPicker(null)
   }
   const reportTrackChosen = useLanguageSwitchReport(mediaTitle)
+  const subtitleMode = usePlayerSubtitleMode(mediaTitle)
+  const [pickedSubtitles, setPickedSubtitles] = useState<PickedSubtitles | null>(null)
+  const subtitlesFor = (viewerChoice: SubtitleChoice) =>
+    subtitleSelection({
+      renditions: streamTracks.subtitles.options,
+      mode: subtitleMode,
+      audioLanguage: playingAudio(streamTracks)?.language,
+      choice: viewerChoice,
+      startingRendition: startingSubtitles,
+    })
+  const subtitleChoice = subtitleChoiceFrom(pickedSubtitles, choice.start)
+  const subtitles = subtitlesFor(subtitleChoice)
+  // Before paint: hls.js reports the switch at once, so the picker never marks the rendition it ends.
+  useLayoutEffect(() => {
+    tracks?.selectSubtitles(subtitles.shown)
+  }, [tracks, subtitles.shown])
   const videoState = useVideoState(videoRef)
   // Playback data sits above the controls and takes taps, so the controls stay while it shows.
   const controlsHeld =
@@ -214,6 +301,25 @@ export function Player({
       return
     }
     setChoice({ start: choice.start, quality: picked, resumeFrom: playback.resumePoint() })
+  }
+
+  // A pick applies at once, a repeat too, since the element may have left it from its own controls.
+  // Every pick becomes the viewer's choice for the start; only a new one is stored.
+  function chooseSubtitles(id: number | null) {
+    const picked = pickedChoiceOf(id, streamTracks)
+    if (!picked) {
+      return
+    }
+    const audioLanguage = playingAudio(streamTracks)?.language
+    tracks?.selectSubtitles(subtitlesFor(picked).shown)
+    setPickedSubtitles({ start: choice.start, choice: picked, audioLanguage })
+    if (
+      repeatsChoice(subtitleChoice, id, subtitles) &&
+      !forcedUnderOtherAudio(picked, pickedSubtitles, { start: choice.start, audioLanguage })
+    ) {
+      return
+    }
+    reportTrackChosen(chosenSubtitles(picked, audioLanguage))
   }
 
   function seek(seconds: number) {
@@ -296,6 +402,8 @@ export function Player({
         openPicker={openPicker}
         onOpenPicker={setPicker}
         onTrackChosen={reportTrackChosen}
+        markedSubtitles={markedSubtitles(subtitles, streamTracks)}
+        onChooseSubtitles={chooseSubtitles}
         playbackDataShown={playbackDataScreen !== null}
         onTogglePlaybackData={togglePlaybackData}
         title={title}

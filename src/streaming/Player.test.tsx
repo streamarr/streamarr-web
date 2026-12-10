@@ -136,13 +136,15 @@ interface TimelineReport {
   state: string
 }
 
-function serveSession(): TimelineReport[] {
+type StreamSessionFields = Parameters<typeof readyPlaybackSession>[0]['streamSession']
+
+function serveSession(streamSession: StreamSessionFields = SESSION): TimelineReport[] {
   server.use(
     graphql.mutation('CreatePlaybackSession', () =>
       HttpResponse.json({
         data: {
           createPlaybackSession: {
-            playbackSession: readyPlaybackSession({ streamSession: SESSION }),
+            playbackSession: readyPlaybackSession({ streamSession }),
             userErrors: [],
           },
         },
@@ -180,10 +182,12 @@ function servePlaybackChoices({
   playing = (requested) => requested,
   formatChange = () => null,
   offered = OFFERED_FOR_FULL_HD,
+  startingSubtitleRendition = () => null,
 }: {
   playing?: (requested: VideoQuality) => VideoQuality
   formatChange?: (requested: VideoQuality) => PlaybackFormatChange | null
   offered?: VideoQuality[]
+  startingSubtitleRendition?: (creation: number) => StreamSessionFields['startingSubtitleRendition']
 } = {}): string[] {
   const log: string[] = []
   server.use(
@@ -203,6 +207,7 @@ function servePlaybackChoices({
                 ...SESSION,
                 id: `sess-${number}`,
                 streamUrl: choiceStreamUrl(number),
+                startingSubtitleRendition: startingSubtitleRendition(number),
               },
               requestedChoice: requested,
               playbackChoice: playing(requested),
@@ -238,7 +243,10 @@ function replacementStream(replacement: number) {
 
 // The format failure report answers with the attempt that replaces the refused stream, already
 // Ready on `stream`, and with the choices the server names for it.
-function replaceTheRefusedStream(choices: Partial<PlaybackChoices>, stream = replacementStream(1)) {
+function replaceTheRefusedStream(
+  choices: Partial<PlaybackChoices>,
+  stream: StreamSessionFields = replacementStream(1),
+) {
   server.use(
     graphql.mutation('ReportPlaybackFormatFailure', ({ variables }) => {
       const { playbackSessionId } = (variables as { input: ReportPlaybackFormatFailureInput }).input
@@ -937,6 +945,54 @@ function RemountHarness() {
   )
 }
 
+interface SubtitleModes {
+  /** The episode's or movie's own stored mode; without one it gets the wider levels' mode. */
+  titleMode?: SubtitleMode
+  seasonMode?: SubtitleMode
+  profileMode?: SubtitleMode
+}
+
+function subtitleModesAnswer(
+  movie: boolean,
+  { titleMode, seasonMode = 'FORCED', profileMode = 'FORCED' }: SubtitleModes = {},
+): PlayerSubtitleModesQuery {
+  const titlePreference = (widerMode: SubtitleMode) =>
+    languagePreferenceFixture(
+      titleMode
+        ? { subtitleMode: titleMode, subtitleSource: 'TITLE' }
+        : { subtitleMode: widerMode },
+    )
+  const me = {
+    __typename: 'Me',
+    languagePreferences: profileLanguagesFixture({ subtitleMode: profileMode }),
+  } as const
+  if (movie) {
+    return {
+      movie: {
+        __typename: 'Movie',
+        id: 'm1',
+        selectedProfileState: selectedProfileLanguages(titlePreference(profileMode)),
+      },
+      me,
+    }
+  }
+  return {
+    episode: {
+      __typename: 'Episode',
+      id: 'e1',
+      selectedProfileState: selectedProfileLanguages(titlePreference(seasonMode)),
+      season: {
+        __typename: 'Season',
+        id: 'season-1',
+        selectedProfileState: selectedProfileLanguages(
+          languagePreferenceFixture({ subtitleMode: seasonMode }),
+        ),
+      },
+    },
+    me,
+  }
+}
+
 describe('Player', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -946,6 +1002,10 @@ describe('Player', () => {
         HttpResponse.json({
           data: { destroyPlaybackSession: destroyedPlaybackSession(variables) },
         }),
+      ),
+      graphql.query<PlayerSubtitleModesQuery, PlayerSubtitleModesQueryVariables>(
+        'PlayerSubtitleModes',
+        ({ variables: { movie } }) => HttpResponse.json({ data: subtitleModesAnswer(movie) }),
       ),
     )
   })
@@ -4267,7 +4327,7 @@ describe('Player', () => {
       expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     })
 
-    it('shouldShowTheSubtitlesInUseOnTheSubtitlesChip', async () => {
+    it('shouldKeepSubtitlesOffWhenHlsTurnsOnARenditionByItself', async () => {
       serveSession()
       renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
       await attachedVideo()
@@ -4276,6 +4336,21 @@ describe('Player', () => {
         subtitles: [{ name: 'English' }, { name: 'English (SDH)' }],
         subtitleTrack: 1,
       })
+
+      expect(hls.subtitleTrack).toBe(-1)
+      expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toHaveTextContent(/^Off$/)
+    })
+
+    it('shouldShowThePickedSubtitlesOnTheSubtitlesChip', async () => {
+      serveSession()
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+      )
+      await attachedVideo()
+      offerHlsTracks({ subtitles: [{ name: 'English' }, { name: 'English (SDH)' }] })
+
+      const menu = await openPicker(user, screen.getByRole('button', { name: 'Subtitles: Off' }))
+      await user.click(within(menu).getByRole('menuitemradio', { name: 'English (SDH)' }))
 
       expect(screen.getByRole('button', { name: 'Subtitles: English (SDH)' })).toHaveTextContent(
         /^English \(SDH\)$/,
@@ -4336,6 +4411,81 @@ describe('Player', () => {
         english.mode = 'showing'
       })
 
+      expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
+    })
+
+    it('shouldHideTheTrackTheElementShowsByItselfWhenTheViewerPicksOffOnTheNativePath', async () => {
+      hls.supported = false
+      serveSession()
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+      )
+      const english: FakeTextTrack = {
+        kind: 'subtitles',
+        label: 'English',
+        language: 'en',
+        mode: 'disabled',
+      }
+      giveElementTracks(renderedVideo(), { text: [english] })
+      await nativeVideo()
+      act(() => {
+        english.mode = 'showing'
+      })
+
+      await user.click(screen.getByRole('button', { name: 'Subtitles: English' }))
+      await user.click(screen.getByRole('menuitemradio', { name: 'Off' }))
+
+      expect(english.mode).toBe('disabled')
+      expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+    })
+
+    it.each([
+      { picked: 'Off', elementShows: 'showing', chip: 'Subtitles: English' },
+      { picked: 'English', elementShows: 'disabled', chip: 'Subtitles: Off' },
+    ] as const)(
+      'shouldApplyAPickAgainAfterTheElementChangedItOnTheNativePath $picked',
+      async ({ picked, elementShows, chip }) => {
+        hls.supported = false
+        serveSession()
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        const english: FakeTextTrack = {
+          kind: 'subtitles',
+          label: 'English',
+          language: 'en',
+          mode: 'disabled',
+        }
+        giveElementTracks(renderedVideo(), { text: [english] })
+        await nativeVideo()
+        await user.click(screen.getByRole('button', { name: /^Subtitles/ }))
+        await user.click(screen.getByRole('menuitemradio', { name: picked }))
+        act(() => {
+          english.mode = elementShows
+        })
+
+        await user.click(screen.getByRole('button', { name: chip }))
+        await user.click(screen.getByRole('menuitemradio', { name: picked }))
+
+        expect(english.mode).toBe(picked === 'Off' ? 'disabled' : 'showing')
+        expect(screen.getByRole('button', { name: `Subtitles: ${picked}` })).toBeInTheDocument()
+      },
+    )
+
+    it('shouldShowTheTrackTheStreamSessionStartsWithOnTheNativePath', async () => {
+      hls.supported = false
+      serveSession({ ...SESSION, startingSubtitleRendition: { name: 'English', language: 'en' } })
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      const english: FakeTextTrack = {
+        kind: 'subtitles',
+        label: 'English',
+        language: 'en',
+        mode: 'disabled',
+      }
+      giveElementTracks(renderedVideo(), { text: [english] })
+      await nativeVideo()
+
+      await waitFor(() => expect(english.mode).toBe('showing'))
       expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
     })
 
@@ -5019,61 +5169,16 @@ describe('Player', () => {
     const EPISODE = { kind: 'episode', id: 'e1' } as const
     const MOVIE = { kind: 'movie', id: 'm1' } as const
 
-    interface SubtitleModes {
-      /** The episode's or movie's own stored mode; without one it gets the wider levels' mode. */
-      titleMode?: SubtitleMode
-      seasonMode?: SubtitleMode
-      profileMode?: SubtitleMode
-    }
-
-    function subtitleModesAnswer(
-      movie: boolean,
-      { titleMode, seasonMode = 'FORCED', profileMode = 'FORCED' }: SubtitleModes = {},
-    ): PlayerSubtitleModesQuery {
-      const titlePreference = (widerMode: SubtitleMode) =>
-        languagePreferenceFixture(
-          titleMode
-            ? { subtitleMode: titleMode, subtitleSource: 'TITLE' }
-            : { subtitleMode: widerMode },
-        )
-      const me = {
-        __typename: 'Me',
-        languagePreferences: profileLanguagesFixture({ subtitleMode: profileMode }),
-      } as const
-      if (movie) {
-        return {
-          movie: {
-            __typename: 'Movie',
-            id: 'm1',
-            selectedProfileState: selectedProfileLanguages(titlePreference(profileMode)),
-          },
-          me,
-        }
-      }
-      return {
-        episode: {
-          __typename: 'Episode',
-          id: 'e1',
-          selectedProfileState: selectedProfileLanguages(titlePreference(seasonMode)),
-          season: {
-            __typename: 'Season',
-            id: 'season-1',
-            selectedProfileState: selectedProfileLanguages(
-              languagePreferenceFixture({ subtitleMode: seasonMode }),
-            ),
-          },
-        },
-        me,
-      }
-    }
-
+    // As the server keeps them: a stored subtitle mode becomes the title's own mode.
     function serveOverrides(modes: SubtitleModes = {}) {
       const inputs: SetLanguageOverrideInput[] = []
+      let stored = modes
       server.use(
         graphql.mutation<SetLanguageOverrideMutation, SetLanguageOverrideMutationVariables>(
           'SetLanguageOverride',
           ({ variables: { input } }) => {
             inputs.push(input)
+            stored = { ...stored, titleMode: input.subtitleMode ?? stored.titleMode }
             return HttpResponse.json({
               data: { setLanguageOverride: { item: null, userErrors: [] } },
             })
@@ -5082,7 +5187,7 @@ describe('Player', () => {
         graphql.query<PlayerSubtitleModesQuery, PlayerSubtitleModesQueryVariables>(
           'PlayerSubtitleModes',
           ({ variables: { movie } }) =>
-            HttpResponse.json({ data: subtitleModesAnswer(movie, modes) }),
+            HttpResponse.json({ data: subtitleModesAnswer(movie, stored) }),
         ),
       )
       return inputs
@@ -5320,13 +5425,18 @@ describe('Player', () => {
         ],
         audioTrack: 0,
         subtitles: [{ name: 'English', lang: 'en' }],
-        subtitleTrack: 0,
       })
 
+      await pickTrack(user, /^Subtitles/, 'English')
       await pickTrack(user, /^Subtitles/, 'Off')
       await pickTrack(user, /^Audio/, 'Deutsch')
 
-      await waitFor(() => expect(inputs).toEqual([{ itemId: 'e1', audioLanguage: 'DE' }]))
+      await waitFor(() =>
+        expect(inputs).toEqual([
+          { itemId: 'e1', subtitleLanguage: 'EN', subtitleMode: 'ALWAYS' },
+          { itemId: 'e1', audioLanguage: 'DE' },
+        ]),
+      )
     })
 
     it('shouldStoreSwitchesInTheOrderTheViewerMadeThemWhenAnEarlierOneWaits', async () => {
@@ -5343,7 +5453,9 @@ describe('Player', () => {
         <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
       )
       await attachedVideo()
-      offerHlsTracks({ subtitles: [{ name: 'English', lang: 'en' }], subtitleTrack: 0 })
+      offerHlsTracks({ subtitles: [{ name: 'English', lang: 'en' }] })
+      await pickTrack(user, /^Subtitles/, 'English')
+      await waitFor(() => expect(inputs).toHaveLength(1))
 
       await pickTrack(user, /^Subtitles/, 'Off')
       await pickTrack(user, /^Subtitles/, 'English')
@@ -5351,6 +5463,7 @@ describe('Player', () => {
 
       await waitFor(() =>
         expect(inputs).toEqual([
+          { itemId: 'e1', subtitleLanguage: 'EN', subtitleMode: 'ALWAYS' },
           { itemId: 'e1', subtitleMode: 'FORCED' },
           { itemId: 'e1', subtitleLanguage: 'EN', subtitleMode: 'ALWAYS' },
         ]),
@@ -5622,36 +5735,51 @@ describe('Player', () => {
           <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={title} />,
         )
         await attachedVideo()
-        offerHlsTracks({ subtitles: [{ name: 'English', lang: 'en' }], subtitleTrack: 0 })
+        offerHlsTracks({ subtitles: [{ name: 'English', lang: 'en' }] })
+        await pickTrack(user, /^Subtitles/, 'English')
 
         await pickTrack(user, /^Subtitles/, 'Off')
 
         expect(hls.subtitleTrack).toBe(-1)
-        await waitFor(() => expect(inputs).toEqual([{ itemId: title.id, subtitleMode: stored }]))
+        await waitFor(() =>
+          expect(inputs).toEqual([
+            { itemId: title.id, subtitleLanguage: 'EN', subtitleMode: 'ALWAYS' },
+            { itemId: title.id, subtitleMode: stored },
+          ]),
+        )
       },
     )
 
-    it.each([
+    const TITLES_OWN_OFF = [
       { title: EPISODE, modes: { titleMode: 'OFF', seasonMode: 'FORCED' } },
       { title: MOVIE, modes: { titleMode: 'OFF', profileMode: 'ALWAYS' } },
-    ] satisfies { title: typeof EPISODE | typeof MOVIE; modes: SubtitleModes }[])(
+    ] satisfies { title: typeof EPISODE | typeof MOVIE; modes: SubtitleModes }[]
+
+    async function playTitleWithAudioInTwoLanguages(
+      title: typeof EPISODE | typeof MOVIE,
+      modes: SubtitleModes,
+    ) {
+      serveSession()
+      const inputs = serveOverrides(modes)
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={title} />,
+      )
+      await attachedVideo()
+      offerHlsTracks({
+        audio: [
+          { name: 'English', lang: 'en' },
+          { name: 'Deutsch', lang: 'de' },
+        ],
+        audioTrack: 0,
+        subtitles: [{ name: 'English', lang: 'en' }],
+      })
+      return { user, inputs }
+    }
+
+    it.each(TITLES_OWN_OFF)(
       'shouldKeepTheTitlesOwnOffWhenTheViewerTurnsSubtitlesOff $title.kind',
       async ({ title, modes }) => {
-        serveSession()
-        const inputs = serveOverrides(modes)
-        const { user } = renderWithProviders(
-          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={title} />,
-        )
-        await attachedVideo()
-        offerHlsTracks({
-          audio: [
-            { name: 'English', lang: 'en' },
-            { name: 'Deutsch', lang: 'de' },
-          ],
-          audioTrack: 0,
-          subtitles: [{ name: 'English', lang: 'en' }],
-          subtitleTrack: 0,
-        })
+        const { user, inputs } = await playTitleWithAudioInTwoLanguages(title, modes)
 
         await pickTrack(user, /^Subtitles/, 'Off')
         await pickTrack(user, /^Audio/, 'Deutsch')
@@ -5660,6 +5788,531 @@ describe('Player', () => {
         await waitFor(() => expect(inputs).toEqual([{ itemId: title.id, audioLanguage: 'DE' }]))
       },
     )
+
+    it.each(TITLES_OWN_OFF)(
+      'shouldStoreForcedWhenTheViewerTurnsOffASubtitleTheyTurnedOnOverTheTitlesOwnOff $title.kind',
+      async ({ title, modes }) => {
+        const { user, inputs } = await playTitleWithAudioInTwoLanguages(title, modes)
+        await pickTrack(user, /^Subtitles/, 'English')
+
+        await pickTrack(user, /^Subtitles/, 'Off')
+        await pickTrack(user, /^Audio/, 'Deutsch')
+
+        expect(hls.subtitleTrack).toBe(-1)
+        await waitFor(() =>
+          expect(inputs).toEqual([
+            { itemId: title.id, subtitleLanguage: 'EN', subtitleMode: 'ALWAYS' },
+            { itemId: title.id, subtitleMode: 'FORCED' },
+            { itemId: title.id, audioLanguage: 'DE' },
+          ]),
+        )
+      },
+    )
+
+    describe('subtitle renditions', () => {
+      const AUDIO_IN_TWO_LANGUAGES: FakeHlsTrack[] = [
+        { name: 'English', lang: 'en' },
+        { name: 'Français', lang: 'fr' },
+      ]
+      const ENGLISH: FakeHlsTrack = { name: 'English', lang: 'en' }
+      const ENGLISH_FORCED: FakeHlsTrack = { name: 'English Forced', lang: 'eng', forced: true }
+      const FRENCH_FORCED: FakeHlsTrack = { name: 'French Forced', lang: 'fr-FR', forced: true }
+      const RENDITIONS = [ENGLISH, ENGLISH_FORCED, FRENCH_FORCED]
+
+      // As hls.js lists a stream's renditions, with English audio playing. hls.js turns on a
+      // rendition by itself at `turnedOn`, as it does one that carries DEFAULT=YES.
+      function offerRenditions({
+        subtitles = RENDITIONS,
+        turnedOn = -1,
+      }: { subtitles?: FakeHlsTrack[]; turnedOn?: number } = {}) {
+        offerHlsTracks({
+          audio: AUDIO_IN_TWO_LANGUAGES,
+          audioTrack: 0,
+          subtitles,
+          subtitleTrack: turnedOn,
+        })
+      }
+
+      // The NAME of the rendition whose cues show; none while every rendition is off.
+      function shownRendition(): string | undefined {
+        return hls.subtitleTracks[hls.subtitleTrack]?.name
+      }
+
+      async function playEpisodeIn(modes: SubtitleModes) {
+        serveSession()
+        const inputs = serveOverrides(modes)
+        const rendered = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await attachedVideo()
+        offerRenditions()
+        return { ...rendered, inputs }
+      }
+
+      it.each<{ title: typeof EPISODE | typeof MOVIE; modes: SubtitleModes }>([
+        { title: EPISODE, modes: { titleMode: 'FORCED' } },
+        { title: EPISODE, modes: { seasonMode: 'ALWAYS' } },
+        { title: MOVIE, modes: { profileMode: 'ALWAYS' } },
+      ])(
+        'shouldShowTheForcedRenditionInTheAudiosLanguageWhenTheStreamStarts $title.kind $modes',
+        async ({ title, modes }) => {
+          serveSession()
+          serveOverrides(modes)
+          renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={title} />,
+          )
+          await attachedVideo()
+
+          offerRenditions({ turnedOn: 0 })
+
+          await waitFor(() => expect(shownRendition()).toBe('English Forced'))
+          expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+        },
+      )
+
+      it('shouldShowNoForcedRenditionUnderTheModeOffBeforeOrAfterAnAudioSwitch', async () => {
+        serveSession()
+        const inputs = serveOverrides({ seasonMode: 'OFF' })
+        const modesRead = answerDelivered('PlayerSubtitleModes')
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await attachedVideo()
+        await modesRead
+        offerRenditions()
+
+        await pickTrack(user, /^Audio/, 'Français')
+
+        await waitFor(() => expect(inputs).toEqual([{ itemId: 'e1', audioLanguage: 'FR' }]))
+        expect(shownRendition()).toBeUndefined()
+      })
+
+      it('shouldMoveTheForcedRenditionToTheNewAudioLanguageAfterAnAudioSwitch', async () => {
+        const { user } = await playEpisodeIn({ titleMode: 'FORCED' })
+        await waitFor(() => expect(shownRendition()).toBe('English Forced'))
+
+        await pickTrack(user, /^Audio/, 'Français')
+
+        await waitFor(() => expect(shownRendition()).toBe('French Forced'))
+        expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+      })
+
+      it('shouldKeepTheFullSubtitleTheViewerPickedOnAcrossAnAudioSwitch', async () => {
+        const { user, inputs } = await playEpisodeIn({ titleMode: 'FORCED' })
+        await pickTrack(user, /^Subtitles/, 'English')
+
+        await pickTrack(user, /^Audio/, 'Français')
+
+        await waitFor(() =>
+          expect(inputs).toEqual([
+            { itemId: 'e1', subtitleLanguage: 'EN', subtitleMode: 'ALWAYS' },
+            { itemId: 'e1', audioLanguage: 'FR' },
+          ]),
+        )
+        expect(shownRendition()).toBe('English')
+        expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
+      })
+
+      it('shouldMarkOffInThePickerWhileOnlyAForcedRenditionShows', async () => {
+        const { user } = await playEpisodeIn({ titleMode: 'FORCED' })
+        await waitFor(() => expect(shownRendition()).toBe('English Forced'))
+        const chip = screen.getByRole('button', { name: 'Subtitles: Off' })
+        expect(within(chip).queryByTestId('active-track')).not.toBeInTheDocument()
+
+        const menu = await openPicker(user, chip)
+
+        expect(
+          within(menu)
+            .getAllByRole('menuitemradio')
+            .map((row) => row.textContent),
+        ).toEqual(['Off', 'English', 'English Forced', 'French Forced'])
+        expect(within(menu).getByRole('menuitemradio', { checked: true })).toHaveTextContent('Off')
+      })
+
+      it('shouldHideTheFullSubtitleAndShowTheForcedRenditionWhenTheViewerPicksOff', async () => {
+        const { user } = await playEpisodeIn({ titleMode: 'FORCED' })
+        await pickTrack(user, /^Subtitles/, 'English')
+        expect(shownRendition()).toBe('English')
+        expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
+
+        await pickTrack(user, /^Subtitles/, 'Off')
+
+        await waitFor(() => expect(shownRendition()).toBe('English Forced'))
+        expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+      })
+
+      it('shouldStoreOffWhenTheViewerPicksOffWhileOnlyAForcedRenditionShows', async () => {
+        const { user, inputs } = await playEpisodeIn({ seasonMode: 'ALWAYS' })
+        await waitFor(() => expect(shownRendition()).toBe('English Forced'))
+
+        await pickTrack(user, /^Subtitles/, 'Off')
+
+        await waitFor(() => expect(inputs).toEqual([{ itemId: 'e1', subtitleMode: 'FORCED' }]))
+        expect(shownRendition()).toBe('English Forced')
+      })
+
+      it('shouldStoreNothingMoreWhenTheViewerPicksTheSubtitleChoiceInUseAgain', async () => {
+        const { user, inputs } = await playEpisodeIn({ seasonMode: 'ALWAYS' })
+        await pickTrack(user, /^Subtitles/, 'English')
+        await pickTrack(user, /^Subtitles/, 'English')
+        await pickTrack(user, /^Subtitles/, 'Off')
+
+        await pickTrack(user, /^Subtitles/, 'Off')
+
+        await waitFor(() =>
+          expect(inputs).toEqual([
+            { itemId: 'e1', subtitleLanguage: 'EN', subtitleMode: 'ALWAYS' },
+            { itemId: 'e1', subtitleMode: 'FORCED' },
+          ]),
+        )
+        expect(shownRendition()).toBe('English Forced')
+      })
+
+      it('shouldStoreNothingWhileTheForcedRuleTurnsForcedRenditionsOnAndOff', async () => {
+        const { user, inputs } = await playEpisodeIn({ titleMode: 'FORCED' })
+        await waitFor(() => expect(shownRendition()).toBe('English Forced'))
+
+        await pickTrack(user, /^Audio/, 'Français')
+
+        await waitFor(() => expect(shownRendition()).toBe('French Forced'))
+        await waitFor(() => expect(inputs).toEqual([{ itemId: 'e1', audioLanguage: 'FR' }]))
+      })
+
+      it('shouldStoreForcedEvenUnderAWiderOffWhenTheViewerPicksTheForcedRenditionInTheAudiosLanguage', async () => {
+        serveSession()
+        const inputs = serveOverrides({ seasonMode: 'OFF' })
+        const modesRead = answerDelivered('PlayerSubtitleModes')
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await attachedVideo()
+        await modesRead
+        offerRenditions()
+
+        await pickTrack(user, /^Subtitles/, 'English Forced')
+
+        await waitFor(() => expect(inputs).toEqual([{ itemId: 'e1', subtitleMode: 'FORCED' }]))
+        expect(shownRendition()).toBe('English Forced')
+      })
+
+      it('shouldStoreForcedOverTheFullSubtitleStoredBeforeWhenTheViewerPicksTheForcedRenditionInTheAudiosLanguage', async () => {
+        const { user, inputs } = await playEpisodeIn({ seasonMode: 'ALWAYS' })
+        await pickTrack(user, /^Subtitles/, 'English')
+
+        await pickTrack(user, /^Subtitles/, 'English Forced')
+
+        await waitFor(() =>
+          expect(inputs).toEqual([
+            { itemId: 'e1', subtitleLanguage: 'EN', subtitleMode: 'ALWAYS' },
+            { itemId: 'e1', subtitleMode: 'FORCED' },
+          ]),
+        )
+      })
+
+      it('shouldKeepAForcedRenditionInAnotherLanguageThanTheAudioAndStoreNothingForIt', async () => {
+        const { user, inputs } = await playEpisodeIn({ titleMode: 'FORCED' })
+        await waitFor(() => expect(shownRendition()).toBe('English Forced'))
+
+        await pickTrack(user, /^Subtitles/, 'French Forced')
+        await pickTrack(user, /^Audio/, 'Français')
+        await pickTrack(user, /^Audio/, 'English')
+
+        await waitFor(() =>
+          expect(inputs).toEqual([
+            { itemId: 'e1', audioLanguage: 'FR' },
+            { itemId: 'e1', audioLanguage: 'EN' },
+          ]),
+        )
+        expect(shownRendition()).toBe('French Forced')
+        expect(screen.getByRole('button', { name: 'Subtitles: French Forced' })).toBeInTheDocument()
+      })
+
+      it('shouldStoreForcedWhenTheViewerPicksTheForcedRenditionAgainAfterSwitchingToItsAudiosLanguage', async () => {
+        const { user, inputs } = await playEpisodeIn({ seasonMode: 'OFF' })
+        await pickTrack(user, /^Subtitles/, 'French Forced')
+        await pickTrack(user, /^Audio/, 'Français')
+
+        await pickTrack(user, /^Subtitles/, 'French Forced')
+
+        await waitFor(() =>
+          expect(inputs).toEqual([
+            { itemId: 'e1', audioLanguage: 'FR' },
+            { itemId: 'e1', subtitleMode: 'FORCED' },
+          ]),
+        )
+      })
+
+      it('shouldStoreForcedOnceWhenTheViewerPicksTheForcedRenditionInTheAudiosLanguageAgain', async () => {
+        const { user, inputs } = await playEpisodeIn({ seasonMode: 'OFF' })
+        await pickTrack(user, /^Subtitles/, 'English Forced')
+        await pickTrack(user, /^Subtitles/, 'English Forced')
+
+        await pickTrack(user, /^Audio/, 'Français')
+
+        await waitFor(() =>
+          expect(inputs).toEqual([
+            { itemId: 'e1', subtitleMode: 'FORCED' },
+            { itemId: 'e1', audioLanguage: 'FR' },
+          ]),
+        )
+      })
+
+      it('shouldStoreForcedOnceWhenTheViewerPicksTheForcedRenditionAgainAfterAQualityChangeTagsTheSameAudioAnotherWay', async () => {
+        servePlaybackChoices()
+        const inputs = serveOverrides({ titleMode: 'OFF' })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await showingVideo(choiceStreamUrl(1))
+        offerRenditions()
+        await pickTrack(user, /^Subtitles/, 'English Forced')
+        await pickQuality(user, '720p')
+        await showingVideo(choiceStreamUrl(2))
+        offerHlsTracks({
+          audio: [{ name: 'English', lang: 'eng' }],
+          audioTrack: 0,
+          subtitles: RENDITIONS,
+        })
+
+        await pickTrack(user, /^Subtitles/, 'English Forced')
+        await pickTrack(user, /^Subtitles/, 'English')
+
+        await waitFor(() =>
+          expect(inputs).toEqual([
+            { itemId: 'e1', subtitleMode: 'FORCED' },
+            { itemId: 'e1', subtitleLanguage: 'EN', subtitleMode: 'ALWAYS' },
+          ]),
+        )
+      })
+
+      it('shouldStartNoNewStreamSessionWhenTheViewerTurnsSubtitlesOnAndOff', async () => {
+        const log = servePlaybackChoices()
+        serveOverrides({ titleMode: 'FORCED' })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await showingVideo(choiceStreamUrl(1))
+        offerRenditions()
+
+        await pickTrack(user, /^Subtitles/, 'English')
+        await pickTrack(user, /^Subtitles/, 'Off')
+
+        await waitFor(() => expect(shownRendition()).toBe('English Forced'))
+        expect(log).toEqual(['create AUTO'])
+        expect(hls.loadSource).toHaveBeenCalledOnce()
+      })
+
+      async function playOriginalThatTheServerReplaces(
+        replacement: StreamSessionFields = replacementStream(1),
+      ) {
+        servePlaybackChoices()
+        replaceTheRefusedStream(ORIGINAL_CHANGED_TO_AUTO, replacement)
+        serveOverrides({ titleMode: 'FORCED' })
+        const rendered = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await showingVideo(choiceStreamUrl(1))
+        await pickQuality(rendered.user, 'Original')
+        await showingVideo(choiceStreamUrl(2))
+        offerRenditions()
+        return rendered
+      }
+
+      async function replaceTheStreamSession() {
+        refuseTheStreamsFormat()
+        await showingVideo(replacementStream(1).streamUrl)
+        offerRenditions({ subtitles: [FRENCH_FORCED, ENGLISH_FORCED, ENGLISH], turnedOn: 0 })
+      }
+
+      it('shouldTurnOnTheFullSubtitleTheViewerPickedInTheStreamSessionThatReplacesARefusedOne', async () => {
+        const { user } = await playOriginalThatTheServerReplaces()
+        await pickTrack(user, /^Subtitles/, 'English')
+
+        await replaceTheStreamSession()
+
+        await waitFor(() => expect(shownRendition()).toBe('English'))
+        expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
+      })
+
+      it('shouldKeepFullSubtitlesOffInTheStreamSessionThatReplacesARefusedOne', async () => {
+        const { user } = await playOriginalThatTheServerReplaces()
+        await pickTrack(user, /^Subtitles/, 'English')
+        await pickTrack(user, /^Subtitles/, 'Off')
+
+        await replaceTheStreamSession()
+
+        await waitFor(() => expect(shownRendition()).toBe('English Forced'))
+        expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+      })
+
+      it('shouldTurnOnTheFullSubtitleTheViewerPickedInThePlaybackOfAnotherQuality', async () => {
+        servePlaybackChoices()
+        serveOverrides({ titleMode: 'FORCED' })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await showingVideo(choiceStreamUrl(1))
+        offerRenditions()
+        await pickTrack(user, /^Subtitles/, 'English')
+
+        await pickQuality(user, '720p')
+        await showingVideo(choiceStreamUrl(2))
+        offerRenditions({ subtitles: [ENGLISH_FORCED, ENGLISH, FRENCH_FORCED] })
+
+        await waitFor(() => expect(shownRendition()).toBe('English'))
+      })
+
+      // As the server names the full rendition that its subtitle mode and language start.
+      const STARTS_ENGLISH = { name: 'English', language: 'en' }
+
+      async function playEpisodeThatStartsEnglish() {
+        serveSession({ ...SESSION, startingSubtitleRendition: STARTS_ENGLISH })
+        const inputs = serveOverrides({ seasonMode: 'ALWAYS' })
+        const rendered = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await attachedVideo()
+        offerRenditions()
+        await waitFor(() => expect(shownRendition()).toBe('English'))
+        return { ...rendered, inputs }
+      }
+
+      it('shouldShowTheRenditionTheStreamSessionStartsWithAndMarkIt', async () => {
+        const { user } = await playEpisodeThatStartsEnglish()
+
+        const menu = await openPicker(
+          user,
+          screen.getByRole('button', { name: 'Subtitles: English' }),
+        )
+
+        expect(within(menu).getByRole('menuitemradio', { checked: true })).toHaveTextContent(
+          'English',
+        )
+      })
+
+      it('shouldShowTheStartingRenditionWhenItsNameIsItsLanguageCode', async () => {
+        serveSession({ ...SESSION, startingSubtitleRendition: { name: 'en', language: 'en' } })
+        serveOverrides({ seasonMode: 'ALWAYS' })
+        renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await attachedVideo()
+
+        offerRenditions({ subtitles: [{ name: 'en', lang: 'en' }, ENGLISH_FORCED, FRENCH_FORCED] })
+
+        await waitFor(() => expect(shownRendition()).toBe('en'))
+        expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
+      })
+
+      it('shouldStoreNothingWhenTheViewerPicksTheRenditionTheStreamSessionStartedWith', async () => {
+        const { user, inputs } = await playEpisodeThatStartsEnglish()
+
+        await pickTrack(user, /^Subtitles/, 'English')
+        await pickTrack(user, /^Audio/, 'Français')
+
+        await waitFor(() => expect(inputs).toEqual([{ itemId: 'e1', audioLanguage: 'FR' }]))
+        expect(shownRendition()).toBe('English')
+      })
+
+      it('shouldStoreNothingWhenTheViewerPicksTheForcedRenditionTheStreamSessionStartedWith', async () => {
+        serveSession({
+          ...SESSION,
+          startingSubtitleRendition: { name: 'English Forced', language: 'eng' },
+        })
+        const inputs = serveOverrides({ seasonMode: 'FORCED' })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await attachedVideo()
+        offerRenditions()
+        await waitFor(() =>
+          expect(
+            screen.getByRole('button', { name: 'Subtitles: English Forced' }),
+          ).toBeInTheDocument(),
+        )
+
+        await pickTrack(user, /^Subtitles/, 'English Forced')
+        await pickTrack(user, /^Audio/, 'Français')
+
+        await waitFor(() => expect(inputs).toEqual([{ itemId: 'e1', audioLanguage: 'FR' }]))
+      })
+
+      it('shouldShowTheForcedRenditionAndStoreForcedWhenTheViewerTurnsOffTheStartingRendition', async () => {
+        const { user, inputs } = await playEpisodeThatStartsEnglish()
+
+        await pickTrack(user, /^Subtitles/, 'Off')
+
+        await waitFor(() => expect(inputs).toEqual([{ itemId: 'e1', subtitleMode: 'FORCED' }]))
+        expect(shownRendition()).toBe('English Forced')
+        expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+      })
+
+      it('shouldKeepTheStartingRenditionTheViewerPickedInTheStreamSessionOfAnotherQualityThatStartsNone', async () => {
+        servePlaybackChoices({
+          startingSubtitleRendition: (creation) => (creation === 1 ? STARTS_ENGLISH : null),
+        })
+        serveOverrides({ seasonMode: 'ALWAYS' })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await showingVideo(choiceStreamUrl(1))
+        offerRenditions()
+        await waitFor(() => expect(shownRendition()).toBe('English'))
+        await pickTrack(user, /^Subtitles/, 'English')
+
+        await pickQuality(user, '720p')
+        await showingVideo(choiceStreamUrl(2))
+        offerRenditions({ subtitles: [ENGLISH_FORCED, ENGLISH, FRENCH_FORCED] })
+
+        await waitFor(() => expect(shownRendition()).toBe('English'))
+        expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
+      })
+
+      it('shouldShowTheRenditionTheViewerPicksAmongTwoWithTheSameLabel', async () => {
+        serveSession()
+        serveOverrides({ titleMode: 'FORCED' })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+        )
+        await attachedVideo()
+        offerRenditions({ subtitles: [{ name: 'en', lang: 'en' }, ENGLISH, ENGLISH_FORCED] })
+        const rows = within(
+          await openPicker(user, screen.getByRole('button', { name: /^Subtitles/ })),
+        ).getAllByRole('menuitemradio', { name: 'English' })
+
+        await user.click(rows[1])
+
+        await waitFor(() => expect(shownRendition()).toBe('English'))
+        const menu = await openPicker(user, screen.getByRole('button', { name: /^Subtitles/ }))
+        expect(within(menu).getAllByRole('menuitemradio', { name: 'English' })[1]).toBeChecked()
+      })
+
+      it('shouldTurnOnTheRenditionThatTheStreamSessionReplacingARefusedOneStartsWith', async () => {
+        await playOriginalThatTheServerReplaces({
+          ...replacementStream(1),
+          startingSubtitleRendition: STARTS_ENGLISH,
+        })
+        await waitFor(() => expect(shownRendition()).toBe('English Forced'))
+
+        await replaceTheStreamSession()
+
+        await waitFor(() => expect(shownRendition()).toBe('English'))
+        expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
+      })
+
+      it('shouldKeepFullSubtitlesOffInAStreamSessionThatStartsWithARenditionAfterTheViewerPickedOff', async () => {
+        const { user } = await playOriginalThatTheServerReplaces({
+          ...replacementStream(1),
+          startingSubtitleRendition: STARTS_ENGLISH,
+        })
+        await pickTrack(user, /^Subtitles/, 'Off')
+
+        await replaceTheStreamSession()
+
+        await waitFor(() => expect(shownRendition()).toBe('English Forced'))
+        expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+      })
+    })
   })
 
   describe('quality', () => {

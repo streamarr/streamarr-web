@@ -9,6 +9,10 @@ export interface FakeHlsTrack {
   audioCodec?: string
   /** The rendition's CHANNELS attribute. */
   channels?: string
+  /** Whether the rendition carries FORCED=YES. */
+  forced?: boolean
+  /** The rendition's CHARACTERISTICS attribute. */
+  characteristics?: string
 }
 
 /** A variant as hls.js parses it from the multivariant playlist. */
@@ -83,13 +87,23 @@ class FakeHls {
   static isSupported() {
     return hls.supported
   }
+  // As hls.js does, a destroyed instance stops calling the listeners it was given.
+  private readonly heard: [string, HlsListener][] = []
   constructor(config?: Partial<HlsConfig>) {
     hls.config = config
   }
   loadSource = hls.loadSource
   attachMedia = hls.attachMedia
-  destroy = hls.destroy
-  on = hls.on
+  destroy = () => {
+    hls.destroy()
+    for (const [event, listener] of this.heard) {
+      listeners.get(event)?.delete(listener)
+    }
+  }
+  on = (event: string, listener: HlsListener) => {
+    this.heard.push([event, listener])
+    hls.on(event, listener)
+  }
   off = hls.off
   get audioTracks() {
     return hls.audioTracks

@@ -49,7 +49,13 @@ export type ChosenTrack =
       /** Resolves whether playback moved to the track, which a server may refuse. */
       moved: Promise<boolean>
     }
-  | { kind: 'subtitles'; language?: string }
+  | {
+      kind: 'subtitles'
+      language?: string
+      forced: boolean
+      /** The language of the audio that plays when the viewer picks the track. */
+      audioLanguage?: string
+    }
   | { kind: 'subtitles-off' }
 
 const PLAYBACK_DATA = 'playback-data'
@@ -102,6 +108,8 @@ export function PlayerControls({
   openPicker,
   onOpenPicker,
   onTrackChosen,
+  markedSubtitles,
+  onChooseSubtitles,
   playbackDataShown,
   onTogglePlaybackData,
   title,
@@ -120,8 +128,12 @@ export function PlayerControls({
   onChooseQuality: (choice: VideoQuality) => void
   openPicker: PickerKind | null
   onOpenPicker: (kind: PickerKind | null) => void
-  /** Hears each audio or subtitle track the viewer switches to, as the stream switches. */
+  /** Hears each audio track the viewer switches to, as the stream switches. */
   onTrackChosen?: (chosen: ChosenTrack) => void
+  /** The subtitle rendition the Subtitles picker marks; null marks Off. */
+  markedSubtitles: number | null
+  /** Hears every subtitle pick, Off included, even of the marked row; the player turns it on. */
+  onChooseSubtitles: (id: number | null) => void
   playbackDataShown: boolean
   onTogglePlaybackData: () => void
   title?: PlayerTitle
@@ -293,22 +305,12 @@ export function PlayerControls({
             name="Subtitles"
             icon="subtitles"
             options={[SUBTITLES_OFF, ...subtitles.options]}
-            selected={subtitles.selected}
-            showsActiveTrack={subtitles.selected !== null}
+            selected={markedSubtitles}
+            showsActiveTrack={markedSubtitles !== null}
             choosable={pickerOffersChoice('subtitles', choices)}
             open={openPicker === 'subtitles'}
             onOpenChange={(open) => onOpenPicker(open ? 'subtitles' : null)}
-            onChoose={(id) => {
-              if (!tracks || id === subtitles.selected) {
-                return
-              }
-              tracks.selectSubtitles(id)
-              onTrackChosen?.(
-                id === null
-                  ? { kind: 'subtitles-off' }
-                  : { kind: 'subtitles', language: languageOf(subtitles.options, id) },
-              )
-            }}
+            onChoose={onChooseSubtitles}
           />
           <ChoicePicker
             name="Settings"

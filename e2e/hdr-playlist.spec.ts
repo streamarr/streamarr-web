@@ -67,6 +67,7 @@ const PQ_SESSION = {
           transcodeMode: 'REMUX',
           videoRange: 'PQ',
           mediaEndSeconds: null,
+          startingSubtitleRendition: null,
         },
       },
     },
