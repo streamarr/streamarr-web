@@ -11466,7 +11466,7 @@ describe('Player', () => {
           4,
           null,
         ])
-        expect(hls.subtitleTrack).toBe(1)
+        await waitFor(() => expect(hls.subtitleTrack).toBe(1))
         expect(screen.getByRole('button', { name: 'Subtitles: Français' })).toBeInTheDocument()
       })
 
@@ -11533,7 +11533,7 @@ describe('Player', () => {
           [SESSION.id, 4],
           [replacementStream(1).id, null],
         ])
-        expect(hls.subtitleTrack).toBe(1)
+        await waitFor(() => expect(hls.subtitleTrack).toBe(1))
         expect(screen.getByRole('button', { name: 'Subtitles: Français' })).toBeInTheDocument()
       })
 
