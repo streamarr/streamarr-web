@@ -8574,6 +8574,36 @@ describe('Player', () => {
         expect(hls.audioTrack).toBe(1)
       })
 
+      it('shouldLeaveTheNextAttemptsAudioTrackToTheServerWhenTheViewerPicksTheShownTrackBeforeTheFirstFrameOfAFallbackTheBrowserPlaysItself', async () => {
+        hls.supported = false
+        const { user, video } = await directPlayInWebKit()
+        await playFrenchInTheFile(user, video)
+        failTheSourceFile(video, 3)
+        await nativeVideo(replacementStream(1).streamUrl)
+        giveElementTracks(video, {
+          audio: [
+            { label: 'English', language: 'en', enabled: true },
+            { label: 'French', language: 'fr', enabled: false },
+          ],
+        })
+        loadMetadata(video)
+        await user.click(screen.getByRole('button', { name: 'Audio: English' }))
+        await user.click(screen.getByRole('menuitemradio', { name: 'English' }))
+        replaceTheRefusedStream({}, replacementStream(2))
+
+        failTheSourceFile(video, 3)
+
+        await nativeVideo(replacementStream(2).streamUrl)
+        const renditions: FakeAudioTrack[] = [
+          { label: 'English', language: 'en', enabled: true },
+          { label: 'French', language: 'fr', enabled: false },
+        ]
+        giveElementTracks(video, { audio: renditions })
+        loadMetadata(video)
+        loadFirstFrame(video)
+        expect(renditions.map((track) => track.enabled)).toEqual([true, false])
+      })
+
       it('shouldLeaveTheNextStreamSessionsRenditionToTheViewerOnceTheFallbackShowedItsFirstFrame', async () => {
         const { user, video } = await directPlayInWebKit()
         await playFrenchInTheFile(user, video)

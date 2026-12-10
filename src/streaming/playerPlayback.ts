@@ -776,6 +776,7 @@ function startSessionPlayback({
         showFailure(PLAYBACK_FAILURE_MESSAGE)
       },
     }
+    const startingAudio = startingAudioOf(streamSession, fileAudioTrackToKeep)
     const attached =
       streamSession.__typename === 'DirectPlayStreamSession'
         ? attachSourceFile(video, streamSession, {
@@ -783,16 +784,8 @@ function startSessionPlayback({
             selectsAudioTrack: declaration.selectsAudioTrackInDirectPlay,
             onChooseAudio: (position) => switchAudioTrack(position, generation),
           })
-        : attach(video, streamSession.streamUrl, {
-            ...options,
-            startingAudio: fileAudioTrackToKeep && {
-              ...fileAudioTrackToKeep,
-              replacementPositions: streamSession.replacementAudioTracks.map(
-                ({ position }) => position,
-              ),
-            },
-          })
-    source = { ...attached, tracks: forgettingKeptAudioOnAPick(attached.tracks) }
+        : attach(video, streamSession.streamUrl, { ...options, startingAudio })
+    source = { ...attached, tracks: forgettingKeptAudioOnAPick(attached.tracks, startingAudio) }
     const { sourceStats } = source
     onSourcePhase({
       at: 'attached',
@@ -921,12 +914,17 @@ function startSessionPlayback({
     return playedFileAudioTrack()
   }
 
-  // The viewer's pick of another audio track replaces the track kept for the stream.
-  function forgettingKeptAudioOnAPick(tracks: TrackSource): TrackSource {
+  // The viewer's pick of any rendition but the kept track's replaces the track kept for the stream,
+  // even while the element still shows the playlist's default before it starts on the kept track.
+  function forgettingKeptAudioOnAPick(
+    tracks: TrackSource,
+    startingAudio: StartingAudioTrack | null,
+  ): TrackSource {
     return {
       ...tracks,
       selectAudio: (id) => {
-        if (id !== tracks.read().audio.selected) fileAudioTrackToKeep = null
+        const renditions = tracks.read().audio.options.length
+        if (id !== renditionOfFileAudioTrack(startingAudio, renditions)) fileAudioTrackToKeep = null
         return tracks.selectAudio(id)
       },
     }
@@ -1433,6 +1431,15 @@ type StreamSession = Extract<
   PlaybackSessionFieldsFragment['currentFormatAttempt'],
   { __typename: 'ReadyPlaybackFormatAttempt' }
 >['streamSession']
+
+function startingAudioOf(
+  streamSession: StreamSession,
+  kept: FileAudioTrack | null,
+): StartingAudioTrack | null {
+  if (!kept || streamSession.__typename !== 'HlsStreamSession') return null
+  const replacementPositions = streamSession.replacementAudioTracks.map(({ position }) => position)
+  return { ...kept, replacementPositions }
+}
 
 // Only an HLS copy can run short of its advertised end; a source file ends where its media ends.
 function mediaEndOf(stream: StreamSession | undefined): number | null | undefined {
