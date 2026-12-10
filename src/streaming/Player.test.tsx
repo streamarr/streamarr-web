@@ -10923,6 +10923,34 @@ describe('Player', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 
+    it('shouldShowTheServersWordsWhenTheRefusalArrivesAfterTheStatusCheckPlaysAnotherStreamSession', async () => {
+      serveSession()
+      serveSubtitleMode('OFF')
+      const answered = deferred()
+      const switches = serveSubtitleTrackSwitch(
+        [playingOn(replacementStream(1), [CAPACITY_REFUSAL_ERROR])],
+        answered.promise,
+      )
+      server.use(
+        graphql.query('PlaybackSession', () =>
+          HttpResponse.json({
+            data: { playbackSession: playingOn(replacementStream(1)).playbackSession },
+          }),
+        ),
+      )
+      const { user } = renderEpisode()
+      await playingAt(42)
+      await announceTheExtraction()
+      await pickSubtitles(user, 'Français')
+      await waitFor(() => expect(switches).toHaveLength(1))
+      answerTheNextSegmentWith503({ fatal: true })
+      await attachedVideo(replacementStream(1).streamUrl)
+
+      answered.resolve()
+
+      await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+    })
+
     it('shouldStoreThePickedTracksLanguageForThatEpisodeOnceWhenTheViewerPicksIt', async () => {
       serveSession()
       serveSubtitleMode('OFF')

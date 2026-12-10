@@ -940,13 +940,9 @@ function startSessionPlayback({
     })
   }
 
-  // The viewer sees a refusal even after a stream on the earlier track took this one's place. A
-  // switch that the server made, or may have made, starts its stream sessions on the track.
+  // A switch that the server made, or may have made, starts its stream sessions on the track.
   function settleAudioTrackSwitch(answer: ReplacementAnswer, generation: number) {
-    if (cancelled) return
-    const stale = generation !== sourceGeneration
-    if (stale && answer.kind === 'refused') onNotice(answer.message)
-    if (stale) return
+    if (cancelled || generation !== sourceGeneration) return
     if (answer.kind === 'started' || answer.kind === 'lost') fileAudioTrackToKeep = null
   }
 
@@ -1007,13 +1003,15 @@ function startSessionPlayback({
     const replacedStreamSessionId = replaced.streamSessionId
     const answer = await request.send(replaced)
     if (pendingReplacement === pending) pendingReplacement = null
-    if (cancelled || generation !== sourceGeneration) return false
+    if (cancelled) return false
+    // The viewer sees a refusal even after another stream session took this one's place.
+    if (answer.kind === 'refused') onNotice(answer.message)
+    if (generation !== sourceGeneration) return false
     switch (answer.kind) {
       case 'started':
         await handOverTo(answer.playback)
         return playsAnotherStreamThan(replacedStreamSessionId)
       case 'refused':
-        onNotice(answer.message)
         // A replaced stream session that encodes ends first, so the server starts another.
         if (answer.playback) {
           await handOverTo(answer.playback)
