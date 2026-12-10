@@ -2,8 +2,11 @@ import type { SubtitleMode } from '../graphql/generated/graphql'
 import { languageOfTrack } from '../languages/languages'
 import type { SubtitleOption } from './trackSources'
 
-/** A subtitle rendition as the viewer picked it, which a new stream session lists again. */
-export type PickedRendition = Omit<SubtitleOption, 'id'>
+/**
+ * A subtitle rendition as the viewer picked it, which a new stream session lists again. A track
+ * that finished extracting gives no SDH, so any rendition of its other traits matches it.
+ */
+export type PickedRendition = Omit<SubtitleOption, 'id' | 'sdh'> & { sdh?: boolean }
 
 /** The viewer's subtitle choice: none yet, Off, or one rendition. */
 export type SubtitleChoice =
@@ -81,7 +84,7 @@ function pickedRendition(
   const alike = renditions.filter(
     (rendition) =>
       rendition.forced === picked.forced &&
-      rendition.sdh === picked.sdh &&
+      (picked.sdh === undefined || rendition.sdh === picked.sdh) &&
       sameLanguage(picked.language, rendition.language),
   )
   return alike.find((rendition) => rendition.name === picked.name) ?? alike[0]

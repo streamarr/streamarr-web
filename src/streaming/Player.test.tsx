@@ -10261,6 +10261,7 @@ describe('Player', () => {
     ]
     const DELIVERY_FAILURE = 'The playback session could not be read.'
     const SWITCH_FAILURE = 'The subtitle track could not be switched right now.'
+    const FRENCH_OVERRIDE = { itemId: 'e1', subtitleLanguage: 'FR', subtitleMode: 'ALWAYS' }
     // A coded error carries a sentence for people, unlike an INTERNAL one (ADR 0026).
     const UNAVAILABLE = { code: 'UNAVAILABLE' }
     const INTERNAL = { code: 'INTERNAL' }
@@ -10785,7 +10786,7 @@ describe('Player', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 
-    it('shouldStoreThePickedTracksLanguageForThatEpisodeOnlyWhenTheServerMovesPlaybackToIt', async () => {
+    it('shouldStoreThePickedTracksLanguageForThatEpisodeOnceWhenTheViewerPicksIt', async () => {
       serveSession()
       serveSubtitleMode('OFF')
       serveSubtitleTrackSwitch([
@@ -10796,15 +10797,81 @@ describe('Player', () => {
       const { user } = renderEpisode()
       await playingAt(42)
       await announceTheExtraction()
-      await pickSubtitles(user, 'Français')
-      await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
 
       await pickSubtitles(user, 'Français')
+
+      await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+      await waitFor(() => expect(overrides).toEqual([FRENCH_OVERRIDE]))
+      await pickSubtitles(user, 'Français')
+      await attachedVideo(replacementStream(1).streamUrl)
+      expect(overrides).toEqual([FRENCH_OVERRIDE])
+    })
+
+    it('shouldShowThePickedExtractedTrackAgainWhenTheViewerChangesQualityAfterward', async () => {
+      serveSession()
+      serveSubtitleTrackSwitch([playingOn(startingOn({ name: 'Français', language: 'fr' }))])
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+      )
+      const video = await playingAt(42)
+      await announceTheExtraction()
+      await pickSubtitles(user, 'Français')
+      await attachedVideo(replacementStream(1).streamUrl)
+      loadMetadata(video)
+      offerHlsTracks({ subtitles: RENDITIONS })
+      server.use(
+        graphql.mutation('CreatePlaybackSession', () =>
+          HttpResponse.json({
+            data: {
+              createPlaybackSession: {
+                playbackSession: readyPlaybackSession({
+                  streamSession: replacementStream(2),
+                  requestedChoice: 'HIGH_720P',
+                  playbackChoice: 'HIGH_720P',
+                }),
+                userErrors: [],
+              },
+            },
+          }),
+        ),
+      )
+
+      await pickQuality(user, '720p')
+
+      await attachedVideo(replacementStream(2).streamUrl)
+      loadMetadata(video)
+      offerHlsTracks({ subtitles: RENDITIONS })
+      expect(hls.subtitleTrack).toBe(1)
+      expect(screen.getByRole('button', { name: 'Subtitles: Français' })).toBeInTheDocument()
+    })
+
+    it('shouldShowAndStoreTheLaterPickWhenTheViewerPicksAnotherExtractedTrackWhileTheFirstSwitchIsPending', async () => {
+      serveSession()
+      serveSubtitleMode('OFF')
+      const answered = deferred()
+      const switches = serveSubtitleTrackSwitch(
+        [playingOn(startingOn({ name: 'Français', language: 'fr' }))],
+        answered.promise,
+      )
+      const overrides = serveOverrideStores()
+      const { user } = renderEpisode()
+      const video = await playingAt(42)
+      await announceTheExtraction()
+      await pickSubtitles(user, 'Français')
+      await waitFor(() => expect(switches).toHaveLength(1))
+
+      await pickSubtitles(user, 'English')
+      answered.resolve()
 
       await attachedVideo(replacementStream(1).streamUrl)
+      loadMetadata(video)
+      offerHlsTracks({ subtitles: RENDITIONS })
+      expect(hls.subtitleTrack).toBe(0)
+      expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
       await waitFor(() =>
         expect(overrides).toEqual([
-          { itemId: 'e1', subtitleLanguage: 'FR', subtitleMode: 'ALWAYS' },
+          FRENCH_OVERRIDE,
+          { itemId: 'e1', subtitleLanguage: 'EN', subtitleMode: 'ALWAYS' },
         ]),
       )
     })

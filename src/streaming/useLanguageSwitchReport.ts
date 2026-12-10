@@ -23,7 +23,7 @@ interface StoreRequest {
 /**
  * Stores each audio or subtitle switch, in order, as the Profile's override for the playing title
  * (ADR 0096). Skips a forced rendition outside the audio's language, a track with no language in the
- * server's table, a switch playback never moved to, and one pending at a store reset.
+ * server's table, an audio switch playback never moved to, and one pending at a store reset.
  */
 export function useLanguageSwitchReport(
   mediaTitle: PlayableMediaTitle | undefined,
@@ -87,7 +87,7 @@ function resetFence(client: ApolloClient): { isCurrent: () => boolean; stop: () 
 
 async function storeSwitch(request: StoreRequest) {
   const { client, mediaTitle, chosen, isCurrent } = request
-  if (chosen.kind !== 'subtitles-off' && chosen.moved !== undefined && !(await chosen.moved)) {
+  if (chosen.kind === 'audio' && !(await chosen.moved)) {
     return
   }
   const change = await overrideChange(request)

@@ -24,8 +24,8 @@ export interface ExtractedSubtitles {
   follow: (playbackSessionId: string) => () => void
   /** The tracks that finished extracting after the stream session that plays started. */
   tracks: readonly ExtractedSubtitleTrack[]
-  /** Switches to the picked track, and resolves whether playback moved to it. */
-  choose: (track: ExtractedSubtitleTrack) => Promise<boolean>
+  /** Switches to the picked track. */
+  choose: (track: ExtractedSubtitleTrack) => void
 }
 
 /**
@@ -77,9 +77,9 @@ export function useExtractedSubtitles({
   }, [offered, mode, audioLanguage, choice, playback])
 
   const choose = (track: ExtractedSubtitleTrack) => {
-    if (!offered || !playback.current) return Promise.resolve(false)
+    if (!offered) return
     switchedFrom.current = offered.streamSessionId
-    return playback.current.switchSubtitleTrack({
+    void playback.current?.switchSubtitleTrack({
       streamSessionId: offered.streamSessionId,
       subtitleTrackPosition: track.position,
     })

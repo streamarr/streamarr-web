@@ -31,7 +31,12 @@ import { useControlsReach } from './useControlsReach'
 import { useIdle } from './useIdle'
 import { useLanguageSwitchReport } from './useLanguageSwitchReport'
 import { usePlaybackFallbacks } from './usePlaybackFallbacks'
-import { type SubtitleChoice, type SubtitleSelection, subtitleSelection } from './subtitleSelection'
+import {
+  type PickedRendition,
+  type SubtitleChoice,
+  type SubtitleSelection,
+  subtitleSelection,
+} from './subtitleSelection'
 import type { StreamTracks } from './trackSources'
 import { useStreamTracks } from './useStreamTracks'
 import { usePlayerSubtitleMode } from './usePlayerSubtitleMode'
@@ -141,6 +146,15 @@ function pickedChoiceOf(id: number | null, { subtitles }: StreamTracks): PickedC
   }
   const rendition = subtitles.options.find((option) => option.id === id)
   return rendition && { kind: 'rendition', rendition }
+}
+
+function picksAgain(current: SubtitleChoice, picked: PickedRendition): boolean {
+  return (
+    current.kind === 'rendition' &&
+    current.rendition.name === picked.name &&
+    current.rendition.language === picked.language &&
+    current.rendition.forced === picked.forced
+  )
 }
 
 function chosenSubtitles(picked: PickedChoice, audioLanguage: string | undefined): ChosenTrack {
@@ -341,20 +355,16 @@ export function Player({
     reportTrackChosen(chosenSubtitles(picked, audioLanguage))
   }
 
-  // Once playback moves to the picked track, the new stream session shows the track it starts with,
-  // unless the viewer chose again meanwhile.
+  // The pick is the viewer's choice at once, so whichever stream session lists it shows it.
   function chooseExtractedSubtitles(track: ExtractedSubtitleTrack) {
-    const { start } = choice
-    const chosenBefore = pickedSubtitles
-    const moved = extracted.choose(track)
-    reportTrackChosen({ kind: 'subtitles', language: track.language, forced: track.forced, moved })
-    void moved.then((didMove) => {
-      if (didMove) {
-        setPickedSubtitles((current) =>
-          current === chosenBefore ? { start, choice: UNPICKED } : current,
-        )
-      }
-    })
+    const { name, language, forced } = track
+    const rendition: PickedRendition = { name, label: name, language, forced }
+    setPickedSubtitles({ start: choice.start, choice: { kind: 'rendition', rendition } })
+    extracted.choose(track)
+    if (picksAgain(subtitleChoice, rendition)) {
+      return
+    }
+    reportTrackChosen({ kind: 'subtitles', language, forced })
   }
 
   function seek(seconds: number) {

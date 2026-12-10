@@ -62,8 +62,6 @@ export type ChosenTrack =
       forced: boolean
       /** The language of the audio that plays when the viewer picks the track. */
       audioLanguage?: string
-      /** Resolves whether playback moved to an extracted track, which a server may refuse. */
-      moved?: Promise<boolean>
     }
   | { kind: 'subtitles-off' }
 
