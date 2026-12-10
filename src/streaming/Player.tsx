@@ -132,6 +132,12 @@ function pickedTrackPosition(
   return picked?.trackPosition ?? servedTrackPosition(choice, tracks)
 }
 
+// A forced track that turns on by itself, a rendition or a burned-in image track, leaves the
+// viewer's choice of Off, or of nothing yet, marked.
+function showsForcedSubtitles(choice: SubtitleChoice): boolean {
+  return choice.kind === 'off' || choice.kind === 'unpicked'
+}
+
 // The image track that a stream session burns in is the choice it plays, which the server may have
 // made itself, and a stream session that burns in none plays no image track.
 function followBurnedInTrack(
@@ -142,6 +148,7 @@ function followBurnedInTrack(
   const choice = subtitleChoiceFrom(picked, start)
   if (!burnedIn) return choice.kind === 'image' ? null : picked
   if (choice.kind === 'image' && choice.track.position === burnedIn.position) return picked
+  if (burnedIn.forced && showsForcedSubtitles(choice)) return picked
   return { start, choice: { kind: 'image', track: burnedIn } }
 }
 
@@ -463,13 +470,16 @@ export function Player({
   }
 
   // The stream session plays a rendition or Off itself, unless it draws an image track or a switch
-  // to one is on its way: only a new stream session stops drawing it.
+  // to one is on its way: only a new stream session stops drawing it. Off asks the server whenever
+  // the file holds an image track, since the server may burn in its forced one.
   function playWithoutAnImageTrack(pick: PickedSubtitles) {
     const drawsAnImageTrack =
       subtitleChoice.kind === 'image' ||
       playedPick.current?.choice.kind === 'image' ||
+      burnedInTrack.current !== undefined ||
       imageSwitchesUnderWay.current > 0
-    if (!drawsAnImageTrack) {
+    const mayBurnInAForcedTrack = pick.choice.kind === 'off' && imageTracks.length > 0
+    if (!drawsAnImageTrack && !mayBurnInAForcedTrack) {
       playedPick.current = pick
       return
     }

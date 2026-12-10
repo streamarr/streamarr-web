@@ -11303,6 +11303,7 @@ describe('Player', () => {
         imageTrack({ position: 4, name: 'English · PGS', language: 'eng' }),
         imageTrack({ position: 5, name: 'English · PGS 2', language: 'eng' }),
         imageTrack({ position: 6, name: 'Français · VobSub', format: 'VOBSUB', language: 'fre' }),
+        imageTrack({ position: 7, name: 'English Forced · PGS', language: 'eng', forced: true }),
       ]
       // The text tracks that every stream session of the file serves as RENDITIONS.
       const TEXT_TRACKS = [
@@ -11313,6 +11314,7 @@ describe('Player', () => {
         ['English · PGS', 'false'],
         ['English · PGS 2', 'false'],
         ['Français · VobSub', 'false'],
+        ['English Forced · PGS', 'false'],
       ]
 
       function imageTrack(
@@ -11423,15 +11425,16 @@ describe('Player', () => {
           ['English · PGS', 'true'],
           ['English · PGS 2', 'false'],
           ['Français · VobSub', 'false'],
+          ['English Forced · PGS', 'false'],
         ])
         expect(hls.subtitleTrack).toBe(-1)
       })
 
-      it('shouldMarkTheImageTrackThatTheServerBurnsInWhenTheViewerTurnsSubtitlesOff', async () => {
+      it('shouldKeepOffMarkedWhenTheServerBurnsInTheForcedImageTrackAsTheViewerTurnsSubtitlesOff', async () => {
         serveImageTracks()
         serveSubtitleTrackSwitch([
           drawing(burningIn(5, replacementStream(1))),
-          drawing(burningIn(4, replacementStream(2))),
+          drawing(burningIn(7, replacementStream(2))),
         ])
         const { user } = renderWithProviders(
           <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
@@ -11442,9 +11445,97 @@ describe('Player', () => {
         await pickSubtitles(user, 'Off')
 
         await attachedVideo(replacementStream(2).streamUrl)
-        expect(
-          await screen.findByRole('button', { name: 'Subtitles: English · PGS' }),
-        ).toBeInTheDocument()
+        expect(await screen.findByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+      })
+
+      it('shouldLetTheServerBurnInTheForcedImageTrackWhenTheViewerTurnsSubtitlesOffFromARendition', async () => {
+        serveImageTracks()
+        const switches = serveSubtitleTrackSwitch([drawing(burningIn(7, replacementStream(1)))])
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        offerHlsTracks({ subtitles: RENDITIONS })
+        await pickSubtitles(user, 'Français')
+        await waitFor(() => expect(hls.subtitleTrack).toBe(1))
+
+        await pickSubtitles(user, 'Off')
+
+        await attachedVideo(replacementStream(1).streamUrl)
+        expect(switches.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([null])
+        expect(await screen.findByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+      })
+
+      it('shouldKeepTheStreamSessionWhenTheViewerTurnsSubtitlesOffFromARenditionAndNoImageTrackApplies', async () => {
+        serveImageTracks()
+        const switches = serveSubtitleTrackSwitch([drawing(SESSION)])
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        offerHlsTracks({ subtitles: RENDITIONS })
+        await pickSubtitles(user, 'Français')
+        await waitFor(() => expect(hls.subtitleTrack).toBe(1))
+
+        await pickSubtitles(user, 'Off')
+
+        await waitFor(() => expect(switches).toHaveLength(1))
+        expect(switches[0]?.subtitleTrackPosition).toBeNull()
+        expect(await screen.findByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+        expect(hls.loadSource).toHaveBeenCalledTimes(1)
+      })
+
+      it('shouldSwitchAwayFromTheForcedImageTrackThatThePlaybackSessionBurnsInWhenTheViewerPicksARendition', async () => {
+        serveImageTracks({ preferredImageTrack: 7 })
+        const switches = serveSubtitleTrackSwitch([drawing(replacementStream(1))])
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        offerHlsTracks({ subtitles: RENDITIONS })
+        expect(await screen.findByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+
+        await drawnFrom(user, 'Français', replacementStream(1))
+
+        expect(switches.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([3])
+        await waitFor(() => expect(hls.subtitleTrack).toBe(1))
+        expect(screen.getByRole('button', { name: 'Subtitles: Français' })).toBeInTheDocument()
+      })
+
+      it('shouldKeepOffMarkedWhenTheViewerPicksOffAndTheServerKeepsBurningInTheForcedImageTrack', async () => {
+        serveImageTracks({ preferredImageTrack: 7 })
+        const switches = serveSubtitleTrackSwitch([drawing(burningIn(7, SESSION))])
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        expect(await screen.findByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+
+        await pickSubtitles(user, 'Off')
+
+        await waitFor(() => expect(switches).toHaveLength(1))
+        // A bounded settle before asserting that the kept stream session leaves Off marked.
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        expect(switches[0]?.subtitleTrackPosition).toBeNull()
+        expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+        expect(hls.loadSource).toHaveBeenCalledTimes(1)
+      })
+
+      it('shouldKeepOffMarkedWhenThePlaybackSessionAfterAQualityChangeBurnsInTheForcedImageTrack', async () => {
+        const creations = serveImageTracks({ preferredImageTrack: 7 })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+
+        await pickQuality(user, '720p')
+
+        await attachedVideo(choiceStreamUrl(2))
+        expect(creations.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([
+          undefined,
+          undefined,
+        ])
+        expect(await screen.findByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
       })
 
       // The server starts a stream session on the earlier choice when the one it started for an
@@ -11540,6 +11631,7 @@ describe('Player', () => {
           ['English · PGS', 'false'],
           ['English · PGS 2', 'true'],
           ['Français · VobSub', 'false'],
+          ['English Forced · PGS', 'false'],
         ])
       })
 
