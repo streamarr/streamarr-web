@@ -53,6 +53,7 @@ import type {
   DecisionReason,
   PlaybackDecisionFieldsFragment,
   PlaybackFormatChange,
+  PlaybackSessionFieldsFragment,
   PlayerSubtitleModesQuery,
   PlayerSubtitleModesQueryVariables,
   ReportPlaybackFormatFailureInput,
@@ -141,6 +142,7 @@ interface TimelineReport {
 }
 
 type StreamSessionFields = Parameters<typeof readyPlaybackSession>[0]['streamSession']
+type ImageSubtitleTrack = PlaybackSessionFieldsFragment['imageSubtitleTracks'][number]
 
 function serveSession(streamSession: StreamSessionFields = SESSION): TimelineReport[] {
   server.use(
@@ -11292,6 +11294,296 @@ describe('Player', () => {
       await vi.waitFor(() =>
         expect(graphqlSocket.isLive('PlaybackSubtitleExtractionFinished')).toBe(false),
       )
+    })
+
+    describe('image tracks', () => {
+      // Two English tracks keep apart by name, as the server names them (ADR 0114).
+      const IMAGE_TRACKS: PlaybackSessionFieldsFragment['imageSubtitleTracks'] = [
+        imageTrack({ position: 4, name: 'English', language: 'eng' }),
+        imageTrack({ position: 5, name: 'English 2', language: 'eng' }),
+        imageTrack({ position: 6, name: 'Français', format: 'VOBSUB', language: 'fre' }),
+      ]
+      const IMAGE_ROWS = [
+        ['English · PGS', 'false'],
+        ['English 2 · PGS', 'false'],
+        ['Français · VobSub', 'false'],
+      ]
+
+      function imageTrack(
+        track: Pick<ImageSubtitleTrack, 'position' | 'name' | 'language'> &
+          Partial<ImageSubtitleTrack>,
+      ): ImageSubtitleTrack {
+        return { format: 'PGS', forced: false, hearingImpaired: false, ...track }
+      }
+
+      // Every creation answers a playback session of the file's image tracks; the log keeps each
+      // creation's input.
+      function serveImageTracks(): CreatePlaybackSessionInput[] {
+        const creations: CreatePlaybackSessionInput[] = []
+        server.use(
+          graphql.mutation('CreatePlaybackSession', ({ variables }) => {
+            const { input } = variables as { input: CreatePlaybackSessionInput }
+            creations.push(input)
+            const streamSession = creations.length === 1 ? SESSION : choiceStream(creations.length)
+            return HttpResponse.json({
+              data: { createPlaybackSession: drawing(streamSession) },
+            })
+          }),
+        )
+        recordTimelineReports()
+        return creations
+      }
+
+      function choiceStream(creation: number) {
+        return { ...SESSION, id: `sess-${creation}`, streamUrl: choiceStreamUrl(creation) }
+      }
+
+      // The playback session on `streamSession`, which lists the file's image tracks as every
+      // playback session of the file does.
+      function drawing(
+        streamSession: StreamSessionFields,
+        userErrors: (typeof CAPACITY_REFUSAL_ERROR)[] = [],
+      ) {
+        return {
+          playbackSession: readyPlaybackSession({
+            id: PLAYBACK_ID,
+            streamSession,
+            imageSubtitleTracks: IMAGE_TRACKS,
+          }),
+          userErrors,
+        }
+      }
+
+      async function drawnFrom(
+        user: UserEvent,
+        row: string,
+        streamSession: StreamSessionFields,
+      ): Promise<HTMLVideoElement> {
+        await pickSubtitles(user, row)
+        const video = await attachedVideo(streamSession.streamUrl)
+        loadMetadata(video)
+        offerHlsTracks({ subtitles: RENDITIONS })
+        return video
+      }
+
+      it('shouldListTheFilesImageTracksWhenTheStreamHasNoRenditions', async () => {
+        serveImageTracks()
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+
+        expect(await subtitleRows(user)).toEqual([['Off', 'true'], ...IMAGE_ROWS])
+      })
+
+      it('shouldReplaceTheStreamSessionWhereTheViewerWatchesWhenTheViewerPicksAnImageTrack', async () => {
+        serveImageTracks()
+        const switches = serveSubtitleTrackSwitch([drawing(replacementStream(1))])
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        offerHlsTracks({ subtitles: RENDITIONS, subtitleTrack: 0 })
+
+        const video = await drawnFrom(user, 'English 2 · PGS', replacementStream(1))
+
+        expect(switches).toEqual([
+          {
+            playbackSessionId: PLAYBACK_ID,
+            streamSessionId: SESSION.id,
+            subtitleTrackPosition: 5,
+            positionSeconds: 42,
+          },
+        ])
+        expect(video.currentTime).toBe(42)
+        expect(video.paused).toBe(false)
+        expect(hls.subtitleTrack).toBe(-1)
+        expect(await subtitleRows(user)).toEqual([
+          ['Off', 'false'],
+          ['English', 'false'],
+          ['Français', 'false'],
+          ['English · PGS', 'false'],
+          ['English 2 · PGS', 'true'],
+          ['Français · VobSub', 'false'],
+        ])
+      })
+
+      it('shouldStoreTheImageTracksLanguageWhenTheViewerPicksIt', async () => {
+        serveImageTracks()
+        serveSubtitleTrackSwitch([drawing(replacementStream(1))])
+        const overrides = serveOverrideStores()
+        const { user } = renderEpisode()
+        await playingAt(42)
+
+        await drawnFrom(user, 'Français · VobSub', replacementStream(1))
+
+        await waitFor(() => expect(overrides).toEqual([FRENCH_OVERRIDE]))
+      })
+
+      it('shouldReplaceTheStreamSessionWithOneThatDrawsNoTrackWhenTheViewerPicksOffAfterAnImageTrack', async () => {
+        serveImageTracks()
+        const switches = serveSubtitleTrackSwitch([
+          drawing(replacementStream(1)),
+          drawing(replacementStream(2)),
+        ])
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        const video = await drawnFrom(user, 'English · PGS', replacementStream(1))
+        playheadAt(video, 50)
+
+        await pickSubtitles(user, 'Off')
+
+        await attachedVideo(replacementStream(2).streamUrl)
+        expect(switches.slice(1)).toEqual([
+          {
+            playbackSessionId: PLAYBACK_ID,
+            streamSessionId: replacementStream(1).id,
+            subtitleTrackPosition: null,
+            positionSeconds: 50,
+          },
+        ])
+        expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+      })
+
+      it('shouldShowThePickedRenditionOfAStreamSessionThatDrawsNoTrackWhenTheViewerLeavesAnImageTrack', async () => {
+        serveImageTracks()
+        const switches = serveSubtitleTrackSwitch([
+          drawing(replacementStream(1)),
+          drawing(replacementStream(2)),
+        ])
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        await drawnFrom(user, 'English · PGS', replacementStream(1))
+
+        await drawnFrom(user, 'Français', replacementStream(2))
+
+        expect(switches.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([
+          4,
+          null,
+        ])
+        expect(hls.subtitleTrack).toBe(1)
+        expect(screen.getByRole('button', { name: 'Subtitles: Français' })).toBeInTheDocument()
+      })
+
+      it('shouldTurnTheImageTrackOffInItsStreamSessionWhenTheViewerPicksOffWhileTheSwitchToItIsPending', async () => {
+        serveImageTracks()
+        const answered = deferred()
+        const switches = serveSubtitleTrackSwitch(
+          [drawing(replacementStream(1)), drawing(replacementStream(2))],
+          answered.promise,
+        )
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        await pickSubtitles(user, 'English · PGS')
+        await waitFor(() => expect(switches).toHaveLength(1))
+
+        await pickSubtitles(user, 'Off')
+        answered.resolve()
+
+        await attachedVideo(replacementStream(2).streamUrl)
+        expect(
+          switches.map(({ streamSessionId, subtitleTrackPosition }) => [
+            streamSessionId,
+            subtitleTrackPosition,
+          ]),
+        ).toEqual([
+          [SESSION.id, 4],
+          [replacementStream(1).id, null],
+        ])
+        expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+      })
+
+      it('shouldKeepPlayingAndShowTheServersWordsWhenTheServerRefusesTheImageTrack', async () => {
+        serveImageTracks()
+        serveSubtitleTrackSwitch([drawing(SESSION, [CAPACITY_REFUSAL_ERROR])])
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        const video = await playingAt(42)
+
+        await pickSubtitles(user, 'English · PGS')
+
+        await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+        expect(hls.loadSource).toHaveBeenCalledTimes(1)
+        expect(video.currentTime).toBe(42)
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        expect(await subtitleRows(user)).toEqual([['Off', 'true'], ...IMAGE_ROWS])
+      })
+
+      it('shouldKeepTheImageTrackAndShowTheServersWordsWhenTheServerRefusesToTurnItOff', async () => {
+        serveImageTracks()
+        serveSubtitleTrackSwitch([
+          drawing(replacementStream(1)),
+          drawing(replacementStream(1), [CAPACITY_REFUSAL_ERROR]),
+        ])
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        await drawnFrom(user, 'English · PGS', replacementStream(1))
+
+        await pickSubtitles(user, 'Off')
+
+        await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+        expect(hls.loadSource).toHaveBeenCalledTimes(2)
+        expect(
+          await screen.findByRole('button', { name: 'Subtitles: English · PGS' }),
+        ).toBeInTheDocument()
+      })
+
+      it('shouldStartTheNextPlaybackSessionOnThePickedImageTrackWhenTheViewerChangesQuality', async () => {
+        const creations = serveImageTracks()
+        serveSubtitleTrackSwitch([drawing(replacementStream(1))])
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        await drawnFrom(user, 'Français · VobSub', replacementStream(1))
+
+        await pickQuality(user, '720p')
+
+        await attachedVideo(choiceStreamUrl(2))
+        expect(creations.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([
+          undefined,
+          6,
+        ])
+        expect(
+          screen.getByRole('button', { name: 'Subtitles: Français · VobSub' }),
+        ).toBeInTheDocument()
+      })
+
+      it('shouldSwitchToNoExtractedTrackByItselfWhenTheViewerPickedAnImageTrack', async () => {
+        serveImageTracks()
+        const switches = serveSubtitleTrackSwitch([
+          drawing(replacementStream(1)),
+          drawing(replacementStream(2)),
+        ])
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        await drawnFrom(user, 'English · PGS', replacementStream(1))
+        await announceTheExtraction(
+          extractionOn(replacementStream(1).id, { tracks: preferring('English') }),
+        )
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: /^Subtitles/ })).toBeEnabled(),
+        )
+
+        await pickSubtitles(user, 'Off')
+
+        await attachedVideo(replacementStream(2).streamUrl)
+        expect(switches.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([
+          4,
+          null,
+        ])
+      })
     })
   })
 

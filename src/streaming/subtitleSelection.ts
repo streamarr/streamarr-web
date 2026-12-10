@@ -1,4 +1,4 @@
-import type { SubtitleMode } from '../graphql/generated/graphql'
+import type { PlaybackSessionFieldsFragment, SubtitleMode } from '../graphql/generated/graphql'
 import { languageOfTrack } from '../languages/languages'
 import type { SubtitleOption } from './trackSources'
 
@@ -8,9 +8,17 @@ import type { SubtitleOption } from './trackSources'
  */
 export type PickedRendition = Omit<SubtitleOption, 'id' | 'sdh'> & { sdh?: boolean }
 
-/** The viewer's subtitle choice: none yet, Off, or one rendition. */
+/** One of the file's image subtitle tracks, which only the server can draw, into the video. */
+export type ImageSubtitleTrack = PlaybackSessionFieldsFragment['imageSubtitleTracks'][number]
+
+/** The viewer's subtitle choice: none yet, Off, one rendition, or one image track. */
 export type SubtitleChoice =
-  { kind: 'unpicked' } | { kind: 'off' } | { kind: 'rendition'; rendition: PickedRendition }
+  | { kind: 'unpicked' }
+  | { kind: 'off' }
+  | { kind: 'rendition'; rendition: PickedRendition }
+  | { kind: 'image'; track: ImageSubtitleTrack }
+
+type RenditionChoice = Exclude<SubtitleChoice, { kind: 'image' }>
 
 /** The subtitle rendition that a stream session starts with, by its NAME and its LANGUAGE. */
 export interface StartingRendition {
@@ -44,6 +52,10 @@ export function subtitleSelection({
   choice: SubtitleChoice
   startingRendition?: StartingRendition | null
 }): SubtitleSelection {
+  // The server draws a picked image track into the video, so no rendition shows beside it.
+  if (choice.kind === 'image') {
+    return { shown: null, marked: null }
+  }
   const chosen = chosenRendition(renditions, choice, startingRendition)
   if (chosen) {
     return { shown: chosen.id, marked: chosen.id }
@@ -53,7 +65,7 @@ export function subtitleSelection({
 
 function chosenRendition(
   renditions: readonly SubtitleOption[],
-  choice: SubtitleChoice,
+  choice: RenditionChoice,
   startingRendition: StartingRendition | null | undefined,
 ): SubtitleOption | undefined {
   const started = startingRendition ? namedRendition(renditions, startingRendition) : undefined
@@ -104,14 +116,14 @@ function sameLanguage(code: string | undefined, other: string | undefined): bool
 
 /**
  * The track that finished extracting after the stream session started that a stream session
- * switches to by itself (ADR 0097): none after Off, the viewer's pick where the tracks list it, else
- * the one the server marks preferred.
+ * switches to by itself (ADR 0097): none after Off or an image track, the viewer's pick where the
+ * tracks list it, else the one the server marks preferred.
  */
 export function extractedTrackToSwitchTo<Track extends RenditionTraits & { preferred: boolean }>(
   tracks: readonly Track[],
   choice: SubtitleChoice,
 ): Track | undefined {
-  if (choice.kind === 'off') {
+  if (choice.kind === 'off' || choice.kind === 'image') {
     return undefined
   }
   const picked = choice.kind === 'rendition' ? pickedRendition(tracks, choice.rendition) : undefined

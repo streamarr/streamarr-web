@@ -21,6 +21,17 @@ const RENDITIONS = [ENGLISH, ENGLISH_FORCED, FRENCH_FORCED]
 
 const UNPICKED: SubtitleChoice = { kind: 'unpicked' }
 const OFF: SubtitleChoice = { kind: 'off' }
+const ENGLISH_IMAGE_TRACK: SubtitleChoice = {
+  kind: 'image',
+  track: {
+    position: 4,
+    name: 'English',
+    format: 'PGS',
+    language: 'eng',
+    forced: false,
+    hearingImpaired: false,
+  },
+}
 
 function picked({ label, name, language, forced, sdh }: SubtitleOption): SubtitleChoice {
   return { kind: 'rendition', rendition: { label, name, language, forced, sdh } }
@@ -258,6 +269,18 @@ describe('subtitleSelection', () => {
     ).toEqual(FORCED_ONLY)
   })
 
+  it('shouldShowNoRenditionWhenTheViewerPickedAnImageTrack', () => {
+    expect(
+      subtitleSelection({
+        renditions: RENDITIONS,
+        mode: 'FORCED',
+        audioLanguage: 'en',
+        choice: ENGLISH_IMAGE_TRACK,
+        startingRendition: { name: 'English', language: 'en' },
+      }),
+    ).toEqual(NOTHING)
+  })
+
   it('shouldTurnOnTheRenditionTheStreamSessionNamesWhenThePickedRenditionIsNotListed', () => {
     const german = rendition({ id: 5, label: 'Deutsch', language: 'de' })
 
@@ -294,6 +317,10 @@ describe('extractedTrackToSwitchTo', () => {
 
   it('shouldSwitchToNoTrackWhenTheViewerPickedOff', () => {
     expect(extractedTrackToSwitchTo(TRACKS, OFF)).toBeUndefined()
+  })
+
+  it('shouldSwitchToNoTrackWhenTheViewerPickedAnImageTrack', () => {
+    expect(extractedTrackToSwitchTo(TRACKS, ENGLISH_IMAGE_TRACK)).toBeUndefined()
   })
 
   it('shouldSwitchToTheViewersPickWhenTheTracksListIt', () => {

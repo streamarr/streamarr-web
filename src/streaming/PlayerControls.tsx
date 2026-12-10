@@ -1,12 +1,13 @@
 import { Slider } from '@mantine/core'
 import { type Ref, type RefObject, useEffect, useId, useRef, useState } from 'react'
-import type { VideoQuality } from '../graphql/generated/graphql'
+import type { ImageSubtitleFormat, VideoQuality } from '../graphql/generated/graphql'
 import { formatTimecode } from '../media/formatting'
 import { Icon, type IconName } from '../ui/Icon'
 import { CaretPopover, type PopoverOption } from '../ui/CaretPopover'
 import styles from './PlayerControls.module.css'
 import { qualityChipValue, qualityLabel } from './qualityChoices'
 import type { ExtractedSubtitleTrack } from './subtitleExtraction'
+import type { ImageSubtitleTrack } from './subtitleSelection'
 import type { QualityMarks } from './usePlaybackFallbacks'
 import type { AudioOption, StreamTracks, SubtitleOption, TrackSource } from './trackSources'
 import { useSpaceToPlayOrPause } from './useSpaceToPlayOrPause'
@@ -34,12 +35,13 @@ interface QualityMenu {
 }
 
 /**
- * What each picker offers: the stream's tracks, the playback choices the server lists, and the
- * subtitle tracks that finished extracting after the stream session started.
+ * What each picker offers: the stream's tracks, the playback choices the server lists, the subtitle
+ * tracks that finished extracting after the stream session started, and the file's image tracks.
  */
 type PickerChoices = StreamTracks & {
   qualities: readonly VideoQuality[]
   extractedSubtitles?: readonly ExtractedSubtitleTrack[]
+  imageSubtitles?: readonly ImageSubtitleTrack[]
 }
 
 // Mantine's slider ends a drag only on touchend or mouseup. After a cancelled touch its drag stays
@@ -47,6 +49,13 @@ type PickerChoices = StreamTracks & {
 type Scrub = { at: 'dragging'; seconds: number; resume: boolean } | { at: 'abandoned' }
 
 const SUBTITLES_OFF: PopoverOption<null> = { id: null, label: 'Off' }
+
+// ADR 0114's word for each image format, which tells an image track from a rendition of its name.
+const IMAGE_FORMAT_WORDS = new Map<ImageSubtitleFormat, string>([
+  ['PGS', 'PGS'],
+  ['VOBSUB', 'VobSub'],
+  ['DVB', 'DVB'],
+])
 
 /** A track the viewer chose in a picker, by the language code the stream tags it with. */
 export type ChosenTrack =
@@ -77,7 +86,7 @@ const PLAYER_MENU: readonly PopoverOption<typeof PLAYBACK_DATA>[] = [
  */
 export function pickerOffersChoice(
   kind: PickerKind,
-  { audio, subtitles, qualities, extractedSubtitles = [] }: PickerChoices,
+  { audio, subtitles, qualities, extractedSubtitles = [], imageSubtitles = [] }: PickerChoices,
 ): boolean {
   switch (kind) {
     case 'quality':
@@ -85,7 +94,7 @@ export function pickerOffersChoice(
     case 'audio':
       return audio.options.length > 1
     case 'subtitles':
-      return subtitles.options.length + extractedSubtitles.length > 0
+      return subtitles.options.length + extractedSubtitles.length + imageSubtitles.length > 0
     case 'menu':
       return true
   }
@@ -96,12 +105,24 @@ function extractedId({ position }: ExtractedSubtitleTrack): string {
   return `extracted-${position}`
 }
 
+function imageId({ position }: ImageSubtitleTrack): string {
+  return `image-${position}`
+}
+
+// A format the server added after this client has no word here, so its tracks show the name alone.
+function imageLabel({ name, format }: ImageSubtitleTrack): string {
+  const word = IMAGE_FORMAT_WORDS.get(format)
+  return word ? `${name} · ${word}` : name
+}
+
 function subtitleRows(
   renditions: readonly SubtitleOption[],
   extracted: readonly ExtractedSubtitleTrack[],
+  images: readonly ImageSubtitleTrack[],
 ): PopoverOption<number | string | null>[] {
   const extractedRows = extracted.map((track) => ({ id: extractedId(track), label: track.name }))
-  return [SUBTITLES_OFF, ...renditions, ...extractedRows]
+  const imageRows = images.map((track) => ({ id: imageId(track), label: imageLabel(track) }))
+  return [SUBTITLES_OFF, ...renditions, ...extractedRows, ...imageRows]
 }
 
 // A choice the server added after this client has no name here, so the menu leaves it out.
@@ -135,6 +156,9 @@ export function PlayerControls({
   title,
   extractedSubtitles,
   onChooseExtractedSubtitles,
+  imageSubtitles,
+  markedImageSubtitles,
+  onChooseImageSubtitles,
 }: Readonly<{
   ref: Ref<HTMLDivElement>
   className: string
@@ -162,12 +186,19 @@ export function PlayerControls({
   /** The Subtitles picker offers them after the stream's own; a pick hands the track over. */
   extractedSubtitles: readonly ExtractedSubtitleTrack[]
   onChooseExtractedSubtitles: (track: ExtractedSubtitleTrack) => void
+  /** The Subtitles picker offers them last; a pick hands the track over. */
+  imageSubtitles: readonly ImageSubtitleTrack[]
+  /** The position of the image track the Subtitles picker marks in place of a rendition. */
+  markedImageSubtitles: number | null
+  onChooseImageSubtitles: (track: ImageSubtitleTrack) => void
 }>) {
   const [scrub, setScrub] = useState<Scrub | null>(null)
   const attached = tracks !== null
   const streamTracks = useStreamTracks(tracks)
   const { audio, subtitles } = streamTracks
   const choices = { ...streamTracks, qualities: quality.offered }
+  const markedImage = imageSubtitles.find((track) => track.position === markedImageSubtitles)
+  const markedSubtitleRow = markedImage ? imageId(markedImage) : markedSubtitles
   const durationKnown = Number.isFinite(videoState.duration)
   const timecodeAt = (seconds: number) =>
     formatTimecode({ positionSeconds: seconds, durationSeconds: videoState.duration })
@@ -175,6 +206,20 @@ export function PlayerControls({
   const seekable = attached && durationKnown
   const position = scrub?.at === 'dragging' ? scrub.seconds : videoState.currentTime
   useSpaceToPlayOrPause(attached, togglePaused)
+
+  function chooseSubtitleRow(id: number | string | null) {
+    const extracted = extractedSubtitles.find((track) => extractedId(track) === id)
+    if (extracted) {
+      onChooseExtractedSubtitles(extracted)
+      return
+    }
+    const image = imageSubtitles.find((track) => imageId(track) === id)
+    if (image) {
+      onChooseImageSubtitles(image)
+      return
+    }
+    if (typeof id !== 'string') onChooseSubtitles(id)
+  }
 
   function togglePaused() {
     const element = videoRef.current
@@ -329,20 +374,17 @@ export function PlayerControls({
           <ChoicePicker
             name="Subtitles"
             icon="subtitles"
-            options={subtitleRows(subtitles.options, extractedSubtitles)}
-            selected={markedSubtitles}
-            showsActiveTrack={markedSubtitles !== null}
-            choosable={pickerOffersChoice('subtitles', { ...choices, extractedSubtitles })}
+            options={subtitleRows(subtitles.options, extractedSubtitles, imageSubtitles)}
+            selected={markedSubtitleRow}
+            showsActiveTrack={markedSubtitleRow !== null}
+            choosable={pickerOffersChoice('subtitles', {
+              ...choices,
+              extractedSubtitles,
+              imageSubtitles,
+            })}
             open={openPicker === 'subtitles'}
             onOpenChange={(open) => onOpenPicker(open ? 'subtitles' : null)}
-            onChoose={(id) => {
-              const extracted = extractedSubtitles.find((track) => extractedId(track) === id)
-              if (extracted) {
-                onChooseExtractedSubtitles(extracted)
-                return
-              }
-              if (typeof id !== 'string') onChooseSubtitles(id)
-            }}
+            onChoose={chooseSubtitleRow}
           />
           <ChoicePicker
             name="Settings"

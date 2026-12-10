@@ -30,7 +30,7 @@ import { hlsPlaybackConfig } from './hlsPlaybackConfig'
 import { type DynamicRangeChoice, hlsVideoPreference } from './hlsVideoPreference'
 import { DECLARATION_REFUSAL_TYPENAMES } from './playbackCapabilities'
 import type { QualityChoices } from './qualityChoices'
-import type { StartingRendition } from './subtitleSelection'
+import type { ImageSubtitleTrack, StartingRendition } from './subtitleSelection'
 import {
   type FileAudioTrack,
   hlsTrackSource,
@@ -74,6 +74,8 @@ export type SourcePhase =
       sourceContainer: SourceContainer | null
       /** The full subtitle rendition the stream session starts with; null when it starts none. */
       startingSubtitleRendition: StartingRendition | null
+      /** The file's image subtitle tracks, which never become renditions. */
+      imageSubtitleTracks: readonly ImageSubtitleTrack[]
       playbackSessionId: string
       streamSessionId: string
       /** Reads what the player reports of the attached stream now. */
@@ -139,19 +141,25 @@ export interface PlayerPlayback {
    * Replaces the stream session that plays with one that plays a subtitle track, from where the
    * viewer watches. Settles once playback moved to another stream session or played on.
    */
-  switchSubtitleTrack: (request: SubtitleTrackSwitch) => Promise<void>
+  switchSubtitleTrack: (request: SubtitleTrackSwitch) => Promise<ReplacementOutcome>
   /** Drops the subtitle switches that still wait for a replacement under way. */
   withdrawSubtitleSwitches: () => void
 }
 
 /**
- * The stream session that a subtitle switch replaces, and the subtitle track it asks for, by its
- * position.
+ * The subtitle track a switch asks for by its position, null for none, and the stream session whose
+ * list offered it. A switch that names no stream session replaces the one that plays when it starts.
  */
 export interface SubtitleTrackSwitch {
-  streamSessionId: string
-  subtitleTrackPosition: number
+  streamSessionId?: string
+  subtitleTrackPosition: number | null
 }
+
+/**
+ * Whether a replacement moved playback to another stream session, kept the one that plays, or
+ * left it playing because the server refused the replacement or the request failed.
+ */
+export type ReplacementOutcome = 'moved' | 'kept' | 'refused'
 
 // A switch that replaces the stream session, which the server has not answered yet, and the
 // failures of the source it replaces that wait for the answer. A stall that outlasted its limit
@@ -872,6 +880,7 @@ function startSessionPlayback({
         streamSession.__typename === 'HlsStreamSession'
           ? streamSession.startingSubtitleRendition
           : null,
+      imageSubtitleTracks: playback.imageSubtitleTracks,
       playbackSessionId: playback.id,
       streamSessionId: streamSession.id,
       streamStats: () => ({ ...sourceStats(), stalls }),
@@ -925,8 +934,11 @@ function startSessionPlayback({
 
   // A track that the attached stream cannot play moves playback to a stream session that plays it.
   // Resolves whether playback moved to the track.
-  function switchAudioTrack(audioTrackPosition: number, generation: number): Promise<boolean> {
-    return replaceStreamSession(generation, {
+  async function switchAudioTrack(
+    audioTrackPosition: number,
+    generation: number,
+  ): Promise<boolean> {
+    const outcome = await replaceStreamSession(generation, {
       audioTrackPosition,
       send: async (replaced) => {
         const answer = await requestAudioTrackSwitch({
@@ -938,6 +950,7 @@ function startSessionPlayback({
         return answer
       },
     })
+    return outcome === 'moved'
   }
 
   // A switch that the server made, or may have made, starts its stream sessions on the track.
@@ -951,11 +964,11 @@ function startSessionPlayback({
   async function switchSubtitleTrack({
     streamSessionId,
     subtitleTrackPosition,
-  }: SubtitleTrackSwitch): Promise<void> {
+  }: SubtitleTrackSwitch): Promise<ReplacementOutcome> {
     const asked = ++subtitleSwitchGeneration
     await replacementUnderWay
-    if (asked !== subtitleSwitchGeneration || streamSessionId !== sessionId) return
-    await replaceStreamSession(sourceGeneration, {
+    if (asked !== subtitleSwitchGeneration || offeredByAnother(streamSessionId)) return 'kept'
+    return replaceStreamSession(sourceGeneration, {
       audioTrackPosition: null,
       send: (replaced) =>
         requestSubtitleTrackSwitch({
@@ -966,10 +979,17 @@ function startSessionPlayback({
     })
   }
 
+  // A track that a stream session's list offered belongs to that stream session alone.
+  function offeredByAnother(streamSessionId: string | undefined): boolean {
+    return streamSessionId !== undefined && streamSessionId !== sessionId
+  }
+
   // The source plays on until the server starts the stream session that replaces it, or for good
   // if it refuses. A failure of the source waits for the answer and belongs to that source.
-  // Resolves whether playback moved to another stream session.
-  function replaceStreamSession(generation: number, request: ReplacementRequest): Promise<boolean> {
+  function replaceStreamSession(
+    generation: number,
+    request: ReplacementRequest,
+  ): Promise<ReplacementOutcome> {
     if (
       cancelled ||
       generation !== sourceGeneration ||
@@ -978,7 +998,7 @@ function startSessionPlayback({
       !playbackSessionId ||
       !sessionId
     )
-      return Promise.resolve(false)
+      return Promise.resolve('kept')
     const replacing = replaceAttachedStreamSession(generation, request, {
       playbackSessionId,
       streamSessionId: sessionId,
@@ -991,7 +1011,7 @@ function startSessionPlayback({
     generation: number,
     request: ReplacementRequest,
     replaced: ReplacedStreamSession,
-  ): Promise<boolean> {
+  ): Promise<ReplacementOutcome> {
     const pending: PendingReplacement = {
       generation,
       audioTrackPosition: request.audioTrackPosition,
@@ -1003,33 +1023,33 @@ function startSessionPlayback({
     const replacedStreamSessionId = replaced.streamSessionId
     const answer = await request.send(replaced)
     if (pendingReplacement === pending) pendingReplacement = null
-    if (cancelled) return false
+    if (cancelled) return 'kept'
     // The viewer sees a refusal even after another stream session took this one's place.
     if (answer.kind === 'refused') onNotice(answer.message)
-    if (generation !== sourceGeneration) return false
+    if (generation !== sourceGeneration) return 'kept'
     switch (answer.kind) {
       case 'started':
         await handOverTo(answer.playback)
-        return playsAnotherStreamThan(replacedStreamSessionId)
+        return playsAnotherStreamThan(replacedStreamSessionId) ? 'moved' : 'kept'
       case 'refused':
         // A replaced stream session that encodes ends first, so the server starts another.
         if (answer.playback) {
           await handOverTo(answer.playback)
-          return false
+          return 'refused'
         }
         failAfterTheReplacement(pending)
-        return false
+        return 'refused'
       case 'kept':
         failAfterTheReplacement(pending)
-        return false
+        return 'kept'
       case 'lost':
         if (answer.message) onNotice(answer.message)
         if (pending.formatFailure) {
           void reportFormatFailure(pending.formatFailure, generation)
-          return false
+          return 'refused'
         }
         await recoverLostReplacement(pending)
-        return playsAnotherStreamThan(replacedStreamSessionId)
+        return playsAnotherStreamThan(replacedStreamSessionId) ? 'moved' : 'refused'
     }
   }
 
