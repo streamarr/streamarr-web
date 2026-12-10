@@ -8434,6 +8434,94 @@ describe('Player', () => {
       expect(audio.map((track) => track.enabled)).toEqual([true, false])
     })
 
+    describe('when the format attempt after a direct-play format failure plays HLS', () => {
+      const FILE_TRACKS: DirectPlayAudioTrack[] = [
+        { position: 0, language: 'eng', title: null },
+        { position: 1, language: 'fre', title: null },
+      ]
+      const RENDITIONS: FakeHlsTrack[] = [
+        { name: 'English', lang: 'en' },
+        { name: 'French', lang: 'fr' },
+      ]
+
+      async function directPlayInWebKit(): Promise<{
+        user: UserEvent
+        video: HTMLVideoElement
+      }> {
+        serveDirectPlay({ audioTrackPosition: 0, audioTracks: FILE_TRACKS })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={selectingAudioTracks} mediaFileId="abcd" />,
+        )
+        const { audioTracks } = giveElementTracks(renderedVideo(), {})
+        const video = await nativeVideo(SOURCE_FILE.streamUrl)
+        loadMetadata(video)
+        act(() =>
+          listAudioTracks(audioTracks, [
+            { label: '', language: 'en', enabled: true },
+            { label: '', language: 'fr', enabled: false },
+          ]),
+        )
+        return { user, video }
+      }
+
+      it('shouldPlayTheRenditionOfTheAudioTrackTheViewerChoseInTheFile', async () => {
+        const { user, video } = await directPlayInWebKit()
+        loadFirstFrame(video)
+        await user.click(screen.getByRole('button', { name: 'Audio: English' }))
+        await user.click(screen.getByRole('menuitemradio', { name: 'French' }))
+
+        failTheSourceFile(video, 3)
+        await attachedVideo(replacementStream(1).streamUrl)
+        offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+
+        expect(hls.audioTrack).toBe(1)
+        expect(screen.getByRole('button', { name: 'Audio: French' })).toBeInTheDocument()
+      })
+
+      it('shouldPlayTheRenditionOfTheAudioTrackTheViewerChoseInTheFileWhenTheBrowserPlaysHlsItself', async () => {
+        hls.supported = false
+        const { user, video } = await directPlayInWebKit()
+        loadFirstFrame(video)
+        await user.click(screen.getByRole('button', { name: 'Audio: English' }))
+        await user.click(screen.getByRole('menuitemradio', { name: 'French' }))
+
+        failTheSourceFile(video, 3)
+        await nativeVideo(replacementStream(1).streamUrl)
+        const renditions: FakeAudioTrack[] = [
+          { label: 'English', language: 'en', enabled: true },
+          { label: 'French', language: 'fr', enabled: false },
+        ]
+        giveElementTracks(video, { audio: renditions })
+        loadMetadata(video)
+        loadFirstFrame(video)
+
+        expect(renditions.map((track) => track.enabled)).toEqual([false, true])
+      })
+
+      it('shouldKeepTheRenditionTheStreamSessionStartsOnWhenItsRenditionsAreNotTheFilesAudioTracks', async () => {
+        const { user, video } = await directPlayInWebKit()
+        loadFirstFrame(video)
+        await user.click(screen.getByRole('button', { name: 'Audio: English' }))
+        await user.click(screen.getByRole('menuitemradio', { name: 'French' }))
+
+        failTheSourceFile(video, 3)
+        await attachedVideo(replacementStream(1).streamUrl)
+        offerHlsTracks({ audio: [{ name: 'Audio', lang: 'en' }], audioTrack: 0 })
+
+        expect(hls.audioTrack).toBe(0)
+      })
+
+      it('shouldKeepTheRenditionTheStreamSessionStartsOnWhenTheFileFailsBeforeItsFirstFrame', async () => {
+        const { video } = await directPlayInWebKit()
+
+        failTheSourceFile(video, 3)
+        await attachedVideo(replacementStream(1).streamUrl)
+        offerHlsTracks({ audio: RENDITIONS, audioTrack: 1 })
+
+        expect(hls.audioTrack).toBe(1)
+      })
+    })
+
     it.each([
       { case: 'NamesNone', audioTrackPosition: null },
       { case: 'NamesATrackTheElementDoesNotList', audioTrackPosition: 2 },

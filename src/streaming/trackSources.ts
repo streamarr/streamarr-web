@@ -66,15 +66,45 @@ export interface HlsTracks {
   subtitleTrack: number
 }
 
+/** An audio track of the media file, by its position among the file's audio tracks in stream order. */
+export interface FileAudioTrack {
+  position: number
+  /** How many audio tracks the file has. */
+  fileTrackCount: number
+}
+
+/**
+ * The index of the rendition that plays `track`, or null. The server lists one audio rendition per
+ * delivered track in stream order, so with one per audio track of the file the index is the position.
+ */
+export function renditionOfFileAudioTrack(
+  track: FileAudioTrack | null,
+  renditions: number,
+): number | null {
+  if (!track || renditions !== track.fileTrackCount || track.position >= renditions) return null
+  return track.position
+}
+
 // hls.js turns a rendition on by itself, by its DEFAULT attribute or by the element's text tracks,
 // so the source turns hls.js back to the rendition it was last asked for.
-export function hlsTrackSource(hls: HlsTracks): TrackSource {
+export function hlsTrackSource(
+  hls: HlsTracks,
+  startingAudio: FileAudioTrack | null = null,
+): TrackSource {
   let chosenSubtitles = HLS_SUBTITLES_OFF
+  let audioToStartOn = startingAudio
   const keepChosenSubtitles = () => {
     if (hls.subtitleTrack !== chosenSubtitles) {
       hls.subtitleTrack = chosenSubtitles
     }
   }
+  const startOnTheFileAudioTrack = () => {
+    if (hls.audioTracks.length === 0) return
+    const rendition = renditionOfFileAudioTrack(audioToStartOn, hls.audioTracks.length)
+    audioToStartOn = null
+    if (rendition !== null) hls.audioTrack = rendition
+  }
+  hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, startOnTheFileAudioTrack)
   hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, keepChosenSubtitles)
   hls.on(Hls.Events.SUBTITLE_TRACK_SWITCH, keepChosenSubtitles)
   return {
@@ -104,6 +134,7 @@ export function hlsTrackSource(hls: HlsTracks): TrackSource {
       }
     },
     selectAudio: (id) => {
+      audioToStartOn = null
       const moves = hls.audioTrack !== id
       hls.audioTrack = id
       return Promise.resolve(moves)

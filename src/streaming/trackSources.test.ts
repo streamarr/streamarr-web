@@ -221,6 +221,57 @@ describe('hlsTrackSource', () => {
     source.selectSubtitles(null)
     expect(hls.subtitleTrack).toBe(-1)
   })
+
+  describe('when the stream starts on an audio track of the file', () => {
+    const TWO_RENDITIONS = [{ name: 'English' }, { name: 'French' }]
+
+    function listRenditions(hls: FakeHls, renditions: HlsTracks['audioTracks']) {
+      Object.assign(hls, { audioTracks: renditions, audioTrack: 0 })
+      hls.emit(Hls.Events.AUDIO_TRACKS_UPDATED)
+    }
+
+    it('shouldStartOnTheRenditionAtTheTracksPositionOnceHlsListsARenditionPerTrack', () => {
+      const hls = fakeHls({})
+      hlsTrackSource(hls, { position: 1, fileTrackCount: 2 })
+
+      hls.emit(Hls.Events.AUDIO_TRACKS_UPDATED)
+      listRenditions(hls, TWO_RENDITIONS)
+
+      expect(hls.audioTrack).toBe(1)
+    })
+
+    it.each([
+      { case: 'ListsFewerRenditionsThanTheFileHasTracks', position: 1, fileTrackCount: 3 },
+      { case: 'ListsNoRenditionAtTheTracksPosition', position: 2, fileTrackCount: 2 },
+    ])('shouldStartOnThePlaylistsRenditionWhenHls$case', ({ position, fileTrackCount }) => {
+      const hls = fakeHls({})
+      hlsTrackSource(hls, { position, fileTrackCount })
+
+      listRenditions(hls, TWO_RENDITIONS)
+
+      expect(hls.audioTrack).toBe(0)
+    })
+
+    it('shouldKeepTheViewersPickMadeBeforeHlsListsTheRenditions', async () => {
+      const hls = fakeHls({})
+      const source = hlsTrackSource(hls, { position: 1, fileTrackCount: 2 })
+      await source.selectAudio(0)
+
+      listRenditions(hls, TWO_RENDITIONS)
+
+      expect(hls.audioTrack).toBe(0)
+    })
+
+    it('shouldStartOnTheTrackOnlyOnceWhenHlsListsTheRenditionsAgain', () => {
+      const hls = fakeHls({})
+      hlsTrackSource(hls, { position: 1, fileTrackCount: 2 })
+      listRenditions(hls, TWO_RENDITIONS)
+
+      listRenditions(hls, TWO_RENDITIONS)
+
+      expect(hls.audioTrack).toBe(0)
+    })
+  })
 })
 
 describe('nativeTrackSource', () => {

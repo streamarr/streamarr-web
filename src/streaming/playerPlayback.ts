@@ -28,10 +28,12 @@ import { DECLARATION_REFUSAL_TYPENAMES } from './playbackCapabilities'
 import type { QualityChoices } from './qualityChoices'
 import type { StartingRendition } from './subtitleSelection'
 import {
+  type FileAudioTrack,
   hlsTrackSource,
   type ListedAudioTrack,
   listedAudioTrackSource,
   nativeTrackSource,
+  renditionOfFileAudioTrack,
   type TrackSource,
 } from './trackSources'
 
@@ -279,6 +281,8 @@ function startSessionPlayback({
   // hls.js stops loading after a fatal error, so a failure that ended playback leaves the stream
   // to attach again before it can play.
   let attachedPlayback: PlaybackSessionFieldsFragment | null = null
+  // The audio track that a direct-played file played when it failed, for the HLS that follows.
+  let fileAudioTrackToKeep: FileAudioTrack | null = null
   let stall: Stall | undefined
   let stalls = 0
   let timelineReports = Promise.resolve()
@@ -721,6 +725,8 @@ function startSessionPlayback({
     sourceStopped = false
     firstFrameShown = false
     const generation = sourceGeneration
+    const startingAudio = fileAudioTrackToKeep
+    fileAudioTrackToKeep = null
     timeline.detach()
     timeline = trackTimeline()
     const startPosition = resume?.position ?? startAt ?? 0
@@ -777,7 +783,7 @@ function startSessionPlayback({
             selectsAudioTrack: declaration.selectsAudioTrackInDirectPlay,
             onChooseAudio: (position) => switchAudioTrack(position, generation),
           })
-        : attach(video, streamSession.streamUrl, options)
+        : attach(video, streamSession.streamUrl, { ...options, startingAudio })
     const { sourceStats } = source
     onSourcePhase({
       at: 'attached',
@@ -817,6 +823,7 @@ function startSessionPlayback({
     reportingFormat = true
     const streamSessionId = sessionId
     stopStatusCheck()
+    fileAudioTrackToKeep = playedFileAudioTrack()
     beginHandover()
     try {
       const result = await client.mutate({
@@ -897,6 +904,16 @@ function startSessionPlayback({
         await recoverLostSwitch(pending)
         return playsAnotherStreamThan(directPlayStreamSessionId)
     }
+  }
+
+  // Before its first frame the file played no track, so the server's choice stands.
+  function playedFileAudioTrack(): FileAudioTrack | null {
+    const attempt = attachedPlayback?.currentFormatAttempt
+    if (!firstFrameShown || attempt?.__typename !== 'ReadyPlaybackFormatAttempt') return null
+    const { streamSession } = attempt
+    const position = source?.tracks.read().audio.selected ?? null
+    if (streamSession.__typename !== 'DirectPlayStreamSession' || position === null) return null
+    return { position, fileTrackCount: streamSession.audioTracks.length }
   }
 
   function playsAnotherStreamThan(streamSessionId: string): boolean {
@@ -1432,8 +1449,13 @@ interface StreamSourceOptions {
   videoPreference: VideoSelectionOption
 }
 
+interface HlsSourceOptions extends StreamSourceOptions {
+  /** The file's audio track whose rendition the stream starts on; null for the playlist's default. */
+  startingAudio: FileAudioTrack | null
+}
+
 // The stream URL carries the playback ?t= token; relative segment requests inherit it.
-function attach(video: HTMLVideoElement, url: string, options: StreamSourceOptions): StreamSource {
+function attach(video: HTMLVideoElement, url: string, options: HlsSourceOptions): StreamSource {
   if (!Hls.isSupported()) {
     return attachNative(video, url, options)
   }
@@ -1475,7 +1497,7 @@ function attach(video: HTMLVideoElement, url: string, options: StreamSourceOptio
       hls.destroy()
     },
     followsVideoPreference: true,
-    tracks: hlsTrackSource(hls),
+    tracks: hlsTrackSource(hls, options.startingAudio),
     segmentSeconds: () => hls.latestLevelDetails?.targetduration,
     sourceStats: () => hlsSourceStats(hls),
   }
@@ -1726,9 +1748,12 @@ function releaseElementSource(video: HTMLVideoElement) {
 function attachNative(
   video: HTMLVideoElement,
   url: string,
-  options: StreamSourceOptions,
+  options: HlsSourceOptions,
 ): StreamSource {
-  const { startupDeadline, onFirstFrame } = options
+  const { startupDeadline, onFirstFrame, startingAudio } = options
+  const elementTracks = elementTracksStartingOn(video, (listed) =>
+    renditionOfFileAudioTrack(startingAudio, listed),
+  )
   const onVideoError = () => handleVideoError(video, options)
   // WebKit loads metadata from the playlists alone, so startup ends on the first frame. A browser
   // may withhold that frame until the viewer presses play, so a suspend while paused holds startup
@@ -1748,13 +1773,14 @@ function attachNative(
     detach: () => {
       video.removeEventListener('error', onVideoError)
       video.removeEventListener('loadeddata', startupDeadline.end)
+      elementTracks.stop()
       video.removeEventListener('loadeddata', onFirstFrame)
       video.removeEventListener('suspend', holdWhilePaused)
       video.removeEventListener('play', startupDeadline.rearm)
       releaseElementSource(video)
     },
     followsVideoPreference: false,
-    tracks: nativeTrackSource(video),
+    tracks: elementTracks.tracks,
     segmentSeconds: () => undefined,
     sourceStats: noSourceStats,
   }
