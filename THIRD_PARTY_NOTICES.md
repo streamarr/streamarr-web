@@ -1,8 +1,28 @@
 # Third-Party Notices
 
-This repository ships third-party fonts, icon artwork, and the libraries of the player's subtitle layer. The notices below apply only to the identified material. Streamarr's own code and all other project material remain subject to the project license in `LICENSE` unless stated otherwise. No upstream creator or project endorses Streamarr or its use of the material.
+This repository ships third-party fonts, icon artwork, the libraries of the player's subtitle layer, and the npm packages the client bundles. The notices below apply only to the identified material. Streamarr's own code and all other project material remain subject to the project license in `LICENSE` unless stated otherwise. No upstream creator or project endorses Streamarr or its use of the material.
 
 The complete license texts ship with the client under `public/licenses/`, so every deployment serves them beside the material they cover. `src/thirdPartyNotices.test.ts` holds each text to its pinned bytes and checks that this file names every one of them.
+
+## npm packages bundled into the client
+
+Minified code keeps none of the license headers of the npm packages the client bundles. During `npm run build`, Vite lists each package in the main bundle with its version, its license and the license file the package ships, and every deployment serves that list at `/licenses/bundled-packages.txt`.
+
+Vite's list leaves out four kinds of bundled code, so their notices are here:
+
+- **A package that only a worker bundles**, since a worker build gets no list of its own. Today that is `lfa-ponyfill`, which only JASSUB's worker bundles. Source: <https://github.com/ThaUnknown/lfa-ponyfill>. License: MIT, as its manifest declares. It ships no license text, so the standard MIT text is served at `public/licenses/MIT.txt`.
+- **Vite and Rolldown**, whose helper code the build adds to the bundles. License: MIT. Vite's own license, as the package's `LICENSE.md` gives it above the licenses of Vite's dependencies, is served at `public/licenses/vite-MIT.txt`. Rolldown's license and the licenses of the libraries its code derives from, byte-identical to the package's `LICENSE` and `THIRD-PARTY-LICENSE`, are served at `public/licenses/rolldown-MIT.txt` and `public/licenses/rolldown-THIRD-PARTY-LICENSE.txt`.
+- **The license text of a package that ships none**, which Vite lists with its license alone. Where the package's repository holds one, that text is served:
+  - `blurhash`, Copyright (c) 2018 Wolt Enterprises, from <https://github.com/woltapp/blurhash> at commit `712a47f946b98c30097eb1ada086ea00b18681ec`, at `public/licenses/blurhash-MIT.txt`;
+  - `react-remove-scroll-bar`, Copyright (c) 2025 Anton Korzunov, from <https://github.com/theKashey/react-remove-scroll-bar> at commit `40feef13e0eb9df430e0e425c5664de93dc2750b`, at `public/licenses/react-remove-scroll-bar-MIT.txt`.
+
+  `@wry/context` and `@wry/trie` come from the repository of `@wry/caches` and `@wry/equality`, whose license the list gives. The repositories of `lfa-ponyfill`, `throughput` and `abslink` hold no license text, so the standard texts of the licenses their manifests name, MIT and Apache-2.0, are served from the SPDX License List at `public/licenses/MIT.txt` and `public/licenses/Apache-2.0.txt`. The MIT text keeps its placeholder copyright line because no notice exists to fill it: neither these packages nor their repositories state one, and the manifests of `lfa-ponyfill` and `throughput` name only their author, ThaUnknown.
+
+- **Notices inside a package's code that its license file lacks**, for code the package derives from another project:
+  - `hls.js` carries the notices of a UTF-8 decoder, Copyright (C) 1999 Masanao Izumo; of vtt.js, Copyright 2013 vtt.js Contributors, under the Apache License 2.0; and of dash.js's CEA-608 parser, Copyright (c) 2015-2016, DASH Industry Forum, under the BSD license. The three, as the package's build writes them, are served at `public/licenses/hls.js-embedded-notices.txt`.
+  - `@tanstack/router-core` reimplements qss, Copyright (c) Luke Edwards, under the MIT license. Its license, from <https://github.com/lukeed/qss> at commit `4d3699a0711c1879e89cd86433b1badaea5db1da`, is served at `public/licenses/qss-MIT.txt`.
+
+A dependency change that adds code of one of these kinds needs its notice added here by hand.
 
 ## Lucide (icons)
 
