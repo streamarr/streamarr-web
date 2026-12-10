@@ -390,7 +390,7 @@ export function Player({
     const audioLanguage = playingAudio(streamTracks)?.language
     const pick = { start: choice.start, choice: picked, audioLanguage }
     setPickedSubtitles(pick)
-    void extracted.choose(track)?.then((outcome) => recordPlayed(pick, outcome))
+    void extracted.choose(track)?.then((outcome) => settleExtractedPick(pick, outcome))
     if (
       picksAgain(subtitleChoice, picked.rendition) &&
       !forcedUnderOtherAudio(picked, pickedSubtitles, { start: choice.start, audioLanguage })
@@ -443,6 +443,14 @@ export function Player({
 
   function recordPlayed(pick: PickedSubtitles, outcome: ReplacementOutcome) {
     if (outcome === 'moved' || outcome === 'kept') playedPick.current = pick
+  }
+
+  // A refused extracted track stays the pick for the next stream session that lists it, unless the
+  // stream session draws an image track, which only a new stream session stops drawing.
+  function settleExtractedPick(pick: PickedSubtitles, outcome: ReplacementOutcome) {
+    recordPlayed(pick, outcome)
+    if (outcome !== 'refused' || playedPick.current?.choice.kind !== 'image') return
+    returnToThePlayedPick(pick)
   }
 
   function returnToThePlayedPick(refused: PickedSubtitles) {

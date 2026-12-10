@@ -11645,6 +11645,29 @@ describe('Player', () => {
         expect(switches.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([4, 3])
       })
 
+      it('shouldMarkTheImageTrackTheStreamSessionStillDrawsWhenTheServerRefusesAnExtractedTrack', async () => {
+        serveImageTracks()
+        serveSubtitleTrackSwitch([
+          drawing(replacementStream(1)),
+          drawing(replacementStream(1), [CAPACITY_REFUSAL_ERROR]),
+        ])
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        await pickSubtitles(user, 'English · PGS')
+        loadFirstFrame(await attachedVideo(replacementStream(1).streamUrl))
+        await announceTheExtraction(extractionOn(replacementStream(1).id))
+
+        await pickSubtitles(user, 'Français')
+
+        await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+        expect(hls.loadSource).toHaveBeenCalledTimes(2)
+        expect(
+          await screen.findByRole('button', { name: 'Subtitles: English · PGS' }),
+        ).toBeInTheDocument()
+      })
+
       it('shouldMarkWhatTheStreamSessionPlaysWhenTheServerRefusesTwoImageTracksPickedInTurn', async () => {
         serveImageTracks()
         const answered = deferred()
