@@ -300,6 +300,7 @@ function startSessionPlayback({
   let cancelled = false
   let pendingReplacement: PendingReplacement | null = null
   let replacementUnderWay: Promise<unknown> = Promise.resolve()
+  let subtitleSwitchesAsked = 0
   let sessionId: string | null = null
   let playbackSessionId: string | null = null
   let stopFollowingSubtitleExtraction: (() => void) | undefined
@@ -946,13 +947,15 @@ function startSessionPlayback({
     if (answer.kind === 'started' || answer.kind === 'lost') fileAudioTrackToKeep = null
   }
 
-  // A replacement under way may keep the stream session, so the subtitle switch waits for it.
+  // A replacement under way may keep the stream session, so the subtitle switch waits for it; only
+  // the latest switch asked for meanwhile goes ahead.
   async function switchSubtitleTrack({
     streamSessionId,
     subtitleTrackPosition,
   }: SubtitleTrackSwitch): Promise<void> {
+    const asked = ++subtitleSwitchesAsked
     await replacementUnderWay
-    if (streamSessionId !== sessionId) return
+    if (asked !== subtitleSwitchesAsked || streamSessionId !== sessionId) return
     await replaceStreamSession(sourceGeneration, {
       audioTrackPosition: null,
       send: (replaced) =>

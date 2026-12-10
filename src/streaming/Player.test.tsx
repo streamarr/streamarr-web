@@ -10769,6 +10769,70 @@ describe('Player', () => {
       ])
     })
 
+    it('shouldSendTheViewersPickInsteadOfTheWaitingSwitchByItselfWhenTheViewerPicksDuringAnAudioSwitch', async () => {
+      const sourceFile = {
+        id: SESSION.id,
+        streamUrl: '/api/stream/abcd/source.mp4?t=playback-token',
+        audioTrackPosition: 0,
+        audioTracks: [
+          { position: 0, language: 'eng', title: null },
+          { position: 1, language: 'fre', title: null },
+        ],
+      }
+      const directPlay = readyDirectPlaySession({ id: PLAYBACK_ID, streamSession: sourceFile })
+      const audioAnswered = deferred()
+      const audioSwitches: unknown[] = []
+      server.use(
+        http.get('/api/stream/abcd/source.mp4', () => new HttpResponse(null, { status: 206 })),
+        graphql.mutation('CreatePlaybackSession', () =>
+          HttpResponse.json({
+            data: { createPlaybackSession: { playbackSession: directPlay, userErrors: [] } },
+          }),
+        ),
+        graphql.mutation('SwitchPlaybackAudioTrack', async ({ variables }) => {
+          audioSwitches.push(variables)
+          await audioAnswered.promise
+          return HttpResponse.json({
+            data: {
+              switchPlaybackAudioTrack: {
+                playbackSession: directPlay,
+                userErrors: [CAPACITY_REFUSAL_ERROR],
+              },
+            },
+          })
+        }),
+      )
+      recordTimelineReports()
+      serveSubtitleMode('ALWAYS')
+      const switches = serveSubtitleTrackSwitch([
+        playingOn(startingOn({ name: 'Français', language: 'fr' })),
+      ])
+      serveOverrideStores()
+      const { user } = renderEpisode()
+      const video = await nativeVideo(sourceFile.streamUrl)
+      loadMetadata(video)
+      loadFirstFrame(video)
+      playheadAt(video, 42)
+      await user.click(screen.getByRole('button', { name: 'Audio: English' }))
+      await user.click(screen.getByRole('menuitemradio', { name: 'French' }))
+      await waitFor(() => expect(audioSwitches).toHaveLength(1))
+      await announceTheExtraction(extractionOn(sourceFile.id, { kind: 'DirectPlayStreamSession' }))
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Subtitles: Off' })).not.toHaveAttribute(
+          'aria-disabled',
+        ),
+      )
+
+      await pickSubtitles(user, 'Français')
+      audioAnswered.resolve()
+
+      await switchedByItselfTo(replacementStream(1))
+      loadMetadata(video)
+      offerHlsTracks({ subtitles: RENDITIONS })
+      expect(switches.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([3])
+      expect(screen.getByRole('button', { name: 'Subtitles: Français' })).toBeInTheDocument()
+    })
+
     it('shouldPlayTheStreamSessionInTheRefusalWhereTheViewerWatchesWhenTheServerEndedAnEncodeFirst', async () => {
       serveSession()
       serveSubtitleMode('OFF')
