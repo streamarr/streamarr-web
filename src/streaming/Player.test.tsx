@@ -250,7 +250,7 @@ function replacementStream(replacement: number) {
 // The format failure report answers with the attempt that replaces the refused stream, already
 // Ready on `stream`, and with the choices the server names for it.
 function replaceTheRefusedStream(
-  choices: Partial<PlaybackChoices>,
+  choices: Omit<Parameters<typeof readyPlaybackSession>[0], 'id' | 'streamSession'>,
   stream: StreamSessionFields = replacementStream(1),
 ) {
   server.use(
@@ -11570,6 +11570,36 @@ describe('Player', () => {
         expect(switches.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([
           4,
           null,
+        ])
+      })
+
+      it('shouldTurnTheImageTrackOffInTheStreamSessionThatReplacesARefusedFormatWhenTheViewerPicksOffBeforeTheFirstFrame', async () => {
+        serveImageTracks()
+        const switches = serveSubtitleTrackSwitch([
+          drawing(replacementStream(1)),
+          drawing(replacementStream(3)),
+        ])
+        replaceTheRefusedStream({ imageSubtitleTracks: IMAGE_TRACKS }, replacementStream(2))
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        await pickSubtitles(user, 'English · PGS')
+        loadMetadata(await attachedVideo(replacementStream(1).streamUrl))
+        await pickSubtitles(user, 'Off')
+
+        refuseTheStreamsFormat()
+
+        loadFirstFrame(await attachedVideo(replacementStream(2).streamUrl))
+        await attachedVideo(replacementStream(3).streamUrl)
+        expect(
+          switches.map(({ streamSessionId, subtitleTrackPosition }) => [
+            streamSessionId,
+            subtitleTrackPosition,
+          ]),
+        ).toEqual([
+          [SESSION.id, 4],
+          [replacementStream(2).id, null],
         ])
       })
 

@@ -332,7 +332,7 @@ function startSessionPlayback({
   let sourceStopped = false
   let firstFrameShown = false
   let firstFrameOfSource: Promise<void> = Promise.resolve()
-  let releaseFirstFrameWaiters = () => {}
+  let releaseFirstFrameWaiters: (() => void) | null = null
   // A browser can finish a seek before it fires the seek's queued waiting event, so a seek that
   // finished without the media to play on waits until playback resumes.
   let seekUnresumed = false
@@ -549,6 +549,7 @@ function startSessionPlayback({
     endedAtRealEnd = true
     // Playback that ended has started; only attaching the stream again starts it anew.
     startupDeadline.end()
+    stopWaitingForTheFirstFrame()
     stopStatusCheck()
     video.pause()
     endedPosition = video.currentTime
@@ -708,6 +709,7 @@ function startSessionPlayback({
     statusCancellation.abort()
     stopStatusCheck()
     detachSource()
+    stopWaitingForTheFirstFrame()
     onSourcePhase({ at: 'failed', message: 'Playback is taking too long to start. Try again.' })
     requestCleanup()
   }
@@ -826,7 +828,7 @@ function startSessionPlayback({
       onFirstFrame: () => {
         firstFrameShown = true
         fileAudioTrackToKeep = null
-        releaseFirstFrameWaiters()
+        stopWaitingForTheFirstFrame()
         onOutputShown(qualities)
       },
       onFormatFailure: (reason) => {
@@ -1381,6 +1383,7 @@ function startSessionPlayback({
   }
 
   function showFailure(message: string) {
+    stopWaitingForTheFirstFrame()
     startupDeadline.end()
     onSourcePhase({ at: 'failed', message })
   }
@@ -1415,16 +1418,20 @@ function startSessionPlayback({
   }
 
   // The server keeps a playback session as it is while a replacement stores no media segment yet,
-  // which the replacement's first frame shows it has; a source that goes away ends the wait too.
+  // which a first frame shows it has. A source attached in place of one with none takes the wait on.
   function waitForTheFirstFrame() {
-    releaseFirstFrameWaiters()
+    if (releaseFirstFrameWaiters) return
     firstFrameOfSource = new Promise((resolve) => {
       releaseFirstFrameWaiters = resolve
     })
   }
 
+  function stopWaitingForTheFirstFrame() {
+    releaseFirstFrameWaiters?.()
+    releaseFirstFrameWaiters = null
+  }
+
   function detachSource() {
-    releaseFirstFrameWaiters()
     sourceGeneration += 1
     clearStallLimit()
     // Releasing the stream rewinds the element; the timeline must not record the rewind.
@@ -1445,6 +1452,7 @@ function startSessionPlayback({
     statusCancellation.abort()
     stopStatusCheck()
     startupDeadline.end()
+    stopWaitingForTheFirstFrame()
   }
 
   // The browser cancels an ordinary request as it unloads the page, so the destroy goes out at once
