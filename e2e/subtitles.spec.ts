@@ -1,7 +1,16 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import type { SubtitleMode } from '../src/graphql/generated/graphql'
 import { STUB_URL } from './ports'
-import { operationName, pick, routeMedia, shownCues, subtitleModes, TOKEN } from './subtitleStream'
+import {
+  firstFrameDecoded,
+  operationName,
+  pick,
+  routeMedia,
+  shownCues,
+  showingTracks,
+  subtitleModes,
+  TOKEN,
+} from './subtitleStream'
 
 // The player turns subtitle renditions on by the title's subtitle mode and the playing audio, and
 // each engine shows the cues of the rendition it turned on (ADR 0097).
@@ -90,22 +99,6 @@ async function openPlayer(page: Page, request: APIRequestContext, start: PlayerS
   await expect(page.getByRole('button', { name: /^Subtitles/ })).not.toHaveAttribute(
     'aria-disabled',
   )
-}
-
-// The label of each text track that the element shows.
-async function showingTracks(page: Page): Promise<string[]> {
-  return page.locator('video').evaluate((video: HTMLVideoElement) =>
-    Array.from(video.textTracks)
-      .filter((track) => track.mode === 'showing')
-      .map((track) => track.label),
-  )
-}
-
-// The player applies the mode as hls.js lists the renditions, before the first frame decodes.
-async function firstFrameDecoded(page: Page): Promise<boolean> {
-  return page
-    .locator('video')
-    .evaluate((video: HTMLVideoElement) => video.readyState >= video.HAVE_CURRENT_DATA)
 }
 
 test('the mode Forced only shows the forced cues in the audio language, and follows an audio switch', async ({

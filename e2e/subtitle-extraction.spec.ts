@@ -5,10 +5,14 @@ import {
   MULTIVARIANT,
   operationName,
   pick,
+  PLAYBACK_ID,
+  playbackSession,
   routeMedia,
+  playhead,
   shownCues,
   subtitleModes,
   TOKEN,
+  watchFrom,
 } from './subtitleStream'
 
 // A stream session that started before its file's subtitles were extracted plays no subtitle
@@ -16,7 +20,6 @@ import {
 // that plays them, from where the viewer watches (ADR 0097).
 test.use({ viewport: { width: 1512, height: 850 }, serviceWorkers: 'block' })
 
-const PLAYBACK_ID = 'playback-1'
 const STARTED_ID = 'sess-1'
 const REFUSAL = 'Every transcode slot is busy. Try again in a moment.'
 
@@ -30,32 +33,6 @@ const EXTRACTED = [
   { position: 1, name: 'English Forced', language: 'en', forced: true },
   { position: 2, name: 'French Forced', language: 'fr', forced: true },
 ]
-
-function playbackSession(streamSession: Record<string, unknown>) {
-  return {
-    __typename: 'PlaybackSession',
-    id: PLAYBACK_ID,
-    formatAttemptCount: 1,
-    maximumFormatAttempts: 4,
-    requestedChoice: 'AUTO',
-    playbackChoice: 'AUTO',
-    formatChange: null,
-    offeredChoices: ['ORIGINAL', 'AUTO', 'HIGH_720P'],
-    imageSubtitleTracks: [],
-    currentFormatAttempt: {
-      __typename: 'ReadyPlaybackFormatAttempt',
-      streamSession: {
-        __typename: 'HlsStreamSession',
-        transcodeMode: 'REMUX',
-        videoRange: 'SDR',
-        mediaEndSeconds: null,
-        startingSubtitleRendition: null,
-        replacementAudioTracks: [],
-        ...streamSession,
-      },
-    },
-  }
-}
 
 const STARTED = playbackSession({
   id: STARTED_ID,
@@ -156,28 +133,6 @@ async function announceTheExtraction(request: APIRequestContext, preferred?: str
       },
     },
   })
-}
-
-function playhead(page: Page): Promise<number> {
-  return page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime)
-}
-
-// Paused, so that the viewer watches at `seconds` once the seek lands within the media that came:
-// every later segment never arrives.
-async function watchFrom(page: Page, seconds: number) {
-  const video = page.locator('video')
-  await video.evaluate((element: HTMLVideoElement) => element.pause())
-  await expect
-    .poll(() =>
-      video.evaluate((element: HTMLVideoElement) =>
-        element.buffered.length > 0 ? element.buffered.end(0) : 0,
-      ),
-    )
-    .toBeGreaterThan(seconds)
-  await video.evaluate((element: HTMLVideoElement, at) => {
-    element.currentTime = at
-  }, seconds)
-  await expect.poll(() => playhead(page)).toBe(seconds)
 }
 
 async function pickExtracted(page: Page, row: string) {

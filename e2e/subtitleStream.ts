@@ -1,4 +1,4 @@
-import type { Page, Request } from '@playwright/test'
+import { expect, type Page, type Request } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
 import type { SubtitleMode } from '../src/graphql/generated/graphql'
 
@@ -19,6 +19,37 @@ export const MULTIVARIANT = [
 ].join('\n')
 
 const CUES = ['Full English line', 'Forced English line', 'Forced French line']
+
+export const PLAYBACK_ID = 'playback-1'
+
+export function playbackSession(
+  streamSession: Record<string, unknown>,
+  imageSubtitleTracks: Record<string, unknown>[] = [],
+) {
+  return {
+    __typename: 'PlaybackSession',
+    id: PLAYBACK_ID,
+    formatAttemptCount: 1,
+    maximumFormatAttempts: 4,
+    requestedChoice: 'AUTO',
+    playbackChoice: 'AUTO',
+    formatChange: null,
+    offeredChoices: ['ORIGINAL', 'AUTO', 'HIGH_720P'],
+    imageSubtitleTracks,
+    currentFormatAttempt: {
+      __typename: 'ReadyPlaybackFormatAttempt',
+      streamSession: {
+        __typename: 'HlsStreamSession',
+        transcodeMode: 'REMUX',
+        videoRange: 'SDR',
+        mediaEndSeconds: null,
+        startingSubtitleRendition: null,
+        replacementAudioTracks: [],
+        ...streamSession,
+      },
+    },
+  }
+}
 
 const SEGMENT_SECONDS = 6
 const SEGMENTS = 470
@@ -141,4 +172,42 @@ export async function shownCues(page: Page): Promise<string[]> {
 export async function pick(page: Page, chip: RegExp, row: string) {
   await page.getByRole('button', { name: chip }).click()
   await page.getByRole('menuitemradio', { name: row, exact: true }).click()
+}
+
+// The label of each text track that the element shows.
+export async function showingTracks(page: Page): Promise<string[]> {
+  return page.locator('video').evaluate((video: HTMLVideoElement) =>
+    Array.from(video.textTracks)
+      .filter((track) => track.mode === 'showing')
+      .map((track) => track.label),
+  )
+}
+
+// The player applies the mode as hls.js lists the renditions, before the first frame decodes.
+export async function firstFrameDecoded(page: Page): Promise<boolean> {
+  return page
+    .locator('video')
+    .evaluate((video: HTMLVideoElement) => video.readyState >= video.HAVE_CURRENT_DATA)
+}
+
+export function playhead(page: Page): Promise<number> {
+  return page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime)
+}
+
+// Paused, so that the viewer watches at `seconds` once the seek lands within the media that came:
+// every later segment never arrives.
+export async function watchFrom(page: Page, seconds: number) {
+  const video = page.locator('video')
+  await video.evaluate((element: HTMLVideoElement) => element.pause())
+  await expect
+    .poll(() =>
+      video.evaluate((element: HTMLVideoElement) =>
+        element.buffered.length > 0 ? element.buffered.end(0) : 0,
+      ),
+    )
+    .toBeGreaterThan(seconds)
+  await video.evaluate((element: HTMLVideoElement, at) => {
+    element.currentTime = at
+  }, seconds)
+  await expect.poll(() => playhead(page)).toBe(seconds)
 }
