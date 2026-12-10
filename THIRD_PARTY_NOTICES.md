@@ -8,6 +8,14 @@ The complete license texts ship with the client under `public/licenses/`, so eve
 
 Minified code keeps none of the license headers of the npm packages the client bundles. During `npm run build`, Vite lists each package in the main bundle with its version, its license and the license file the package ships, and every deployment serves that list at `/licenses/bundled-packages.txt`.
 
+Vite's list leaves out three kinds of bundled code, so their notices are here:
+
+- **A package that only a worker bundles**, since a worker build gets no list of its own. Today that is `lfa-ponyfill`, which only JASSUB's worker bundles. Source: <https://github.com/ThaUnknown/lfa-ponyfill>. License: MIT, as its manifest declares. It ships no license text, so the standard MIT text is served at `public/licenses/MIT.txt`.
+- **Vite and Rolldown**, whose helper code the build adds to the bundles. License: MIT. Vite's own license, as the package's `LICENSE.md` gives it above the licenses of Vite's dependencies, is served at `public/licenses/vite-MIT.txt`. Rolldown's license and the licenses of the libraries its code derives from, byte-identical to the package's `LICENSE` and `THIRD-PARTY-LICENSE`, are served at `public/licenses/rolldown-MIT.txt` and `public/licenses/rolldown-THIRD-PARTY-LICENSE.txt`.
+- **The license text of a package that ships none**, which Vite lists with its license alone. The packages bundled today that ship none name MIT or Apache-2.0, whose standard texts, from the SPDX License List, are served at `public/licenses/MIT.txt` and `public/licenses/Apache-2.0.txt`.
+
+A dependency change that adds code of one of these kinds needs its notice added here by hand.
+
 ## Lucide (icons)
 
 The application's icons are Lucide glyphs, imported by name from the `lucide-react` package and rendered through `src/ui/Icon.tsx` as the approved subset in streamarr-ux's `ICONOGRAPHY.md`.
