@@ -9958,6 +9958,38 @@ describe('Player', () => {
       expect(marksIn(menu)).toEqual(['Auto: the message'])
     })
 
+    const HDR_TAKEN_BACK_IN_720P = { ...HDR_NOT_KEPT_IN_720P, formatChange: null }
+    const HDR_RETURN_STREAM = { ...replacementStream(3), videoRange: 'PQ' } as const
+
+    // A track switch's SDR stream fails before its first frame, so the server takes HDR_NOT_KEPT
+    // back once the earlier track plays HDR again.
+    it('shouldShowNoHdrCautionWhenTheServerTakesBackHdrNotKeptWhoseSdrStreamShowedNoFrame', async () => {
+      const { user } = await pickForAnHdrSource({ picked: '720p' })
+      const announced = watchAnnouncements()
+      moveToAnotherStream('playback-2', HDR_NOT_KEPT_IN_720P, SDR_STREAM)
+      await attachedVideo(SDR_STREAM.streamUrl)
+
+      moveToAnotherStream('playback-2', HDR_TAKEN_BACK_IN_720P, HDR_RETURN_STREAM)
+
+      await showingVideo(HDR_RETURN_STREAM.streamUrl)
+      expectNoCaution(qualityChip())
+      expect(marksIn(await openQualityMenu(user))).toEqual([])
+      expect(await settledAnnouncements(announced)).toEqual([])
+    })
+
+    it('shouldTakeDownTheHdrCautionWhenTheNextStreamOfTheFixedQualityNamesNoFormatChange', async () => {
+      const { user } = await pickForAnHdrSource({ picked: '720p' })
+      moveToAnotherStream('playback-2', HDR_NOT_KEPT_IN_720P, SDR_STREAM)
+      await showingVideo(SDR_STREAM.streamUrl)
+      expectCaution(qualityChip(), HDR_NOT_KEPT_EXPLANATION)
+
+      moveToAnotherStream('playback-2', HDR_TAKEN_BACK_IN_720P, HDR_RETURN_STREAM)
+
+      await showingVideo(HDR_RETURN_STREAM.streamUrl)
+      expectNoCaution(qualityChip())
+      expect(marksIn(await openQualityMenu(user))).toEqual([])
+    })
+
     it('shouldClearTheHdrCautionWhenTheViewerPicksAQualityThatPlaysAsAsked', async () => {
       const { user, log } = await pickForAnHdrSource({
         picked: '720p',
