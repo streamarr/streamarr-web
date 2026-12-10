@@ -266,6 +266,25 @@ function replaceTheRefusedStream(
   )
 }
 
+// The server answers each switch with `answer`, once `answered` lets it.
+function serveAudioTrackSwitch({
+  answer,
+  answered = Promise.resolve(),
+}: {
+  answer: () => SwitchPlaybackAudioTrackMutation['switchPlaybackAudioTrack']
+  answered?: Promise<void>
+}): SwitchPlaybackAudioTrackInput[] {
+  const switches: SwitchPlaybackAudioTrackInput[] = []
+  server.use(
+    graphql.mutation('SwitchPlaybackAudioTrack', async ({ variables }) => {
+      switches.push((variables as { input: SwitchPlaybackAudioTrackInput }).input)
+      await answered
+      return HttpResponse.json({ data: { switchPlaybackAudioTrack: answer() } })
+    }),
+  )
+  return switches
+}
+
 // What a player raises when the browser cannot play the stream's codecs, on the latest stream.
 function refuseTheStreamsFormat() {
   const onError = hls.on.mock.calls.findLast(([event]) => event === 'hlsError')?.[1]
@@ -8693,25 +8712,6 @@ describe('Player', () => {
       ]
       const SWITCH_REFUSAL =
         "The server can't start this video right now. Try again in a few minutes."
-
-      // The server answers each switch with `answer`, once `answered` lets it.
-      function serveAudioTrackSwitch({
-        answer,
-        answered = Promise.resolve(),
-      }: {
-        answer: () => SwitchPlaybackAudioTrackMutation['switchPlaybackAudioTrack']
-        answered?: Promise<void>
-      }): SwitchPlaybackAudioTrackInput[] {
-        const switches: SwitchPlaybackAudioTrackInput[] = []
-        server.use(
-          graphql.mutation('SwitchPlaybackAudioTrack', async ({ variables }) => {
-            switches.push((variables as { input: SwitchPlaybackAudioTrackInput }).input)
-            await answered
-            return HttpResponse.json({ data: { switchPlaybackAudioTrack: answer() } })
-          }),
-        )
-        return switches
-      }
 
       const directPlayStill = () =>
         readyDirectPlaySession({
