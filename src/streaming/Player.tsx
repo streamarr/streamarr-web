@@ -33,6 +33,7 @@ import { useIdle } from './useIdle'
 import { useLanguageSwitchReport } from './useLanguageSwitchReport'
 import { usePlaybackFallbacks } from './usePlaybackFallbacks'
 import {
+  declaredLayerFormats,
   type PlayerSubtitle,
   playerSubtitles,
   type SessionSubtitles,
@@ -415,7 +416,10 @@ export function Player({
     const playback = startPlayerPlayback({
       video,
       client,
-      declareCapabilities: () => declarePlaybackCapabilities(playbackPlatform(video)),
+      declareCapabilities: async () => ({
+        ...(await declarePlaybackCapabilities(playbackPlatform(video))),
+        subtitleLayerFormats: declaredLayerFormats(subtitleLayer),
+      }),
       createPlaybackSession: ({ capabilities, startPositionSeconds }) => {
         playedPick.current = latestPickedSubtitles.current
         return createPlaybackSession({
@@ -454,6 +458,7 @@ export function Player({
     followPlaybackSession,
     announce,
     extracted.follow,
+    subtitleLayer,
   ])
 
   function chooseQuality(picked: VideoQuality) {

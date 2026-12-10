@@ -1,6 +1,7 @@
 import type {
   OriginalDocumentFormat,
   PlaybackSessionFieldsFragment,
+  SubtitleLayerFormat,
 } from '../graphql/generated/graphql'
 import { renditionLabel, type SubtitleOption } from './trackSources'
 
@@ -31,6 +32,19 @@ export type DrawSubtitles = (
 export interface SubtitleLayer {
   formats: readonly OriginalDocumentFormat[]
   draw: DrawSubtitles
+}
+
+// The capability declaration names each format of original document that a layer draws alike.
+const DECLARED_FORMATS: Record<
+  Exclude<OriginalDocumentFormat, '%future added value'>,
+  SubtitleLayerFormat
+> = { ASS: 'ASS', SUBRIP: 'SUBRIP' }
+
+/** The formats a capability declaration names for `layer`; an empty list declares no layer. */
+export function declaredLayerFormats(layer: SubtitleLayer | undefined): SubtitleLayerFormat[] {
+  return (layer?.formats ?? []).flatMap((format) =>
+    format === '%future added value' ? [] : [DECLARED_FORMATS[format]],
+  )
 }
 
 /** How the player shows a subtitle it offers: by its WebVTT rendition, or in the subtitle layer. */

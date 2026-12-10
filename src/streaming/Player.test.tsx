@@ -1080,7 +1080,7 @@ describe('Player', () => {
       {
         input: {
           mediaFileId: 'abcd',
-          capabilities: MINIMAL_DECLARATION,
+          capabilities: { ...MINIMAL_DECLARATION, subtitleLayerFormats: [] },
           options: { quality: 'AUTO' },
         },
       },
@@ -2673,7 +2673,7 @@ describe('Player', () => {
     expect(variables).toEqual({
       input: {
         mediaFileId: 'abcd',
-        capabilities: MINIMAL_DECLARATION,
+        capabilities: { ...MINIMAL_DECLARATION, subtitleLayerFormats: [] },
         options: { quality: 'AUTO' },
       },
     })
@@ -6552,6 +6552,34 @@ describe('Player', () => {
         await modesRead
         return { ...rendered, ...lists }
       }
+
+      it('shouldDeclareTheFormatsTheSubtitleLayerDrawsWhenPlaybackStarts', async () => {
+        recordTimelineReports()
+        const declarations = serveSessionRecordingDeclarations()
+
+        renderWithProviders(
+          <Player
+            playbackPlatform={withoutDecodingInfo}
+            mediaFileId="abcd"
+            subtitleLayer={fakeSubtitleLayer().layer}
+          />,
+        )
+
+        await attachedVideo()
+        expect(declarations.map(({ subtitleLayerFormats }) => subtitleLayerFormats)).toEqual([
+          ['ASS'],
+        ])
+      })
+
+      it('shouldDeclareNoSubtitleLayerWhenThePlayerHasNone', async () => {
+        recordTimelineReports()
+        const declarations = serveSessionRecordingDeclarations()
+
+        renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+
+        await attachedVideo()
+        expect(declarations.map(({ subtitleLayerFormats }) => subtitleLayerFormats)).toEqual([[]])
+      })
 
       it('shouldDrawAnAssTrackTheViewerPicksFromItsOriginalDocumentWithEveryListedFont', async () => {
         const { layer, drawn } = fakeSubtitleLayer()
