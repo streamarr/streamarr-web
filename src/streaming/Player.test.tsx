@@ -8666,6 +8666,7 @@ describe('Player', () => {
               playbackSessionId: 'playback-1',
               streamSessionId: SOURCE_FILE.id,
               audioTrackPosition: 1,
+              positionSeconds: 42,
             },
           ]),
         )
@@ -8676,6 +8677,20 @@ describe('Player', () => {
         expect(video.currentTime).toBe(42)
         expect(video.paused).toBe(false)
         expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      })
+
+      it('shouldAskForTheNewStreamSessionAtTheStartWhenTheViewerSwitchesAfterPlaybackEnded', async () => {
+        serveDirectPlay({ audioTracks: TWO_TRACKS })
+        const switches = serveAudioTrackSwitch({ answer: movedToHls })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        const video = await directPlayAt(0)
+        playedToTheEnd(video, 120)
+
+        await chooseAudioTrack(user, { from: 'English', to: 'French' })
+
+        await waitFor(() => expect(switches.map((input) => input.positionSeconds)).toEqual([0]))
       })
 
       it('shouldKeepDirectPlayingAndShowTheServersWordsWhenTheServerRefusesTheSwitch', async () => {

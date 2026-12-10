@@ -137,6 +137,8 @@ export const DecisionReason = {
   AudioSourceNotCopyable: 'AUDIO_SOURCE_NOT_COPYABLE',
   /** A copy costs more than the client's maximum bitrate beside every audio step. */
   BitrateAboveViewerLimit: 'BITRATE_ABOVE_VIEWER_LIMIT',
+  /** A copied audio rendition of the format attempt before this one delivered no sample, so this one encodes that track or leaves it out, and keeps the video output. */
+  CopiedAudioWithoutSamples: 'COPIED_AUDIO_WITHOUT_SAMPLES',
   /** The copy of the format attempt before this one failed, so this one encodes the video. */
   CopyFailed: 'COPY_FAILED',
   /** An audio track of the file is one that no audio capability entry listing the file's source container accepts. */
@@ -199,6 +201,11 @@ export const DecisionReason = {
   Hdr10PlusNotDeclared: 'HDR10_PLUS_NOT_DECLARED',
   /** A copy that keeps Dolby Vision strips the source's HDR10+ information, whatever the client declares. */
   Hdr10PlusStrippedBesideDolbyVision: 'HDR10_PLUS_STRIPPED_BESIDE_DOLBY_VISION',
+  /**
+   * The viewer selected an image subtitle track, PGS, VobSub or DVB. The server draws the track into the video, which
+   * only an encode can do, so the session neither direct-plays the file nor copies its video.
+   */
+  ImageSubtitleBurnedIn: 'IMAGE_SUBTITLE_BURNED_IN',
   /** No source keyframe lies between the start and the end of the media, so no copied segment opens. */
   KeyframesTooSparse: 'KEYFRAMES_TOO_SPARSE',
   /** The source's keyframe positions are not known yet. */
@@ -822,7 +829,9 @@ export const PlaybackFormatChange = {
   /** A Dolby Vision copy failed, so the same copy without Dolby Vision plays on the source's PQ or HLG base. */
   DolbyVisionStripped: 'DOLBY_VISION_STRIPPED',
   /** Original could neither direct-play nor copy the source, so its first format attempt is an encode. */
-  StartedWithEncode: 'STARTED_WITH_ENCODE'
+  StartedWithEncode: 'STARTED_WITH_ENCODE',
+  /** The viewer switched subtitle tracks and the server rules out direct play and the HLS copy. An encode plays. */
+  SubtitleTrackSwitched: 'SUBTITLE_TRACK_SWITCHED'
 } as const;
 
 export type PlaybackFormatChange = typeof PlaybackFormatChange[keyof typeof PlaybackFormatChange];
@@ -961,6 +970,13 @@ export const SubtitleMode = {
 } as const;
 
 export type SubtitleMode = typeof SubtitleMode[keyof typeof SubtitleMode];
+/** The track that a switch changes. */
+export const SwitchedTrack = {
+  Audio: 'AUDIO',
+  Subtitle: 'SUBTITLE'
+} as const;
+
+export type SwitchedTrack = typeof SwitchedTrack[keyof typeof SwitchedTrack];
 export const TranscodeMode = {
   AudioTranscode: 'AUDIO_TRANSCODE',
   FullTranscode: 'FULL_TRANSCODE',

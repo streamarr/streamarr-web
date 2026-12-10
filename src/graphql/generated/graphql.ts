@@ -195,6 +195,8 @@ export type DecisionReason =
   | 'AUDIO_SOURCE_NOT_COPYABLE'
   /** A copy costs more than the client's maximum bitrate beside every audio step. */
   | 'BITRATE_ABOVE_VIEWER_LIMIT'
+  /** A copied audio rendition of the format attempt before this one delivered no sample, so this one encodes that track or leaves it out, and keeps the video output. */
+  | 'COPIED_AUDIO_WITHOUT_SAMPLES'
   /** The copy of the format attempt before this one failed, so this one encodes the video. */
   | 'COPY_FAILED'
   /** An audio track of the file is one that no audio capability entry listing the file's source container accepts. */
@@ -257,6 +259,11 @@ export type DecisionReason =
   | 'HDR10_PLUS_NOT_DECLARED'
   /** A copy that keeps Dolby Vision strips the source's HDR10+ information, whatever the client declares. */
   | 'HDR10_PLUS_STRIPPED_BESIDE_DOLBY_VISION'
+  /**
+   * The viewer selected an image subtitle track, PGS, VobSub or DVB. The server draws the track into the video, which
+   * only an encode can do, so the session neither direct-plays the file nor copies its video.
+   */
+  | 'IMAGE_SUBTITLE_BURNED_IN'
   /** No source keyframe lies between the start and the end of the media, so no copied segment opens. */
   | 'KEYFRAMES_TOO_SPARSE'
   /** The source's keyframe positions are not known yet. */
@@ -878,6 +885,8 @@ export type PlaybackFormatChange =
   | 'DOLBY_VISION_STRIPPED'
   /** Original could neither direct-play nor copy the source, so its first format attempt is an encode. */
   | 'STARTED_WITH_ENCODE'
+  /** The viewer switched subtitle tracks and the server rules out direct play and the HLS copy. An encode plays. */
+  | 'SUBTITLE_TRACK_SWITCHED'
   | '%future added value';
 
 export type PlaybackFormatFailure =
@@ -1043,11 +1052,16 @@ export type SubtitleMode =
 export type SwitchPlaybackAudioTrackInput = {
   /**
    * The audio track that the viewer chose: its position, counting from 0, among the file's audio tracks in
-   * stream order, as DirectPlayStreamSession.audioTrackPosition counts.
+   * stream order, as DirectPlayStreamSession.audioTrackPosition and ReplacementAudioTrack.position count.
    */
   audioTrackPosition: number;
   playbackSessionId: string | number;
-  /** The direct-play stream session that plays now. */
+  /**
+   * Where the viewer watches now, in seconds from the start of the media. The new stream session starts there.
+   * A negative position is refused with StartPositionOutOfRangeError, also when no stream session would start.
+   */
+  positionSeconds: number;
+  /** The stream session that plays now. */
   streamSessionId: string | number;
 };
 
@@ -1861,6 +1875,7 @@ export type SwitchPlaybackAudioTrackMutation = { switchPlaybackAudioTrack: { pla
             | { __typename: 'HlsStreamSession', transcodeMode: TranscodeMode, videoRange: VideoRange, mediaEndSeconds: number | null, id: string, streamUrl: string, startingSubtitleRendition: { name: string, language: string | null } | null }
            }
        } | null, userErrors: Array<
+      | { __typename: 'AudioTrackEndedError', message: string }
       | { __typename: 'AudioTrackNotInFileError', message: string }
       | { __typename: 'InvalidIdError', message: string }
       | { __typename: 'InvalidMediaFileError', message: string }

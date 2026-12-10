@@ -42,6 +42,27 @@ type PlaybackSession {
     overlay shows the last decision, and the earlier ones show what a fallback changed.
     """
     decisions: [PlaybackDecision!]!
+    """
+    The audio or subtitle switch whose new stream session failed before storing its first media segment, after
+    which the server started a stream session on the earlier track at the viewer's position (ADR 0106). It is
+    set while that stream session is the current format attempt and has not failed, and null otherwise. A
+    switch that the server refuses, or whose replaced stream session plays on, answers with its error alone.
+    """
+    trackSwitchFailure: TrackSwitchFailure
+}
+
+"An audio or subtitle switch whose new stream session failed before storing its first media segment (ADR 0106)."
+type TrackSwitchFailure {
+    "The switch that failed. The client shows the caution symbol on that track's control."
+    track: SwitchedTrack!
+    "Why the earlier track plays, as the caution symbol shows it to the viewer."
+    message: String!
+}
+
+"The track that a switch changes."
+enum SwitchedTrack {
+    AUDIO
+    SUBTITLE
 }
 
 extend type Subscription {
@@ -62,7 +83,9 @@ extend type Subscription {
     the playback session ends.
 
     A client that opens its socket after the extraction finished missed the delivery. To build current state,
-    subscribe first, then query playbackSession and read replacementSubtitleTracks.
+    subscribe first, then query playbackSession and read replacementSubtitleTracks. To start on the track that
+    the Profile's preferences choose, call switchPlaybackSubtitleTrack with the position of the track marked
+    preferred.
     """
     playbackSubtitleExtractionFinished(playbackSessionId: ID!): PlaybackSession
 }
@@ -354,6 +377,11 @@ enum DecisionReason {
     client declares a subtitle layer.
     """
     DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN
+    """
+    The viewer selected an image subtitle track, PGS, VobSub or DVB. The server draws the track into the video, which
+    only an encode can do, so the session neither direct-plays the file nor copies its video.
+    """
+    IMAGE_SUBTITLE_BURNED_IN
     "The direct play of the format attempt before this one failed, so this one plays over HLS."
     DIRECT_PLAY_FAILED
     "The copy of the format attempt before this one failed, so this one encodes the video."
@@ -370,6 +398,8 @@ enum DecisionReason {
     the software encoder. That format attempt does not count against maximumFormatAttempts (ADR 0044).
     """
     HARDWARE_ENCODER_FAILED
+    "A copied audio rendition of the format attempt before this one delivered no sample, so this one encodes that track or leaves it out, and keeps the video output."
+    COPIED_AUDIO_WITHOUT_SAMPLES
 }
 
 "Why the output differs from the output that the requested playback choice asked for (ADR 0052)."
@@ -384,6 +414,8 @@ enum PlaybackFormatChange {
     DOLBY_VISION_STRIPPED
     "The viewer switched audio tracks during direct play and the server rules out the HLS copy. An encode plays."
     AUDIO_TRACK_SWITCHED
+    "The viewer switched subtitle tracks and the server rules out direct play and the HLS copy. An encode plays."
+    SUBTITLE_TRACK_SWITCHED
 }
 
 union PlaybackFormatAttempt = PendingPlaybackFormatAttempt | ReadyPlaybackFormatAttempt | FailedPlaybackFormatAttempt
@@ -450,13 +482,18 @@ union ReportPlaybackFormatFailureError = InvalidIdError | PlaybackSessionClosedE
 
 input SwitchPlaybackAudioTrackInput {
     playbackSessionId: ID!
-    "The direct-play stream session that plays now."
+    "The stream session that plays now."
     streamSessionId: ID!
     """
     The audio track that the viewer chose: its position, counting from 0, among the file's audio tracks in
-    stream order, as DirectPlayStreamSession.audioTrackPosition counts.
+    stream order, as DirectPlayStreamSession.audioTrackPosition and ReplacementAudioTrack.position count.
     """
     audioTrackPosition: Int!
+    """
+    Where the viewer watches now, in seconds from the start of the media. The new stream session starts there.
+    A negative position is refused with StartPositionOutOfRangeError, also when no stream session would start.
+    """
+    positionSeconds: Float!
 }
 
 type SwitchPlaybackAudioTrackPayload {
@@ -464,10 +501,51 @@ type SwitchPlaybackAudioTrackPayload {
     userErrors: [SwitchPlaybackAudioTrackError!]!
 }
 
-union SwitchPlaybackAudioTrackError = InvalidIdError | PlaybackSessionClosedError | AudioTrackNotInFileError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
+union SwitchPlaybackAudioTrackError = InvalidIdError | PlaybackSessionClosedError | AudioTrackNotInFileError | AudioTrackEndedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
 
 "The file has no audio track at the position that the input names."
 type AudioTrackNotInFileError implements InputMutationError & MutationError {
+    message: String!
+    inputPath: [String!]!
+}
+
+"""
+The replacement audio track that the input names ends at or before positionSeconds: its
+ReplacementAudioTrack.mediaEndSeconds is no later than the viewer's position (ADR 0043).
+"""
+type AudioTrackEndedError implements InputMutationError & MutationError {
+    message: String!
+    inputPath: [String!]!
+}
+
+input SwitchPlaybackSubtitleTrackInput {
+    playbackSessionId: ID!
+    "The stream session that plays now."
+    streamSessionId: ID!
+    """
+    The subtitle track that the viewer chose, by its position as ReplacementSubtitleTrack.position counts.
+    Null turns subtitles off.
+    """
+    subtitleTrackPosition: Int
+    """
+    Where the viewer watches now, in seconds from the start of the media. The new stream session starts there.
+    A negative position is refused with StartPositionOutOfRangeError, also when no stream session would start.
+    """
+    positionSeconds: Float!
+}
+
+type SwitchPlaybackSubtitleTrackPayload {
+    playbackSession: PlaybackSession
+    userErrors: [SwitchPlaybackSubtitleTrackError!]!
+}
+
+union SwitchPlaybackSubtitleTrackError = InvalidIdError | PlaybackSessionClosedError | SubtitleTrackNotExtractedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
+
+"""
+The media file's stored subtitle extraction has no text track at the position that the input names. The
+position of an image track is refused the same way.
+"""
+type SubtitleTrackNotExtractedError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!
 }

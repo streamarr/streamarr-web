@@ -870,6 +870,7 @@ function startSessionPlayback({
       playbackSessionId,
       streamSessionId: directPlayStreamSessionId,
       audioTrackPosition,
+      positionSeconds: resumePoint().position,
     })
     if (pendingSwitch === pending) pendingSwitch = null
     if (cancelled || generation !== sourceGeneration) return false
