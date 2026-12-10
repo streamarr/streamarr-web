@@ -107,6 +107,7 @@ function playbackSession(choice: string) {
         videoRange: 'SDR',
         mediaEndSeconds: null,
         startingSubtitleRendition: null,
+        replacementAudioTracks: [],
       },
     },
   }

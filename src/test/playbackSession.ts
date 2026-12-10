@@ -36,7 +36,7 @@ export const OFFERED_FOR_FULL_HD: PlaybackSessionFieldsFragment['offeredChoices'
 
 /**
  * A playback session that plays Auto, as the viewer asked, from an SDR stream with no known end
- * that starts no full subtitle.
+ * that starts no full subtitle and lists no replacement audio track.
  */
 export function readyPlaybackSession({
   streamSession,
@@ -55,6 +55,7 @@ export function readyPlaybackSession({
       videoRange: 'SDR',
       mediaEndSeconds: null,
       startingSubtitleRendition: null,
+      replacementAudioTracks: [],
       ...streamSession,
     },
   })

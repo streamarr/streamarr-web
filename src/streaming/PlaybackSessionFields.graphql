@@ -24,6 +24,12 @@ fragment PlaybackSessionFields on PlaybackSession {
             name
             language
           }
+          replacementAudioTracks {
+            position
+            name
+            language
+            mediaEndSeconds
+          }
         }
         ... on DirectPlayStreamSession {
           sourceContainer

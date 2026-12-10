@@ -365,6 +365,7 @@ const HLS_SESSION = readyPlaybackSession({
   videoRange: 'SDR',
   mediaEndSeconds: null,
   startingSubtitleRendition: null,
+  replacementAudioTracks: [],
 })
 
 // As the server decides for the two-track file when the stream decision chooses the track at
@@ -386,6 +387,7 @@ const HLS_FALLBACK_SESSION = {
     videoRange: 'SDR',
     mediaEndSeconds: null,
     startingSubtitleRendition: null,
+    replacementAudioTracks: [],
   }),
   formatAttemptCount: 2,
 }

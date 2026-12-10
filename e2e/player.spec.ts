@@ -166,6 +166,7 @@ const PLAYER_OPERATIONS: Record<string, unknown> = {
             videoRange: 'SDR',
             mediaEndSeconds: null,
             startingSubtitleRendition: null,
+            replacementAudioTracks: [],
           },
         },
       },

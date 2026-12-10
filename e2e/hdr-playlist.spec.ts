@@ -68,6 +68,7 @@ const PQ_SESSION = {
           videoRange: 'PQ',
           mediaEndSeconds: null,
           startingSubtitleRendition: null,
+          replacementAudioTracks: [],
         },
       },
     },
