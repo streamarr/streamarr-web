@@ -20,6 +20,12 @@ export type SubtitleChoice =
 
 type RenditionChoice = Exclude<SubtitleChoice, { kind: 'image' }>
 
+/** A text track that a stream session serves as the rendition of its NAME, by its position. */
+export interface ServedSubtitleTrack {
+  position: number
+  name: string
+}
+
 /** The subtitle rendition that a stream session starts with, by its NAME and its LANGUAGE. */
 export interface StartingRendition {
   name: string

@@ -30,7 +30,11 @@ import { hlsPlaybackConfig } from './hlsPlaybackConfig'
 import { type DynamicRangeChoice, hlsVideoPreference } from './hlsVideoPreference'
 import { DECLARATION_REFUSAL_TYPENAMES } from './playbackCapabilities'
 import type { QualityChoices } from './qualityChoices'
-import type { ImageSubtitleTrack, StartingRendition } from './subtitleSelection'
+import type {
+  ImageSubtitleTrack,
+  ServedSubtitleTrack,
+  StartingRendition,
+} from './subtitleSelection'
 import {
   type FileAudioTrack,
   hlsTrackSource,
@@ -74,6 +78,8 @@ export type SourcePhase =
       sourceContainer: SourceContainer | null
       /** The full subtitle rendition the stream session starts with; null when it starts none. */
       startingSubtitleRendition: StartingRendition | null
+      /** The text tracks that the stream session serves as renditions. */
+      subtitleTracks: readonly ServedSubtitleTrack[]
       /** The file's image subtitle tracks, which never become renditions. */
       imageSubtitleTracks: readonly ImageSubtitleTrack[]
       /** The position of the image track that the stream session burns in; null for none. */
@@ -888,6 +894,7 @@ function startSessionPlayback({
         streamSession.__typename === 'HlsStreamSession'
           ? streamSession.startingSubtitleRendition
           : null,
+      subtitleTracks: streamSession.subtitleTracks,
       imageSubtitleTracks: playback.imageSubtitleTracks,
       burnedInSubtitleTrackPosition:
         streamSession.__typename === 'HlsStreamSession'

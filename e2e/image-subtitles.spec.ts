@@ -34,6 +34,13 @@ const IMAGE_TRACKS = [
   },
 ]
 
+// The text tracks behind the stream's subtitle renditions, which come before the image track.
+const TEXT_TRACKS = [
+  { position: 0, name: 'English' },
+  { position: 1, name: 'English Forced' },
+  { position: 2, name: 'French Forced' },
+]
+
 // Every stream session of the file plays the same text renditions beside the file's image tracks,
 // and names the image track it burns in.
 function streamSession(id: string, query: string, burnedInSubtitleTrackPosition: number | null) {
@@ -41,6 +48,7 @@ function streamSession(id: string, query: string, burnedInSubtitleTrackPosition:
     ...playbackSession({
       id,
       streamUrl: `/api/stream/e2e/multivariant.m3u8?t=${TOKEN}${query}`,
+      subtitleTracks: TEXT_TRACKS,
       burnedInSubtitleTrackPosition,
     }),
     imageSubtitleTracks: IMAGE_TRACKS,
@@ -151,7 +159,7 @@ test('a rendition picked after an image track replaces the stream session with o
   expect(switches.at(-1)).toEqual({
     playbackSessionId: PLAYBACK_ID,
     streamSessionId: DRAWN_ID,
-    subtitleTrackPosition: null,
+    subtitleTrackPosition: 0,
     positionSeconds: expect.any(Number),
   })
 })

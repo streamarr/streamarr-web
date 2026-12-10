@@ -11304,6 +11304,11 @@ describe('Player', () => {
         imageTrack({ position: 5, name: 'English · PGS 2', language: 'eng' }),
         imageTrack({ position: 6, name: 'Français · VobSub', format: 'VOBSUB', language: 'fre' }),
       ]
+      // The text tracks that every stream session of the file serves as RENDITIONS.
+      const TEXT_TRACKS = [
+        { position: 2, name: 'English' },
+        { position: 3, name: 'Français' },
+      ]
       const IMAGE_ROWS = [
         ['English · PGS', 'false'],
         ['English · PGS 2', 'false'],
@@ -11358,7 +11363,7 @@ describe('Player', () => {
         return {
           playbackSession: readyPlaybackSession({
             id: PLAYBACK_ID,
-            streamSession,
+            streamSession: { subtitleTracks: TEXT_TRACKS, ...streamSession },
             imageSubtitleTracks: IMAGE_TRACKS,
           }),
           userErrors,
@@ -11463,6 +11468,39 @@ describe('Player', () => {
         expect(hls.subtitleTrack).toBe(1)
       })
 
+      it('shouldNameThePickedRenditionsTrackWhenTheViewerLeavesAnImageTrackThatTheServerBurnsIn', async () => {
+        server.use(
+          graphql.mutation('CreatePlaybackSession', () =>
+            HttpResponse.json({ data: { createPlaybackSession: drawing(burningIn(4, SESSION)) } }),
+          ),
+        )
+        recordTimelineReports()
+        const switches = serveSubtitleTrackSwitch([
+          drawing({
+            ...replacementStream(1),
+            startingSubtitleRendition: { name: 'Français', language: 'fr' },
+          }),
+        ])
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        offerHlsTracks({ subtitles: RENDITIONS })
+
+        await drawnFrom(user, 'Français', replacementStream(1))
+
+        expect(switches).toEqual([
+          {
+            playbackSessionId: PLAYBACK_ID,
+            streamSessionId: SESSION.id,
+            subtitleTrackPosition: 3,
+            positionSeconds: 42,
+          },
+        ])
+        await waitFor(() => expect(hls.subtitleTrack).toBe(1))
+        expect(screen.getByRole('button', { name: 'Subtitles: Français' })).toBeInTheDocument()
+      })
+
       it('shouldReplaceTheStreamSessionWhereTheViewerWatchesWhenTheViewerPicksAnImageTrack', async () => {
         serveImageTracks()
         const switches = serveSubtitleTrackSwitch([drawing(burningIn(5, replacementStream(1)))])
@@ -11548,10 +11586,7 @@ describe('Player', () => {
 
         await drawnFrom(user, 'Français', replacementStream(2))
 
-        expect(switches.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([
-          4,
-          null,
-        ])
+        expect(switches.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([4, 3])
         await waitFor(() => expect(hls.subtitleTrack).toBe(1))
         expect(screen.getByRole('button', { name: 'Subtitles: Français' })).toBeInTheDocument()
       })
@@ -11617,7 +11652,7 @@ describe('Player', () => {
           ]),
         ).toEqual([
           [SESSION.id, 4],
-          [replacementStream(1).id, null],
+          [replacementStream(1).id, 3],
         ])
         await waitFor(() => expect(hls.subtitleTrack).toBe(1))
         expect(screen.getByRole('button', { name: 'Subtitles: Français' })).toBeInTheDocument()

@@ -35,6 +35,7 @@ import { usePlaybackFallbacks } from './usePlaybackFallbacks'
 import {
   type ImageSubtitleTrack,
   type PickedRendition,
+  type ServedSubtitleTrack,
   type SubtitleChoice,
   type SubtitleSelection,
   subtitleSelection,
@@ -82,6 +83,7 @@ interface PickedSubtitles {
 
 const UNPICKED: SubtitleChoice = { kind: 'unpicked' }
 const NO_IMAGE_TRACKS: readonly ImageSubtitleTrack[] = []
+const NO_SERVED_TRACKS: readonly ServedSubtitleTrack[] = []
 
 // A source phase with the start whose playback reported it, so a stream attached from an earlier
 // start is never taken for the current start's.
@@ -114,6 +116,15 @@ function pickedImageTrack(
 ): ImageSubtitleTrack | undefined {
   const choice = subtitleChoiceFrom(picked, start)
   return choice.kind === 'image' ? choice.track : undefined
+}
+
+// The text track behind a picked rendition, which a stream session lists by the rendition's NAME.
+function servedTrackPosition(
+  choice: SubtitleChoice,
+  tracks: readonly ServedSubtitleTrack[],
+): number | null {
+  if (choice.kind !== 'rendition') return null
+  return tracks.find(({ name }) => name === choice.rendition.name)?.position ?? null
 }
 
 // The image track that a stream session burns in is the choice it plays, which the server may have
@@ -237,6 +248,7 @@ export function Player({
     sourcePhase.at === 'attached' ? sourcePhase.startingSubtitleRendition : null
   const imageTracks =
     sourcePhase.at === 'attached' ? sourcePhase.imageSubtitleTracks : NO_IMAGE_TRACKS
+  const servedTracks = sourcePhase.at === 'attached' ? sourcePhase.subtitleTracks : NO_SERVED_TRACKS
   const quality = {
     offered: qualities?.offered ?? [],
     selected: qualities?.playing ?? choice.quality,
@@ -448,7 +460,7 @@ export function Player({
       playedPick.current = pick
       return
     }
-    replaceTheStreamSessionFor(pick, null)
+    replaceTheStreamSessionFor(pick, servedTrackPosition(pick.choice, servedTracks))
   }
 
   // Only a new stream session draws an image track into the video, or stops drawing one. The
@@ -456,7 +468,7 @@ export function Player({
   function replaceTheStreamSessionFor(pick: PickedSubtitles, subtitleTrackPosition: number | null) {
     const switching = playbackRef.current?.switchSubtitleTrack({ subtitleTrackPosition })
     if (!switching) return
-    const toAnImageTrack = subtitleTrackPosition !== null
+    const toAnImageTrack = pick.choice.kind === 'image'
     if (toAnImageTrack) imageSwitchesUnderWay.current += 1
     void switching.then((outcome) => {
       if (toAnImageTrack) imageSwitchesUnderWay.current -= 1
