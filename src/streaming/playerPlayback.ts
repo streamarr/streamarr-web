@@ -1573,37 +1573,26 @@ function attachSourceFile(
 ): StreamSource {
   const { startupDeadline, onFirstFrame, selectsAudioTrack, onChooseAudio } = options
   const detached = new AbortController()
-  const elementTracks = nativeTrackSource(video)
   const onVideoError = () => {
     void handleSourceFileError({ video, url, options, signal: detached.signal })
   }
   // The element starts the file's default audio track, which can differ from the named one. It
-  // lists the file's tracks in the file's order, but only by the first frame is the list complete.
-  const selectNamedAudioTrack = () => {
-    if (audioTrackPosition === null) return
-    if (elementTracks.read().audio.options.length <= audioTrackPosition) return
-    void elementTracks.selectAudio(audioTrackPosition)
-  }
-  // A track the viewer picks before the first frame stands. An element that cannot switch plays
-  // the track the server direct-plays the file for, so only the server's list names the others.
+  // lists the file's tracks in the file's order. An element that cannot switch plays the track the
+  // server direct-plays the file for, so only the server's list names the others.
+  const elementTracks = selectsAudioTrack
+    ? elementTracksStartingOn(video, (listed) =>
+        audioTrackPosition !== null && audioTrackPosition < listed ? audioTrackPosition : null,
+      )
+    : { tracks: nativeTrackSource(video), stop: () => undefined }
   const tracks: TrackSource = selectsAudioTrack
-    ? {
-        ...elementTracks,
-        selectAudio: (id) => {
-          video.removeEventListener('loadeddata', selectNamedAudioTrack)
-          return elementTracks.selectAudio(id)
-        },
-      }
-    : listedAudioTrackSource(elementTracks, {
+    ? elementTracks.tracks
+    : listedAudioTrackSource(elementTracks.tracks, {
         audioTracks,
         playing: audioTrackPosition,
         onChooseAudio,
       })
   video.addEventListener('error', onVideoError)
   video.addEventListener('loadedmetadata', startupDeadline.end)
-  if (selectsAudioTrack) {
-    video.addEventListener('loadeddata', selectNamedAudioTrack, { once: true })
-  }
   video.addEventListener('loadeddata', onFirstFrame, { once: true })
   video.src = url
   return {
@@ -1611,7 +1600,7 @@ function attachSourceFile(
       detached.abort()
       video.removeEventListener('error', onVideoError)
       video.removeEventListener('loadedmetadata', startupDeadline.end)
-      video.removeEventListener('loadeddata', selectNamedAudioTrack)
+      elementTracks.stop()
       video.removeEventListener('loadeddata', onFirstFrame)
       releaseElementSource(video)
     },
@@ -1620,6 +1609,31 @@ function attachSourceFile(
     tracks,
     segmentSeconds: () => undefined,
     sourceStats: noSourceStats,
+  }
+}
+
+// Only by the first frame does the element list a stream's audio tracks completely, so it selects
+// the starting track then. A track the viewer picks before the first frame stands.
+function elementTracksStartingOn(
+  video: HTMLVideoElement,
+  startingTrack: (listed: number) => number | null,
+): { tracks: TrackSource; stop: () => void } {
+  const elementTracks = nativeTrackSource(video)
+  const selectStartingTrack = () => {
+    const id = startingTrack(elementTracks.read().audio.options.length)
+    if (id !== null) void elementTracks.selectAudio(id)
+  }
+  const stop = () => video.removeEventListener('loadeddata', selectStartingTrack)
+  video.addEventListener('loadeddata', selectStartingTrack, { once: true })
+  return {
+    tracks: {
+      ...elementTracks,
+      selectAudio: (id) => {
+        stop()
+        return elementTracks.selectAudio(id)
+      },
+    },
+    stop,
   }
 }
 
