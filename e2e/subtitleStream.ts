@@ -45,6 +45,8 @@ export function playbackSession(
         mediaEndSeconds: null,
         startingSubtitleRendition: null,
         replacementAudioTracks: [],
+        burnedInSubtitleTrackPosition: null,
+        subtitleTracks: [],
         ...streamSession,
       },
     },

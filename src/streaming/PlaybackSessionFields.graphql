@@ -24,6 +24,10 @@ fragment PlaybackSessionFields on PlaybackSession {
         __typename
         id
         streamUrl
+        subtitleTracks {
+          position
+          name
+        }
         ... on HlsStreamSession {
           transcodeMode
           videoRange
@@ -38,6 +42,7 @@ fragment PlaybackSessionFields on PlaybackSession {
             language
             mediaEndSeconds
           }
+          burnedInSubtitleTrackPosition
         }
         ... on DirectPlayStreamSession {
           sourceContainer

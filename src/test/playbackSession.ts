@@ -60,6 +60,8 @@ export function readyPlaybackSession({
       mediaEndSeconds: null,
       startingSubtitleRendition: null,
       replacementAudioTracks: [],
+      burnedInSubtitleTrackPosition: null,
+      subtitleTracks: [],
       ...streamSession,
     },
   })
@@ -88,6 +90,7 @@ export function readyDirectPlaySession({
       startPositionSeconds: null,
       audioTrackPosition: 0,
       audioTracks: [],
+      subtitleTracks: [],
       ...streamSession,
     },
   })
