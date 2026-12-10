@@ -1151,12 +1151,19 @@ function startSessionPlayback({
         : undefined
       if (!current()) return
       if (check.controller.signal.aborted) break
-      // A stream found while a switch waits for its answer can be the one the server started for it.
-      if (pending && deliversAudioTrack(resolved, pending.audioTrackPosition)) {
-        fileAudioTrackToKeep = null
-      }
+      forgetKeptAudioForTheSwitchedStream(pending, resolved)
       adoptPlayback(resolved)
       return
+    }
+  }
+
+  // A stream found while a switch waits for its answer can be the one the server started for it.
+  function forgetKeptAudioForTheSwitchedStream(
+    pending: PendingAudioTrackSwitch | undefined,
+    playback: PlaybackSessionFieldsFragment | null | undefined,
+  ) {
+    if (pending && deliversAudioTrack(playback, pending.audioTrackPosition)) {
+      fileAudioTrackToKeep = null
     }
   }
 
