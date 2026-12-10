@@ -437,13 +437,17 @@ export function Player({
       if (toAnImageTrack) imageSwitchesUnderWay.current -= 1
       recordPlayed(pick, outcome)
       if (outcome !== 'refused') return
-      const played = playedPick.current
-      setPickedSubtitles((current) => (current === pick ? played : current))
+      returnToThePlayedPick(pick)
     })
   }
 
   function recordPlayed(pick: PickedSubtitles, outcome: ReplacementOutcome) {
     if (outcome === 'moved' || outcome === 'kept') playedPick.current = pick
+  }
+
+  function returnToThePlayedPick(refused: PickedSubtitles) {
+    const played = playedPick.current
+    setPickedSubtitles((current) => (current === refused ? played : current))
   }
 
   function seek(seconds: number) {
