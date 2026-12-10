@@ -73,23 +73,32 @@ export interface FileAudioTrack {
   fileTrackCount: number
 }
 
+/** The file's audio track that an HLS stream session starts on. */
+export interface StartingAudioTrack extends FileAudioTrack {
+  /** The positions of the stream session's replacement audio tracks, which have no rendition. */
+  replacementPositions: readonly number[]
+}
+
 /**
- * The index of the rendition that plays `track`, or null. The server lists one audio rendition per
- * delivered track in stream order, so with one per audio track of the file the index is the position.
+ * The index of the rendition that plays `track`, or null. The server lists the renditions in stream
+ * order and skips the replacement audio tracks, so each earlier replacement moves the index back.
  */
 export function renditionOfFileAudioTrack(
-  track: FileAudioTrack | null,
+  track: StartingAudioTrack | null,
   renditions: number,
 ): number | null {
-  if (!track || renditions !== track.fileTrackCount || track.position >= renditions) return null
-  return track.position
+  if (!track || track.replacementPositions.includes(track.position)) return null
+  if (renditions !== track.fileTrackCount - track.replacementPositions.length) return null
+  const earlierReplacements = track.replacementPositions.filter((p) => p < track.position).length
+  const rendition = track.position - earlierReplacements
+  return rendition < renditions ? rendition : null
 }
 
 // hls.js turns a rendition on by itself, by its DEFAULT attribute or by the element's text tracks,
 // so the source turns hls.js back to the rendition it was last asked for.
 export function hlsTrackSource(
   hls: HlsTracks,
-  startingAudio: FileAudioTrack | null = null,
+  startingAudio: StartingAudioTrack | null = null,
 ): TrackSource {
   let chosenSubtitles = HLS_SUBTITLES_OFF
   let audioToStartOn = startingAudio

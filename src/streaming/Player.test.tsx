@@ -8578,6 +8578,26 @@ describe('Player', () => {
         offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
         expect(hls.audioTrack).toBe(0)
       })
+
+      it('shouldPlayTheRenditionOfTheAudioTrackTheViewerChoseInTheFileWhenALaterTrackIsAReplacementAudioTrack', async () => {
+        const { user, video } = await directPlayInWebKit(['en', 'fr', 'de'])
+        replaceTheRefusedStream(
+          {},
+          {
+            ...replacementStream(1),
+            replacementAudioTracks: [
+              { position: 2, name: 'German', language: 'de', mediaEndSeconds: 7200 },
+            ],
+          },
+        )
+        await playFrenchInTheFile(user, video)
+
+        failTheSourceFile(video, 3)
+
+        await attachedVideo(replacementStream(1).streamUrl)
+        offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+        expect(hls.audioTrack).toBe(1)
+      })
     })
 
     it.each([

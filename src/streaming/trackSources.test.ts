@@ -230,9 +230,11 @@ describe('hlsTrackSource', () => {
       hls.emit(Hls.Events.AUDIO_TRACKS_UPDATED)
     }
 
+    const FRENCH_OF_TWO = { position: 1, fileTrackCount: 2, replacementPositions: [] }
+
     it('shouldStartOnTheRenditionAtTheTracksPositionOnceHlsListsARenditionPerTrack', () => {
       const hls = fakeHls({})
-      hlsTrackSource(hls, { position: 1, fileTrackCount: 2 })
+      hlsTrackSource(hls, FRENCH_OF_TWO)
 
       hls.emit(Hls.Events.AUDIO_TRACKS_UPDATED)
       listRenditions(hls, TWO_RENDITIONS)
@@ -241,20 +243,54 @@ describe('hlsTrackSource', () => {
     })
 
     it.each([
-      { case: 'ListsFewerRenditionsThanTheFileHasTracks', position: 1, fileTrackCount: 3 },
-      { case: 'ListsNoRenditionAtTheTracksPosition', position: 2, fileTrackCount: 2 },
-    ])('shouldStartOnThePlaylistsRenditionWhenHls$case', ({ position, fileTrackCount }) => {
-      const hls = fakeHls({})
-      hlsTrackSource(hls, { position, fileTrackCount })
+      { case: 'Later', position: 1, replacementPositions: [2] },
+      { case: 'Earlier', position: 2, replacementPositions: [0] },
+    ])(
+      'shouldStartOnTheRenditionOfTheTrackWhenAnotherTrackOfTheFileIsAReplacementAudioTrack(that track: $case)',
+      ({ position, replacementPositions }) => {
+        const hls = fakeHls({})
+        hlsTrackSource(hls, { position, fileTrackCount: 3, replacementPositions })
 
-      listRenditions(hls, TWO_RENDITIONS)
+        listRenditions(hls, TWO_RENDITIONS)
 
-      expect(hls.audioTrack).toBe(0)
-    })
+        expect(hls.audioTrack).toBe(1)
+      },
+    )
+
+    it.each([
+      {
+        case: 'ListsFewerRenditionsThanTheFileHasTracksBesideItsReplacementAudioTracks',
+        position: 1,
+        fileTrackCount: 3,
+        replacementPositions: [],
+      },
+      {
+        case: 'ListsNoRenditionAtTheTracksPosition',
+        position: 2,
+        fileTrackCount: 2,
+        replacementPositions: [],
+      },
+      {
+        case: 'PlaysTheTrackAsAReplacementAudioTrack',
+        position: 1,
+        fileTrackCount: 3,
+        replacementPositions: [1],
+      },
+    ])(
+      'shouldStartOnThePlaylistsRenditionWhenHls$case',
+      ({ position, fileTrackCount, replacementPositions }) => {
+        const hls = fakeHls({})
+        hlsTrackSource(hls, { position, fileTrackCount, replacementPositions })
+
+        listRenditions(hls, TWO_RENDITIONS)
+
+        expect(hls.audioTrack).toBe(0)
+      },
+    )
 
     it('shouldKeepTheViewersPickMadeBeforeHlsListsTheRenditions', async () => {
       const hls = fakeHls({})
-      const source = hlsTrackSource(hls, { position: 1, fileTrackCount: 2 })
+      const source = hlsTrackSource(hls, FRENCH_OF_TWO)
       await source.selectAudio(0)
 
       listRenditions(hls, TWO_RENDITIONS)
@@ -264,7 +300,7 @@ describe('hlsTrackSource', () => {
 
     it('shouldStartOnTheTrackOnlyOnceWhenHlsListsTheRenditionsAgain', () => {
       const hls = fakeHls({})
-      hlsTrackSource(hls, { position: 1, fileTrackCount: 2 })
+      hlsTrackSource(hls, FRENCH_OF_TWO)
       listRenditions(hls, TWO_RENDITIONS)
 
       listRenditions(hls, TWO_RENDITIONS)

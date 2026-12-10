@@ -34,6 +34,7 @@ import {
   listedAudioTrackSource,
   nativeTrackSource,
   renditionOfFileAudioTrack,
+  type StartingAudioTrack,
   type TrackSource,
 } from './trackSources'
 
@@ -784,7 +785,12 @@ function startSessionPlayback({
           })
         : attach(video, streamSession.streamUrl, {
             ...options,
-            startingAudio: fileAudioTrackToKeep,
+            startingAudio: fileAudioTrackToKeep && {
+              ...fileAudioTrackToKeep,
+              replacementPositions: streamSession.replacementAudioTracks.map(
+                ({ position }) => position,
+              ),
+            },
           })
     const { sourceStats } = source
     onSourcePhase({
@@ -1465,7 +1471,7 @@ interface StreamSourceOptions {
 
 interface HlsSourceOptions extends StreamSourceOptions {
   /** The file's audio track whose rendition the stream starts on; null for the playlist's default. */
-  startingAudio: FileAudioTrack | null
+  startingAudio: StartingAudioTrack | null
 }
 
 // The stream URL carries the playback ?t= token; relative segment requests inherit it.
