@@ -188,7 +188,7 @@ export const DecisionReason = {
   DynamicRangeNotDeclared: 'DYNAMIC_RANGE_NOT_DECLARED',
   /** The encode of the format attempt before this one failed, so this one encodes in another codec family. */
   EncodeFailed: 'ENCODE_FAILED',
-  /** A forced image subtitle track, PGS, VobSub or DVB, is in the language of an audio track. */
+  /** A forced image subtitle track, PGS, VobSub or DVB, is in the language of an audio track, and the subtitle mode is not OFF. */
   ForcedImageSubtitleInAudioLanguage: 'FORCED_IMAGE_SUBTITLE_IN_AUDIO_LANGUAGE',
   /** The source is H.264 at another bit depth or chroma subsampling than 8-bit 4:2:0. */
   H264Not_8Bit_4_2_0: 'H264_NOT_8_BIT_4_2_0',
@@ -202,8 +202,9 @@ export const DecisionReason = {
   /** A copy that keeps Dolby Vision strips the source's HDR10+ information, whatever the client declares. */
   Hdr10PlusStrippedBesideDolbyVision: 'HDR10_PLUS_STRIPPED_BESIDE_DOLBY_VISION',
   /**
-   * The viewer selected an image subtitle track, PGS, VobSub or DVB. The server draws the track into the video, which
-   * only an encode can do, so the session neither direct-plays the file nor copies its video.
+   * The server draws an image subtitle track, PGS, VobSub or DVB, into the video, which only an encode can do,
+   * so the session neither direct-plays the file nor copies its video. The viewer chose the track, or it is the
+   * forced track in the language of the session's audio.
    */
   ImageSubtitleBurnedIn: 'IMAGE_SUBTITLE_BURNED_IN',
   /** No source keyframe lies between the start and the end of the media, so no copied segment opens. */
@@ -357,6 +358,17 @@ export const ImageSize = {
 } as const;
 
 export type ImageSize = typeof ImageSize[keyof typeof ImageSize];
+/** A subtitle format that holds pictures. The server draws a chosen track of one into the video (ADR 0097). */
+export const ImageSubtitleFormat = {
+  /** The bitmap subtitle format of DVB broadcasts. */
+  Dvb: 'DVB',
+  /** Presentation Graphic Stream, the subtitle format of Blu-ray discs. */
+  Pgs: 'PGS',
+  /** The subtitle format of DVDs. */
+  Vobsub: 'VOBSUB'
+} as const;
+
+export type ImageSubtitleFormat = typeof ImageSubtitleFormat[keyof typeof ImageSubtitleFormat];
 export const ImageType = {
   Backdrop: 'BACKDROP',
   Logo: 'LOGO',
@@ -820,7 +832,7 @@ export const PlaybackDelivery = {
 export type PlaybackDelivery = typeof PlaybackDelivery[keyof typeof PlaybackDelivery];
 /** Why the output differs from the output that the requested playback choice asked for (ADR 0052). */
 export const PlaybackFormatChange = {
-  /** The viewer switched audio tracks during direct play and the server rules out the HLS copy. An encode plays. */
+  /** The viewer switched audio tracks in Original, and the stream session for the chosen track encodes, so it plays in Auto. */
   AudioTrackSwitched: 'AUDIO_TRACK_SWITCHED',
   /** An HLS copy failed: the player refused it, the worker could not make it, or it ran short while a source stream still had media. An encode plays. */
   CopyFailed: 'COPY_FAILED',
@@ -830,7 +842,10 @@ export const PlaybackFormatChange = {
   DolbyVisionStripped: 'DOLBY_VISION_STRIPPED',
   /** Original could neither direct-play nor copy the source, so its first format attempt is an encode. */
   StartedWithEncode: 'STARTED_WITH_ENCODE',
-  /** The viewer switched subtitle tracks and the server rules out direct play and the HLS copy. An encode plays. */
+  /**
+   * The viewer switched subtitle tracks and the server rules out direct play and the HLS copy, as it does to draw
+   * an image track into the picture. An encode plays, and Auto stays after the viewer switches away from that track.
+   */
   SubtitleTrackSwitched: 'SUBTITLE_TRACK_SWITCHED'
 } as const;
 
@@ -959,6 +974,17 @@ export const SourceHouseholdAccess = {
 } as const;
 
 export type SourceHouseholdAccess = typeof SourceHouseholdAccess[keyof typeof SourceHouseholdAccess];
+/** A subtitle format that a client's subtitle layer draws: the format of an original document that the server sends. */
+export const SubtitleLayerFormat = {
+  /** Advanced SubStation Alpha, the original document of an ASS or SSA track. */
+  Ass: 'ASS',
+  /** A SUP file, the original document of a PGS track. */
+  Pgs: 'PGS',
+  /** SubRip, the original document of a SubRip track. */
+  Subrip: 'SUBRIP'
+} as const;
+
+export type SubtitleLayerFormat = typeof SubtitleLayerFormat[keyof typeof SubtitleLayerFormat];
 /** When a subtitle track starts on. */
 export const SubtitleMode = {
   /** The track in the subtitle language, whatever the audio. */

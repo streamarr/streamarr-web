@@ -149,6 +149,7 @@
       "NoEligibleVideoFormatError",
       "PlaybackSessionClosedError",
       "StartPositionOutOfRangeError",
+      "SubtitleTrackNotExtractedError",
       "TranscodeCapacityUnavailableError"
     ],
     "CreateProfileError": [

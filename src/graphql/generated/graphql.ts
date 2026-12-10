@@ -122,6 +122,12 @@ export type ClientCapabilityDeclarationInput = {
    * over HLS from the start.
    */
   selectsAudioTrackInDirectPlay: boolean;
+  /**
+   * The subtitle formats that the client's subtitle layer draws over the video (ADR 0097). An empty list
+   * declares that the client has no subtitle layer. The server burns a selected or forced PGS track into
+   * the video unless the list holds PGS, and it burns in every selected or forced VobSub or DVB track.
+   */
+  subtitleLayerFormats?: Array<SubtitleLayerFormat>;
   /** The video capability entries. The declaration needs at least one. */
   video: Array<VideoCapabilityEntryInput>;
 };
@@ -152,6 +158,15 @@ export type CreatePlaybackSessionInput = {
    * starts playback at the beginning of the media.
    */
   startPositionSeconds?: number | null | undefined;
+  /**
+   * The subtitle track that playback starts on, by its position as ImageSubtitleTrack.position and
+   * ReplacementSubtitleTrack.position count. The server burns in an image track that the client's
+   * subtitle layer doesn't draw, and starts a text track as the stream session's starting subtitle
+   * rendition. It refuses a position that holds neither an image track nor an extracted text track with
+   * SubtitleTrackNotExtractedError. Null leaves the choice to the Profile's language preferences, and
+   * then the forced image track in the audio's language may be burned in.
+   */
+  subtitleTrackPosition?: number | null | undefined;
 };
 
 /**
@@ -246,7 +261,7 @@ export type DecisionReason =
   | 'DYNAMIC_RANGE_NOT_DECLARED'
   /** The encode of the format attempt before this one failed, so this one encodes in another codec family. */
   | 'ENCODE_FAILED'
-  /** A forced image subtitle track, PGS, VobSub or DVB, is in the language of an audio track. */
+  /** A forced image subtitle track, PGS, VobSub or DVB, is in the language of an audio track, and the subtitle mode is not OFF. */
   | 'FORCED_IMAGE_SUBTITLE_IN_AUDIO_LANGUAGE'
   /** The source is H.264 at another bit depth or chroma subsampling than 8-bit 4:2:0. */
   | 'H264_NOT_8_BIT_4_2_0'
@@ -260,8 +275,9 @@ export type DecisionReason =
   /** A copy that keeps Dolby Vision strips the source's HDR10+ information, whatever the client declares. */
   | 'HDR10_PLUS_STRIPPED_BESIDE_DOLBY_VISION'
   /**
-   * The viewer selected an image subtitle track, PGS, VobSub or DVB. The server draws the track into the video, which
-   * only an encode can do, so the session neither direct-plays the file nor copies its video.
+   * The server draws an image subtitle track, PGS, VobSub or DVB, into the video, which only an encode can do,
+   * so the session neither direct-plays the file nor copies its video. The viewer chose the track, or it is the
+   * forced track in the language of the session's audio.
    */
   | 'IMAGE_SUBTITLE_BURNED_IN'
   /** No source keyframe lies between the start and the end of the media, so no copied segment opens. */
@@ -875,7 +891,7 @@ export type PlaybackDelivery =
 
 /** Why the output differs from the output that the requested playback choice asked for (ADR 0052). */
 export type PlaybackFormatChange =
-  /** The viewer switched audio tracks during direct play and the server rules out the HLS copy. An encode plays. */
+  /** The viewer switched audio tracks in Original, and the stream session for the chosen track encodes, so it plays in Auto. */
   | 'AUDIO_TRACK_SWITCHED'
   /** An HLS copy failed: the player refused it, the worker could not make it, or it ran short while a source stream still had media. An encode plays. */
   | 'COPY_FAILED'
@@ -885,7 +901,10 @@ export type PlaybackFormatChange =
   | 'DOLBY_VISION_STRIPPED'
   /** Original could neither direct-play nor copy the source, so its first format attempt is an encode. */
   | 'STARTED_WITH_ENCODE'
-  /** The viewer switched subtitle tracks and the server rules out direct play and the HLS copy. An encode plays. */
+  /**
+   * The viewer switched subtitle tracks and the server rules out direct play and the HLS copy, as it does to draw
+   * an image track into the picture. An encode plays, and Auto stays after the viewer switches away from that track.
+   */
   | 'SUBTITLE_TRACK_SWITCHED'
   | '%future added value';
 
@@ -1039,6 +1058,16 @@ export type StreamingOptionsInput = {
   subtitleLanguage?: Language | null | undefined;
 };
 
+/** A subtitle format that a client's subtitle layer draws: the format of an original document that the server sends. */
+export type SubtitleLayerFormat =
+  /** Advanced SubStation Alpha, the original document of an ASS or SSA track. */
+  | 'ASS'
+  /** A SUP file, the original document of a PGS track. */
+  | 'PGS'
+  /** SubRip, the original document of a SubRip track. */
+  | 'SUBRIP'
+  | '%future added value';
+
 /** When a subtitle track starts on. */
 export type SubtitleMode =
   /** The track in the subtitle language, whatever the audio. */
@@ -1075,8 +1104,8 @@ export type SwitchPlaybackSubtitleTrackInput = {
   /** The stream session that plays now. */
   streamSessionId: string | number;
   /**
-   * The subtitle track that the viewer chose, by its position as ReplacementSubtitleTrack.position counts.
-   * Null turns subtitles off.
+   * The subtitle track that the viewer chose, by its position as ReplacementSubtitleTrack.position and
+   * ImageSubtitleTrack.position count. Null turns subtitles off.
    */
   subtitleTrackPosition?: number | null | undefined;
 };
@@ -1743,6 +1772,7 @@ export type CreatePlaybackSessionMutation = { createPlaybackSession: { playbackS
       | { __typename: 'NoEligibleVideoFormatError', message: string }
       | { __typename: 'PlaybackSessionClosedError', message: string }
       | { __typename: 'StartPositionOutOfRangeError', message: string }
+      | { __typename: 'SubtitleTrackNotExtractedError', message: string }
       | { __typename: 'TranscodeCapacityUnavailableError', message: string }
     > } | null };
 
