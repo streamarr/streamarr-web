@@ -30,6 +30,7 @@ import { hlsPlaybackConfig } from './hlsPlaybackConfig'
 import { type DynamicRangeChoice, hlsVideoPreference } from './hlsVideoPreference'
 import { DECLARATION_REFUSAL_TYPENAMES } from './playbackCapabilities'
 import type { QualityChoices } from './qualityChoices'
+import type { SessionSubtitles } from './subtitleLayer'
 import type {
   ImageSubtitleTrack,
   ServedSubtitleTrack,
@@ -86,6 +87,7 @@ export type SourcePhase =
       burnedInSubtitleTrackPosition: number | null
       playbackSessionId: string
       streamSessionId: string
+      subtitles: SessionSubtitles
       /** Reads what the player reports of the attached stream now. */
       streamStats: () => StreamStats
     }
@@ -902,6 +904,7 @@ function startSessionPlayback({
           : null,
       playbackSessionId: playback.id,
       streamSessionId: streamSession.id,
+      subtitles: { subtitleTracks: streamSession.subtitleTracks, fonts: streamSession.fonts },
       streamStats: () => ({ ...sourceStats(), stalls }),
     })
   }

@@ -33,6 +33,13 @@ import { useIdle } from './useIdle'
 import { useLanguageSwitchReport } from './useLanguageSwitchReport'
 import { usePlaybackFallbacks } from './usePlaybackFallbacks'
 import {
+  type PlayerSubtitle,
+  playerSubtitles,
+  type SessionSubtitles,
+  type SubtitleLayer,
+} from './subtitleLayer'
+import { SubtitleLayerView } from './SubtitleLayerView'
+import {
   type ImageSubtitleTrack,
   type PickedRendition,
   type ServedSubtitleTrack,
@@ -86,6 +93,9 @@ interface PickedSubtitles {
 const UNPICKED: SubtitleChoice = { kind: 'unpicked' }
 const NO_IMAGE_TRACKS: readonly ImageSubtitleTrack[] = []
 const NO_SERVED_TRACKS: readonly ServedSubtitleTrack[] = []
+
+const NO_SUBTITLES: SessionSubtitles = { subtitleTracks: [], fonts: [] }
+const NO_LAYER_FORMATS: SubtitleLayer['formats'] = []
 
 // A source phase with the start whose playback reported it, so a stream attached from an earlier
 // start is never taken for the current start's.
@@ -153,8 +163,27 @@ function followBurnedInTrack(
 }
 
 // The element can show a rendition by itself, from its own controls, and the picker marks that one.
-function markedSubtitles(selection: SubtitleSelection, { subtitles }: StreamTracks): number | null {
-  return subtitles.selected === selection.shown ? selection.marked : subtitles.selected
+function markedSubtitles(
+  selection: SubtitleSelection,
+  { subtitles }: StreamTracks,
+  shownRendition: number | null,
+): number | null {
+  return subtitles.selected === shownRendition ? selection.marked : subtitles.selected
+}
+
+function showingOf(offered: readonly PlayerSubtitle[], id: number | null) {
+  return offered.find(({ option }) => option.id === id)?.showing
+}
+
+// The rendition that shows the subtitle `id`: none for Off, and none while the layer draws it.
+function shownRenditionOf(offered: readonly PlayerSubtitle[], id: number | null): number | null {
+  const showing = showingOf(offered, id)
+  return showing?.by === 'rendition' ? showing.rendition : null
+}
+
+function drawnDocumentOf(offered: readonly PlayerSubtitle[], id: number | null): string | null {
+  const showing = showingOf(offered, id)
+  return showing?.by === 'layer' ? showing.documentUrl : null
 }
 
 // Off again, or the rendition already marked, picked or started. Off marked by the forced rule is
@@ -222,6 +251,7 @@ export function Player({
   title,
   mediaTitle,
   playbackPlatform,
+  subtitleLayer,
 }: Readonly<{
   mediaFileId: string
   startPositionSeconds?: number
@@ -230,6 +260,8 @@ export function Player({
   mediaTitle?: PlayableMediaTitle
   /** Binds the browser facts the capability declaration is built from to the playing element. */
   playbackPlatform: (video: HTMLVideoElement) => PlaybackPlatform
+  /** Draws the subtitles in the formats it lists; without one, each shows as its WebVTT rendition. */
+  subtitleLayer?: SubtitleLayer
 }>) {
   const playerRef = useRef<HTMLElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -266,6 +298,20 @@ export function Player({
     marks,
   }
   const streamTracks = useStreamTracks(tracks)
+  const sessionSubtitles = sourcePhase.at === 'attached' ? sourcePhase.subtitles : NO_SUBTITLES
+  const offeredSubtitles = playerSubtitles({
+    renditions: streamTracks.subtitles.options,
+    tracks: sessionSubtitles.subtitleTracks,
+    layerFormats: subtitleLayer?.formats ?? NO_LAYER_FORMATS,
+  })
+  // The stream's tracks with every subtitle the player offers, which keep the renditions' ids.
+  const offeredTracks: StreamTracks = {
+    audio: streamTracks.audio,
+    subtitles: {
+      options: offeredSubtitles.map(({ option }) => option),
+      selected: streamTracks.subtitles.selected,
+    },
+  }
   const playingAudioLanguage = useRef<PlayingAudio>(null)
   useEffect(() => {
     const playing = playingAudio(streamTracks)
@@ -291,7 +337,7 @@ export function Player({
   const imageSwitchesUnderWay = useRef(0)
   const subtitlesFor = (viewerChoice: SubtitleChoice) =>
     subtitleSelection({
-      renditions: streamTracks.subtitles.options,
+      renditions: offeredTracks.subtitles.options,
       mode: subtitleMode,
       audioLanguage: playingAudio(streamTracks)?.language,
       choice: viewerChoice,
@@ -299,10 +345,11 @@ export function Player({
     })
   const subtitleChoice = subtitleChoiceFrom(pickedSubtitles, choice.start)
   const subtitles = subtitlesFor(subtitleChoice)
+  const shownRendition = shownRenditionOf(offeredSubtitles, subtitles.shown)
   // Before paint: hls.js reports the switch at once, so the picker never marks the rendition it ends.
   useLayoutEffect(() => {
-    tracks?.selectSubtitles(subtitles.shown)
-  }, [tracks, subtitles.shown])
+    tracks?.selectSubtitles(shownRendition)
+  }, [tracks, shownRendition])
   const videoState = useVideoState(videoRef)
   const extracted = useExtractedSubtitles({
     streamSessionId: sourcePhase.at === 'attached' ? sourcePhase.streamSessionId : null,
@@ -313,7 +360,7 @@ export function Player({
   const openPicker =
     picker !== null &&
     pickerOffersChoice(picker, {
-      ...streamTracks,
+      ...offeredTracks,
       qualities: quality.offered,
       extractedSubtitles: extracted.tracks,
       imageSubtitles: imageTracks,
@@ -412,12 +459,12 @@ export function Player({
   // A pick applies at once, a repeat too, since the element may have left it from its own controls.
   // Every pick becomes the viewer's choice for the start; only a new one is stored.
   function chooseSubtitles(id: number | null) {
-    const picked = pickedChoiceOf(id, streamTracks)
+    const picked = pickedChoiceOf(id, offeredTracks)
     if (!picked) {
       return
     }
     const audioLanguage = playingAudio(streamTracks)?.language
-    tracks?.selectSubtitles(subtitlesFor(picked).shown)
+    tracks?.selectSubtitles(shownRenditionOf(offeredSubtitles, subtitlesFor(picked).shown))
     playbackRef.current?.withdrawSubtitleSwitches()
     const pick = { start: choice.start, choice: picked, audioLanguage }
     setPickedSubtitles(pick)
@@ -563,6 +610,12 @@ export function Player({
       data-idle={idle || undefined}
     >
       <video ref={videoRef} className={styles.video} playsInline />
+      <SubtitleLayerView
+        videoRef={videoRef}
+        layer={subtitleLayer}
+        documentUrl={drawnDocumentOf(offeredSubtitles, subtitles.shown)}
+        fonts={sessionSubtitles.fonts}
+      />
       {videoState.buffering && <BufferingRing />}
       {sourcePhase.at === 'failed' && (
         <Alert className={styles.failure} color="red" role="alert">
@@ -602,8 +655,8 @@ export function Player({
         onOpenPicker={setPicker}
         onTrackChosen={reportTrackChosen}
         subtitles={{
-          options: streamTracks.subtitles.options,
-          selected: markedSubtitles(subtitles, streamTracks),
+          options: offeredTracks.subtitles.options,
+          selected: markedSubtitles(subtitles, offeredTracks, shownRendition),
         }}
         onChooseSubtitles={chooseSubtitles}
         playbackDataShown={playbackDataScreen !== null}

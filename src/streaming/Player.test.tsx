@@ -70,6 +70,7 @@ import type {
 } from '../graphql/generated/graphql'
 import type { PlaybackPlatform } from './playbackCapabilities'
 import { Player } from './Player'
+import type { LayerSubtitle, SessionSubtitles, SubtitleLayer } from './subtitleLayer'
 
 vi.mock('hls.js', async () => (await import('../test/fakeHls')).hlsModule)
 
@@ -6342,6 +6343,292 @@ describe('Player', () => {
 
         await waitFor(() => expect(shownRendition()).toBe('English Forced'))
         expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+      })
+    })
+
+    describe('subtitle layer', () => {
+      const SIGNS: FakeHlsTrack = { name: 'Signs', lang: 'en' }
+      const DIALOGUE: FakeHlsTrack = { name: 'English', lang: 'en' }
+      const SIGNS_FORCED: FakeHlsTrack = { name: 'Signs Forced', lang: 'en', forced: true }
+
+      function originalUrl(session: string, track: number) {
+        return `/api/stream/${session}/subtitles/${track}/original?t=playback-token`
+      }
+
+      function fontUrl(session: string, attachment: number) {
+        return `/api/stream/${session}/fonts/${attachment}?t=playback-token`
+      }
+
+      // As the server lists a session's tracks: SubRip dialogue, and full and forced ASS signs.
+      function subtitlesOf(session: string): SessionSubtitles {
+        return {
+          subtitleTracks: [
+            {
+              position: 0,
+              name: 'English',
+              language: 'en',
+              forced: false,
+              originalDocument: { format: 'SUBRIP', url: originalUrl(session, 0) },
+            },
+            {
+              position: 1,
+              name: 'Signs',
+              language: 'en',
+              forced: false,
+              originalDocument: { format: 'ASS', url: originalUrl(session, 1) },
+            },
+            {
+              position: 2,
+              name: 'Signs Forced',
+              language: 'en',
+              forced: true,
+              originalDocument: { format: 'ASS', url: originalUrl(session, 2) },
+            },
+          ],
+          fonts: [{ url: fontUrl(session, 3) }, { url: fontUrl(session, 4) }],
+        }
+      }
+
+      function drawing(session: string, track: number): LayerSubtitle {
+        return {
+          documentUrl: originalUrl(session, track),
+          fontUrls: [fontUrl(session, 3), fontUrl(session, 4)],
+        }
+      }
+
+      // The subtitles the layer draws now: each drawing joins at its start and leaves at its stop.
+      function fakeSubtitleLayer(): { layer: SubtitleLayer; drawn: LayerSubtitle[] } {
+        const drawn: LayerSubtitle[] = []
+        const layer: SubtitleLayer = {
+          formats: ['ASS'],
+          draw: (_target, subtitle) => {
+            drawn.push(subtitle)
+            return () => {
+              drawn.splice(drawn.indexOf(subtitle), 1)
+            }
+          },
+        }
+        return { layer, drawn }
+      }
+
+      function serveLayerSession(): string[] {
+        const log: string[] = []
+        server.use(
+          graphql.mutation('CreatePlaybackSession', () => {
+            log.push('create')
+            return HttpResponse.json({
+              data: {
+                createPlaybackSession: {
+                  playbackSession: readyPlaybackSession({
+                    streamSession: { ...SESSION, ...subtitlesOf(SESSION.id) },
+                  }),
+                  userErrors: [],
+                },
+              },
+            })
+          }),
+        )
+        recordTimelineReports()
+        return log
+      }
+
+      function offerLayerRenditions() {
+        offerHlsTracks({
+          audio: [{ name: 'English', lang: 'en' }],
+          audioTrack: 0,
+          subtitles: [DIALOGUE, SIGNS, SIGNS_FORCED],
+        })
+      }
+
+      function shownRendition(): string | undefined {
+        return hls.subtitleTracks[hls.subtitleTrack]?.name
+      }
+
+      async function playWithLayer(modes: SubtitleModes, layer?: SubtitleLayer) {
+        const log = serveLayerSession()
+        serveOverrides(modes)
+        const modesRead = answerDelivered('PlayerSubtitleModes')
+        const rendered = renderWithProviders(
+          <Player
+            playbackPlatform={withoutDecodingInfo}
+            mediaFileId="abcd"
+            mediaTitle={EPISODE}
+            subtitleLayer={layer}
+          />,
+        )
+        await attachedVideo()
+        await modesRead
+        offerLayerRenditions()
+        return { ...rendered, log }
+      }
+
+      it('shouldDrawAnAssTrackTheViewerPicksFromItsOriginalDocumentWithEveryListedFont', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+
+        await pickTrack(user, /^Subtitles/, 'Signs')
+
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+        expect(shownRendition()).toBeUndefined()
+        expect(screen.getByRole('button', { name: 'Subtitles: Signs' })).toBeInTheDocument()
+      })
+
+      it('shouldKeepTheRenditionOfTheTrackTheLayerDrawsOffWhenHlsJsTurnsItOnByItself', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+        await pickTrack(user, /^Subtitles/, 'Signs')
+
+        hls.subtitleTrack = 1
+        act(() => hls.emit('hlsSubtitleTrackSwitch'))
+
+        expect(shownRendition()).toBeUndefined()
+        expect(drawn).toEqual([drawing('sess-1', 1)])
+      })
+
+      it('shouldDrawTheForcedAssTrackInTheAudiosLanguageWhileTheViewerHasPickedNoFullSubtitle', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        await playWithLayer({ titleMode: 'FORCED' }, layer)
+
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 2)]))
+        expect(shownRendition()).toBeUndefined()
+        expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+      })
+
+      it('shouldDrawNothingUnderTheModeOff', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        await playWithLayer({ seasonMode: 'OFF' }, layer)
+
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: 'Subtitles: Off' })).not.toHaveAttribute(
+            'aria-disabled',
+          ),
+        )
+        expect(drawn).toEqual([])
+        expect(shownRendition()).toBeUndefined()
+      })
+
+      it('shouldDrawTheForcedTrackInsteadWhenTheViewerPicksOffAndStartNoNewStreamSession', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        const { user, log } = await playWithLayer({ titleMode: 'FORCED' }, layer)
+        await pickTrack(user, /^Subtitles/, 'Signs')
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+
+        await pickTrack(user, /^Subtitles/, 'Off')
+
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 2)]))
+        expect(log).toEqual(['create'])
+        expect(hls.loadSource).toHaveBeenCalledOnce()
+      })
+
+      it('shouldSwitchBetweenTwoAssTracksWithoutANewStreamSession', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        const { user, log } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+        await pickTrack(user, /^Subtitles/, 'Signs')
+
+        await pickTrack(user, /^Subtitles/, 'Signs Forced')
+
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 2)]))
+        expect(screen.getByRole('button', { name: 'Subtitles: Signs Forced' })).toBeInTheDocument()
+        expect(log).toEqual(['create'])
+        expect(hls.loadSource).toHaveBeenCalledOnce()
+      })
+
+      it('shouldStopDrawingAndShowTheRenditionOfATrackWhoseFormatTheLayerDoesNotDraw', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+        await pickTrack(user, /^Subtitles/, 'Signs')
+
+        await pickTrack(user, /^Subtitles/, 'English')
+
+        await waitFor(() => expect(shownRendition()).toBe('English'))
+        expect(drawn).toEqual([])
+      })
+
+      it('shouldShowTheRenditionOfAnAssTrackWhenThePlayerHasNoLayer', async () => {
+        const { user } = await playWithLayer({ seasonMode: 'OFF' })
+
+        await pickTrack(user, /^Subtitles/, 'Signs')
+
+        await waitFor(() => expect(shownRendition()).toBe('Signs'))
+      })
+
+      it('shouldReadTheOriginalDocumentAndFontsAgainFromTheStreamSessionThatReplacesARefusedOne', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        servePlaybackChoices()
+        const replacement = replacementStream(1)
+        replaceTheRefusedStream(ORIGINAL_CHANGED_TO_AUTO, {
+          ...replacement,
+          ...subtitlesOf(replacement.id),
+        })
+        serveOverrides({ seasonMode: 'OFF' })
+        const { user } = renderWithProviders(
+          <Player
+            playbackPlatform={withoutDecodingInfo}
+            mediaFileId="abcd"
+            mediaTitle={EPISODE}
+            subtitleLayer={layer}
+          />,
+        )
+        await showingVideo(choiceStreamUrl(1))
+        await pickQuality(user, 'Original')
+        await showingVideo(choiceStreamUrl(2))
+        offerLayerRenditions()
+        await pickTrack(user, /^Subtitles/, 'Signs')
+
+        refuseTheStreamsFormat()
+        await showingVideo(replacement.streamUrl)
+        offerLayerRenditions()
+
+        await waitFor(() => expect(drawn).toEqual([drawing(replacement.id, 1)]))
+        expect(shownRendition()).toBeUndefined()
+      })
+
+      it('shouldOfferAndDrawAnAssTrackOfADirectPlayedFile', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        const source = { id: 'sess-1', streamUrl: '/api/stream/abcd/source.mkv?t=playback-token' }
+        server.use(
+          http.get('/api/stream/abcd/source.mkv', () => new HttpResponse(new Uint8Array([0]))),
+          graphql.mutation('CreatePlaybackSession', () =>
+            HttpResponse.json({
+              data: {
+                createPlaybackSession: {
+                  playbackSession: readyDirectPlaySession({
+                    streamSession: {
+                      ...source,
+                      sourceContainer: 'MATROSKA',
+                      ...subtitlesOf(source.id),
+                    },
+                  }),
+                  userErrors: [],
+                },
+              },
+            }),
+          ),
+        )
+        recordTimelineReports()
+        serveOverrides({ seasonMode: 'OFF' })
+        const { user } = renderWithProviders(
+          <Player
+            playbackPlatform={withoutDecodingInfo}
+            mediaFileId="abcd"
+            mediaTitle={EPISODE}
+            subtitleLayer={layer}
+          />,
+        )
+        const video = await nativeVideo(source.streamUrl)
+        loadMetadata(video)
+        loadFirstFrame(video)
+        const menu = await openPicker(user, screen.getByRole('button', { name: /^Subtitles/ }))
+        expect(
+          within(menu)
+            .getAllByRole('menuitemradio')
+            .map((row) => row.textContent),
+        ).toEqual(['Off', 'Signs', 'Signs Forced'])
+
+        await user.click(within(menu).getByRole('menuitemradio', { name: 'Signs' }))
+
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+        expect(screen.getByRole('button', { name: 'Subtitles: Signs' })).toBeInTheDocument()
       })
     })
   })

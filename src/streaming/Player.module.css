@@ -37,6 +37,19 @@
   object-fit: contain;
 }
 
+/* The subtitle layer places its drawing over the picture inside the video's box; taps pass through.
+   JASSUB sets the canvas's offsets and size, which take effect only on a positioned canvas. */
+.subtitleLayer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.subtitleLayer canvas {
+  position: absolute;
+}
+
 /* Back holds the corner, and whatever else belongs at the top left stacks under it. The column
    lets taps through to the video; Back takes them while it shows. */
 .topStart {
