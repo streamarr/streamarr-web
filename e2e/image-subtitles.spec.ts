@@ -34,17 +34,22 @@ const IMAGE_TRACKS = [
   },
 ]
 
-// Every stream session of the file plays the same text renditions beside the file's image tracks.
-function streamSession(id: string, query: string) {
+// Every stream session of the file plays the same text renditions beside the file's image tracks,
+// and names the image track it burns in.
+function streamSession(id: string, query: string, burnedInSubtitleTrackPosition: number | null) {
   return {
-    ...playbackSession({ id, streamUrl: `/api/stream/e2e/multivariant.m3u8?t=${TOKEN}${query}` }),
+    ...playbackSession({
+      id,
+      streamUrl: `/api/stream/e2e/multivariant.m3u8?t=${TOKEN}${query}`,
+      burnedInSubtitleTrackPosition,
+    }),
     imageSubtitleTracks: IMAGE_TRACKS,
   }
 }
 
-const STARTED = streamSession(STARTED_ID, '')
-const DRAWING_ENGLISH = streamSession(DRAWN_ID, '&drawn=3')
-const DRAWING_NONE = streamSession('sess-3', '&drawn=none')
+const STARTED = streamSession(STARTED_ID, '', null)
+const DRAWING_ENGLISH = streamSession(DRAWN_ID, '&drawn=3', 3)
+const DRAWING_NONE = streamSession('sess-3', '&drawn=none', null)
 
 // Opens the player on the started stream session, which answers each subtitle switch with the
 // next of `switchAnswers`, and returns the input of each switch the player asks for.

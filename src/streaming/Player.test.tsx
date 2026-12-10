@@ -11324,7 +11324,10 @@ describe('Player', () => {
           graphql.mutation('CreatePlaybackSession', ({ variables }) => {
             const { input } = variables as { input: CreatePlaybackSessionInput }
             creations.push(input)
-            const streamSession = creations.length === 1 ? SESSION : choiceStream(creations.length)
+            const streamSession =
+              creations.length === 1
+                ? SESSION
+                : burningIn(input.subtitleTrackPosition ?? null, choiceStream(creations.length))
             return HttpResponse.json({
               data: { createPlaybackSession: drawing(streamSession) },
             })
@@ -11336,6 +11339,13 @@ describe('Player', () => {
 
       function choiceStream(creation: number) {
         return { ...SESSION, id: `sess-${creation}`, streamUrl: choiceStreamUrl(creation) }
+      }
+
+      function burningIn(
+        position: number | null,
+        stream: StreamSessionFields,
+      ): StreamSessionFields {
+        return { ...stream, burnedInSubtitleTrackPosition: position }
       }
 
       // The playback session on `streamSession`, which lists the file's image tracks as every
@@ -11377,9 +11387,84 @@ describe('Player', () => {
         expect(await subtitleRows(user)).toEqual([['Off', 'true'], ...IMAGE_ROWS])
       })
 
+      it('shouldMarkTheImageTrackThatThePlaybackSessionBurnsInFromItsStart', async () => {
+        server.use(
+          graphql.mutation('CreatePlaybackSession', () =>
+            HttpResponse.json({ data: { createPlaybackSession: drawing(burningIn(4, SESSION)) } }),
+          ),
+        )
+        recordTimelineReports()
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        offerHlsTracks({ subtitles: RENDITIONS })
+
+        expect(await subtitleRows(user)).toEqual([
+          ['Off', 'false'],
+          ['English', 'false'],
+          ['Français', 'false'],
+          ['English · PGS', 'true'],
+          ['English 2 · PGS', 'false'],
+          ['Français · VobSub', 'false'],
+        ])
+        expect(hls.subtitleTrack).toBe(-1)
+      })
+
+      it('shouldMarkTheImageTrackThatTheServerBurnsInWhenTheViewerTurnsSubtitlesOff', async () => {
+        serveImageTracks()
+        serveSubtitleTrackSwitch([
+          drawing(burningIn(5, replacementStream(1))),
+          drawing(burningIn(4, replacementStream(2))),
+        ])
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        await drawnFrom(user, 'English 2 · PGS', replacementStream(1))
+
+        await pickSubtitles(user, 'Off')
+
+        await attachedVideo(replacementStream(2).streamUrl)
+        expect(
+          await screen.findByRole('button', { name: 'Subtitles: English · PGS' }),
+        ).toBeInTheDocument()
+      })
+
+      // The server starts a stream session on the earlier choice when the one it started for an
+      // image track fails before its first media segment.
+      it('shouldMarkWhatTheRestoredStreamSessionPlaysWhenTheImageTracksStreamSessionFailsBeforeItsFirstSegment', async () => {
+        serveImageTracks()
+        serveSubtitleTrackSwitch([drawing(burningIn(4, replacementStream(1)))])
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        await pickSubtitles(user, 'English · PGS')
+        loadMetadata(await attachedVideo(replacementStream(1).streamUrl))
+        const restored = {
+          ...replacementStream(2),
+          startingSubtitleRendition: { name: 'Français', language: 'fr' },
+        }
+        server.use(
+          graphql.query('PlaybackSession', () =>
+            HttpResponse.json({ data: { playbackSession: drawing(restored).playbackSession } }),
+          ),
+        )
+
+        answerTheNextSegmentWith503({ fatal: true })
+
+        loadMetadata(await attachedVideo(restored.streamUrl))
+        offerHlsTracks({ subtitles: RENDITIONS })
+        expect(
+          await screen.findByRole('button', { name: 'Subtitles: Français' }),
+        ).toBeInTheDocument()
+        expect(hls.subtitleTrack).toBe(1)
+      })
+
       it('shouldReplaceTheStreamSessionWhereTheViewerWatchesWhenTheViewerPicksAnImageTrack', async () => {
         serveImageTracks()
-        const switches = serveSubtitleTrackSwitch([drawing(replacementStream(1))])
+        const switches = serveSubtitleTrackSwitch([drawing(burningIn(5, replacementStream(1)))])
         const { user } = renderWithProviders(
           <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
         )
@@ -11411,7 +11496,7 @@ describe('Player', () => {
 
       it('shouldStoreTheImageTracksLanguageWhenTheViewerPicksIt', async () => {
         serveImageTracks()
-        serveSubtitleTrackSwitch([drawing(replacementStream(1))])
+        serveSubtitleTrackSwitch([drawing(burningIn(6, replacementStream(1)))])
         const overrides = serveOverrideStores()
         const { user } = renderEpisode()
         await playingAt(42)
@@ -11424,7 +11509,7 @@ describe('Player', () => {
       it('shouldReplaceTheStreamSessionWithOneThatDrawsNoTrackWhenTheViewerPicksOffAfterAnImageTrack', async () => {
         serveImageTracks()
         const switches = serveSubtitleTrackSwitch([
-          drawing(replacementStream(1)),
+          drawing(burningIn(4, replacementStream(1))),
           drawing(replacementStream(2)),
         ])
         const { user } = renderWithProviders(
@@ -11451,7 +11536,7 @@ describe('Player', () => {
       it('shouldShowThePickedRenditionOfAStreamSessionThatDrawsNoTrackWhenTheViewerLeavesAnImageTrack', async () => {
         serveImageTracks()
         const switches = serveSubtitleTrackSwitch([
-          drawing(replacementStream(1)),
+          drawing(burningIn(4, replacementStream(1))),
           drawing(replacementStream(2)),
         ])
         const { user } = renderWithProviders(
@@ -11474,7 +11559,7 @@ describe('Player', () => {
         serveImageTracks()
         const answered = deferred()
         const switches = serveSubtitleTrackSwitch(
-          [drawing(replacementStream(1)), drawing(replacementStream(2))],
+          [drawing(burningIn(4, replacementStream(1))), drawing(replacementStream(2))],
           answered.promise,
         )
         const { user } = renderWithProviders(
@@ -11505,7 +11590,7 @@ describe('Player', () => {
         serveImageTracks()
         const answered = deferred()
         const switches = serveSubtitleTrackSwitch(
-          [drawing(replacementStream(1)), drawing(replacementStream(2))],
+          [drawing(burningIn(4, replacementStream(1))), drawing(replacementStream(2))],
           answered.promise,
         )
         const { user } = renderWithProviders(
@@ -11547,8 +11632,8 @@ describe('Player', () => {
             const { input } = variables as { input: SwitchPlaybackSubtitleTrackInput }
             switches.push(input)
             const started = (document.querySelector('video')?.readyState ?? 0) >= 2
-            const stays = input.subtitleTrackPosition === null && !started
-            const answer = stays ? replacementStream(1) : replacementStream(switches.length)
+            const turnsOff = input.subtitleTrackPosition === null && started
+            const answer = turnsOff ? replacementStream(2) : burningIn(4, replacementStream(1))
             return HttpResponse.json({ data: { switchPlaybackSubtitleTrack: drawing(answer) } })
           }),
         )
@@ -11576,10 +11661,13 @@ describe('Player', () => {
       it('shouldTurnTheImageTrackOffInTheStreamSessionThatReplacesARefusedFormatWhenTheViewerPicksOffBeforeTheFirstFrame', async () => {
         serveImageTracks()
         const switches = serveSubtitleTrackSwitch([
-          drawing(replacementStream(1)),
+          drawing(burningIn(4, replacementStream(1))),
           drawing(replacementStream(3)),
         ])
-        replaceTheRefusedStream({ imageSubtitleTracks: IMAGE_TRACKS }, replacementStream(2))
+        replaceTheRefusedStream(
+          { imageSubtitleTracks: IMAGE_TRACKS },
+          burningIn(4, replacementStream(2)),
+        )
         const { user } = renderWithProviders(
           <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
         )
@@ -11623,7 +11711,7 @@ describe('Player', () => {
       it('shouldSendNoSwitchForARenditionPickedOnceAnExtractedTrackReplacedTheImageTrack', async () => {
         serveImageTracks()
         const switches = serveSubtitleTrackSwitch([
-          drawing(replacementStream(1)),
+          drawing(burningIn(4, replacementStream(1))),
           drawing(replacementStream(2)),
         ])
         const { user } = renderWithProviders(
@@ -11648,8 +11736,8 @@ describe('Player', () => {
       it('shouldMarkTheImageTrackTheStreamSessionStillDrawsWhenTheServerRefusesAnExtractedTrack', async () => {
         serveImageTracks()
         serveSubtitleTrackSwitch([
-          drawing(replacementStream(1)),
-          drawing(replacementStream(1), [CAPACITY_REFUSAL_ERROR]),
+          drawing(burningIn(4, replacementStream(1))),
+          drawing(burningIn(4, replacementStream(1)), [CAPACITY_REFUSAL_ERROR]),
         ])
         const { user } = renderWithProviders(
           <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
@@ -11694,8 +11782,8 @@ describe('Player', () => {
       it('shouldKeepTheImageTrackAndShowTheServersWordsWhenTheServerRefusesToTurnItOff', async () => {
         serveImageTracks()
         serveSubtitleTrackSwitch([
-          drawing(replacementStream(1)),
-          drawing(replacementStream(1), [CAPACITY_REFUSAL_ERROR]),
+          drawing(burningIn(4, replacementStream(1))),
+          drawing(burningIn(4, replacementStream(1)), [CAPACITY_REFUSAL_ERROR]),
         ])
         const { user } = renderWithProviders(
           <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
@@ -11714,7 +11802,7 @@ describe('Player', () => {
 
       it('shouldStartTheNextPlaybackSessionOnThePickedImageTrackWhenTheViewerChangesQuality', async () => {
         const creations = serveImageTracks()
-        serveSubtitleTrackSwitch([drawing(replacementStream(1))])
+        serveSubtitleTrackSwitch([drawing(burningIn(6, replacementStream(1)))])
         const { user } = renderWithProviders(
           <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
         )
@@ -11737,7 +11825,10 @@ describe('Player', () => {
         const creations = serveImageTracks()
         const answered = deferred()
         const switches = serveSubtitleTrackSwitch(
-          [drawing(replacementStream(1)), drawing(choiceStream(2), [CAPACITY_REFUSAL_ERROR])],
+          [
+            drawing(burningIn(4, replacementStream(1))),
+            drawing(burningIn(4, choiceStream(2)), [CAPACITY_REFUSAL_ERROR]),
+          ],
           answered.promise,
         )
         const { user } = renderWithProviders(
@@ -11767,7 +11858,7 @@ describe('Player', () => {
       it('shouldSwitchToNoExtractedTrackByItselfWhenTheViewerPickedAnImageTrack', async () => {
         serveImageTracks()
         const switches = serveSubtitleTrackSwitch([
-          drawing(replacementStream(1)),
+          drawing(burningIn(4, replacementStream(1))),
           drawing(replacementStream(2)),
         ])
         const { user } = renderWithProviders(

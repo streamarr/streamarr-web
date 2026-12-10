@@ -76,6 +76,8 @@ export type SourcePhase =
       startingSubtitleRendition: StartingRendition | null
       /** The file's image subtitle tracks, which never become renditions. */
       imageSubtitleTracks: readonly ImageSubtitleTrack[]
+      /** The position of the image track that the stream session burns in; null for none. */
+      burnedInSubtitleTrackPosition: number | null
       playbackSessionId: string
       streamSessionId: string
       /** Reads what the player reports of the attached stream now. */
@@ -887,6 +889,10 @@ function startSessionPlayback({
           ? streamSession.startingSubtitleRendition
           : null,
       imageSubtitleTracks: playback.imageSubtitleTracks,
+      burnedInSubtitleTrackPosition:
+        streamSession.__typename === 'HlsStreamSession'
+          ? streamSession.burnedInSubtitleTrackPosition
+          : null,
       playbackSessionId: playback.id,
       streamSessionId: streamSession.id,
       streamStats: () => ({ ...sourceStats(), stalls }),

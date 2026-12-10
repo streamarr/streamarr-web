@@ -116,6 +116,19 @@ function pickedImageTrack(
   return choice.kind === 'image' ? choice.track : undefined
 }
 
+// The image track that a stream session burns in is the choice it plays, which the server may have
+// made itself, and a stream session that burns in none plays no image track.
+function followBurnedInTrack(
+  picked: PickedSubtitles | null,
+  burnedIn: ImageSubtitleTrack | undefined,
+  start: PlaybackStart,
+): PickedSubtitles | null {
+  const choice = subtitleChoiceFrom(picked, start)
+  if (!burnedIn) return choice.kind === 'image' ? null : picked
+  if (choice.kind === 'image' && choice.track.position === burnedIn.position) return picked
+  return { start, choice: { kind: 'image', track: burnedIn } }
+}
+
 // The element can show a rendition by itself, from its own controls, and the picker marks that one.
 function markedSubtitles(selection: SubtitleSelection, { subtitles }: StreamTracks): number | null {
   return subtitles.selected === selection.shown ? selection.marked : subtitles.selected
@@ -250,6 +263,7 @@ export function Player({
   }, [pickedSubtitles])
   // The pick that the stream session plays, to which a refused switch returns the choice.
   const playedPick = useRef<PickedSubtitles>(null)
+  const burnedInTrack = useRef<ImageSubtitleTrack>(undefined)
   const imageSwitchesUnderWay = useRef(0)
   const subtitlesFor = (viewerChoice: SubtitleChoice) =>
     subtitleSelection({
@@ -304,7 +318,18 @@ export function Player({
     if (!video) {
       return undefined
     }
-    const reportSourcePhase = (phase: SourcePhase) => setReported({ start: choice.start, phase })
+    // The menu follows what an attached stream session burns in, unless a newer pick is on its way.
+    const reportSourcePhase = (phase: SourcePhase) => {
+      setReported({ start: choice.start, phase })
+      if (phase.at !== 'attached') return
+      burnedInTrack.current = phase.imageSubtitleTracks.find(
+        ({ position }) => position === phase.burnedInSubtitleTrackPosition,
+      )
+      const played = playedPick.current
+      const followed = followBurnedInTrack(played, burnedInTrack.current, choice.start)
+      playedPick.current = followed
+      setPickedSubtitles((current) => (current === played ? followed : current))
+    }
     reportSourcePhase(STARTING)
 
     const playback = startPlayerPlayback({
@@ -442,7 +467,10 @@ export function Player({
   }
 
   function recordPlayed(pick: PickedSubtitles, outcome: ReplacementOutcome) {
-    if (outcome === 'moved' || outcome === 'kept') playedPick.current = pick
+    if (outcome !== 'moved' && outcome !== 'kept') return
+    const played = followBurnedInTrack(pick, burnedInTrack.current, pick.start)
+    playedPick.current = played
+    setPickedSubtitles((current) => (current === pick ? played : current))
   }
 
   // A refused extracted track stays the pick for the next stream session that lists it, unless the
