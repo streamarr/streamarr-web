@@ -245,7 +245,7 @@ interface PlayerPlaybackOptions {
   /** Shows the server's words about a subtitle switch or a failed switch request. */
   onNotice: (text: string) => void
   /** Hears that the server refused the audio switch sent last; the track that played goes on. */
-  onAudioSwitchRefused: () => void
+  onAudioSwitchFailed: () => void
   /** Follows a playback session's subtitle extraction from its creation; returns how to stop. */
   followSubtitleExtraction: (playbackSessionId: string) => () => void
   /**
@@ -320,7 +320,7 @@ function startSessionPlayback({
   onSourcePhase,
   onOutputShown,
   onNotice,
-  onAudioSwitchRefused,
+  onAudioSwitchFailed,
   followSubtitleExtraction,
   onRefused,
   resumeFrom,
@@ -980,7 +980,7 @@ function startSessionPlayback({
       audioTrackPosition,
       // Once a later switch was sent, its answer tells what plays, not this refusal.
       onRefused: () => {
-        if (sent === audioSwitchesSent) onAudioSwitchRefused()
+        if (sent === audioSwitchesSent) onAudioSwitchFailed()
       },
       send: async (replaced) => {
         sent = ++audioSwitchesSent

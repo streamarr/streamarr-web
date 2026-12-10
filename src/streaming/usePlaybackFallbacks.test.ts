@@ -9,7 +9,7 @@ describe('usePlaybackFallbacks', () => {
     act(() => result.current.pickAudio({ playing: false }))
     act(() => result.current.pickAudio({ playing: true }))
 
-    act(() => result.current.refuseAudioSwitch())
+    act(() => result.current.failAudioSwitch())
 
     expect(result.current.cautions.audio).toBeUndefined()
     expect(result.current.announcement).toBeNull()

@@ -88,7 +88,7 @@ export interface PlaybackFallbacks {
    * Cautions on the audio control that the server refused the viewer's audio switch, unless the
    * viewer has since picked the track that plays.
    */
-  refuseAudioSwitch: () => void
+  failAudioSwitch: () => void
   /** Hears the viewer pick any audio track, which takes down the audio control's caution. */
   pickAudio: (pick: AudioPick) => void
   /** Shows a text of the caller's own over the video, about what no control's caution covers. */
@@ -193,7 +193,7 @@ function afterOutputShown(
 
 // The refusal answers a pick of another track. The server answers it after a while, so the viewer
 // may since have picked the track that plays, which leaves nothing to caution about.
-function afterAudioSwitchRefused(state: ViewingCautions): ViewingCautions {
+function afterAudioSwitchFailed(state: ViewingCautions): ViewingCautions {
   if (state.pickedAudioPlays) {
     return state
   }
@@ -256,7 +256,7 @@ export function usePlaybackFallbacks(viewing: object): PlaybackFallbacks {
     [update],
   )
 
-  const refuseAudioSwitch = useCallback(() => update(afterAudioSwitchRefused), [update])
+  const failAudioSwitch = useCallback(() => update(afterAudioSwitchFailed), [update])
 
   const pickAudio = useCallback(
     ({ playing }: AudioPick) =>
@@ -273,7 +273,7 @@ export function usePlaybackFallbacks(viewing: object): PlaybackFallbacks {
     cautions: current.cautions,
     announcement: standingAnnouncement(current),
     followPlaybackSession,
-    refuseAudioSwitch,
+    failAudioSwitch,
     pickAudio,
     showNotice,
   }

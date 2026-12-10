@@ -139,7 +139,7 @@ describe('startPlayerPlayback', () => {
       onSourcePhase,
       onOutputShown: vi.fn(),
       onNotice: vi.fn(),
-      onAudioSwitchRefused: vi.fn(),
+      onAudioSwitchFailed: vi.fn(),
       followSubtitleExtraction: () => () => undefined,
     })
     return playback
@@ -253,7 +253,7 @@ describe('startPlayerPlayback', () => {
       onSourcePhase,
       onOutputShown: vi.fn(),
       onNotice: vi.fn(),
-      onAudioSwitchRefused: vi.fn(),
+      onAudioSwitchFailed: vi.fn(),
       followSubtitleExtraction: () => () => undefined,
     })
     await vi.waitFor(() => expect(onSourcePhase).toHaveBeenCalledWith({ at: 'ended' }))

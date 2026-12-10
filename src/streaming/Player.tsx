@@ -328,7 +328,7 @@ export function Player({
     cautions,
     announcement,
     followPlaybackSession,
-    refuseAudioSwitch,
+    failAudioSwitch,
     pickAudio,
     showNotice,
   } = usePlaybackFallbacks(choice.start)
@@ -496,7 +496,7 @@ export function Player({
         followOutput(qualities)
       },
       onNotice: showNotice,
-      onAudioSwitchRefused: refuseAudioSwitch,
+      onAudioSwitchFailed: failAudioSwitch,
       followSubtitleExtraction: extracted.follow,
       onRefused:
         choice.rangeChange === 'asked'
@@ -514,7 +514,7 @@ export function Player({
     choice,
     followPlaybackSession,
     showNotice,
-    refuseAudioSwitch,
+    failAudioSwitch,
     extracted.follow,
     subtitleLayer,
   ])
