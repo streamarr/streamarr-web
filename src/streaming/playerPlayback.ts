@@ -20,7 +20,7 @@ import {
   type SourceContainer,
   type VideoRange,
 } from '../graphql/generated/graphql'
-import { userErrorMessage, userErrorMessageOr } from '../graphql/userErrors'
+import { type UserErrorLike, userErrorMessage, userErrorMessageOr } from '../graphql/userErrors'
 import { discardWatchedState } from '../media/watchedState'
 import { hlsPlaybackConfig } from './hlsPlaybackConfig'
 import { type DynamicRangeChoice, hlsVideoPreference } from './hlsVideoPreference'
@@ -132,21 +132,40 @@ export interface PlayerPlayback {
   chooseDynamicRange: (choice: DynamicRangeChoice) => void
 }
 
-// An audio track switch the server has not answered yet, and the failures of the source it
-// replaces that wait for the answer. A stall that outlasted its limit counts only while it lasts.
-interface PendingAudioTrackSwitch {
+// A switch that replaces the stream session, which the server has not answered yet, and the
+// failures of the source it replaces that wait for the answer. A stall that outlasted its limit
+// counts only while it lasts.
+interface PendingReplacement {
   generation: number
-  audioTrackPosition: number
+  audioTrackPosition: number | null
   formatFailure: PlaybackFormatFailure | null
   failed: boolean
   stalled: boolean
 }
 
-type AudioTrackSwitchAnswer =
+type ReplacementAnswer =
   | { kind: 'started'; playback: PlaybackSessionFieldsFragment }
   | { kind: 'kept' }
   | { kind: 'refused'; message: string }
   | { kind: 'lost' }
+
+// What a replacement asks the server for. Only an audio track switch names an audio track.
+interface ReplacementRequest {
+  audioTrackPosition: number | null
+  send: (replaced: ReplacedStreamSession) => Promise<ReplacementAnswer>
+}
+
+/** The stream session to replace, and the playback session that holds it. */
+interface ReplacedStreamSession {
+  playbackSessionId: string
+  streamSessionId: string
+}
+
+/** What a switch mutation answers: the playback session, or why the server refused the switch. */
+interface ReplacementPayload {
+  playbackSession?: PlaybackSessionFieldsFragment | null
+  userErrors: readonly UserErrorLike[]
+}
 
 // A stall's limit, and the status read once the stall outlasts it.
 interface Stall {
@@ -255,7 +274,7 @@ function startSessionPlayback({
   }
   let dynamicRange = initialDynamicRange
   let cancelled = false
-  let pendingSwitch: PendingAudioTrackSwitch | null = null
+  let pendingReplacement: PendingReplacement | null = null
   let sessionId: string | null = null
   let playbackSessionId: string | null = null
   let sourceGeneration = 0
@@ -583,9 +602,9 @@ function startSessionPlayback({
   }
 
   // Also abandons the status read of a stall that outlasted the limit, and forgets that it did
-  // while a switch waits: the element played, paused or seeked since.
+  // while a replacement waits: the element played, paused or seeked since.
   function clearStallLimit() {
-    const pending = switchPendingFor(sourceGeneration)
+    const pending = replacementPendingFor(sourceGeneration)
     if (pending) pending.stalled = false
     if (!stall) return
     clearTimeout(stall.timer)
@@ -634,7 +653,7 @@ function startSessionPlayback({
   }
 
   function failStalledStream() {
-    const pending = switchPendingFor(sourceGeneration)
+    const pending = replacementPendingFor(sourceGeneration)
     if (pending) {
       pending.stalled = true
       return
@@ -779,7 +798,7 @@ function startSessionPlayback({
       onFatal: () => {
         if (cancelled || generation !== sourceGeneration) return
         if (tryEndAtRealEnd()) return
-        const pending = switchPendingFor(generation)
+        const pending = replacementPendingFor(generation)
         if (pending) {
           pending.failed = true
           return
@@ -838,8 +857,8 @@ function startSessionPlayback({
       tryEndAtRealEnd()
     )
       return
-    // The server lets a failure wait for a switch rather than start a second HLS attempt.
-    const pending = switchPendingFor(generation)
+    // The server lets a failure wait for a replacement rather than start a second HLS attempt.
+    const pending = replacementPendingFor(generation)
     if (pending) {
       pending.formatFailure ??= reason
       return
@@ -874,62 +893,85 @@ function startSessionPlayback({
   }
 
   // A track that the attached stream cannot play moves playback to a stream session that plays it.
-  // The stream goes on until the server starts that one, or for good if it refuses, and a failure
-  // of the stream waits for the answer. Resolves whether playback moved to the track.
-  async function switchAudioTrack(
-    audioTrackPosition: number,
+  // Resolves whether playback moved to the track.
+  function switchAudioTrack(audioTrackPosition: number, generation: number): Promise<boolean> {
+    return replaceStreamSession(generation, {
+      audioTrackPosition,
+      send: async (replaced) => {
+        const answer = await requestAudioTrackSwitch({
+          ...replaced,
+          audioTrackPosition,
+          positionSeconds: resumePoint().position,
+        })
+        settleAudioTrackSwitch(answer, generation)
+        return answer
+      },
+    })
+  }
+
+  // The viewer sees a refusal even after a stream on the earlier track took this one's place. A
+  // switch that the server made, or may have made, starts its stream sessions on the track.
+  function settleAudioTrackSwitch(answer: ReplacementAnswer, generation: number) {
+    if (cancelled) return
+    const stale = generation !== sourceGeneration
+    if (stale && answer.kind === 'refused') onNotice(answer.message)
+    if (stale) return
+    if (answer.kind === 'started' || answer.kind === 'lost') fileAudioTrackToKeep = null
+  }
+
+  // The source plays on until the server starts the stream session that replaces it, or for good
+  // if it refuses. A failure of the source waits for the answer and belongs to that source.
+  // Resolves whether playback moved to another stream session.
+  async function replaceStreamSession(
     generation: number,
+    request: ReplacementRequest,
   ): Promise<boolean> {
     if (
       cancelled ||
       generation !== sourceGeneration ||
       reportingFormat ||
-      switchPendingFor(generation) ||
+      replacementPendingFor(generation) ||
       !playbackSessionId ||
       !sessionId
     )
       return false
-    const pending: PendingAudioTrackSwitch = {
+    const pending: PendingReplacement = {
       generation,
-      audioTrackPosition,
+      audioTrackPosition: request.audioTrackPosition,
       formatFailure: null,
       failed: false,
       stalled: false,
     }
-    pendingSwitch = pending
-    const streamSessionId = sessionId
-    const answer = await requestAudioTrackSwitch({
+    pendingReplacement = pending
+    const replacedStreamSessionId = sessionId
+    const answer = await request.send({
       playbackSessionId,
-      streamSessionId,
-      audioTrackPosition,
-      positionSeconds: resumePoint().position,
+      streamSessionId: replacedStreamSessionId,
     })
-    if (pendingSwitch === pending) pendingSwitch = null
-    if (cancelled) return false
-    // The viewer sees a refusal even after a stream on the earlier track took this one's place.
-    if (answer.kind === 'refused') onNotice(answer.message)
-    if (generation !== sourceGeneration) return false
-    // A switch that the server made, or may have made, starts its stream sessions on the track.
-    if (answer.kind === 'started' || answer.kind === 'lost') fileAudioTrackToKeep = null
+    if (pendingReplacement === pending) pendingReplacement = null
+    if (cancelled || generation !== sourceGeneration) return false
     switch (answer.kind) {
       case 'started': {
         beginHandover()
         const playback = await awaitReadyPlayback(answer.playback)
         if (cancelled) return false
         adoptPlayback(playback)
-        return playsAnotherStreamThan(streamSessionId)
+        return playsAnotherStreamThan(replacedStreamSessionId)
       }
       case 'refused':
+        onNotice(answer.message)
+        failAfterTheReplacement(pending)
+        return false
       case 'kept':
-        failAfterTheSwitch(pending)
+        failAfterTheReplacement(pending)
         return false
       case 'lost':
         if (pending.formatFailure) {
           void reportFormatFailure(pending.formatFailure, generation)
           return false
         }
-        await recoverLostSwitch(pending)
-        return playsAnotherStreamThan(streamSessionId)
+        await recoverLostReplacement(pending)
+        return playsAnotherStreamThan(replacedStreamSessionId)
     }
   }
 
@@ -971,33 +1013,37 @@ function startSessionPlayback({
     return !cancelled && sessionId !== null && sessionId !== streamSessionId
   }
 
-  // Only the playback status can say whether the server switched. The server may end direct play
-  // while the status is on its way, so the file's failures keep waiting until the status answers.
-  // A stall can still end meanwhile, so only a failure of the file makes the check fatal.
-  async function recoverLostSwitch(pending: PendingAudioTrackSwitch) {
-    pendingSwitch = pending
+  // Only the playback status can say whether the server replaced the stream session. The server may
+  // end the source while the status is on its way, so the source's failures keep waiting until the
+  // status answers. A stall can still end meanwhile, so only a failure of the source makes it fatal.
+  async function recoverLostReplacement(pending: PendingReplacement) {
+    pendingReplacement = pending
     await reconcilePlaybackStatus({ generation: pending.generation, fatal: pending.failed })
-    if (pendingSwitch !== pending) return
-    pendingSwitch = null
+    if (pendingReplacement !== pending) return
+    pendingReplacement = null
     if (cancelled || pending.generation !== sourceGeneration) return
-    failAfterTheSwitch(pending)
+    failAfterTheReplacement(pending)
   }
 
-  async function requestAudioTrackSwitch(
-    input: SwitchPlaybackAudioTrackInput,
-  ): Promise<AudioTrackSwitchAnswer> {
-    const deadline = new AbortController()
-    const timer = setTimeout(() => deadline.abort(), PLAYBACK_START_TIMEOUT_MS)
-    try {
+  function requestAudioTrackSwitch(input: SwitchPlaybackAudioTrackInput) {
+    return requestReplacement(async (signal) => {
       const result = await client.mutate({
         mutation: SwitchPlaybackAudioTrackDocument,
         variables: { input },
         fetchPolicy: 'no-cache',
-        context: {
-          fetchOptions: { signal: AbortSignal.any([statusCancellation.signal, deadline.signal]) },
-        },
+        context: { fetchOptions: { signal } },
       })
-      const payload = result.data?.switchPlaybackAudioTrack
+      return result.data?.switchPlaybackAudioTrack
+    })
+  }
+
+  async function requestReplacement(
+    send: (signal: AbortSignal) => Promise<ReplacementPayload | null | undefined>,
+  ): Promise<ReplacementAnswer> {
+    const deadline = new AbortController()
+    const timer = setTimeout(() => deadline.abort(), PLAYBACK_START_TIMEOUT_MS)
+    try {
+      const payload = await send(AbortSignal.any([statusCancellation.signal, deadline.signal]))
       const refusal = payload?.userErrors[0]
       if (refusal) return { kind: 'refused', message: userErrorMessage(refusal) }
       // The server keeps a session that already plays the chosen track, or that moved on.
@@ -1012,13 +1058,13 @@ function startSessionPlayback({
     }
   }
 
-  function switchPendingFor(generation: number): PendingAudioTrackSwitch | undefined {
-    return pendingSwitch?.generation === generation ? pendingSwitch : undefined
+  function replacementPendingFor(generation: number): PendingReplacement | undefined {
+    return pendingReplacement?.generation === generation ? pendingReplacement : undefined
   }
 
-  // Direct play goes on after a switch the server did not make, unless the file failed meanwhile,
+  // The source plays on after a replacement the server did not make, unless it failed meanwhile,
   // or a stall that outlasted its limit still lasts.
-  function failAfterTheSwitch(pending: PendingAudioTrackSwitch) {
+  function failAfterTheReplacement(pending: PendingReplacement) {
     if (pending.failed || (pending.stalled && stallStillLasts())) {
       stopStatusCheck()
       failSource()
@@ -1143,7 +1189,7 @@ function startSessionPlayback({
         await waitForPlaybackStatus(check.controller.signal)
         continue
       }
-      const pending = switchPendingFor(check.generation)
+      const pending = replacementPendingFor(check.generation)
       beginHandover()
       check.generation = sourceGeneration
       const resolved = playback
@@ -1159,12 +1205,11 @@ function startSessionPlayback({
 
   // A stream found while a switch waits for its answer can be the one the server started for it.
   function forgetKeptAudioForTheSwitchedStream(
-    pending: PendingAudioTrackSwitch | undefined,
+    pending: PendingReplacement | undefined,
     playback: PlaybackSessionFieldsFragment | null | undefined,
   ) {
-    if (pending && deliversAudioTrack(playback, pending.audioTrackPosition)) {
-      fileAudioTrackToKeep = null
-    }
+    const position = pending?.audioTrackPosition ?? null
+    if (position !== null && deliversAudioTrack(playback, position)) fileAudioTrackToKeep = null
   }
 
   // The stream this player has attached, when the playback session still names it.
