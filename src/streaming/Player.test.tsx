@@ -11448,6 +11448,25 @@ describe('Player', () => {
         expect(await screen.findByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
       })
 
+      it('shouldPlayARenditionPickedAfterAnotherWithoutTheServerWhileTheStreamSessionBurnsInNoTrack', async () => {
+        serveImageTracks()
+        const switches = serveSubtitleTrackSwitch([])
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        offerHlsTracks({ subtitles: RENDITIONS })
+        await pickSubtitles(user, 'English')
+        await waitFor(() => expect(hls.subtitleTrack).toBe(0))
+
+        await pickSubtitles(user, 'Français')
+
+        await waitFor(() => expect(hls.subtitleTrack).toBe(1))
+        expect(screen.getByRole('button', { name: 'Subtitles: Français' })).toBeInTheDocument()
+        expect(switches).toEqual([])
+        expect(hls.loadSource).toHaveBeenCalledTimes(1)
+      })
+
       it('shouldLetTheServerBurnInTheForcedImageTrackWhenTheViewerTurnsSubtitlesOffFromARendition', async () => {
         serveImageTracks()
         const switches = serveSubtitleTrackSwitch([drawing(burningIn(7, replacementStream(1)))])
