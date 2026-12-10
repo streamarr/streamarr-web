@@ -8999,6 +8999,38 @@ describe('Player', () => {
         expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       })
 
+      it('shouldPlayTheRenditionTheServerStartsOnWhenTheSourceFileFailsWhileTheSwitchsAnswerIsLost', async () => {
+        serveDirectPlay({ audioTracks: TWO_TRACKS })
+        const answered = deferred()
+        let asked = 0
+        server.use(
+          graphql.mutation('SwitchPlaybackAudioTrack', async () => {
+            asked += 1
+            await answered.promise
+            return HttpResponse.error()
+          }),
+        )
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        const video = await directPlayAt(42)
+        await chooseAudioTrack(user, { from: 'English', to: 'French' })
+        await waitFor(() => expect(asked).toBe(1))
+
+        failTheSourceFile(video, 3)
+        answered.resolve()
+
+        await attachedVideo(replacementStream(1).streamUrl)
+        offerHlsTracks({
+          audio: [
+            { name: 'English', lang: 'en' },
+            { name: 'French', lang: 'fr' },
+          ],
+          audioTrack: 1,
+        })
+        expect(hls.audioTrack).toBe(1)
+      })
+
       it('shouldShowThePlaybackFailureWhenTheSourceFileFailsAndTheServerRefusesTheSwitch', async () => {
         serveDirectPlay({ audioTracks: TWO_TRACKS })
         const answered = deferred()
