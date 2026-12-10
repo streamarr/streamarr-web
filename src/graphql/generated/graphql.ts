@@ -159,8 +159,8 @@ export type CreatePlaybackSessionInput = {
    */
   startPositionSeconds?: number | null | undefined;
   /**
-   * The subtitle track that playback starts on, by its position as ImageSubtitleTrack.position and
-   * ReplacementSubtitleTrack.position count. The server burns in an image track that the client's
+   * The subtitle track that playback starts on, by its position as ImageSubtitleTrack.position,
+   * SubtitleTrack.position and ReplacementSubtitleTrack.position count. The server burns in an image track that the client's
    * subtitle layer doesn't draw, and starts a text track as the stream session's starting subtitle
    * rendition. It refuses a position that holds neither an image track nor an extracted text track with
    * SubtitleTrackNotExtractedError. Null leaves the choice to the Profile's language preferences, and
@@ -1114,8 +1114,8 @@ export type SwitchPlaybackSubtitleTrackInput = {
   /** The stream session that plays now. */
   streamSessionId: string | number;
   /**
-   * The subtitle track that the viewer chose, by its position as ReplacementSubtitleTrack.position and
-   * ImageSubtitleTrack.position count. Null turns subtitles off.
+   * The subtitle track that the viewer chose, by its position as SubtitleTrack.position,
+   * ReplacementSubtitleTrack.position and ImageSubtitleTrack.position count. Null turns subtitles off.
    */
   subtitleTrackPosition?: number | null | undefined;
 };
