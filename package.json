@@ -53,6 +53,7 @@
     "graphql": "^16.14.2",
     "graphql-ws": "^6.0.8",
     "hls.js": "^1.6.16",
+    "jassub": "2.5.38",
     "lucide-react": "^1.47.0",
     "motion": "^13.4.1",
     "react": "^19.2.7",

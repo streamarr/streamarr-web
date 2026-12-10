@@ -32,6 +32,9 @@ export default defineConfig({
         'src/main.tsx',
         'src/sw/sw.ts',
         'src/auth/renewal-worker.ts',
+        // JASSUB needs a worker, OffscreenCanvas and WebAssembly, which jsdom lacks; the browser
+        // spec e2e/subtitle-layer.spec.ts drives it.
+        'src/streaming/jassubSubtitleLayer.ts',
       ],
       reporter: ['text', 'json-summary', 'lcov'],
       thresholds: {
