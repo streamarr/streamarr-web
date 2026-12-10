@@ -1,7 +1,7 @@
 import { useApolloClient } from '@apollo/client/react'
 import { useRouter } from '@tanstack/react-router'
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
-import type { PlayerPlayback } from './playerPlayback'
+import type { PlayerPlayback, ReplacementOutcome } from './playerPlayback'
 import {
   type ExtractedSubtitleTrack,
   followSubtitleExtraction,
@@ -16,8 +16,8 @@ export interface ExtractedSubtitles {
   follow: (playbackSessionId: string) => () => void
   /** The tracks that finished extracting after the stream session that plays started. */
   tracks: readonly ExtractedSubtitleTrack[]
-  /** Switches to the picked track. */
-  choose: (track: ExtractedSubtitleTrack) => void
+  /** Switches to the picked track; settles as the switch does, when one starts. */
+  choose: (track: ExtractedSubtitleTrack) => Promise<ReplacementOutcome> | undefined
 }
 
 /**
@@ -74,9 +74,9 @@ export function useExtractedSubtitles({
   }, [offered, choice, playback])
 
   const choose = (track: ExtractedSubtitleTrack) => {
-    if (!offered) return
+    if (!offered) return undefined
     switchedFrom.current = offered.streamSessionId
-    void playback.current?.switchSubtitleTrack({
+    return playback.current?.switchSubtitleTrack({
       streamSessionId: offered.streamSessionId,
       subtitleTrackPosition: track.position,
     })

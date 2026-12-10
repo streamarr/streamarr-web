@@ -156,10 +156,10 @@ export interface SubtitleTrackSwitch {
 }
 
 /**
- * Whether a replacement moved playback to another stream session, kept the one that plays, or
- * left it playing because the server refused the replacement or the request failed.
+ * Whether a replacement moved playback to another stream session, kept the one that plays, left it
+ * playing because the server refused the replacement or the request failed, or never asked.
  */
-export type ReplacementOutcome = 'moved' | 'kept' | 'refused'
+export type ReplacementOutcome = 'moved' | 'kept' | 'refused' | 'dropped'
 
 // A switch that replaces the stream session, which the server has not answered yet, and the
 // failures of the source it replaces that wait for the answer. A stall that outlasted its limit
@@ -331,6 +331,8 @@ function startSessionPlayback({
   // hls.js stops loading after a fatal error, which a stream with a known real end may survive.
   let sourceStopped = false
   let firstFrameShown = false
+  let firstFrameOfSource: Promise<void> = Promise.resolve()
+  let releaseFirstFrameWaiters = () => {}
   // A browser can finish a seek before it fires the seek's queued waiting event, so a seek that
   // finished without the media to play on waits until playback resumes.
   let seekUnresumed = false
@@ -824,6 +826,7 @@ function startSessionPlayback({
       onFirstFrame: () => {
         firstFrameShown = true
         fileAudioTrackToKeep = null
+        releaseFirstFrameWaiters()
         onOutputShown(qualities)
       },
       onFormatFailure: (reason) => {
@@ -847,6 +850,7 @@ function startSessionPlayback({
         showFailure(PLAYBACK_FAILURE_MESSAGE)
       },
     }
+    waitForTheFirstFrame()
     const startingAudio = startingAudioOf(streamSession, fileAudioTrackToKeep)
     const onChooseAudio = (position: number) => switchAudioTrack(position, generation)
     const attached =
@@ -967,7 +971,7 @@ function startSessionPlayback({
   }: SubtitleTrackSwitch): Promise<ReplacementOutcome> {
     const asked = ++subtitleSwitchGeneration
     await replacementUnderWay
-    if (asked !== subtitleSwitchGeneration || offeredByAnother(streamSessionId)) return 'kept'
+    if (asked !== subtitleSwitchGeneration || offeredByAnother(streamSessionId)) return 'dropped'
     return replaceStreamSession(sourceGeneration, {
       audioTrackPosition: null,
       send: (replaced) =>
@@ -998,12 +1002,12 @@ function startSessionPlayback({
       !playbackSessionId ||
       !sessionId
     )
-      return Promise.resolve('kept')
+      return Promise.resolve('dropped')
     const replacing = replaceAttachedStreamSession(generation, request, {
       playbackSessionId,
       streamSessionId: sessionId,
     })
-    replacementUnderWay = replacing.catch(() => undefined)
+    replacementUnderWay = replacing.then(() => firstFrameOfSource).catch(() => undefined)
     return replacing
   }
 
@@ -1023,10 +1027,10 @@ function startSessionPlayback({
     const replacedStreamSessionId = replaced.streamSessionId
     const answer = await request.send(replaced)
     if (pendingReplacement === pending) pendingReplacement = null
-    if (cancelled) return 'kept'
+    if (cancelled) return 'dropped'
     // The viewer sees a refusal even after another stream session took this one's place.
     if (answer.kind === 'refused') onNotice(answer.message)
-    if (generation !== sourceGeneration) return 'kept'
+    if (generation !== sourceGeneration) return 'dropped'
     switch (answer.kind) {
       case 'started':
         await handOverTo(answer.playback)
@@ -1410,7 +1414,17 @@ function startSessionPlayback({
     }
   }
 
+  // The server keeps a playback session as it is while a replacement stores no media segment yet,
+  // which the replacement's first frame shows it has; a source that goes away ends the wait too.
+  function waitForTheFirstFrame() {
+    releaseFirstFrameWaiters()
+    firstFrameOfSource = new Promise((resolve) => {
+      releaseFirstFrameWaiters = resolve
+    })
+  }
+
   function detachSource() {
+    releaseFirstFrameWaiters()
     sourceGeneration += 1
     clearStallLimit()
     // Releasing the stream rewinds the element; the timeline must not record the rewind.

@@ -23,6 +23,7 @@ import {
 } from './PlayerControls'
 import {
   type PlayerPlayback,
+  type ReplacementOutcome,
   type ResumePoint,
   startPlayerPlayback,
   type SourcePhase,
@@ -247,6 +248,9 @@ export function Player({
   useEffect(() => {
     latestPickedSubtitles.current = pickedSubtitles
   }, [pickedSubtitles])
+  // The pick that the stream session plays, to which a refused switch returns the choice.
+  const playedPick = useRef<PickedSubtitles>(null)
+  const imageSwitchesUnderWay = useRef(0)
   const subtitlesFor = (viewerChoice: SubtitleChoice) =>
     subtitleSelection({
       renditions: streamTracks.subtitles.options,
@@ -364,9 +368,7 @@ export function Player({
     playbackRef.current?.withdrawSubtitleSwitches()
     const pick = { start: choice.start, choice: picked, audioLanguage }
     setPickedSubtitles(pick)
-    if (subtitleChoice.kind === 'image') {
-      replaceTheStreamSessionFor(pick, null)
-    }
+    playWithoutAnImageTrack(pick)
     if (
       repeatsChoice(subtitleChoice, id, subtitles) &&
       !forcedUnderOtherAudio(picked, pickedSubtitles, { start: choice.start, audioLanguage })
@@ -385,8 +387,9 @@ export function Player({
       rendition: { name, label: name, language, forced },
     }
     const audioLanguage = playingAudio(streamTracks)?.language
-    setPickedSubtitles({ start: choice.start, choice: picked, audioLanguage })
-    extracted.choose(track)
+    const pick = { start: choice.start, choice: picked, audioLanguage }
+    setPickedSubtitles(pick)
+    void extracted.choose(track)?.then((outcome) => recordPlayed(pick, outcome))
     if (
       picksAgain(subtitleChoice, picked.rendition) &&
       !forcedUnderOtherAudio(picked, pickedSubtitles, { start: choice.start, audioLanguage })
@@ -408,15 +411,38 @@ export function Player({
     reportTrackChosen({ kind: 'subtitles', language: language ?? undefined, forced, audioLanguage })
   }
 
+  // The stream session plays a rendition or Off itself, unless it draws an image track or a switch
+  // to one is on its way: only a new stream session stops drawing it.
+  function playWithoutAnImageTrack(pick: PickedSubtitles) {
+    const drawsAnImageTrack =
+      subtitleChoice.kind === 'image' ||
+      playedPick.current?.choice.kind === 'image' ||
+      imageSwitchesUnderWay.current > 0
+    if (!drawsAnImageTrack) {
+      playedPick.current = pick
+      return
+    }
+    replaceTheStreamSessionFor(pick, null)
+  }
+
   // Only a new stream session draws an image track into the video, or stops drawing one. The
-  // stream session that plays on after a refusal plays the earlier pick, which becomes the choice.
+  // stream session that plays on after a refusal plays its pick, which becomes the choice again.
   function replaceTheStreamSessionFor(pick: PickedSubtitles, subtitleTrackPosition: number | null) {
-    const earlier = pickedSubtitles
-    void playbackRef.current?.switchSubtitleTrack({ subtitleTrackPosition }).then((outcome) => {
-      if (outcome === 'refused') {
-        setPickedSubtitles((current) => (current === pick ? earlier : current))
-      }
+    const switching = playbackRef.current?.switchSubtitleTrack({ subtitleTrackPosition })
+    if (!switching) return
+    const toAnImageTrack = subtitleTrackPosition !== null
+    if (toAnImageTrack) imageSwitchesUnderWay.current += 1
+    void switching.then((outcome) => {
+      if (toAnImageTrack) imageSwitchesUnderWay.current -= 1
+      recordPlayed(pick, outcome)
+      if (outcome !== 'refused') return
+      const played = playedPick.current
+      setPickedSubtitles((current) => (current === pick ? played : current))
     })
+  }
+
+  function recordPlayed(pick: PickedSubtitles, outcome: ReplacementOutcome) {
+    if (outcome === 'moved' || outcome === 'kept') playedPick.current = pick
   }
 
   function seek(seconds: number) {
