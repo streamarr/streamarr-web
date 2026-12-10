@@ -9008,6 +9008,60 @@ describe('Player', () => {
         offerHlsTracks({ audio: [...RENDITIONS, { name: 'German', lang: 'de' }], audioTrack: 2 })
         expect(hls.audioTrack).toBe(2)
       })
+
+      describe('when the status check finds another stream before the switch to German answers', () => {
+        const GERMAN = { position: 2, name: 'German', language: 'de', mediaEndSeconds: 7200 }
+
+        async function switchToGermanThenLoseTheStream(found: StreamSessionFields) {
+          const { user, video } = await directPlayInWebKit(['en', 'fr', 'de'])
+          replaceTheRefusedStream({}, { ...replacementStream(1), replacementAudioTracks: [GERMAN] })
+          const answered = deferred()
+          const switches = serveAudioTrackSwitch({
+            answered: answered.promise,
+            answer: () => ({ playbackSession: null, userErrors: [] }),
+          })
+          await playFrenchInTheFile(user, video)
+          failTheSourceFile(video, 3)
+          await attachedVideo(replacementStream(1).streamUrl)
+          offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+          server.use(
+            graphql.query('PlaybackSession', () =>
+              HttpResponse.json({
+                data: {
+                  playbackSession: readyPlaybackSession({ id: 'playback-1', streamSession: found }),
+                },
+              }),
+            ),
+          )
+          await user.click(screen.getByRole('button', { name: 'Audio: French' }))
+          await user.click(screen.getByRole('menuitemradio', { name: 'German' }))
+          await waitFor(() => expect(switches).toHaveLength(1))
+
+          answerTheNextSegmentWith503({ fatal: true })
+
+          await attachedVideo(found.streamUrl)
+          return answered
+        }
+
+        it('shouldStartTheStreamThatPlaysGermanOnGerman', async () => {
+          const answered = await switchToGermanThenLoseTheStream(replacementStream(2))
+
+          offerHlsTracks({ audio: [...RENDITIONS, { name: 'German', lang: 'de' }], audioTrack: 2 })
+          expect(hls.audioTrack).toBe(2)
+          answered.resolve()
+        })
+
+        it('shouldStartAStreamThatStillOffersGermanAsAReplacementOnTheAudioTrackTheViewerChoseInTheFile', async () => {
+          const answered = await switchToGermanThenLoseTheStream({
+            ...replacementStream(2),
+            replacementAudioTracks: [GERMAN],
+          })
+
+          offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+          expect(hls.audioTrack).toBe(1)
+          answered.resolve()
+        })
+      })
     })
 
     it.each([

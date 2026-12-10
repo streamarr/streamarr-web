@@ -136,6 +136,7 @@ export interface PlayerPlayback {
 // replaces that wait for the answer. A stall that outlasted its limit counts only while it lasts.
 interface PendingAudioTrackSwitch {
   generation: number
+  audioTrackPosition: number
   formatFailure: PlaybackFormatFailure | null
   failed: boolean
   stalled: boolean
@@ -890,6 +891,7 @@ function startSessionPlayback({
       return false
     const pending: PendingAudioTrackSwitch = {
       generation,
+      audioTrackPosition,
       formatFailure: null,
       failed: false,
       stalled: false,
@@ -1141,6 +1143,7 @@ function startSessionPlayback({
         await waitForPlaybackStatus(check.controller.signal)
         continue
       }
+      const pending = switchPendingFor(check.generation)
       beginHandover()
       check.generation = sourceGeneration
       const resolved = playback
@@ -1148,6 +1151,10 @@ function startSessionPlayback({
         : undefined
       if (!current()) return
       if (check.controller.signal.aborted) break
+      // A stream found while a switch waits for its answer can be the one the server started for it.
+      if (pending && deliversAudioTrack(resolved, pending.audioTrackPosition)) {
+        fileAudioTrackToKeep = null
+      }
       adoptPlayback(resolved)
       return
     }
@@ -1462,6 +1469,19 @@ function startingAudioOf(
   if (!kept || streamSession.__typename !== 'HlsStreamSession') return null
   const replacementPositions = streamSession.replacementAudioTracks.map(({ position }) => position)
   return { ...kept, replacementPositions }
+}
+
+// A stream session lists each track that it leaves to another stream session as a replacement
+// audio track.
+function deliversAudioTrack(
+  playback: PlaybackSessionFieldsFragment | null | undefined,
+  position: number,
+): boolean {
+  const attempt = playback?.currentFormatAttempt
+  if (attempt?.__typename !== 'ReadyPlaybackFormatAttempt') return false
+  const { streamSession } = attempt
+  if (streamSession.__typename !== 'HlsStreamSession') return false
+  return !streamSession.replacementAudioTracks.some((track) => track.position === position)
 }
 
 // Only an HLS copy can run short of its advertised end; a source file ends where its media ends.
