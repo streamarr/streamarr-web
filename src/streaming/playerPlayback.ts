@@ -1,4 +1,5 @@
 import type { ApolloClient, ObservableQuery } from '@apollo/client'
+import { CombinedGraphQLErrors } from '@apollo/client/errors'
 import Hls, {
   type ErrorData,
   type Level,
@@ -22,6 +23,7 @@ import {
   type SourceContainer,
   type VideoRange,
 } from '../graphql/generated/graphql'
+import { requestFailureMessage } from '../graphql/requestErrors'
 import { type UserErrorLike, userErrorMessage, userErrorMessageOr } from '../graphql/userErrors'
 import { discardWatchedState } from '../media/watchedState'
 import { hlsPlaybackConfig } from './hlsPlaybackConfig'
@@ -55,6 +57,7 @@ const STALL_LIMIT_MS = 45_000
 
 const PLAYBACK_FAILURE_MESSAGE = "Playback couldn't start. Try again."
 const FAILED_ATTEMPT_FALLBACK_MESSAGE = "This video can't be played right now. Try again later."
+const SWITCH_FAILED = "Couldn't switch the track."
 
 type PlaybackState = ReportStreamSessionTimelineMutationVariables['state']
 type PlaybackSessionPayload = CreatePlaybackSessionMutation['createPlaybackSession']
@@ -164,7 +167,7 @@ type ReplacementAnswer =
   | { kind: 'started'; playback: PlaybackSessionFieldsFragment }
   | { kind: 'kept' }
   | { kind: 'refused'; message: string; playback?: PlaybackSessionFieldsFragment }
-  | { kind: 'lost' }
+  | { kind: 'lost'; message?: string }
 
 // What a replacement asks the server for. Only an audio track switch names an audio track.
 interface ReplacementRequest {
@@ -1006,6 +1009,7 @@ function startSessionPlayback({
         failAfterTheReplacement(pending)
         return false
       case 'lost':
+        if (answer.message) onNotice(answer.message)
         if (pending.formatFailure) {
           void reportFormatFailure(pending.formatFailure, generation)
           return false
@@ -1109,8 +1113,12 @@ function startSessionPlayback({
       const refusal = payload?.userErrors[0]
       if (refusal) return { kind: 'refused', message: userErrorMessage(refusal), playback }
       return playback ? { kind: 'started', playback } : { kind: 'kept' }
-    } catch {
-      return { kind: 'lost' }
+    } catch (error) {
+      // A request error may follow a switch the server made, so the status still settles it.
+      const message = CombinedGraphQLErrors.is(error)
+        ? requestFailureMessage(error, SWITCH_FAILED)
+        : undefined
+      return { kind: 'lost', message }
     } finally {
       clearTimeout(timer)
     }

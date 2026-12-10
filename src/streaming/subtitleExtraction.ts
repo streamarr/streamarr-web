@@ -5,8 +5,11 @@ import {
   PlaybackSubtitleExtractionFinishedDocument,
   type SubtitleExtractionFieldsFragment,
 } from '../graphql/generated/graphql'
+import { requestFailureMessage } from '../graphql/requestErrors'
 import { installRevalidation } from '../graphql/revalidation'
 import type { SubscriptionTransport } from '../graphql/subscriptionTransport'
+
+const UNCHECKED = "Couldn't check for new subtitles."
 
 /** A subtitle track that finished extracting after its stream session started (ADR 0097). */
 export interface ExtractedSubtitleTrack {
@@ -117,5 +120,5 @@ function extractionIn(
 }
 
 function serverMessageOf(error: ErrorLike | undefined): string | undefined {
-  return CombinedGraphQLErrors.is(error) ? error.errors[0]?.message : undefined
+  return CombinedGraphQLErrors.is(error) ? requestFailureMessage(error, UNCHECKED) : undefined
 }

@@ -10260,6 +10260,10 @@ describe('Player', () => {
       { name: 'Français', lang: 'fr' },
     ]
     const DELIVERY_FAILURE = 'The playback session could not be read.'
+    const SWITCH_FAILURE = 'The subtitle track could not be switched right now.'
+    // A coded error carries a sentence for people, unlike an INTERNAL one (ADR 0026).
+    const UNAVAILABLE = { code: 'UNAVAILABLE' }
+    const INTERNAL = { code: 'INTERNAL' }
     const SUBTITLE_TRACK_SWITCHED_NOTICE =
       'To show subtitles, a converted version is playing. Quality is now set to Auto. ' +
       'To choose another quality, open the Quality menu.'
@@ -10476,7 +10480,13 @@ describe('Player', () => {
       // Deliveries arrive in order, so the failure's notice shows after the delivery before it.
       await announce({
         data: { playbackSubtitleExtractionFinished: null },
-        errors: [{ message: DELIVERY_FAILURE, path: ['playbackSubtitleExtractionFinished'] }],
+        errors: [
+          {
+            message: DELIVERY_FAILURE,
+            path: ['playbackSubtitleExtractionFinished'],
+            extensions: UNAVAILABLE,
+          },
+        ],
       })
 
       await waitFor(() => expect(notice()).toHaveTextContent(DELIVERY_FAILURE))
@@ -10626,6 +10636,42 @@ describe('Player', () => {
       ])
     })
 
+    it.each([
+      { extensions: UNAVAILABLE, shown: SWITCH_FAILURE },
+      { extensions: INTERNAL, shown: "Couldn't switch the track." },
+    ])(
+      'shouldKeepPlayingAndExplainWhenTheSwitchRequestFailsWithA $extensions.code Error',
+      async ({ extensions, shown }) => {
+        serveSession()
+        serveSubtitleMode('OFF')
+        server.use(
+          graphql.mutation('SwitchPlaybackSubtitleTrack', () =>
+            HttpResponse.json({
+              data: { switchPlaybackSubtitleTrack: null },
+              errors: [
+                { message: SWITCH_FAILURE, path: ['switchPlaybackSubtitleTrack'], extensions },
+              ],
+            }),
+          ),
+          graphql.query('PlaybackSession', () =>
+            HttpResponse.json({
+              data: { playbackSession: readyPlaybackSession({ streamSession: SESSION }) },
+            }),
+          ),
+        )
+        const { user } = renderEpisode()
+        const video = await playingAt(42)
+        await announceTheExtraction()
+
+        await pickSubtitles(user, 'Français')
+
+        await waitFor(() => expect(notice()).toHaveTextContent(shown))
+        expect(hls.loadSource).toHaveBeenCalledTimes(1)
+        expect(video.paused).toBe(false)
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      },
+    )
+
     it('shouldSwitchByItselfOnceWhenTheServerRefusesThatSwitch', async () => {
       serveSession()
       serveSubtitleMode('ALWAYS')
@@ -10640,7 +10686,13 @@ describe('Player', () => {
       await announceTheExtraction()
       await announce({
         data: { playbackSubtitleExtractionFinished: null },
-        errors: [{ message: DELIVERY_FAILURE, path: ['playbackSubtitleExtractionFinished'] }],
+        errors: [
+          {
+            message: DELIVERY_FAILURE,
+            path: ['playbackSubtitleExtractionFinished'],
+            extensions: UNAVAILABLE,
+          },
+        ],
       })
       await waitFor(() => expect(notice()).toHaveTextContent(DELIVERY_FAILURE))
 
@@ -10737,7 +10789,13 @@ describe('Player', () => {
 
       await announce({
         data: { playbackSubtitleExtractionFinished: null },
-        errors: [{ message: DELIVERY_FAILURE, path: ['playbackSubtitleExtractionFinished'] }],
+        errors: [
+          {
+            message: DELIVERY_FAILURE,
+            path: ['playbackSubtitleExtractionFinished'],
+            extensions: UNAVAILABLE,
+          },
+        ],
       })
 
       await waitFor(() => expect(notice()).toHaveTextContent(DELIVERY_FAILURE))
@@ -10756,7 +10814,9 @@ describe('Player', () => {
         graphql.query('PlaybackSubtitleExtraction', () =>
           HttpResponse.json({
             data: { playbackSession: null },
-            errors: [{ message: DELIVERY_FAILURE, path: ['playbackSession'] }],
+            errors: [
+              { message: DELIVERY_FAILURE, path: ['playbackSession'], extensions: UNAVAILABLE },
+            ],
           }),
         ),
       )
@@ -10765,6 +10825,27 @@ describe('Player', () => {
 
       await waitFor(() => expect(notice()).toHaveTextContent(DELIVERY_FAILURE))
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(hls.loadSource).toHaveBeenCalledTimes(1)
+    })
+
+    it('shouldKeepPlayingAndExplainWhenADeliveryFailsWithoutASentenceForPeople', async () => {
+      serveSession()
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      await playingAt(42)
+
+      await announce({
+        data: { playbackSubtitleExtractionFinished: null },
+        errors: [
+          {
+            message: DELIVERY_FAILURE,
+            path: ['playbackSubtitleExtractionFinished'],
+            extensions: INTERNAL,
+          },
+        ],
+      })
+
+      await waitFor(() => expect(notice()).toHaveTextContent("Couldn't check for new subtitles."))
+      expect(notice()).not.toHaveTextContent(DELIVERY_FAILURE)
       expect(hls.loadSource).toHaveBeenCalledTimes(1)
     })
 
