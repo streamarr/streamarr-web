@@ -7023,6 +7023,11 @@ describe('Player', () => {
       userErrors: [],
     })
 
+    const commentaryEnded = () => ({
+      playbackSession: readyPlaybackSession({ streamSession: SESSION }),
+      userErrors: [{ __typename: 'AudioTrackEndedError' as const, message: ENDED_REFUSAL }],
+    })
+
     it('shouldListTheReplacementAudioTracksAfterTheAudioRenditions', async () => {
       const { user } = await playHlsAt(0)
 
@@ -7060,12 +7065,7 @@ describe('Player', () => {
     })
 
     it('shouldShowACautionOnAudioAndKeepTheStreamWhenTheServerRefusesTheReplacementAudioTrack', async () => {
-      const switches = serveAudioTrackSwitch({
-        answer: () => ({
-          playbackSession: readyPlaybackSession({ streamSession: SESSION }),
-          userErrors: [{ __typename: 'AudioTrackEndedError' as const, message: ENDED_REFUSAL }],
-        }),
-      })
+      const switches = serveAudioTrackSwitch({ answer: commentaryEnded })
       const { user } = await playHlsAt(599.5)
 
       await pickAudio(user, 'Commentary')
@@ -7076,6 +7076,32 @@ describe('Player', () => {
       expect(hls.destroy).not.toHaveBeenCalled()
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Audio: English' })).toBeInTheDocument()
+    })
+
+    it('shouldClearTheAudioCautionWhenTheViewerPicksTheRenditionThatPlaysAfterTheServerRefusesTheReplacementAudioTrack', async () => {
+      const switches = serveAudioTrackSwitch({ answer: commentaryEnded })
+      const { user } = await playHlsAt(599.5)
+      await pickAudio(user, 'Commentary')
+      await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_REFUSED))
+
+      await pickAudio(user, 'English')
+
+      expectNoCaution(audioChip())
+      expect(switches).toHaveLength(1)
+    })
+
+    it('shouldClearTheAudioCautionWhenTheServerMovesToAReplacementAudioTrackAfterARefusal', async () => {
+      const answers = [commentaryEnded, movedToCommentary]
+      serveAudioTrackSwitch({ answer: () => (answers.shift() ?? movedToCommentary)() })
+      const { user } = await playHlsAt(30)
+      await pickAudio(user, 'Commentary')
+      await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_REFUSED))
+
+      await pickAudio(user, 'Commentary')
+
+      expectNoCaution(audioChip())
+      await attachedVideo(replacementStream(1).streamUrl)
+      expectNoCaution(audioChip())
     })
 
     it('shouldSwitchTheRenditionInTheStreamWhenTheViewerPicksAnAudioRenditionBesideReplacementAudioTracks', async () => {
