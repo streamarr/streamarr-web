@@ -79,6 +79,8 @@ interface PickedSubtitles {
   choice: SubtitleChoice
   /** The language code of the audio that played at the pick. */
   audioLanguage?: string
+  /** The position of the extracted track picked, which the stream session may not list yet. */
+  trackPosition?: number
 }
 
 const UNPICKED: SubtitleChoice = { kind: 'unpicked' }
@@ -120,11 +122,14 @@ function servedTrackPosition(
 }
 
 function pickedTrackPosition(
-  choice: SubtitleChoice,
+  picked: PickedSubtitles | null,
+  start: PlaybackStart,
   tracks: readonly ServedSubtitleTrack[],
 ): number | null {
+  const choice = subtitleChoiceFrom(picked, start)
   if (choice.kind === 'image') return choice.track.position
-  return servedTrackPosition(choice, tracks)
+  if (choice.kind !== 'rendition') return null
+  return picked?.trackPosition ?? servedTrackPosition(choice, tracks)
 }
 
 // The image track that a stream session burns in is the choice it plays, which the server may have
@@ -358,10 +363,8 @@ export function Player({
               capabilities,
               startPositionSeconds,
               subtitleTrackPosition:
-                pickedTrackPosition(
-                  subtitleChoiceFrom(playedPick.current, choice.start),
-                  servedTracks.current,
-                ) ?? undefined,
+                pickedTrackPosition(playedPick.current, choice.start, servedTracks.current) ??
+                undefined,
               options: {
                 quality: choice.quality,
                 audioLanguage: audioLanguageFrom(playingAudioLanguage.current, choice.start),
@@ -430,7 +433,12 @@ export function Player({
       rendition: { name, label: name, language, forced },
     }
     const audioLanguage = playingAudio(streamTracks)?.language
-    const pick = { start: choice.start, choice: picked, audioLanguage }
+    const pick = {
+      start: choice.start,
+      choice: picked,
+      audioLanguage,
+      trackPosition: track.position,
+    }
     setPickedSubtitles(pick)
     void extracted.choose(track)?.then((outcome) => settleExtractedPick(pick, outcome))
     if (
