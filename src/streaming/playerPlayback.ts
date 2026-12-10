@@ -874,10 +874,10 @@ function startSessionPlayback({
       stalled: false,
     }
     pendingSwitch = pending
-    const directPlayStreamSessionId = sessionId
+    const streamSessionId = sessionId
     const answer = await requestAudioTrackSwitch({
       playbackSessionId,
-      streamSessionId: directPlayStreamSessionId,
+      streamSessionId: streamSessionId,
       audioTrackPosition,
       positionSeconds: resumePoint().position,
     })
@@ -889,7 +889,7 @@ function startSessionPlayback({
         const playback = await awaitReadyPlayback(answer.playback)
         if (cancelled) return false
         adoptPlayback(playback)
-        return playsAnotherStreamThan(directPlayStreamSessionId)
+        return playsAnotherStreamThan(streamSessionId)
       }
       case 'refused':
         onNotice(answer.message)
@@ -904,7 +904,7 @@ function startSessionPlayback({
           return false
         }
         await recoverLostSwitch(pending)
-        return playsAnotherStreamThan(directPlayStreamSessionId)
+        return playsAnotherStreamThan(streamSessionId)
     }
   }
 
