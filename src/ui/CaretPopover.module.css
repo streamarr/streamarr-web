@@ -91,6 +91,12 @@
   color: var(--color-white);
 }
 
+.row[aria-disabled='true'] {
+  background: none;
+  color: var(--text-tertiary);
+  cursor: default;
+}
+
 .label {
   display: inline-flex;
   align-items: center;

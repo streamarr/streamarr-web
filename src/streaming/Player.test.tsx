@@ -6336,6 +6336,7 @@ describe('Player', () => {
 
   describe('replacement audio tracks', () => {
     const COMMENTARY = { position: 1, name: 'Commentary', language: 'en', mediaEndSeconds: 600 }
+    const DESCRIBED = { position: 2, name: 'Described', language: 'en', mediaEndSeconds: 60 }
     const ENDED_REFUSAL = 'Commentary ends before this point.'
 
     // An HLS stream session that plays the first of its `renditions`, `seconds` in.
@@ -6478,6 +6479,43 @@ describe('Player', () => {
 
       await attachedVideo(replacementStream(1).streamUrl)
       await waitFor(() => expect(overrides).toEqual([{ itemId: 'e1', audioLanguage: 'DE' }]))
+    })
+
+    it.each([
+      { playhead: 59.5, dimmed: null },
+      { playhead: 60, dimmed: 'true' },
+      { playhead: 61, dimmed: 'true' },
+    ])(
+      'shouldDimAReplacementAudioTrackWhoseMediaEndIsAtOrBeforeThePlayhead(playhead: $playhead)',
+      async ({ playhead, dimmed }) => {
+        const { user } = await playHlsAt(playhead, {
+          replacementAudioTracks: [DESCRIBED, COMMENTARY],
+        })
+
+        const menu = await openAudioMenu(user)
+
+        expect(
+          within(menu)
+            .getAllByRole('menuitemradio')
+            .map((row) => [row.textContent, row.ariaDisabled]),
+        ).toEqual([
+          ['English', null],
+          ['Described', dimmed],
+          ['Commentary', null],
+        ])
+      },
+    )
+
+    it('shouldAskForNoSwitchWhenTheViewerPicksADimmedReplacementAudioTrack', async () => {
+      const switches = serveAudioTrackSwitch({ answer: movedToCommentary })
+      const { user } = await playHlsAt(61, { replacementAudioTracks: [DESCRIBED, COMMENTARY] })
+      const menu = await openAudioMenu(user)
+
+      await user.click(within(menu).getByRole('menuitemradio', { name: 'Described' }))
+      await user.click(within(menu).getByRole('menuitemradio', { name: 'Commentary' }))
+
+      await attachedVideo(replacementStream(1).streamUrl)
+      expect(switches.map((input) => input.audioTrackPosition)).toEqual([1])
     })
   })
 

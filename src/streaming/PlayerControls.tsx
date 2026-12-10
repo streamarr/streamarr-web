@@ -7,7 +7,7 @@ import { CaretPopover, type PopoverOption } from '../ui/CaretPopover'
 import styles from './PlayerControls.module.css'
 import { qualityChipValue, qualityLabel } from './qualityChoices'
 import type { QualityMarks } from './usePlaybackFallbacks'
-import type { StreamTracks, TrackSource } from './trackSources'
+import type { AudioOption, StreamTracks, TrackSource } from './trackSources'
 import { useSpaceToPlayOrPause } from './useSpaceToPlayOrPause'
 import { useStreamTracks } from './useStreamTracks'
 import type { VideoState } from './useVideoState'
@@ -285,7 +285,7 @@ export function PlayerControls({
           <ChoicePicker
             name="Audio"
             icon="audio-track"
-            options={audio.options}
+            options={audioOptions(audio.options, videoState.currentTime)}
             selected={audio.selected}
             choosable={pickerOffersChoice('audio', choices)}
             open={openPicker === 'audio'}
@@ -328,6 +328,15 @@ export function PlayerControls({
       </div>
     </div>
   )
+}
+
+// A track whose media ends at or before the playhead has nothing left to play from there.
+function audioOptions(options: readonly AudioOption[], playhead: number): PopoverOption<number>[] {
+  return options.map(({ id, label, mediaEndSeconds }) => ({
+    id,
+    label,
+    dimmed: mediaEndSeconds !== undefined && mediaEndSeconds <= playhead,
+  }))
 }
 
 function languageOf(
