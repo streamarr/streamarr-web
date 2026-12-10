@@ -321,6 +321,7 @@ function readyPlaybackSession(streamSession: Record<string, unknown>) {
     playbackChoice: 'ORIGINAL',
     formatChange: null,
     offeredChoices: ['ORIGINAL', 'AUTO'],
+    imageSubtitleTracks: [],
     currentFormatAttempt: { __typename: 'ReadyPlaybackFormatAttempt', streamSession },
   }
 }

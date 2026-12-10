@@ -28,6 +28,7 @@ function playerOperations({
           playbackChoice: 'AUTO',
           formatChange: null,
           offeredChoices: ['ORIGINAL', 'AUTO', 'HIGH_720P'],
+          imageSubtitleTracks: [],
           currentFormatAttempt: {
             __typename: 'ReadyPlaybackFormatAttempt',
             streamSession: {

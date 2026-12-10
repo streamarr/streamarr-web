@@ -106,6 +106,7 @@ function readyOn({
     playbackChoice: 'AUTO',
     formatChange: null,
     offeredChoices: OFFERED_FOR_FULL_HD,
+    imageSubtitleTracks: [],
     ...choices,
     currentFormatAttempt: { __typename: 'ReadyPlaybackFormatAttempt', streamSession },
   }

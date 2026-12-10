@@ -6,6 +6,14 @@ fragment PlaybackSessionFields on PlaybackSession {
   playbackChoice
   formatChange
   offeredChoices
+  imageSubtitleTracks {
+    position
+    name
+    format
+    language
+    forced
+    hearingImpaired
+  }
   currentFormatAttempt {
     __typename
     ... on PendingPlaybackFormatAttempt {
