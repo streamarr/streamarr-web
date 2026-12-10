@@ -8524,6 +8524,60 @@ describe('Player', () => {
 
         expect(hls.audioTrack).toBe(1)
       })
+
+      it('shouldPlayTheRenditionOfTheAudioTrackTheViewerChoseInTheFileWhenTheFirstHlsAttemptFailsBeforeItsFirstFrame', async () => {
+        const { user, video } = await directPlayInWebKit()
+        await playFrenchInTheFile(user, video)
+        failTheSourceFile(video, 3)
+        await attachedVideo(replacementStream(1).streamUrl)
+        offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+        replaceTheRefusedStream({}, replacementStream(2))
+
+        refuseTheStreamsFormat()
+
+        await attachedVideo(replacementStream(2).streamUrl)
+        offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+        expect(hls.audioTrack).toBe(1)
+      })
+
+      it('shouldLeaveTheNextStreamSessionsRenditionToTheViewerOnceTheFallbackShowedItsFirstFrame', async () => {
+        const { user, video } = await directPlayInWebKit()
+        await playFrenchInTheFile(user, video)
+        failTheSourceFile(video, 3)
+        await attachedVideo(replacementStream(1).streamUrl)
+        offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+        loadMetadata(video)
+        loadFirstFrame(video)
+        await user.click(screen.getByRole('button', { name: 'Audio: French' }))
+        await user.click(screen.getByRole('menuitemradio', { name: 'English' }))
+        server.use(
+          graphql.query('PlaybackSession', () =>
+            HttpResponse.json({
+              data: {
+                playbackSession: readyPlaybackSession({
+                  id: 'playback-1',
+                  streamSession: replacementStream(2),
+                }),
+              },
+            }),
+          ),
+        )
+        const onError = hls.on.mock.calls.findLast(([event]) => event === 'hlsError')?.[1]
+        assert(onError)
+
+        act(() =>
+          onError('hlsError', {
+            fatal: false,
+            type: 'networkError',
+            details: 'fragLoadError',
+            response: { code: 404 },
+          }),
+        )
+
+        await attachedVideo(replacementStream(2).streamUrl)
+        offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+        expect(hls.audioTrack).toBe(0)
+      })
     })
 
     it.each([

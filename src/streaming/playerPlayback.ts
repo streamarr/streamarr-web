@@ -725,8 +725,6 @@ function startSessionPlayback({
     sourceStopped = false
     firstFrameShown = false
     const generation = sourceGeneration
-    const startingAudio = fileAudioTrackToKeep
-    fileAudioTrackToKeep = null
     timeline.detach()
     timeline = trackTimeline()
     const startPosition = resume?.position ?? startAt ?? 0
@@ -753,6 +751,7 @@ function startSessionPlayback({
       videoPreference: hlsVideoPreference(declaration, dynamicRange),
       onFirstFrame: () => {
         firstFrameShown = true
+        fileAudioTrackToKeep = null
         onOutputShown(qualities)
       },
       onFormatFailure: (reason) => {
@@ -783,7 +782,10 @@ function startSessionPlayback({
             selectsAudioTrack: declaration.selectsAudioTrackInDirectPlay,
             onChooseAudio: (position) => switchAudioTrack(position, generation),
           })
-        : attach(video, streamSession.streamUrl, { ...options, startingAudio })
+        : attach(video, streamSession.streamUrl, {
+            ...options,
+            startingAudio: fileAudioTrackToKeep,
+          })
     const { sourceStats } = source
     onSourcePhase({
       at: 'attached',
@@ -823,7 +825,7 @@ function startSessionPlayback({
     reportingFormat = true
     const streamSessionId = sessionId
     stopStatusCheck()
-    fileAudioTrackToKeep = playedFileAudioTrack()
+    fileAudioTrackToKeep = audioTrackToKeepAfterFailure()
     beginHandover()
     try {
       const result = await client.mutate({
@@ -906,10 +908,15 @@ function startSessionPlayback({
     }
   }
 
-  // Before its first frame the file played no track, so the server's choice stands.
+  // A stream that failed before its first frame played no track, so the track kept for it stands.
+  function audioTrackToKeepAfterFailure(): FileAudioTrack | null {
+    if (!firstFrameShown) return fileAudioTrackToKeep
+    return playedFileAudioTrack()
+  }
+
   function playedFileAudioTrack(): FileAudioTrack | null {
     const attempt = attachedPlayback?.currentFormatAttempt
-    if (!firstFrameShown || attempt?.__typename !== 'ReadyPlaybackFormatAttempt') return null
+    if (attempt?.__typename !== 'ReadyPlaybackFormatAttempt') return null
     const { streamSession } = attempt
     const position = source?.tracks.read().audio.selected ?? null
     if (streamSession.__typename !== 'DirectPlayStreamSession' || position === null) return null
