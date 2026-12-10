@@ -702,6 +702,17 @@ function startSessionPlayback({
       }
     })
 
+  // The position that a switch sends, which the element's playhead moves.
+  const viewerPosition = {
+    read: () => resumePoint().position,
+    subscribe: (onChange: () => void) => {
+      for (const event of PLAYHEAD_EVENTS) video.addEventListener(event, onChange)
+      return () => {
+        for (const event of PLAYHEAD_EVENTS) video.removeEventListener(event, onChange)
+      }
+    },
+  }
+
   function startFromTheBeginning() {
     startAt = undefined
     lastReportedPosition = 0
@@ -794,6 +805,7 @@ function startSessionPlayback({
         : offeringReplacementAudioTracks(kept, {
             replacementAudioTracks: streamSession.replacementAudioTracks,
             onChooseAudio,
+            viewerPosition,
           })
     const { sourceStats } = source
     onSourcePhase({
@@ -1499,6 +1511,8 @@ interface HlsSourceOptions extends StreamSourceOptions {
   /** The file's audio track whose rendition the stream starts on; null for the playlist's default. */
   startingAudio: StartingAudioTrack | null
 }
+
+const PLAYHEAD_EVENTS = ['timeupdate', 'seeking'] as const
 
 function offeringReplacementAudioTracks(
   source: StreamSource,

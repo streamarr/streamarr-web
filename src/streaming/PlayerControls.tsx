@@ -285,7 +285,7 @@ export function PlayerControls({
           <ChoicePicker
             name="Audio"
             icon="audio-track"
-            options={audioOptions(audio.options, videoState.currentTime)}
+            options={audioOptions(audio.options)}
             selected={audio.selected}
             choosable={pickerOffersChoice('audio', choices)}
             open={openPicker === 'audio'}
@@ -330,13 +330,9 @@ export function PlayerControls({
   )
 }
 
-// A track whose media ends at or before the playhead has nothing left to play from there.
-function audioOptions(options: readonly AudioOption[], playhead: number): PopoverOption<number>[] {
-  return options.map(({ id, label, mediaEndSeconds }) => ({
-    id,
-    label,
-    dimmed: mediaEndSeconds !== undefined && mediaEndSeconds <= playhead,
-  }))
+// A track that would end at or before the viewer's position has nothing left to play from there.
+function audioOptions(options: readonly AudioOption[]): PopoverOption<number>[] {
+  return options.map(({ id, label, pastMediaEnd }) => ({ id, label, dimmed: pastMediaEnd }))
 }
 
 function languageOf(

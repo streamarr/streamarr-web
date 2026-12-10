@@ -6531,6 +6531,26 @@ describe('Player', () => {
       expect(video.paused).toBe(paused)
       expect(switches).toEqual([])
     })
+
+    it('shouldDimAReplacementAudioTrackThatEndsBeforeTheStartPositionWhileTheStreamLoads', async () => {
+      serveSession({ ...SESSION, replacementAudioTracks: [DESCRIBED] })
+      const { user } = renderWithProviders(
+        <Player
+          playbackPlatform={withoutDecodingInfo}
+          mediaFileId="abcd"
+          startPositionSeconds={120}
+        />,
+      )
+      await attachedVideo()
+      offerHlsTracks({ audio: [{ name: 'English', lang: 'en' }], audioTrack: 0 })
+
+      const menu = await openAudioMenu(user)
+
+      expect(within(menu).getByRole('menuitemradio', { name: 'Described' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      )
+    })
   })
 
   describe('quality', () => {

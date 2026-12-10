@@ -7,6 +7,7 @@ import {
   hlsTrackSource,
   listedAudioTrackSource,
   nativeTrackSource,
+  replacementAudioTrackSource,
 } from './trackSources'
 
 const HLS_TRACK_EVENTS = [
@@ -461,5 +462,33 @@ describe('listedAudioTrackSource', () => {
     await expect(source.selectAudio(0)).resolves.toBe(false)
     await expect(source.selectAudio(1)).resolves.toBe(true)
     expect(chosen).toEqual([1])
+  })
+})
+
+describe('replacementAudioTrackSource', () => {
+  it('shouldTellItsSubscribersWhenTheViewerPositionReachesAReplacementAudioTracksMediaEnd', () => {
+    let seconds = 59.5
+    const positionMoves = new Set<() => void>()
+    const source = replacementAudioTrackSource(nativeTrackSource(document.createElement('video')), {
+      replacementAudioTracks: [
+        { position: 1, name: 'Described', language: 'en', mediaEndSeconds: 60 },
+      ],
+      onChooseAudio: async () => true,
+      viewerPosition: {
+        read: () => seconds,
+        subscribe: (onChange) => {
+          positionMoves.add(onChange)
+          return () => positionMoves.delete(onChange)
+        },
+      },
+    })
+    const onChange = vi.fn()
+    source.subscribe(onChange)
+
+    seconds = 60
+    for (const move of positionMoves) move()
+
+    expect(onChange).toHaveBeenCalledOnce()
+    expect(source.read().audio.options.map((option) => option.pastMediaEnd)).toEqual([true])
   })
 })

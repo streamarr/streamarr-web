@@ -15,10 +15,10 @@ export interface SubtitleOption extends TrackOption {
   sdh: boolean
 }
 
-/** An audio track, and the media end of the stream session that a pick of it would start. */
+/** An audio track, and whether the stream session that a pick of it would start ends too soon. */
 export interface AudioOption extends TrackOption {
-  /** Seconds from the start of the media; none for a track that the stream plays itself. */
-  mediaEndSeconds?: number
+  /** The viewer's position lies at or past that stream session's media end. */
+  pastMediaEnd?: boolean
 }
 
 /** The tracks of one kind a stream offers, and the one in use; null when none is. */
@@ -222,10 +222,13 @@ export function replacementAudioTrackSource(
   {
     replacementAudioTracks,
     onChooseAudio,
+    viewerPosition,
   }: {
     replacementAudioTracks: readonly ReplacementAudioTrack[]
     /** Resolves whether playback moved to the track. */
     onChooseAudio: (position: number) => Promise<boolean>
+    /** Seconds from the start of the media, where a switch would start the new stream session. */
+    viewerPosition: { read: () => number; subscribe: (onChange: () => void) => () => void }
   },
 ): TrackSource {
   const renditionCount = () => streamTracks.read().audio.options.length
@@ -233,15 +236,23 @@ export function replacementAudioTrackSource(
     read: unchangedUntilDifferent(() => {
       const tracks = streamTracks.read()
       const renditions = tracks.audio.options
+      const position = viewerPosition.read()
       const replacements = replacementAudioTracks.map((track, index) => ({
         id: renditions.length + index,
         label: track.name,
         language: track.language ?? undefined,
-        mediaEndSeconds: track.mediaEndSeconds,
+        pastMediaEnd: track.mediaEndSeconds <= position,
       }))
       return { ...tracks, audio: { ...tracks.audio, options: [...renditions, ...replacements] } }
     }),
-    subscribe: streamTracks.subscribe,
+    subscribe: (onChange) => {
+      const stopTracks = streamTracks.subscribe(onChange)
+      const stopPosition = viewerPosition.subscribe(onChange)
+      return () => {
+        stopTracks()
+        stopPosition()
+      }
+    },
     selectAudio: (id) => {
       const replacement: ReplacementAudioTrack | undefined =
         replacementAudioTracks[id - renditionCount()]
