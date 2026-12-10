@@ -299,6 +299,7 @@ function startSessionPlayback({
   let dynamicRange = initialDynamicRange
   let cancelled = false
   let pendingReplacement: PendingReplacement | null = null
+  let replacementUnderWay: Promise<unknown> = Promise.resolve()
   let sessionId: string | null = null
   let playbackSessionId: string | null = null
   let stopFollowingSubtitleExtraction: (() => void) | undefined
@@ -945,11 +946,13 @@ function startSessionPlayback({
     if (answer.kind === 'started' || answer.kind === 'lost') fileAudioTrackToKeep = null
   }
 
-  function switchSubtitleTrack({
+  // A replacement under way may keep the stream session, so the subtitle switch waits for it.
+  async function switchSubtitleTrack({
     streamSessionId,
     subtitleTrackPosition,
   }: SubtitleTrackSwitch): Promise<boolean> {
-    if (streamSessionId !== sessionId) return Promise.resolve(false)
+    await replacementUnderWay
+    if (streamSessionId !== sessionId) return false
     return replaceStreamSession(sourceGeneration, {
       audioTrackPosition: null,
       send: (replaced) =>
@@ -974,10 +977,12 @@ function startSessionPlayback({
       !sessionId
     )
       return Promise.resolve(false)
-    return replaceAttachedStreamSession(generation, request, {
+    const replacing = replaceAttachedStreamSession(generation, request, {
       playbackSessionId,
       streamSessionId: sessionId,
     })
+    replacementUnderWay = replacing.catch(() => undefined)
+    return replacing
   }
 
   async function replaceAttachedStreamSession(
