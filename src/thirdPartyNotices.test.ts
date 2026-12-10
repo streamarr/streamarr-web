@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import viteConfig from '../vite.config'
 
 const SHIPPED = 'public/licenses'
+
+const BUNDLED_PACKAGE_LIST = 'licenses/bundled-packages.txt'
 
 // Pinned so a changed text is a deliberate change, as the server pins its packaged license.
 const PINNED: Record<string, string> = {
@@ -40,5 +43,10 @@ describe('third-party notices', () => {
     ['jassub-MIT.txt', 'node_modules/jassub/LICENSE'],
   ])('shouldShipTheLicense %s ByteIdenticalToThePinnedPackage', (shipped, packaged) => {
     expect(readFileSync(`${SHIPPED}/${shipped}`)).toEqual(readFileSync(packaged))
+  })
+
+  it('shouldNameThePathWhereTheBuildWritesTheListOfBundledPackages', () => {
+    expect(viteConfig.build?.license).toEqual({ fileName: BUNDLED_PACKAGE_LIST })
+    expect(readFileSync('THIRD_PARTY_NOTICES.md', 'utf8')).toContain(`/${BUNDLED_PACKAGE_LIST}`)
   })
 })

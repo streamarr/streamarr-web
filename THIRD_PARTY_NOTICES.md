@@ -1,8 +1,12 @@
 # Third-Party Notices
 
-This repository ships third-party fonts, icon artwork, and the libraries of the player's subtitle layer. The notices below apply only to the identified material. Streamarr's own code and all other project material remain subject to the project license in `LICENSE` unless stated otherwise. No upstream creator or project endorses Streamarr or its use of the material.
+This repository ships third-party fonts, icon artwork, the libraries of the player's subtitle layer, and the npm packages the client bundles. The notices below apply only to the identified material. Streamarr's own code and all other project material remain subject to the project license in `LICENSE` unless stated otherwise. No upstream creator or project endorses Streamarr or its use of the material.
 
 The complete license texts ship with the client under `public/licenses/`, so every deployment serves them beside the material they cover. `src/thirdPartyNotices.test.ts` holds each text to its pinned bytes and checks that this file names every one of them.
+
+## npm packages bundled into the client
+
+Minified code keeps none of the license headers of the npm packages the client bundles. During `npm run build`, Vite lists each package in the main bundle with its version, its license and the license file the package ships, and every deployment serves that list at `/licenses/bundled-packages.txt`.
 
 ## Lucide (icons)
 
