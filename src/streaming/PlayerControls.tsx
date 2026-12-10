@@ -93,6 +93,9 @@ export function pickerOffersChoice(
   }
 }
 
+// A Subtitles row: a rendition by its id, an extracted or image track by its key, or Off.
+type SubtitleRowId = number | string | null
+
 // An extracted track's row takes an id that no rendition of the stream can have.
 function extractedId({ position }: ExtractedSubtitleTrack): string {
   return `extracted-${position}`
@@ -106,7 +109,7 @@ function subtitleRows(
   renditions: readonly SubtitleOption[],
   extracted: readonly ExtractedSubtitleTrack[],
   images: readonly ImageSubtitleTrack[],
-): PopoverOption<number | string | null>[] {
+): PopoverOption<SubtitleRowId>[] {
   const extractedRows = extracted.map((track) => ({ id: extractedId(track), label: track.name }))
   const imageRows = images.map((track) => ({ id: imageId(track), label: track.name }))
   return [SUBTITLES_OFF, ...renditions, ...extractedRows, ...imageRows]
@@ -194,7 +197,7 @@ export function PlayerControls({
   const position = scrub?.at === 'dragging' ? scrub.seconds : videoState.currentTime
   useSpaceToPlayOrPause(attached, togglePaused)
 
-  function chooseSubtitleRow(id: number | string | null) {
+  function chooseSubtitleRow(id: SubtitleRowId) {
     const extracted = extractedSubtitles.find((track) => extractedId(track) === id)
     if (extracted) {
       onChooseExtractedSubtitles(extracted)
