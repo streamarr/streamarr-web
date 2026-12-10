@@ -35,6 +35,8 @@ export interface PopoverOption<Id> {
   caution?: string
   /** A hairline above the row sets it, and the rows after it, apart from the rows before. */
   divided?: boolean
+  /** The row shows the option dimmed, and choosing it does nothing. */
+  dimmed?: boolean
 }
 
 // Which row's caution shows: the hovered row first, then a tapped mark, then the focused row.
@@ -201,6 +203,7 @@ export function CaretPopover<Id>({
                 role="menuitemradio"
                 aria-checked={checked}
                 aria-label={cautionedName(option)}
+                aria-disabled={option.dimmed || undefined}
                 tabIndex={-1}
                 className={styles.row}
                 onPointerDown={(event) => {
@@ -211,6 +214,7 @@ export function CaretPopover<Id>({
                     tapMark(index)
                     return
                   }
+                  if (option.dimmed) return
                   choose(option.id)
                 }}
                 onFocus={(event) => {

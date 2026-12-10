@@ -9,17 +9,76 @@ type Mutation {
     createPlaybackSession(input: CreatePlaybackSessionInput!): CreatePlaybackSessionPayload
     reportPlaybackFormatFailure(input: ReportPlaybackFormatFailureInput!): ReportPlaybackFormatFailurePayload
     """
-    Moves a playback session that direct-plays the file to HLS for the audio track that the viewer chose. A
-    client whose player cannot select an audio track inside a directly played file calls it when the viewer
-    switches audio tracks (ADR 0045). The new format attempt is the one that follows a failed direct play: an
-    HLS copy keeps Original, and an encode plays in Auto with AUDIO_TRACK_SWITCHED. It counts none against the
-    format-attempt budget (ADR 0043), and every later format attempt plays the chosen track. The mutation
-    returns once the new stream session has started, and the direct-play stream session ends then; the client
-    seeks the new stream session to its current position. When the new stream session does not start, direct
-    play goes on and the payload holds the error. The playback session stays as it is when streamSessionId is
-    not its current direct-play stream session, or when that stream session already plays the chosen track.
+    Stores the audio track that the viewer chose in the playback session, and every later format attempt plays
+    it. A stream session that the switch starts begins at positionSeconds and spends no format attempt (ADR 0043).
+    A client whose player cannot select an audio track inside a directly played file calls it during direct play
+    (ADR 0045): the new format attempt is the one that follows a failed direct play, and the direct-play stream
+    session ends once it has started. During HLS, a client calls it whenever the viewer changes the audio track.
+    A track that HlsStreamSession.replacementAudioTracks lists starts a new stream session, and the mutation
+    refuses one whose media end is at or before positionSeconds with AudioTrackEndedError. The player plays any
+    other track as a rendition itself, so the stream session plays on unless the forced image track that the
+    server draws into the picture changes with the audio's language (ADR 0097); a new stream session for the
+    chosen track then starts. An HLS stream session that encodes ends before the new one starts. An encode that
+    Original reaches plays in Auto with AUDIO_TRACK_SWITCHED. When the new stream session does not start, the
+    payload holds the error, and the current stream session goes on; one on the earlier track starts in place
+    of an encode that ended. When that one fails to start too after the new one failed, the payload holds the
+    playback session's failure. The new stream session counts as starting until it stores its first media
+    segment. When it fails before then, after the mutation returned, a stream session on the earlier track
+    starts at positionSeconds, spending no format attempt, and PlaybackSession.trackSwitchFailure names the
+    switch (ADR 0106). A hardware encoder failure continues on the software encoder instead (ADR 0044). The
+    playback session stays as it is when streamSessionId is not its current stream session, when direct play
+    already plays the chosen track, or while an earlier switch still starts its stream session.
     """
     switchPlaybackAudioTrack(input: SwitchPlaybackAudioTrackInput!): SwitchPlaybackAudioTrackPayload
+    """
+    Replaces a playback session's stream session with one that plays the subtitle track that the viewer chose.
+    A client calls it with the position of a track in StreamSession.replacementSubtitleTracks, or of an image
+    track in PlaybackSession.imageSubtitleTracks. During an HLS stream session that burns in an image track,
+    named by HlsStreamSession.burnedInSubtitleTrackPosition, a client also calls it with the position of a
+    text track in StreamSession.subtitleTracks, because that track's rendition would show under the burned-in
+    track. After
+    playbackSubtitleExtractionFinished delivers, it calls it with the track marked preferred, so that the
+    viewer's subtitle preferences apply. The new stream session plays over HLS, serves the media file's text
+    subtitle tracks as renditions, starts at positionSeconds, and names the track it starts on in
+    startingSubtitleRendition. It may copy or encode the video as the replaced stream session may, but it
+    never direct-plays: a copy keeps the playback choice, and Original that reaches an encode plays it in Auto
+    with SUBTITLE_TRACK_SWITCHED. It counts none against the format-attempt budget (ADR 0043), and every later
+    format attempt starts on the chosen track. The mutation returns once the new stream session has started.
+
+    The new stream session for an image track encodes the video and draws the track into the picture (ADR
+    0097), and it starts no text subtitle rendition. A switch away from a drawn track, to a text track or to
+    none, replaces the stream session with one that draws nothing.
+
+    A replaced stream session that plays directly or copies the video plays until then. It plays on when the
+    new one does not start or lacks the chosen track, and the payload holds the error.
+
+    A replaced stream session can itself fail while the new one starts. When the new one would repeat the
+    failed copy, or does not start, the format attempt that recovers from that failure takes its place. That
+    format attempt starts on the chosen track at positionSeconds and counts against the format-attempt budget
+    as after any failure. The payload then holds the playback session, and its current format attempt may
+    still be starting.
+
+    A replaced stream session that encodes ends first, because its encode holds the transcode slot that the
+    new one needs. The payload then holds an error in three cases, and the client reads the current stream
+    session from the playback session. When the new one is refused or fails as it starts, the server starts a
+    stream session on the earlier subtitle choice at positionSeconds. When that one fails to start too after
+    the new one failed, the payload holds the playback session's failure. When the new one lacks the chosen
+    track, it plays on and later format attempts keep the earlier subtitle choice.
+
+    The new stream session counts as starting until it stores its first media segment. When it fails before
+    then, after the mutation returned, the server starts a stream session on the earlier subtitle choice at
+    positionSeconds, spending no format attempt, and PlaybackSession.trackSwitchFailure names the switch (ADR
+    0106). A hardware encoder failure continues on the software encoder instead (ADR 0044).
+
+    A stream session that already serves the chosen track plays on, and every later format attempt starts on that
+    track. The playback session stays as it is when streamSessionId is not its current stream session, or while
+    an earlier switch still starts its stream session. A null subtitleTrackPosition turns subtitles off: the
+    client hides its subtitle renditions, and every later format attempt starts on none. The server then draws
+    the forced image track in the language of the session's audio, unless the subtitle mode after turning
+    subtitles off is OFF or the file holds a forced text track in that language. A stream session plays on when
+    it already draws that track, or draws none and none applies.
+    """
+    switchPlaybackSubtitleTrack(input: SwitchPlaybackSubtitleTrackInput!): SwitchPlaybackSubtitleTrackPayload
     destroyPlaybackSession(input: DestroyPlaybackSessionInput!): DestroyPlaybackSessionPayload
     reportStreamSessionTimeline(sessionId: ID!, positionSeconds: Int!, state: PlaybackState!): Boolean!
     "Marks an item watched for the selected Profile. A season or a series marks only its episodes with files."

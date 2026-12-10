@@ -24,6 +24,9 @@ export type PlaybackChoices = Pick<
   'requestedChoice' | 'playbackChoice' | 'formatChange' | 'offeredChoices'
 >
 
+/** The image subtitle tracks that a playback session lists for its file. */
+type ImageSubtitleTracks = Pick<PlaybackSessionFieldsFragment, 'imageSubtitleTracks'>
+
 /** What the server lists for a 1080p source. */
 export const OFFERED_FOR_FULL_HD: PlaybackSessionFieldsFragment['offeredChoices'] = [
   'ORIGINAL',
@@ -36,7 +39,8 @@ export const OFFERED_FOR_FULL_HD: PlaybackSessionFieldsFragment['offeredChoices'
 
 /**
  * A playback session that plays Auto, as the viewer asked, from an SDR stream with no known end
- * that starts no full subtitle.
+ * that starts no full subtitle and lists no replacement audio track, for a file without image
+ * subtitle tracks.
  */
 export function readyPlaybackSession({
   streamSession,
@@ -46,7 +50,7 @@ export function readyPlaybackSession({
   streamSession: Pick<HlsStreamSession, 'id' | 'streamUrl' | 'transcodeMode'> &
     Partial<HlsStreamSession>
   id?: string
-} & Partial<PlaybackChoices>): PlaybackSessionFieldsFragment {
+} & Partial<PlaybackChoices & ImageSubtitleTracks>): PlaybackSessionFieldsFragment {
   return readyOn({
     id,
     choices,
@@ -55,6 +59,9 @@ export function readyPlaybackSession({
       videoRange: 'SDR',
       mediaEndSeconds: null,
       startingSubtitleRendition: null,
+      replacementAudioTracks: [],
+      burnedInSubtitleTrackPosition: null,
+      subtitleTracks: [],
       ...streamSession,
     },
   })
@@ -83,6 +90,7 @@ export function readyDirectPlaySession({
       startPositionSeconds: null,
       audioTrackPosition: 0,
       audioTracks: [],
+      subtitleTracks: [],
       ...streamSession,
     },
   })
@@ -94,7 +102,7 @@ function readyOn({
   streamSession,
 }: {
   id: string
-  choices: Partial<PlaybackChoices>
+  choices: Partial<PlaybackChoices & ImageSubtitleTracks>
   streamSession: ReadyAttempt['streamSession']
 }): PlaybackSessionFieldsFragment {
   return {
@@ -105,6 +113,7 @@ function readyOn({
     playbackChoice: 'AUTO',
     formatChange: null,
     offeredChoices: OFFERED_FOR_FULL_HD,
+    imageSubtitleTracks: [],
     ...choices,
     currentFormatAttempt: { __typename: 'ReadyPlaybackFormatAttempt', streamSession },
   }

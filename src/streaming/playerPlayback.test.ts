@@ -149,6 +149,7 @@ describe('startPlayerPlayback', () => {
       onSourcePhase: vi.fn(),
       onOutputShown: vi.fn(),
       onNotice: vi.fn(),
+      followSubtitleExtraction: () => () => undefined,
     })
     return playback
   }
@@ -244,6 +245,7 @@ describe('startPlayerPlayback', () => {
       onSourcePhase,
       onOutputShown: vi.fn(),
       onNotice: vi.fn(),
+      followSubtitleExtraction: () => () => undefined,
     })
     await vi.waitFor(() => expect(onSourcePhase).toHaveBeenCalledWith({ at: 'ended' }))
 
@@ -267,6 +269,31 @@ describe('startPlayerPlayback', () => {
 
       await vi.waitFor(() => expect(hls.loadSource).toHaveBeenCalledWith(STREAM_URL))
       expect(hls.config?.videoPreference).toEqual(SDR_ONLY)
+    })
+  })
+
+  describe('switchSubtitleTrack', () => {
+    it('shouldLeaveTheStreamPlayingWithoutAskingTheServerWhenAnotherStreamSessionPlaysNow', async () => {
+      const switches: unknown[] = []
+      server.use(
+        graphql.mutation('SwitchPlaybackSubtitleTrack', ({ variables }) => {
+          switches.push(variables)
+          return HttpResponse.json({
+            data: { switchPlaybackSubtitleTrack: { playbackSession: null, userErrors: [] } },
+          })
+        }),
+      )
+      const video = fakeMedia()
+      const playing = startPlaying({ video })
+      await playingFrom(video, 120)
+
+      await playing.switchSubtitleTrack({
+        streamSessionId: 'an-earlier-stream-session',
+        subtitleTrackPosition: 3,
+      })
+
+      expect(switches).toEqual([])
+      expect(hls.loadSource).toHaveBeenCalledOnce()
     })
   })
 

@@ -6,6 +6,14 @@ fragment PlaybackSessionFields on PlaybackSession {
   playbackChoice
   formatChange
   offeredChoices
+  imageSubtitleTracks {
+    position
+    name
+    format
+    language
+    forced
+    hearingImpaired
+  }
   currentFormatAttempt {
     __typename
     ... on PendingPlaybackFormatAttempt {
@@ -16,6 +24,10 @@ fragment PlaybackSessionFields on PlaybackSession {
         __typename
         id
         streamUrl
+        subtitleTracks {
+          position
+          name
+        }
         ... on HlsStreamSession {
           transcodeMode
           videoRange
@@ -24,6 +36,13 @@ fragment PlaybackSessionFields on PlaybackSession {
             name
             language
           }
+          replacementAudioTracks {
+            position
+            name
+            language
+            mediaEndSeconds
+          }
+          burnedInSubtitleTrackPosition
         }
         ... on DirectPlayStreamSession {
           sourceContainer

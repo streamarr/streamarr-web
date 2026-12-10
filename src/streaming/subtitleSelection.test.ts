@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { SubtitleMode } from '../graphql/generated/graphql'
-import { type SubtitleChoice, subtitleSelection } from './subtitleSelection'
+import {
+  extractedTrackToSwitchTo,
+  type SubtitleChoice,
+  subtitleSelection,
+} from './subtitleSelection'
 import type { SubtitleOption } from './trackSources'
 
 // A rendition whose NAME is its label unless `name` says otherwise.
@@ -17,6 +21,17 @@ const RENDITIONS = [ENGLISH, ENGLISH_FORCED, FRENCH_FORCED]
 
 const UNPICKED: SubtitleChoice = { kind: 'unpicked' }
 const OFF: SubtitleChoice = { kind: 'off' }
+const ENGLISH_IMAGE_TRACK: SubtitleChoice = {
+  kind: 'image',
+  track: {
+    position: 4,
+    name: 'English',
+    format: 'PGS',
+    language: 'eng',
+    forced: false,
+    hearingImpaired: false,
+  },
+}
 
 function picked({ label, name, language, forced, sdh }: SubtitleOption): SubtitleChoice {
   return { kind: 'rendition', rendition: { label, name, language, forced, sdh } }
@@ -252,5 +267,67 @@ describe('subtitleSelection', () => {
         choice: picked(german),
       }),
     ).toEqual(FORCED_ONLY)
+  })
+
+  it('shouldShowNoRenditionWhenTheViewerPickedAnImageTrack', () => {
+    expect(
+      subtitleSelection({
+        renditions: RENDITIONS,
+        mode: 'FORCED',
+        audioLanguage: 'en',
+        choice: ENGLISH_IMAGE_TRACK,
+        startingRendition: { name: 'English', language: 'en' },
+      }),
+    ).toEqual(NOTHING)
+  })
+
+  it('shouldTurnOnTheRenditionTheStreamSessionNamesWhenThePickedRenditionIsNotListed', () => {
+    const german = rendition({ id: 5, label: 'Deutsch', language: 'de' })
+
+    expect(
+      subtitleSelection({
+        renditions: RENDITIONS,
+        mode: 'FORCED',
+        audioLanguage: 'en',
+        choice: picked(german),
+        startingRendition: { name: 'English', language: 'en' },
+      }),
+    ).toEqual({ shown: ENGLISH.id, marked: ENGLISH.id })
+  })
+})
+
+describe('extractedTrackToSwitchTo', () => {
+  const extracted = (name: string, language: string, preferred = false) => ({
+    name,
+    language,
+    forced: false,
+    preferred,
+  })
+  const ENGLISH_TRACK = extracted('English', 'en')
+  const FRENCH_TRACK = extracted('Français', 'fr', true)
+  const TRACKS = [ENGLISH_TRACK, FRENCH_TRACK]
+
+  it('shouldSwitchToTheTrackTheServerPrefersWhenTheViewerPickedNothing', () => {
+    expect(extractedTrackToSwitchTo(TRACKS, UNPICKED)).toBe(FRENCH_TRACK)
+  })
+
+  it('shouldSwitchToNoTrackWhenTheServerPrefersNoneAndTheViewerPickedNothing', () => {
+    expect(extractedTrackToSwitchTo([ENGLISH_TRACK], UNPICKED)).toBeUndefined()
+  })
+
+  it('shouldSwitchToNoTrackWhenTheViewerPickedOff', () => {
+    expect(extractedTrackToSwitchTo(TRACKS, OFF)).toBeUndefined()
+  })
+
+  it('shouldSwitchToNoTrackWhenTheViewerPickedAnImageTrack', () => {
+    expect(extractedTrackToSwitchTo(TRACKS, ENGLISH_IMAGE_TRACK)).toBeUndefined()
+  })
+
+  it('shouldSwitchToTheViewersPickWhenTheTracksListIt', () => {
+    expect(extractedTrackToSwitchTo(TRACKS, picked(ENGLISH))).toBe(ENGLISH_TRACK)
+  })
+
+  it('shouldSwitchToTheTrackTheServerPrefersWhenTheTracksDoNotListTheViewersPick', () => {
+    expect(extractedTrackToSwitchTo(TRACKS, picked(ENGLISH_FORCED))).toBe(FRENCH_TRACK)
   })
 })

@@ -321,6 +321,7 @@ function readyPlaybackSession(streamSession: Record<string, unknown>) {
     playbackChoice: 'ORIGINAL',
     formatChange: null,
     offeredChoices: ['ORIGINAL', 'AUTO'],
+    imageSubtitleTracks: [],
     currentFormatAttempt: { __typename: 'ReadyPlaybackFormatAttempt', streamSession },
   }
 }
@@ -365,6 +366,7 @@ const HLS_SESSION = readyPlaybackSession({
   videoRange: 'SDR',
   mediaEndSeconds: null,
   startingSubtitleRendition: null,
+  replacementAudioTracks: [],
 })
 
 // As the server decides for the two-track file when the stream decision chooses the track at
@@ -386,6 +388,7 @@ const HLS_FALLBACK_SESSION = {
     videoRange: 'SDR',
     mediaEndSeconds: null,
     startingSubtitleRendition: null,
+    replacementAudioTracks: [],
   }),
   formatAttemptCount: 2,
 }
@@ -629,6 +632,15 @@ test('choosing another audio track during direct play moves to HLS where the eng
   await expect
     .poll(() => video.evaluate((element: HTMLVideoElement) => element.readyState))
     .toBeGreaterThanOrEqual(2)
+  const watchedSeconds = 0.5
+  await video.evaluate(async (element: HTMLVideoElement, seconds) => {
+    element.pause()
+    const seeked = new Promise((resolve) => {
+      element.addEventListener('seeked', resolve, { once: true })
+    })
+    element.currentTime = seconds
+    await seeked
+  }, watchedSeconds)
 
   await page.getByRole('button', { name: 'Audio: English' }).click()
   await expect(page.getByRole('menuitemradio')).toHaveText(['English', 'French'])
@@ -648,6 +660,11 @@ test('choosing another audio track during direct play moves to HLS where the eng
   }
   await expect.poll(() => requested.some((url) => url.includes(MULTIVARIANT_URL))).toBe(true)
   expect(switches).toEqual([
-    { playbackSessionId: 'playback-1', streamSessionId: 'sess-1', audioTrackPosition: 1 },
+    {
+      playbackSessionId: 'playback-1',
+      streamSessionId: 'sess-1',
+      audioTrackPosition: 1,
+      positionSeconds: watchedSeconds,
+    },
   ])
 })

@@ -7,6 +7,7 @@ import {
   hlsTrackSource,
   listedAudioTrackSource,
   nativeTrackSource,
+  replacementAudioTrackSource,
 } from './trackSources'
 
 const HLS_TRACK_EVENTS = [
@@ -221,6 +222,93 @@ describe('hlsTrackSource', () => {
     source.selectSubtitles(null)
     expect(hls.subtitleTrack).toBe(-1)
   })
+
+  describe('when the stream starts on an audio track of the file', () => {
+    const TWO_RENDITIONS = [{ name: 'English' }, { name: 'French' }]
+
+    function listRenditions(hls: FakeHls, renditions: HlsTracks['audioTracks']) {
+      Object.assign(hls, { audioTracks: renditions, audioTrack: 0 })
+      hls.emit(Hls.Events.AUDIO_TRACKS_UPDATED)
+    }
+
+    const FRENCH_OF_TWO = { position: 1, fileTrackCount: 2, replacementPositions: [] }
+
+    it('shouldStartOnTheRenditionAtTheTracksPositionOnceHlsListsARenditionPerTrack', () => {
+      const hls = fakeHls({})
+      hlsTrackSource(hls, FRENCH_OF_TWO)
+
+      hls.emit(Hls.Events.AUDIO_TRACKS_UPDATED)
+      listRenditions(hls, TWO_RENDITIONS)
+
+      expect(hls.audioTrack).toBe(1)
+    })
+
+    it.each([
+      { case: 'Later', position: 1, replacementPositions: [2] },
+      { case: 'Earlier', position: 2, replacementPositions: [0] },
+    ])(
+      'shouldStartOnTheRenditionOfTheTrackWhenAnotherTrackOfTheFileIsAReplacementAudioTrack(that track: $case)',
+      ({ position, replacementPositions }) => {
+        const hls = fakeHls({})
+        hlsTrackSource(hls, { position, fileTrackCount: 3, replacementPositions })
+
+        listRenditions(hls, TWO_RENDITIONS)
+
+        expect(hls.audioTrack).toBe(1)
+      },
+    )
+
+    it.each([
+      {
+        case: 'ListsFewerRenditionsThanTheFileHasTracksBesideItsReplacementAudioTracks',
+        position: 1,
+        fileTrackCount: 3,
+        replacementPositions: [],
+      },
+      {
+        case: 'ListsNoRenditionAtTheTracksPosition',
+        position: 2,
+        fileTrackCount: 2,
+        replacementPositions: [],
+      },
+      {
+        case: 'PlaysTheTrackAsAReplacementAudioTrack',
+        position: 1,
+        fileTrackCount: 3,
+        replacementPositions: [1],
+      },
+    ])(
+      'shouldStartOnThePlaylistsRenditionWhenHls$case',
+      ({ position, fileTrackCount, replacementPositions }) => {
+        const hls = fakeHls({})
+        hlsTrackSource(hls, { position, fileTrackCount, replacementPositions })
+
+        listRenditions(hls, TWO_RENDITIONS)
+
+        expect(hls.audioTrack).toBe(0)
+      },
+    )
+
+    it('shouldKeepTheViewersPickMadeBeforeHlsListsTheRenditions', async () => {
+      const hls = fakeHls({})
+      const source = hlsTrackSource(hls, FRENCH_OF_TWO)
+      await source.selectAudio(0)
+
+      listRenditions(hls, TWO_RENDITIONS)
+
+      expect(hls.audioTrack).toBe(0)
+    })
+
+    it('shouldStartOnTheTrackOnlyOnceWhenHlsListsTheRenditionsAgain', () => {
+      const hls = fakeHls({})
+      hlsTrackSource(hls, FRENCH_OF_TWO)
+      listRenditions(hls, TWO_RENDITIONS)
+
+      listRenditions(hls, TWO_RENDITIONS)
+
+      expect(hls.audioTrack).toBe(0)
+    })
+  })
 })
 
 describe('nativeTrackSource', () => {
@@ -374,5 +462,33 @@ describe('listedAudioTrackSource', () => {
     await expect(source.selectAudio(0)).resolves.toBe(false)
     await expect(source.selectAudio(1)).resolves.toBe(true)
     expect(chosen).toEqual([1])
+  })
+})
+
+describe('replacementAudioTrackSource', () => {
+  it('shouldTellItsSubscribersWhenTheViewerPositionReachesAReplacementAudioTracksMediaEnd', () => {
+    let seconds = 59.5
+    const positionMoves = new Set<() => void>()
+    const source = replacementAudioTrackSource(nativeTrackSource(document.createElement('video')), {
+      replacementAudioTracks: [
+        { position: 1, name: 'Described', language: 'en', mediaEndSeconds: 60 },
+      ],
+      onChooseAudio: async () => true,
+      viewerPosition: {
+        read: () => seconds,
+        subscribe: (onChange) => {
+          positionMoves.add(onChange)
+          return () => positionMoves.delete(onChange)
+        },
+      },
+    })
+    const onChange = vi.fn()
+    source.subscribe(onChange)
+
+    seconds = 60
+    for (const move of positionMoves) move()
+
+    expect(onChange).toHaveBeenCalledOnce()
+    expect(source.read().audio.options.map((option) => option.pastMediaEnd)).toEqual([true])
   })
 })

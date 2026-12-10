@@ -8,6 +8,7 @@ import {
   type Request,
 } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
+import type { SwitchPlaybackAudioTrackInput } from '../src/graphql/generated/graphql'
 import { selectedProfileState } from '../src/test/selectedProfileStateFixture'
 import { RING, ringOnActiveElement } from './focusRing'
 import { STUB_URL } from './ports'
@@ -156,6 +157,7 @@ const PLAYER_OPERATIONS: Record<string, unknown> = {
         playbackChoice: 'AUTO',
         formatChange: null,
         offeredChoices: ['ORIGINAL', 'AUTO', 'HIGH_720P', 'MEDIUM_480P', 'LOW_360P'],
+        imageSubtitleTracks: [],
         currentFormatAttempt: {
           __typename: 'ReadyPlaybackFormatAttempt',
           streamSession: {
@@ -166,6 +168,7 @@ const PLAYER_OPERATIONS: Record<string, unknown> = {
             videoRange: 'SDR',
             mediaEndSeconds: null,
             startingSubtitleRendition: null,
+            replacementAudioTracks: [],
           },
         },
       },
@@ -946,9 +949,15 @@ test('the explanation moves above the menu when the player narrows while it show
 
   await page.setViewportSize({ width: 375, height: 667 })
 
-  const menu = (await page.getByRole('menu', { name: 'Quality' }).boundingBox()) as Box
+  // The menu moves the explanation on the window's resize event, which follows the new viewport.
+  await expect
+    .poll(async () => {
+      const menu = (await page.getByRole('menu', { name: 'Quality' }).boundingBox()) as Box
+      const explanation = (await page.getByText(ORIGINAL_EXPLANATION).boundingBox()) as Box
+      return menu.y - (explanation.y + explanation.height)
+    })
+    .toBeGreaterThan(0)
   const explanation = (await page.getByText(ORIGINAL_EXPLANATION).boundingBox()) as Box
-  expect(explanation.y + explanation.height).toBeLessThan(menu.y)
   expect(explanation.x).toBeGreaterThanOrEqual(0)
 })
 
@@ -1186,6 +1195,86 @@ test('the pickers switch the audio and subtitles the stream declares', async ({
   const subtitlesChip = page.getByRole('button', { name: 'Subtitles: English (SDH)' })
   await expect(subtitlesChip).toBeFocused()
   await expect(subtitlesChip.getByTestId('active-track')).toBeVisible()
+})
+
+// The created playback session, with `stream` over the fields of its stream session.
+function playbackSessionStreaming(stream: object): object {
+  const created = PLAYER_OPERATIONS.CreatePlaybackSession as {
+    createPlaybackSession: {
+      playbackSession: { currentFormatAttempt: { streamSession: object } }
+    }
+  }
+  const { playbackSession } = created.createPlaybackSession
+  const { currentFormatAttempt } = playbackSession
+  return {
+    ...playbackSession,
+    currentFormatAttempt: {
+      ...currentFormatAttempt,
+      streamSession: { ...currentFormatAttempt.streamSession, ...stream },
+    },
+  }
+}
+
+test('the Audio menu offers a replacement audio track, and a pick of it starts the stream session that plays it at the viewer position', async ({
+  page,
+  request,
+}) => {
+  const commentary = { position: 3, name: 'Commentary', language: 'en', mediaEndSeconds: 7200 }
+  await routePlayer(page, request, {
+    multivariant: MULTIVARIANT_WITH_TRACKS,
+    operations: {
+      CreatePlaybackSession: {
+        createPlaybackSession: {
+          playbackSession: playbackSessionStreaming({ replacementAudioTracks: [commentary] }),
+          userErrors: [],
+        },
+      },
+      SwitchPlaybackAudioTrack: {
+        switchPlaybackAudioTrack: {
+          playbackSession: playbackSessionStreaming({
+            id: 'sess-2',
+            streamUrl: '/api/stream/e2e-commentary/multivariant.m3u8?t=playback-token',
+          }),
+          userErrors: [],
+        },
+      },
+    },
+  })
+  const switches: SwitchPlaybackAudioTrackInput[] = []
+  await page.route('**/graphql', (route) => {
+    const body = route.request().postDataJSON() as {
+      operationName?: string
+      variables?: { input?: SwitchPlaybackAudioTrackInput }
+    } | null
+    if (body?.operationName === 'SwitchPlaybackAudioTrack' && body.variables?.input) {
+      switches.push(body.variables.input)
+    }
+    return route.fallback()
+  })
+  await page.goto(`${PLAYER_PATH}&position=603`)
+  await expect(page.getByRole('slider', { name: 'Seek' })).toHaveAttribute('aria-disabled', 'false')
+
+  await page.getByRole('button', { name: 'Audio: English' }).click()
+  const audio = page.getByRole('menu', { name: 'Audio' })
+  await expect(audio.getByRole('menuitemradio')).toHaveText([
+    'English',
+    'Français',
+    'German',
+    'Commentary',
+  ])
+  const commentaryRequested = page.waitForRequest(/\/e2e-commentary\/multivariant\.m3u8/)
+  await audio.getByRole('menuitemradio', { name: 'Commentary' }).click()
+  await commentaryRequested
+
+  expect(switches).toEqual([
+    {
+      playbackSessionId: 'playback-1',
+      streamSessionId: 'sess-1',
+      audioTrackPosition: 3,
+      positionSeconds: 603,
+    },
+  ])
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
 test('Space chooses the picker row that has focus and shows its ring, after a click on the chip or an arrow key', async ({

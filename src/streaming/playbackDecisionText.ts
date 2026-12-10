@@ -216,8 +216,10 @@ const REASONS: Record<Known<DecisionReason>, Reason> = {
   FORCED_IMAGE_SUBTITLE_IN_AUDIO_LANGUAGE: stream(
     "This file has forced image subtitles in an audio track's language, so the server streams the video.",
   ),
-  // streamarr-ux has no sentence for it yet.
+  // streamarr-ux has no sentence for these yet.
   DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN: stream(UNKNOWN_REASON),
+  IMAGE_SUBTITLE_BURNED_IN: stream(UNKNOWN_REASON),
+  COPIED_AUDIO_WITHOUT_SAMPLES: stream(UNKNOWN_REASON),
   DIRECT_PLAY_FAILED: stream('Direct play failed, so the server streams the video instead.'),
   COPY_FAILED: stream('The copy failed, so the server encodes the video instead.'),
   ENCODE_FAILED: stream('The encode failed, so the server encodes the video in another codec.'),

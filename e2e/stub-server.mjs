@@ -149,7 +149,8 @@ function answerFrame(client, frame) {
   if (frame.type === 'ping') client.send(JSON.stringify({ type: 'pong' }))
   if (frame.type === 'complete') operations.delete(frame.id)
   if (frame.type === 'subscribe') {
-    operations.set(frame.id, { client, operationName: frame.payload?.operationName })
+    const { operationName, variables } = frame.payload ?? {}
+    operations.set(frame.id, { client, operationName, variables })
   }
 }
 
@@ -181,7 +182,11 @@ function route(request, response, raw) {
   }
   if (request.method === 'GET' && pathname === '/__test/socket') {
     const live = [...operations.values()].map((operation) => operation.operationName)
-    return json(response, 200, { upgrades, live })
+    const subscriptions = [...operations.values()].map(({ operationName, variables }) => ({
+      operationName,
+      variables,
+    }))
+    return json(response, 200, { upgrades, live, subscriptions })
   }
   if (request.method === 'POST' && pathname === '/__test/socket/publish') {
     publish(JSON.parse(raw))
@@ -226,6 +231,9 @@ function route(request, response, raw) {
     }
     if (operationName === 'PlayerSubtitleModes') {
       return json(response, 200, { data: playerSubtitleModes(variables) })
+    }
+    if (operationName === 'PlaybackSubtitleExtraction') {
+      return json(response, 200, { data: { playbackSession: null } })
     }
     if (operationName === 'Home') {
       return json(response, 200, {

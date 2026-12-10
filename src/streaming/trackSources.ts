@@ -15,6 +15,12 @@ export interface SubtitleOption extends TrackOption {
   sdh: boolean
 }
 
+/** An audio track, and whether the stream session that a pick of it would start ends too soon. */
+export interface AudioOption extends TrackOption {
+  /** The viewer's position lies at or past that stream session's media end. */
+  pastMediaEnd?: boolean
+}
+
 /** The tracks of one kind a stream offers, and the one in use; null when none is. */
 interface TrackChoice<Option extends TrackOption = TrackOption> {
   options: readonly Option[]
@@ -22,7 +28,7 @@ interface TrackChoice<Option extends TrackOption = TrackOption> {
 }
 
 export interface StreamTracks {
-  audio: TrackChoice
+  audio: TrackChoice<AudioOption>
   subtitles: TrackChoice<SubtitleOption>
 }
 
@@ -66,15 +72,54 @@ export interface HlsTracks {
   subtitleTrack: number
 }
 
+/** An audio track of the media file, by its position among the file's audio tracks in stream order. */
+export interface FileAudioTrack {
+  position: number
+  /** How many audio tracks the file has. */
+  fileTrackCount: number
+}
+
+/** The file's audio track that an HLS stream session starts on. */
+export interface StartingAudioTrack extends FileAudioTrack {
+  /** The positions of the stream session's replacement audio tracks, which have no rendition. */
+  replacementPositions: readonly number[]
+}
+
+/**
+ * The index of the rendition that plays `track`, or null. The server lists the renditions in stream
+ * order and skips the replacement audio tracks, so each earlier replacement moves the index back.
+ */
+export function renditionOfFileAudioTrack(
+  track: StartingAudioTrack | null,
+  renditions: number,
+): number | null {
+  if (!track || track.replacementPositions.includes(track.position)) return null
+  if (renditions !== track.fileTrackCount - track.replacementPositions.length) return null
+  const earlierReplacements = track.replacementPositions.filter((p) => p < track.position).length
+  const rendition = track.position - earlierReplacements
+  return rendition < renditions ? rendition : null
+}
+
 // hls.js turns a rendition on by itself, by its DEFAULT attribute or by the element's text tracks,
 // so the source turns hls.js back to the rendition it was last asked for.
-export function hlsTrackSource(hls: HlsTracks): TrackSource {
+export function hlsTrackSource(
+  hls: HlsTracks,
+  startingAudio: StartingAudioTrack | null = null,
+): TrackSource {
   let chosenSubtitles = HLS_SUBTITLES_OFF
+  let audioToStartOn = startingAudio
   const keepChosenSubtitles = () => {
     if (hls.subtitleTrack !== chosenSubtitles) {
       hls.subtitleTrack = chosenSubtitles
     }
   }
+  const startOnTheFileAudioTrack = () => {
+    if (hls.audioTracks.length === 0) return
+    const rendition = renditionOfFileAudioTrack(audioToStartOn, hls.audioTracks.length)
+    audioToStartOn = null
+    if (rendition !== null) hls.audioTrack = rendition
+  }
+  hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, startOnTheFileAudioTrack)
   hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, keepChosenSubtitles)
   hls.on(Hls.Events.SUBTITLE_TRACK_SWITCH, keepChosenSubtitles)
   return {
@@ -104,6 +149,7 @@ export function hlsTrackSource(hls: HlsTracks): TrackSource {
       }
     },
     selectAudio: (id) => {
+      audioToStartOn = null
       const moves = hls.audioTrack !== id
       hls.audioTrack = id
       return Promise.resolve(moves)
@@ -156,6 +202,63 @@ export function listedAudioTrackSource(
     subscribe: elementTracks.subscribe,
     selectAudio: (id) => (id === playing ? Promise.resolve(false) : onChooseAudio(id)),
     selectSubtitles: elementTracks.selectSubtitles,
+  }
+}
+
+/** A track of the file that an HLS stream session plays only in a stream session replacing it. */
+export interface ReplacementAudioTrack {
+  position: number
+  name: string
+  language: string | null
+  mediaEndSeconds: number
+}
+
+/**
+ * The stream's tracks, with its replacement audio tracks listed after its audio renditions.
+ * Choosing a replacement audio track hands its position to `onChooseAudio`.
+ */
+export function replacementAudioTrackSource(
+  streamTracks: TrackSource,
+  {
+    replacementAudioTracks,
+    onChooseAudio,
+    viewerPosition,
+  }: {
+    replacementAudioTracks: readonly ReplacementAudioTrack[]
+    /** Resolves whether playback moved to the track. */
+    onChooseAudio: (position: number) => Promise<boolean>
+    /** Seconds from the start of the media, where a switch would start the new stream session. */
+    viewerPosition: { read: () => number; subscribe: (onChange: () => void) => () => void }
+  },
+): TrackSource {
+  const renditionCount = () => streamTracks.read().audio.options.length
+  return {
+    read: unchangedUntilDifferent(() => {
+      const tracks = streamTracks.read()
+      const renditions = tracks.audio.options
+      const position = viewerPosition.read()
+      const replacements = replacementAudioTracks.map((track, index) => ({
+        id: renditions.length + index,
+        label: track.name,
+        language: track.language ?? undefined,
+        pastMediaEnd: track.mediaEndSeconds <= position,
+      }))
+      return { ...tracks, audio: { ...tracks.audio, options: [...renditions, ...replacements] } }
+    }),
+    subscribe: (onChange) => {
+      const stopTracks = streamTracks.subscribe(onChange)
+      const stopPosition = viewerPosition.subscribe(onChange)
+      return () => {
+        stopTracks()
+        stopPosition()
+      }
+    },
+    selectAudio: (id) => {
+      const replacement: ReplacementAudioTrack | undefined =
+        replacementAudioTracks[id - renditionCount()]
+      return replacement ? onChooseAudio(replacement.position) : streamTracks.selectAudio(id)
+    },
+    selectSubtitles: streamTracks.selectSubtitles,
   }
 }
 

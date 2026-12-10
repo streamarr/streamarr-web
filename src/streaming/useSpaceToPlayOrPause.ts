@@ -1,16 +1,17 @@
 import { useEffect, useEffectEvent } from 'react'
 
 // Where Space does something of its own. It does not follow a link, and an aria-disabled button
-// does nothing when pressed.
-const PRESSED_BY_SPACE = 'button:not([aria-disabled="true"]), input, select, textarea'
+// does nothing when pressed, except a menu item, which Space presses as Enter does.
+const PRESSED_BY_SPACE =
+  '[role^="menuitem"], button:not([aria-disabled="true"]), input, select, textarea'
 // A clicked control gets the mark even while aria-disabled. Its choices can arrive while it has focus.
 const CONTROL = 'button, input, select, textarea'
 const POINTER_FOCUS = 'data-pointer-focus'
 
 /**
- * Space keeps its usual meaning on a keyboard-reached or menu button or form control that is not
- * aria-disabled; elsewhere it calls `toggle` once per press while `enabled`. A pointer-focused
- * control carries `data-pointer-focus` and must show no focus ring, because Space plays there.
+ * Space keeps its usual meaning on a menu item, and on a keyboard-reached button or form control
+ * that is not aria-disabled; elsewhere it calls `toggle` once per press while `enabled`. A
+ * pointer-focused control carries `data-pointer-focus` and must show no focus ring: Space plays.
  */
 export function useSpaceToPlayOrPause(enabled: boolean, toggle: () => void): void {
   const onSpace = useEffectEvent(() => {

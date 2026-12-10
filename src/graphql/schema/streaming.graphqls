@@ -30,7 +30,7 @@ interface StreamSession {
     stored lists the text tracks of the extraction that is stored now. The server reads that extraction each
     time a client reads this field, so the tracks appear once the extraction finishes, and the list is empty
     until then. A stream session that started with a stored extraction keeps it (ADR 0112), and each type
-    says what it lists then.
+    says what it lists then. The mutation switchPlaybackSubtitleTrack starts the replacement.
     """
     replacementSubtitleTracks: [ReplacementSubtitleTrack!]!
 }
@@ -108,6 +108,15 @@ type SubtitleTrack {
     of its original document carry it. A failed track keeps its number, so the listed numbers can skip one.
     """
     number: Int!
+    """
+    The track's position among the media file's subtitle tracks of every format, counting from 0 in stream
+    order, as ImageSubtitleTrack.position and ReplacementSubtitleTrack.position count. Image tracks count too,
+    so a track's position can differ from its number. A video stream's captions and the subtitle files beside
+    the media file come after every track inside it (ADR 0097). The mutation switchPlaybackSubtitleTrack
+    takes this position. During an HLS stream session that burns in an image track, a client sends it to
+    replace that stream session with one that starts on this track's rendition and burns in no track.
+    """
+    position: Int!
     "The name for a subtitle menu. In an HLS stream session it is the NAME of the track's WebVTT rendition."
     name: String!
     """
@@ -129,14 +138,46 @@ One text subtitle track of the media file's stored subtitle extraction that the 
 not play as a WebVTT rendition, and that a stream session replacing it would (ADR 0097).
 """
 type ReplacementSubtitleTrack {
-    "The track's number in the media file's subtitle extraction, as SubtitleTrack.number counts."
-    number: Int!
+    """
+    The track's position among the media file's subtitle tracks of every format, counting from 0 in stream
+    order. Subtitle files beside the media file come after every track inside it (ADR 0097).
+    """
+    position: Int!
     "The name for a subtitle menu, which is the NAME of the track's WebVTT rendition."
     name: String!
     "The track's language as a BCP 47 tag such as en or pt-BR. Null when the track has none."
     language: String
     "Whether the file marks the track forced."
     forced: Boolean!
+    """
+    Whether the Profile's language preferences would start a stream session on this track (ADR 0096): a full
+    track in the client's subtitle language, or under the subtitle mode ALWAYS in the Profile's subtitle
+    languages, else a forced track in the language of the stream session's audio unless the subtitle mode is
+    OFF. At most one track is preferred. A client switches to it after playbackSubtitleExtractionFinished
+    delivers.
+    """
+    preferred: Boolean!
+}
+
+"""
+An audio track of the media file that an HLS stream session plays in no audio rendition, and that a stream
+session replacing it plays as its default track (ADR 0043).
+"""
+type ReplacementAudioTrack {
+    """
+    Its position, counting from 0, among the file's audio tracks in stream order, as AudioTrack.position and
+    SwitchPlaybackAudioTrackInput.audioTrackPosition count.
+    """
+    position: Int!
+    "The name for an audio menu. No audio rendition of the stream session has the same name."
+    name: String!
+    "The track's language as a BCP 47 tag such as en or pt-BR. Null when the track has none."
+    language: String
+    """
+    The media end of a stream session that plays the track, in seconds from the start of the media. The
+    client dims the track in its audio menu when the viewer's position is at or past it.
+    """
+    mediaEndSeconds: Float!
 }
 
 """
@@ -209,6 +250,13 @@ type HlsStreamSession implements StreamSession {
     """
     replacementSubtitleTracks: [ReplacementSubtitleTrack!]!
     """
+    The audio tracks that this stream session plays in no audio rendition, in stream order (ADR 0043). A
+    stream session that replaces this one plays such a track as its default track, and the mutation
+    switchPlaybackAudioTrack starts it. Empty when every audio track has a rendition, or when the stream
+    session multiplexes its audio with the video.
+    """
+    replacementAudioTracks: [ReplacementAudioTrack!]!
+    """
     Where playback starts, in seconds from the start of the media. The multivariant playlist marks the
     same position with EXT-X-START and PRECISE=YES. Null when playback starts at the beginning of the
     media.
@@ -220,6 +268,15 @@ type HlsStreamSession implements StreamSession {
     subtitle starts.
     """
     startingSubtitleRendition: SubtitleRendition
+    """
+    The image subtitle track that this stream session burns into the video (ADR 0097), by its position as
+    ImageSubtitleTrack.position counts. The viewer chose the track, or the server chose the forced image track
+    in the language of the stream session's audio. Null when the stream session burns in no track. A client
+    marks the track in its subtitle menu. The burned-in track stays in the picture under every rendition. So
+    to leave the burned-in track for a text rendition, the client calls switchPlaybackSubtitleTrack with the
+    text track's SubtitleTrack.position, and to turn subtitles off, the client calls it with null.
+    """
+    burnedInSubtitleTrackPosition: Int
 }
 
 "A subtitle rendition of an HLS stream session, as its EXT-X-MEDIA line in the multivariant playlist names it."

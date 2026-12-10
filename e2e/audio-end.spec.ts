@@ -79,6 +79,7 @@ for (const codec of ['aac', 'flac']) {
                     playbackChoice: 'AUTO',
                     formatChange: null,
                     offeredChoices: ['AUTO'],
+                    imageSubtitleTracks: [],
                     currentFormatAttempt: {
                       __typename: 'ReadyPlaybackFormatAttempt',
                       streamSession: {
@@ -89,6 +90,9 @@ for (const codec of ['aac', 'flac']) {
                         videoRange: 'SDR',
                         mediaEndSeconds: null,
                         startingSubtitleRendition: null,
+                        replacementAudioTracks: [],
+                        burnedInSubtitleTrackPosition: null,
+                        subtitleTracks: [],
                       },
                     },
                   },

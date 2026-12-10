@@ -23,6 +23,7 @@ import {
 } from './PlayerControls'
 import {
   type PlayerPlayback,
+  type ReplacementOutcome,
   type ResumePoint,
   startPlayerPlayback,
   type SourcePhase,
@@ -31,11 +32,20 @@ import { useControlsReach } from './useControlsReach'
 import { useIdle } from './useIdle'
 import { useLanguageSwitchReport } from './useLanguageSwitchReport'
 import { usePlaybackFallbacks } from './usePlaybackFallbacks'
-import { type SubtitleChoice, type SubtitleSelection, subtitleSelection } from './subtitleSelection'
+import {
+  type ImageSubtitleTrack,
+  type PickedRendition,
+  type ServedSubtitleTrack,
+  type SubtitleChoice,
+  type SubtitleSelection,
+  subtitleSelection,
+} from './subtitleSelection'
 import type { StreamTracks } from './trackSources'
 import { useStreamTracks } from './useStreamTracks'
 import { usePlayerSubtitleMode } from './usePlayerSubtitleMode'
 import type { PlayableMediaTitle } from './usePlayerTitle'
+import type { ExtractedSubtitleTrack } from './subtitleExtraction'
+import { useExtractedSubtitles } from './useExtractedSubtitles'
 import { useVideoState } from './useVideoState'
 
 const STARTING: SourcePhase = { at: 'starting' }
@@ -69,9 +79,13 @@ interface PickedSubtitles {
   choice: SubtitleChoice
   /** The language code of the audio that played at the pick. */
   audioLanguage?: string
+  /** The position of the extracted track picked, which the stream session may not list yet. */
+  trackPosition?: number
 }
 
 const UNPICKED: SubtitleChoice = { kind: 'unpicked' }
+const NO_IMAGE_TRACKS: readonly ImageSubtitleTrack[] = []
+const NO_SERVED_TRACKS: readonly ServedSubtitleTrack[] = []
 
 // A source phase with the start whose playback reported it, so a stream attached from an earlier
 // start is never taken for the current start's.
@@ -98,6 +112,46 @@ function subtitleChoiceFrom(picked: PickedSubtitles | null, start: PlaybackStart
   return picked?.start === start ? picked.choice : UNPICKED
 }
 
+// The text track behind a picked rendition, which a stream session lists by the rendition's NAME.
+function servedTrackPosition(
+  choice: SubtitleChoice,
+  tracks: readonly ServedSubtitleTrack[],
+): number | null {
+  if (choice.kind !== 'rendition') return null
+  return tracks.find(({ name }) => name === choice.rendition.name)?.position ?? null
+}
+
+function pickedTrackPosition(
+  picked: PickedSubtitles | null,
+  start: PlaybackStart,
+  tracks: readonly ServedSubtitleTrack[],
+): number | null {
+  const choice = subtitleChoiceFrom(picked, start)
+  if (choice.kind === 'image') return choice.track.position
+  if (choice.kind !== 'rendition') return null
+  return picked?.trackPosition ?? servedTrackPosition(choice, tracks)
+}
+
+// A forced track that turns on by itself, a rendition or a burned-in image track, leaves the
+// viewer's choice of Off, or of nothing yet, marked.
+function showsForcedSubtitles(choice: SubtitleChoice): boolean {
+  return choice.kind === 'off' || choice.kind === 'unpicked'
+}
+
+// The image track that a stream session burns in is the choice it plays, which the server may have
+// made itself, and a stream session that burns in none plays no image track.
+function followBurnedInTrack(
+  picked: PickedSubtitles | null,
+  burnedIn: ImageSubtitleTrack | undefined,
+  start: PlaybackStart,
+): PickedSubtitles | null {
+  const choice = subtitleChoiceFrom(picked, start)
+  if (!burnedIn) return choice.kind === 'image' ? null : picked
+  if (choice.kind === 'image' && choice.track.position === burnedIn.position) return picked
+  if (burnedIn.forced && showsForcedSubtitles(choice)) return picked
+  return { start, choice: { kind: 'image', track: burnedIn } }
+}
+
 // The element can show a rendition by itself, from its own controls, and the picker marks that one.
 function markedSubtitles(selection: SubtitleSelection, { subtitles }: StreamTracks): number | null {
   return subtitles.selected === selection.shown ? selection.marked : subtitles.selected
@@ -116,7 +170,7 @@ function repeatsChoice(
   return selection.marked === picked
 }
 
-type PickedChoice = Exclude<SubtitleChoice, { kind: 'unpicked' }>
+type PickedChoice = Extract<SubtitleChoice, { kind: 'off' | 'rendition' }>
 
 // What a forced rendition stores follows the audio that plays, so a forced pick again under other
 // audio than the earlier pick is no repeat.
@@ -139,6 +193,15 @@ function pickedChoiceOf(id: number | null, { subtitles }: StreamTracks): PickedC
   }
   const rendition = subtitles.options.find((option) => option.id === id)
   return rendition && { kind: 'rendition', rendition }
+}
+
+function picksAgain(current: SubtitleChoice, picked: PickedRendition): boolean {
+  return (
+    current.kind === 'rendition' &&
+    current.rendition.name === picked.name &&
+    current.rendition.language === picked.language &&
+    current.rendition.forced === picked.forced
+  )
 }
 
 function chosenSubtitles(picked: PickedChoice, audioLanguage: string | undefined): ChosenTrack {
@@ -195,6 +258,8 @@ export function Player({
   const qualities = sourcePhase.at === 'attached' ? sourcePhase.qualities : null
   const startingSubtitles =
     sourcePhase.at === 'attached' ? sourcePhase.startingSubtitleRendition : null
+  const imageTracks =
+    sourcePhase.at === 'attached' ? sourcePhase.imageSubtitleTracks : NO_IMAGE_TRACKS
   const quality = {
     offered: qualities?.offered ?? [],
     selected: qualities?.playing ?? choice.quality,
@@ -211,17 +276,19 @@ export function Player({
       }
     }
   }, [streamTracks, choice.start])
-  const openPicker =
-    picker !== null && pickerOffersChoice(picker, { ...streamTracks, qualities: quality.offered })
-      ? picker
-      : null
-  // A picker that loses its choices, or its stream with them, closes rather than reopen later.
-  if (picker !== openPicker) {
-    setPicker(null)
-  }
   const reportTrackChosen = useLanguageSwitchReport(mediaTitle)
   const subtitleMode = usePlayerSubtitleMode(mediaTitle)
   const [pickedSubtitles, setPickedSubtitles] = useState<PickedSubtitles | null>(null)
+  // A playback session started in this one's place draws the picked image track from its start.
+  const latestPickedSubtitles = useRef<PickedSubtitles>(null)
+  useEffect(() => {
+    latestPickedSubtitles.current = pickedSubtitles
+  }, [pickedSubtitles])
+  // The pick that the stream session plays, to which a refused switch returns the choice.
+  const playedPick = useRef<PickedSubtitles>(null)
+  const burnedInTrack = useRef<ImageSubtitleTrack>(undefined)
+  const servedTracks = useRef<readonly ServedSubtitleTrack[]>(NO_SERVED_TRACKS)
+  const imageSwitchesUnderWay = useRef(0)
   const subtitlesFor = (viewerChoice: SubtitleChoice) =>
     subtitleSelection({
       renditions: streamTracks.subtitles.options,
@@ -237,6 +304,26 @@ export function Player({
     tracks?.selectSubtitles(subtitles.shown)
   }, [tracks, subtitles.shown])
   const videoState = useVideoState(videoRef)
+  const extracted = useExtractedSubtitles({
+    streamSessionId: sourcePhase.at === 'attached' ? sourcePhase.streamSessionId : null,
+    choice: subtitleChoice,
+    playback: playbackRef,
+    onNotice: announce,
+  })
+  const openPicker =
+    picker !== null &&
+    pickerOffersChoice(picker, {
+      ...streamTracks,
+      qualities: quality.offered,
+      extractedSubtitles: extracted.tracks,
+      imageSubtitles: imageTracks,
+    })
+      ? picker
+      : null
+  // A picker that loses its choices, or its stream with them, closes rather than reopen later.
+  if (picker !== openPicker) {
+    setPicker(null)
+  }
   // Playback data sits above the controls and takes taps, so the controls stay while it shows.
   const controlsHeld =
     videoState.paused ||
@@ -255,32 +342,50 @@ export function Player({
     if (!video) {
       return undefined
     }
-    const reportSourcePhase = (phase: SourcePhase) => setReported({ start: choice.start, phase })
+    // The menu follows what an attached stream session burns in, unless a newer pick is on its way.
+    const reportSourcePhase = (phase: SourcePhase) => {
+      setReported({ start: choice.start, phase })
+      if (phase.at !== 'attached') return
+      servedTracks.current = phase.subtitleTracks
+      burnedInTrack.current = phase.imageSubtitleTracks.find(
+        ({ position }) => position === phase.burnedInSubtitleTrackPosition,
+      )
+      const played = playedPick.current
+      const followed = followBurnedInTrack(played, burnedInTrack.current, choice.start)
+      playedPick.current = followed
+      setPickedSubtitles((current) => (current === played ? followed : current))
+    }
     reportSourcePhase(STARTING)
 
     const playback = startPlayerPlayback({
       video,
       client,
       declareCapabilities: () => declarePlaybackCapabilities(playbackPlatform(video)),
-      createPlaybackSession: ({ capabilities, startPositionSeconds }) =>
-        createPlaybackSession({
+      createPlaybackSession: ({ capabilities, startPositionSeconds }) => {
+        playedPick.current = latestPickedSubtitles.current
+        return createPlaybackSession({
           variables: {
             input: {
               mediaFileId,
               capabilities,
               startPositionSeconds,
+              subtitleTrackPosition:
+                pickedTrackPosition(playedPick.current, choice.start, servedTracks.current) ??
+                undefined,
               options: {
                 quality: choice.quality,
                 audioLanguage: audioLanguageFrom(playingAudioLanguage.current, choice.start),
               },
             },
           },
-        }),
+        })
+      },
       startPositionSeconds,
       resumeFrom: choice.resumeFrom,
       onSourcePhase: reportSourcePhase,
       onOutputShown: followPlaybackSession(),
       onNotice: announce,
+      followSubtitleExtraction: extracted.follow,
     })
     playbackRef.current = playback
     return playback.stop
@@ -293,6 +398,7 @@ export function Player({
     choice,
     followPlaybackSession,
     announce,
+    extracted.follow,
   ])
 
   function chooseQuality(picked: VideoQuality) {
@@ -312,7 +418,10 @@ export function Player({
     }
     const audioLanguage = playingAudio(streamTracks)?.language
     tracks?.selectSubtitles(subtitlesFor(picked).shown)
-    setPickedSubtitles({ start: choice.start, choice: picked, audioLanguage })
+    playbackRef.current?.withdrawSubtitleSwitches()
+    const pick = { start: choice.start, choice: picked, audioLanguage }
+    setPickedSubtitles(pick)
+    playWithoutAnImageTrack(pick)
     if (
       repeatsChoice(subtitleChoice, id, subtitles) &&
       !forcedUnderOtherAudio(picked, pickedSubtitles, { start: choice.start, audioLanguage })
@@ -320,6 +429,96 @@ export function Player({
       return
     }
     reportTrackChosen(chosenSubtitles(picked, audioLanguage))
+  }
+
+  // The pick is the viewer's choice at once, so whichever stream session lists it shows it. As with
+  // a rendition, a forced track picked again under other audio is stored again.
+  function chooseExtractedSubtitles(track: ExtractedSubtitleTrack) {
+    const { name, language, forced } = track
+    const picked: PickedChoice = {
+      kind: 'rendition',
+      rendition: { name, label: name, language, forced },
+    }
+    const audioLanguage = playingAudio(streamTracks)?.language
+    const pick = {
+      start: choice.start,
+      choice: picked,
+      audioLanguage,
+      trackPosition: track.position,
+    }
+    setPickedSubtitles(pick)
+    void extracted.choose(track)?.then((outcome) => settleExtractedPick(pick, outcome))
+    if (
+      picksAgain(subtitleChoice, picked.rendition) &&
+      !forcedUnderOtherAudio(picked, pickedSubtitles, { start: choice.start, audioLanguage })
+    ) {
+      return
+    }
+    reportTrackChosen({ kind: 'subtitles', language, forced, audioLanguage })
+  }
+
+  function chooseImageSubtitles(track: ImageSubtitleTrack) {
+    if (subtitleChoice.kind === 'image' && subtitleChoice.track.position === track.position) {
+      return
+    }
+    const audioLanguage = playingAudio(streamTracks)?.language
+    const pick = { start: choice.start, choice: { kind: 'image', track } as const, audioLanguage }
+    setPickedSubtitles(pick)
+    replaceTheStreamSessionFor(pick, track.position)
+    const { language, forced } = track
+    reportTrackChosen({ kind: 'subtitles', language: language ?? undefined, forced, audioLanguage })
+  }
+
+  // The stream session plays a rendition or Off itself, unless it draws an image track or a switch
+  // to one is on its way: only a new stream session stops drawing it. Off asks the server whenever
+  // the file holds an image track, since the server may burn in its forced one.
+  function playWithoutAnImageTrack(pick: PickedSubtitles) {
+    const drawsAnImageTrack =
+      subtitleChoice.kind === 'image' ||
+      playedPick.current?.choice.kind === 'image' ||
+      burnedInTrack.current !== undefined ||
+      imageSwitchesUnderWay.current > 0
+    const mayBurnInAForcedTrack = pick.choice.kind === 'off' && imageTracks.length > 0
+    if (!drawsAnImageTrack && !mayBurnInAForcedTrack) {
+      playedPick.current = pick
+      return
+    }
+    replaceTheStreamSessionFor(pick, servedTrackPosition(pick.choice, servedTracks.current))
+  }
+
+  // Only a new stream session draws an image track into the video, or stops drawing one. The
+  // stream session that plays on after a refusal plays its pick, which becomes the choice again.
+  function replaceTheStreamSessionFor(pick: PickedSubtitles, subtitleTrackPosition: number | null) {
+    const switching = playbackRef.current?.switchSubtitleTrack({ subtitleTrackPosition })
+    if (!switching) return
+    const toAnImageTrack = pick.choice.kind === 'image'
+    if (toAnImageTrack) imageSwitchesUnderWay.current += 1
+    void switching.then((outcome) => {
+      if (toAnImageTrack) imageSwitchesUnderWay.current -= 1
+      recordPlayed(pick, outcome)
+      if (outcome !== 'refused') return
+      returnToThePlayedPick(pick)
+    })
+  }
+
+  function recordPlayed(pick: PickedSubtitles, outcome: ReplacementOutcome) {
+    if (outcome !== 'moved' && outcome !== 'kept') return
+    const played = followBurnedInTrack(pick, burnedInTrack.current, pick.start)
+    playedPick.current = played
+    setPickedSubtitles((current) => (current === pick ? played : current))
+  }
+
+  // A refused extracted track stays the pick for the next stream session that lists it, unless the
+  // stream session draws an image track, which only a new stream session stops drawing.
+  function settleExtractedPick(pick: PickedSubtitles, outcome: ReplacementOutcome) {
+    recordPlayed(pick, outcome)
+    if (outcome !== 'refused' || playedPick.current?.choice.kind !== 'image') return
+    returnToThePlayedPick(pick)
+  }
+
+  function returnToThePlayedPick(refused: PickedSubtitles) {
+    const played = playedPick.current
+    setPickedSubtitles((current) => (current === refused ? played : current))
   }
 
   function seek(seconds: number) {
@@ -407,6 +606,13 @@ export function Player({
         playbackDataShown={playbackDataScreen !== null}
         onTogglePlaybackData={togglePlaybackData}
         title={title}
+        extractedSubtitles={extracted.tracks}
+        onChooseExtractedSubtitles={chooseExtractedSubtitles}
+        imageSubtitles={imageTracks}
+        markedImageSubtitles={
+          subtitleChoice.kind === 'image' ? subtitleChoice.track.position : null
+        }
+        onChooseImageSubtitles={chooseImageSubtitles}
       />
     </section>
   )

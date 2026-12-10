@@ -97,6 +97,7 @@ function playbackSession(choice: string) {
     playbackChoice: choice,
     formatChange: null,
     offeredChoices: ['ORIGINAL', 'AUTO', 'HIGH_720P', 'MEDIUM_480P', 'LOW_360P'],
+    imageSubtitleTracks: [],
     currentFormatAttempt: {
       __typename: 'ReadyPlaybackFormatAttempt',
       streamSession: {
@@ -107,6 +108,7 @@ function playbackSession(choice: string) {
         videoRange: 'SDR',
         mediaEndSeconds: null,
         startingSubtitleRendition: null,
+        replacementAudioTracks: [],
       },
     },
   }
@@ -115,6 +117,11 @@ function playbackSession(choice: string) {
 function operationName(call: Request): string {
   const body = call.postDataJSON() as { operationName?: string } | null
   return body?.operationName ?? ''
+}
+
+function isMutation(call: Request): boolean {
+  const body = call.postDataJSON() as { query?: string } | null
+  return body?.query?.trimStart().startsWith('mutation') ?? false
 }
 
 /** One media segment that hls.js asked for. */
@@ -129,7 +136,7 @@ interface SegmentRequest {
 interface Ladder {
   /** Each media segment hls.js asked for, in order. */
   segments: SegmentRequest[]
-  /** Each playback-session mutation the player sent, in order; reads of its status are left out. */
+  /** Each playback-session mutation the player sent, in order; reads are left out. */
   mutations: string[]
 }
 
@@ -163,7 +170,7 @@ async function serveLadder(
   }
   await page.route('**/graphql', async (route) => {
     const name = operationName(route.request())
-    if (name.includes('Playback') && name !== 'PlaybackSession') ladder.mutations.push(name)
+    if (name.includes('Playback') && isMutation(route.request())) ladder.mutations.push(name)
     const data = operations[name]
     return data ? route.fulfill({ json: { data } }) : route.continue()
   })

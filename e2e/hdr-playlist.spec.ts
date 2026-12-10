@@ -58,6 +58,7 @@ const PQ_SESSION = {
       playbackChoice: 'AUTO',
       formatChange: null,
       offeredChoices: ['ORIGINAL', 'AUTO', 'MEDIUM_480P', 'LOW_360P'],
+      imageSubtitleTracks: [],
       currentFormatAttempt: {
         __typename: 'ReadyPlaybackFormatAttempt',
         streamSession: {
@@ -68,6 +69,7 @@ const PQ_SESSION = {
           videoRange: 'PQ',
           mediaEndSeconds: null,
           startingSubtitleRendition: null,
+          replacementAudioTracks: [],
         },
       },
     },

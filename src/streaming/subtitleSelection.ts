@@ -1,13 +1,30 @@
-import type { SubtitleMode } from '../graphql/generated/graphql'
+import type { PlaybackSessionFieldsFragment, SubtitleMode } from '../graphql/generated/graphql'
 import { languageOfTrack } from '../languages/languages'
 import type { SubtitleOption } from './trackSources'
 
-/** A subtitle rendition as the viewer picked it, which a new stream session lists again. */
-export type PickedRendition = Omit<SubtitleOption, 'id'>
+/**
+ * A subtitle rendition as the viewer picked it, which a new stream session lists again. A track
+ * that finished extracting gives no SDH, so any rendition of its other traits matches it.
+ */
+export type PickedRendition = Omit<SubtitleOption, 'id' | 'sdh'> & { sdh?: boolean }
 
-/** The viewer's subtitle choice: none yet, Off, or one rendition. */
+/** One of the file's image subtitle tracks, which only the server can draw, into the video. */
+export type ImageSubtitleTrack = PlaybackSessionFieldsFragment['imageSubtitleTracks'][number]
+
+/** The viewer's subtitle choice: none yet, Off, one rendition, or one image track. */
 export type SubtitleChoice =
-  { kind: 'unpicked' } | { kind: 'off' } | { kind: 'rendition'; rendition: PickedRendition }
+  | { kind: 'unpicked' }
+  | { kind: 'off' }
+  | { kind: 'rendition'; rendition: PickedRendition }
+  | { kind: 'image'; track: ImageSubtitleTrack }
+
+type RenditionChoice = Exclude<SubtitleChoice, { kind: 'image' }>
+
+/** A text track that a stream session serves as the rendition of its NAME, by its position. */
+export interface ServedSubtitleTrack {
+  position: number
+  name: string
+}
 
 /** The subtitle rendition that a stream session starts with, by its NAME and its LANGUAGE. */
 export interface StartingRendition {
@@ -41,6 +58,10 @@ export function subtitleSelection({
   choice: SubtitleChoice
   startingRendition?: StartingRendition | null
 }): SubtitleSelection {
+  // The server draws a picked image track into the video, so no rendition shows beside it.
+  if (choice.kind === 'image') {
+    return { shown: null, marked: null }
+  }
   const chosen = chosenRendition(renditions, choice, startingRendition)
   if (chosen) {
     return { shown: chosen.id, marked: chosen.id }
@@ -50,16 +71,17 @@ export function subtitleSelection({
 
 function chosenRendition(
   renditions: readonly SubtitleOption[],
-  choice: SubtitleChoice,
+  choice: RenditionChoice,
   startingRendition: StartingRendition | null | undefined,
 ): SubtitleOption | undefined {
+  const started = startingRendition ? namedRendition(renditions, startingRendition) : undefined
   switch (choice.kind) {
     case 'off':
       return undefined
     case 'unpicked':
-      return startingRendition ? namedRendition(renditions, startingRendition) : undefined
+      return started
     case 'rendition':
-      return pickedRendition(renditions, choice.rendition)
+      return pickedRendition(renditions, choice.rendition) ?? started
   }
 }
 
@@ -74,17 +96,22 @@ function namedRendition(
 
 // The same rendition in another stream session of the file: one of its language, forced and SDH,
 // and of its name when several are.
-function pickedRendition(
-  renditions: readonly SubtitleOption[],
+function pickedRendition<Rendition extends RenditionTraits>(
+  renditions: readonly Rendition[],
   picked: PickedRendition,
-): SubtitleOption | undefined {
+): Rendition | undefined {
   const alike = renditions.filter(
     (rendition) =>
       rendition.forced === picked.forced &&
-      rendition.sdh === picked.sdh &&
-      sameLanguage(picked.language, rendition.language),
+      sameSdh(picked.sdh, rendition.sdh) &&
+      sameLanguage(picked.language, rendition.language ?? undefined),
   )
   return alike.find((rendition) => rendition.name === picked.name) ?? alike[0]
+}
+
+// Either side may not know whether a track is SDH, and then it matches both.
+function sameSdh(sdh: boolean | undefined, other: boolean | undefined): boolean {
+  return sdh === undefined || other === undefined || sdh === other
 }
 
 // A code outside the language table has no language, so only the same code matches it.
@@ -93,16 +120,43 @@ function sameLanguage(code: string | undefined, other: string | undefined): bool
   return language === undefined ? code === other : language === languageOfTrack(other)
 }
 
-function forcedRendition(
-  renditions: readonly SubtitleOption[],
+/**
+ * The track that finished extracting after the stream session started that a stream session
+ * switches to by itself (ADR 0097): none after Off or an image track, the viewer's pick where the
+ * tracks list it, else the one the server marks preferred.
+ */
+export function extractedTrackToSwitchTo<Track extends RenditionTraits & { preferred: boolean }>(
+  tracks: readonly Track[],
+  choice: SubtitleChoice,
+): Track | undefined {
+  if (choice.kind === 'off' || choice.kind === 'image') {
+    return undefined
+  }
+  const picked = choice.kind === 'rendition' ? pickedRendition(tracks, choice.rendition) : undefined
+  return picked ?? tracks.find((track) => track.preferred)
+}
+
+interface SubtitleTraits {
+  language?: string | null
+  forced: boolean
+}
+
+interface RenditionTraits extends SubtitleTraits {
+  name: string
+  sdh?: boolean
+}
+
+function forcedRendition<Track extends SubtitleTraits>(
+  renditions: readonly Track[],
   mode: SubtitleMode | undefined,
   audioLanguage: string | undefined,
-): SubtitleOption | undefined {
+): Track | undefined {
   const language = languageOfTrack(audioLanguage)
   if (mode === undefined || mode === 'OFF' || language === undefined) {
     return undefined
   }
   return renditions.find(
-    (rendition) => rendition.forced && languageOfTrack(rendition.language) === language,
+    (rendition) =>
+      rendition.forced && languageOfTrack(rendition.language ?? undefined) === language,
   )
 }

@@ -149,6 +149,7 @@
       "NoEligibleVideoFormatError",
       "PlaybackSessionClosedError",
       "StartPositionOutOfRangeError",
+      "SubtitleTrackNotExtractedError",
       "TranscodeCapacityUnavailableError"
     ],
     "CreateProfileError": [
@@ -239,6 +240,7 @@
       "AccountNotFoundError",
       "AlreadyManagerError",
       "AudioMinBlockSizeInvalidError",
+      "AudioTrackEndedError",
       "AudioTrackNotInFileError",
       "CapabilityListTooLongError",
       "CapabilityMaximumInvalidError",
@@ -299,6 +301,7 @@
       "ShareNotFoundError",
       "ShareNotPendingError",
       "StartPositionOutOfRangeError",
+      "SubtitleTrackNotExtractedError",
       "TooManyAudioLanguagesError",
       "UnknownEncoderPresetError"
     ],
@@ -361,6 +364,7 @@
       "AccountsRemainError",
       "AlreadyManagerError",
       "AudioMinBlockSizeInvalidError",
+      "AudioTrackEndedError",
       "AudioTrackNotInFileError",
       "CapabilityListTooLongError",
       "CapabilityMaximumInvalidError",
@@ -449,6 +453,7 @@
       "ShareNotFoundError",
       "ShareNotPendingError",
       "StartPositionOutOfRangeError",
+      "SubtitleTrackNotExtractedError",
       "TooManyAudioLanguagesError",
       "TranscodeCapacityUnavailableError",
       "UnknownEncoderPresetError"
@@ -596,6 +601,7 @@
       "HlsStreamSession"
     ],
     "SwitchPlaybackAudioTrackError": [
+      "AudioTrackEndedError",
       "AudioTrackNotInFileError",
       "InvalidIdError",
       "InvalidMediaFileError",
@@ -607,6 +613,20 @@
       "PlaybackSessionClosedError",
       "PlaybackStartupFailedError",
       "StartPositionOutOfRangeError",
+      "TranscodeCapacityUnavailableError"
+    ],
+    "SwitchPlaybackSubtitleTrackError": [
+      "InvalidIdError",
+      "InvalidMediaFileError",
+      "MediaFileFrameRateUnknownError",
+      "MediaFileHasNoVideoError",
+      "MediaFileNotFoundError",
+      "MediaFileProbeNotReadyError",
+      "NoEligibleVideoFormatError",
+      "PlaybackSessionClosedError",
+      "PlaybackStartupFailedError",
+      "StartPositionOutOfRangeError",
+      "SubtitleTrackNotExtractedError",
       "TranscodeCapacityUnavailableError"
     ],
     "TransferAccountError": [

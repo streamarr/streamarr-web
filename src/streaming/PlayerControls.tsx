@@ -6,8 +6,10 @@ import { Icon, type IconName } from '../ui/Icon'
 import { CaretPopover, type PopoverOption } from '../ui/CaretPopover'
 import styles from './PlayerControls.module.css'
 import { qualityChipValue, qualityLabel } from './qualityChoices'
+import type { ExtractedSubtitleTrack } from './subtitleExtraction'
+import type { ImageSubtitleTrack } from './subtitleSelection'
 import type { QualityMarks } from './usePlaybackFallbacks'
-import type { StreamTracks, TrackSource } from './trackSources'
+import type { AudioOption, StreamTracks, SubtitleOption, TrackSource } from './trackSources'
 import { useSpaceToPlayOrPause } from './useSpaceToPlayOrPause'
 import { useStreamTracks } from './useStreamTracks'
 import type { VideoState } from './useVideoState'
@@ -32,8 +34,15 @@ interface QualityMenu {
   marks: QualityMarks
 }
 
-/** What each picker offers: the stream's tracks and the playback choices the server lists. */
-type PickerChoices = StreamTracks & { qualities: readonly VideoQuality[] }
+/**
+ * What each picker offers: the stream's tracks, the playback choices the server lists, the subtitle
+ * tracks that finished extracting after the stream session started, and the file's image tracks.
+ */
+type PickerChoices = StreamTracks & {
+  qualities: readonly VideoQuality[]
+  extractedSubtitles?: readonly ExtractedSubtitleTrack[]
+  imageSubtitles?: readonly ImageSubtitleTrack[]
+}
 
 // Mantine's slider ends a drag only on touchend or mouseup. After a cancelled touch its drag stays
 // open until the next touchend or mouseup anywhere, and that late end must not seek.
@@ -70,7 +79,7 @@ const PLAYER_MENU: readonly PopoverOption<typeof PLAYBACK_DATA>[] = [
  */
 export function pickerOffersChoice(
   kind: PickerKind,
-  { audio, subtitles, qualities }: PickerChoices,
+  { audio, subtitles, qualities, extractedSubtitles = [], imageSubtitles = [] }: PickerChoices,
 ): boolean {
   switch (kind) {
     case 'quality':
@@ -78,10 +87,32 @@ export function pickerOffersChoice(
     case 'audio':
       return audio.options.length > 1
     case 'subtitles':
-      return subtitles.options.length > 0
+      return subtitles.options.length + extractedSubtitles.length + imageSubtitles.length > 0
     case 'menu':
       return true
   }
+}
+
+// A Subtitles row: a rendition by its id, an extracted or image track by its key, or Off.
+type SubtitleRowId = number | string | null
+
+// An extracted track's row takes an id that no rendition of the stream can have.
+function extractedId({ position }: ExtractedSubtitleTrack): string {
+  return `extracted-${position}`
+}
+
+function imageId({ position }: ImageSubtitleTrack): string {
+  return `image-${position}`
+}
+
+function subtitleRows(
+  renditions: readonly SubtitleOption[],
+  extracted: readonly ExtractedSubtitleTrack[],
+  images: readonly ImageSubtitleTrack[],
+): PopoverOption<SubtitleRowId>[] {
+  const extractedRows = extracted.map((track) => ({ id: extractedId(track), label: track.name }))
+  const imageRows = images.map((track) => ({ id: imageId(track), label: track.name }))
+  return [SUBTITLES_OFF, ...renditions, ...extractedRows, ...imageRows]
 }
 
 // A choice the server added after this client has no name here, so the menu leaves it out.
@@ -113,6 +144,11 @@ export function PlayerControls({
   playbackDataShown,
   onTogglePlaybackData,
   title,
+  extractedSubtitles,
+  onChooseExtractedSubtitles,
+  imageSubtitles,
+  markedImageSubtitles,
+  onChooseImageSubtitles,
 }: Readonly<{
   ref: Ref<HTMLDivElement>
   className: string
@@ -137,12 +173,22 @@ export function PlayerControls({
   playbackDataShown: boolean
   onTogglePlaybackData: () => void
   title?: PlayerTitle
+  /** The Subtitles picker offers them after the stream's own; a pick hands the track over. */
+  extractedSubtitles: readonly ExtractedSubtitleTrack[]
+  onChooseExtractedSubtitles: (track: ExtractedSubtitleTrack) => void
+  /** The Subtitles picker offers them last; a pick hands the track over. */
+  imageSubtitles: readonly ImageSubtitleTrack[]
+  /** The position of the image track the Subtitles picker marks in place of a rendition. */
+  markedImageSubtitles: number | null
+  onChooseImageSubtitles: (track: ImageSubtitleTrack) => void
 }>) {
   const [scrub, setScrub] = useState<Scrub | null>(null)
   const attached = tracks !== null
   const streamTracks = useStreamTracks(tracks)
   const { audio, subtitles } = streamTracks
   const choices = { ...streamTracks, qualities: quality.offered }
+  const markedImage = imageSubtitles.find((track) => track.position === markedImageSubtitles)
+  const markedSubtitleRow = markedImage ? imageId(markedImage) : markedSubtitles
   const durationKnown = Number.isFinite(videoState.duration)
   const timecodeAt = (seconds: number) =>
     formatTimecode({ positionSeconds: seconds, durationSeconds: videoState.duration })
@@ -150,6 +196,20 @@ export function PlayerControls({
   const seekable = attached && durationKnown
   const position = scrub?.at === 'dragging' ? scrub.seconds : videoState.currentTime
   useSpaceToPlayOrPause(attached, togglePaused)
+
+  function chooseSubtitleRow(id: SubtitleRowId) {
+    const extracted = extractedSubtitles.find((track) => extractedId(track) === id)
+    if (extracted) {
+      onChooseExtractedSubtitles(extracted)
+      return
+    }
+    const image = imageSubtitles.find((track) => imageId(track) === id)
+    if (image) {
+      onChooseImageSubtitles(image)
+      return
+    }
+    if (typeof id !== 'string') onChooseSubtitles(id)
+  }
 
   function togglePaused() {
     const element = videoRef.current
@@ -285,7 +345,7 @@ export function PlayerControls({
           <ChoicePicker
             name="Audio"
             icon="audio-track"
-            options={audio.options}
+            options={audioOptions(audio.options)}
             selected={audio.selected}
             choosable={pickerOffersChoice('audio', choices)}
             open={openPicker === 'audio'}
@@ -304,13 +364,17 @@ export function PlayerControls({
           <ChoicePicker
             name="Subtitles"
             icon="subtitles"
-            options={[SUBTITLES_OFF, ...subtitles.options]}
-            selected={markedSubtitles}
-            showsActiveTrack={markedSubtitles !== null}
-            choosable={pickerOffersChoice('subtitles', choices)}
+            options={subtitleRows(subtitles.options, extractedSubtitles, imageSubtitles)}
+            selected={markedSubtitleRow}
+            showsActiveTrack={markedSubtitleRow !== null}
+            choosable={pickerOffersChoice('subtitles', {
+              ...choices,
+              extractedSubtitles,
+              imageSubtitles,
+            })}
             open={openPicker === 'subtitles'}
             onOpenChange={(open) => onOpenPicker(open ? 'subtitles' : null)}
-            onChoose={onChooseSubtitles}
+            onChoose={chooseSubtitleRow}
           />
           <ChoicePicker
             name="Settings"
@@ -328,6 +392,11 @@ export function PlayerControls({
       </div>
     </div>
   )
+}
+
+// A track that would end at or before the viewer's position has nothing left to play from there.
+function audioOptions(options: readonly AudioOption[]): PopoverOption<number>[] {
+  return options.map(({ id, label, pastMediaEnd }) => ({ id, label, dimmed: pastMediaEnd }))
 }
 
 function languageOf(
