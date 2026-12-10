@@ -18,9 +18,11 @@ const PINNED: Record<string, string> = {
   'LiberationSans-OFL.txt': '93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b',
   'MIT.txt': 'b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5',
   'blurhash-MIT.txt': 'e2066f9b0007ff98f6ab4677b2e2016a5cb183fe9d43d02570b56f4cb6fa76f0',
+  'qss-MIT.txt': '306fa513e39b23a6e8747520de761809d206b99800ef41907b530226574c59ae',
   'react-remove-scroll-bar-MIT.txt':
     'a79aae0c0f21990d9d963bb3c5a79cdcea9a46f8523ba55c58d7fe776b6ebc84',
   'SpaceGrotesk-OFL.txt': 'c6dec685825f73b18c20926fddc65e8315642e12986f15db0699170940a09efc',
+  'hls.js-embedded-notices.txt': '216611c65a5966fdd1ff3ec6b3d003af489af183ad847669081702c41aab2a6d',
   'jassub-MIT.txt': 'f300758600ecf59b736407f80f6dc8338a9879a062c6bcb16cc739d14814ec75',
   'jassub-libraries-COPYRIGHT.txt':
     'd89e63afb2f712905ac7ee2785af67967110625103f21ba8f48e364c4eaf0edc',
@@ -59,6 +61,14 @@ describe('third-party notices', () => {
   it('shouldShipViteOwnLicenseAsThePinnedPackageWritesItWhenItsFileAddsItsDependencies', () => {
     const packaged = readFileSync('node_modules/vite/LICENSE.md', 'utf8')
     expect(packaged).toContain(readFileSync(`${SHIPPED}/vite-MIT.txt`, 'utf8'))
+  })
+
+  it('shouldShipEachNoticeOfDerivedCodeAsThePinnedHlsJsBuildWritesItWhenItsLicenseFileLacksThem', () => {
+    const packaged = readFileSync('node_modules/hls.js/dist/hls.mjs', 'utf8')
+    const notices = readFileSync(`${SHIPPED}/hls.js-embedded-notices.txt`, 'utf8')
+    const comments = notices.trimEnd().split(/(?<=\*\/)\n\n/)
+    expect(comments).toHaveLength(3)
+    for (const comment of comments) expect(packaged).toContain(comment)
   })
 
   it('shouldNameThePathWhereTheBuildWritesTheListOfBundledPackages', () => {
