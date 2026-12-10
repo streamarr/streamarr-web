@@ -12,7 +12,11 @@ Vite's list leaves out three kinds of bundled code, so their notices are here:
 
 - **A package that only a worker bundles**, since a worker build gets no list of its own. Today that is `lfa-ponyfill`, which only JASSUB's worker bundles. Source: <https://github.com/ThaUnknown/lfa-ponyfill>. License: MIT, as its manifest declares. It ships no license text, so the standard MIT text is served at `public/licenses/MIT.txt`.
 - **Vite and Rolldown**, whose helper code the build adds to the bundles. License: MIT. Vite's own license, as the package's `LICENSE.md` gives it above the licenses of Vite's dependencies, is served at `public/licenses/vite-MIT.txt`. Rolldown's license and the licenses of the libraries its code derives from, byte-identical to the package's `LICENSE` and `THIRD-PARTY-LICENSE`, are served at `public/licenses/rolldown-MIT.txt` and `public/licenses/rolldown-THIRD-PARTY-LICENSE.txt`.
-- **The license text of a package that ships none**, which Vite lists with its license alone. The packages bundled today that ship none name MIT or Apache-2.0, whose standard texts, from the SPDX License List, are served at `public/licenses/MIT.txt` and `public/licenses/Apache-2.0.txt`.
+- **The license text of a package that ships none**, which Vite lists with its license alone. Where the package's repository holds one, that text is served:
+  - `blurhash`, Copyright (c) 2018 Wolt Enterprises, from <https://github.com/woltapp/blurhash> at commit `712a47f946b98c30097eb1ada086ea00b18681ec`, at `public/licenses/blurhash-MIT.txt`;
+  - `react-remove-scroll-bar`, Copyright (c) 2025 Anton Korzunov, from <https://github.com/theKashey/react-remove-scroll-bar> at commit `40feef13e0eb9df430e0e425c5664de93dc2750b`, at `public/licenses/react-remove-scroll-bar-MIT.txt`.
+
+  `@wry/context` and `@wry/trie` come from the repository of `@wry/caches` and `@wry/equality`, whose license the list gives. The repositories of `lfa-ponyfill`, `throughput` and `abslink` hold no license text, so the standard texts of the licenses their manifests name, MIT and Apache-2.0, are served from the SPDX License List at `public/licenses/MIT.txt` and `public/licenses/Apache-2.0.txt`.
 
 A dependency change that adds code of one of these kinds needs its notice added here by hand.
 

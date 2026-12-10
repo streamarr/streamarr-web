@@ -17,6 +17,9 @@ const PINNED: Record<string, string> = {
   'JetBrainsMono-OFL.txt': '30f0c136e3c88e422d0791acd97238870f9054a9729bc34cf2ff0d4ed8cac4ad',
   'LiberationSans-OFL.txt': '93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b',
   'MIT.txt': 'b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5',
+  'blurhash-MIT.txt': 'e2066f9b0007ff98f6ab4677b2e2016a5cb183fe9d43d02570b56f4cb6fa76f0',
+  'react-remove-scroll-bar-MIT.txt':
+    'a79aae0c0f21990d9d963bb3c5a79cdcea9a46f8523ba55c58d7fe776b6ebc84',
   'SpaceGrotesk-OFL.txt': 'c6dec685825f73b18c20926fddc65e8315642e12986f15db0699170940a09efc',
   'jassub-MIT.txt': 'f300758600ecf59b736407f80f6dc8338a9879a062c6bcb16cc739d14814ec75',
   'jassub-libraries-COPYRIGHT.txt':
