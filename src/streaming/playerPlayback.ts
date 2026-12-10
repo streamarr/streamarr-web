@@ -905,7 +905,10 @@ function startSessionPlayback({
       positionSeconds: resumePoint().position,
     })
     if (pendingSwitch === pending) pendingSwitch = null
-    if (cancelled || generation !== sourceGeneration) return false
+    if (cancelled) return false
+    // The viewer sees a refusal even after a stream on the earlier track took this one's place.
+    if (answer.kind === 'refused') onNotice(answer.message)
+    if (generation !== sourceGeneration) return false
     // A switch that the server made, or may have made, starts its stream sessions on the track.
     if (answer.kind === 'started' || answer.kind === 'lost') fileAudioTrackToKeep = null
     switch (answer.kind) {
@@ -917,9 +920,6 @@ function startSessionPlayback({
         return playsAnotherStreamThan(streamSessionId)
       }
       case 'refused':
-        onNotice(answer.message)
-        failAfterTheSwitch(pending)
-        return false
       case 'kept':
         failAfterTheSwitch(pending)
         return false

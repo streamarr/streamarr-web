@@ -9012,13 +9012,19 @@ describe('Player', () => {
       describe('when the status check finds another stream before the switch to German answers', () => {
         const GERMAN = { position: 2, name: 'German', language: 'de', mediaEndSeconds: 7200 }
 
-        async function switchToGermanThenLoseTheStream(found: StreamSessionFields) {
+        async function switchToGermanThenLoseTheStream(
+          found: StreamSessionFields,
+          answer: SwitchPlaybackAudioTrackMutation['switchPlaybackAudioTrack'] = {
+            playbackSession: null,
+            userErrors: [],
+          },
+        ) {
           const { user, video } = await directPlayInWebKit(['en', 'fr', 'de'])
           replaceTheRefusedStream({}, { ...replacementStream(1), replacementAudioTracks: [GERMAN] })
           const answered = deferred()
           const switches = serveAudioTrackSwitch({
             answered: answered.promise,
-            answer: () => ({ playbackSession: null, userErrors: [] }),
+            answer: () => answer,
           })
           await playFrenchInTheFile(user, video)
           failTheSourceFile(video, 3)
@@ -9051,15 +9057,21 @@ describe('Player', () => {
           answered.resolve()
         })
 
-        it('shouldStartAStreamThatStillOffersGermanAsAReplacementOnTheAudioTrackTheViewerChoseInTheFile', async () => {
-          const answered = await switchToGermanThenLoseTheStream({
-            ...replacementStream(2),
-            replacementAudioTracks: [GERMAN],
-          })
-
+        it('shouldStartTheRestartThatStillOffersGermanOnTheFilesTrackAndShowTheLateRefusal', async () => {
+          const refusal = 'German could not start. Try again in a moment.'
+          const answered = await switchToGermanThenLoseTheStream(
+            { ...replacementStream(2), replacementAudioTracks: [GERMAN] },
+            {
+              playbackSession: null,
+              userErrors: [{ __typename: 'PlaybackStartupFailedError', message: refusal }],
+            },
+          )
           offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
           expect(hls.audioTrack).toBe(1)
+
           answered.resolve()
+
+          await waitFor(() => expect(notice()).toHaveTextContent(refusal))
         })
       })
     })
