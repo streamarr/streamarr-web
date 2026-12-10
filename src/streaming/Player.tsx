@@ -110,14 +110,6 @@ function subtitleChoiceFrom(picked: PickedSubtitles | null, start: PlaybackStart
   return picked?.start === start ? picked.choice : UNPICKED
 }
 
-function pickedImageTrack(
-  picked: PickedSubtitles | null,
-  start: PlaybackStart,
-): ImageSubtitleTrack | undefined {
-  const choice = subtitleChoiceFrom(picked, start)
-  return choice.kind === 'image' ? choice.track : undefined
-}
-
 // The text track behind a picked rendition, which a stream session lists by the rendition's NAME.
 function servedTrackPosition(
   choice: SubtitleChoice,
@@ -125,6 +117,14 @@ function servedTrackPosition(
 ): number | null {
   if (choice.kind !== 'rendition') return null
   return tracks.find(({ name }) => name === choice.rendition.name)?.position ?? null
+}
+
+function pickedTrackPosition(
+  choice: SubtitleChoice,
+  tracks: readonly ServedSubtitleTrack[],
+): number | null {
+  if (choice.kind === 'image') return choice.track.position
+  return servedTrackPosition(choice, tracks)
 }
 
 // The image track that a stream session burns in is the choice it plays, which the server may have
@@ -248,7 +248,6 @@ export function Player({
     sourcePhase.at === 'attached' ? sourcePhase.startingSubtitleRendition : null
   const imageTracks =
     sourcePhase.at === 'attached' ? sourcePhase.imageSubtitleTracks : NO_IMAGE_TRACKS
-  const servedTracks = sourcePhase.at === 'attached' ? sourcePhase.subtitleTracks : NO_SERVED_TRACKS
   const quality = {
     offered: qualities?.offered ?? [],
     selected: qualities?.playing ?? choice.quality,
@@ -276,6 +275,7 @@ export function Player({
   // The pick that the stream session plays, to which a refused switch returns the choice.
   const playedPick = useRef<PickedSubtitles>(null)
   const burnedInTrack = useRef<ImageSubtitleTrack>(undefined)
+  const servedTracks = useRef<readonly ServedSubtitleTrack[]>(NO_SERVED_TRACKS)
   const imageSwitchesUnderWay = useRef(0)
   const subtitlesFor = (viewerChoice: SubtitleChoice) =>
     subtitleSelection({
@@ -334,6 +334,7 @@ export function Player({
     const reportSourcePhase = (phase: SourcePhase) => {
       setReported({ start: choice.start, phase })
       if (phase.at !== 'attached') return
+      servedTracks.current = phase.subtitleTracks
       burnedInTrack.current = phase.imageSubtitleTracks.find(
         ({ position }) => position === phase.burnedInSubtitleTrackPosition,
       )
@@ -356,7 +357,11 @@ export function Player({
               mediaFileId,
               capabilities,
               startPositionSeconds,
-              subtitleTrackPosition: pickedImageTrack(playedPick.current, choice.start)?.position,
+              subtitleTrackPosition:
+                pickedTrackPosition(
+                  subtitleChoiceFrom(playedPick.current, choice.start),
+                  servedTracks.current,
+                ) ?? undefined,
               options: {
                 quality: choice.quality,
                 audioLanguage: audioLanguageFrom(playingAudioLanguage.current, choice.start),
@@ -460,7 +465,7 @@ export function Player({
       playedPick.current = pick
       return
     }
-    replaceTheStreamSessionFor(pick, servedTrackPosition(pick.choice, servedTracks))
+    replaceTheStreamSessionFor(pick, servedTrackPosition(pick.choice, servedTracks.current))
   }
 
   // Only a new stream session draws an image track into the video, or stops drawing one. The

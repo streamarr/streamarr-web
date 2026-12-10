@@ -11322,25 +11322,31 @@ describe('Player', () => {
         return { format: 'PGS', forced: false, hearingImpaired: false, ...track }
       }
 
-      // Every creation answers a playback session of the file's image tracks; the log keeps each
-      // creation's input.
-      function serveImageTracks(): CreatePlaybackSessionInput[] {
+      // Logs each creation's input. The server burns in the named image track, none for a named
+      // text track, and otherwise the image track the Profile prefers.
+      function serveImageTracks({
+        preferredImageTrack = null,
+      }: { preferredImageTrack?: number | null } = {}): CreatePlaybackSessionInput[] {
         const creations: CreatePlaybackSessionInput[] = []
         server.use(
           graphql.mutation('CreatePlaybackSession', ({ variables }) => {
             const { input } = variables as { input: CreatePlaybackSessionInput }
             creations.push(input)
-            const streamSession =
-              creations.length === 1
-                ? SESSION
-                : burningIn(input.subtitleTrackPosition ?? null, choiceStream(creations.length))
+            const stream = creations.length === 1 ? SESSION : choiceStream(creations.length)
+            const named = input.subtitleTrackPosition ?? null
+            const burnedIn =
+              named === null ? preferredImageTrack : (imageTrackAt(named)?.position ?? null)
             return HttpResponse.json({
-              data: { createPlaybackSession: drawing(streamSession) },
+              data: { createPlaybackSession: drawing(burningIn(burnedIn, stream)) },
             })
           }),
         )
         recordTimelineReports()
         return creations
+      }
+
+      function imageTrackAt(position: number) {
+        return IMAGE_TRACKS.find((track) => track.position === position)
       }
 
       function choiceStream(creation: number) {
@@ -11855,6 +11861,31 @@ describe('Player', () => {
         expect(
           screen.getByRole('button', { name: 'Subtitles: Français · VobSub' }),
         ).toBeInTheDocument()
+      })
+
+      it('shouldStartTheNextPlaybackSessionOnThePickedRenditionsTrackWhenTheViewerChangesQuality', async () => {
+        const creations = serveImageTracks({ preferredImageTrack: 4 })
+        serveSubtitleTrackSwitch([drawing(replacementStream(1))])
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        offerHlsTracks({ subtitles: RENDITIONS })
+        await drawnFrom(user, 'Français', replacementStream(1))
+        await waitFor(() => expect(hls.subtitleTrack).toBe(1))
+
+        await pickQuality(user, '720p')
+
+        const video = await attachedVideo(choiceStreamUrl(2))
+        loadMetadata(video)
+        loadFirstFrame(video)
+        offerHlsTracks({ subtitles: RENDITIONS })
+        expect(creations.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([
+          undefined,
+          3,
+        ])
+        await waitFor(() => expect(hls.subtitleTrack).toBe(1))
+        expect(screen.getByRole('button', { name: 'Subtitles: Français' })).toBeInTheDocument()
       })
 
       it('shouldMarkTheImageTrackThatTheNextPlaybackSessionDrawsWhenTheServerRefusesTheViewersNextPick', async () => {
