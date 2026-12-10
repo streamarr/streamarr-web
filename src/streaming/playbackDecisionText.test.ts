@@ -270,6 +270,11 @@ describe('playbackDecisionText', () => {
       "This file has forced image subtitles in an audio track's language, so the server streams the video.",
     ],
     [
+      'DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN',
+      'stream',
+      'This device shows these subtitles only in a stream, so the server streams the video.',
+    ],
+    [
       'DIRECT_PLAY_FAILED',
       'stream',
       'Direct play failed, so the server streams the video instead.',

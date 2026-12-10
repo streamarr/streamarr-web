@@ -29,7 +29,7 @@ import {
   type FakeAudioTrack,
   type FakeTextTrack,
   giveElementTracks,
-  listAudioTracks,
+  listTracks,
 } from '../test/mediaTracks'
 import {
   IPHONE_SAFARI_HEVC_ANSWER,
@@ -70,6 +70,7 @@ import type {
 } from '../graphql/generated/graphql'
 import type { PlaybackPlatform } from './playbackCapabilities'
 import { Player } from './Player'
+import type { LayerSubtitle, SessionSubtitles, SubtitleLayer } from './subtitleLayer'
 
 vi.mock('hls.js', async () => (await import('../test/fakeHls')).hlsModule)
 
@@ -1079,7 +1080,7 @@ describe('Player', () => {
       {
         input: {
           mediaFileId: 'abcd',
-          capabilities: MINIMAL_DECLARATION,
+          capabilities: { ...MINIMAL_DECLARATION, subtitleLayerFormats: [] },
           options: { quality: 'AUTO' },
         },
       },
@@ -2672,7 +2673,7 @@ describe('Player', () => {
     expect(variables).toEqual({
       input: {
         mediaFileId: 'abcd',
-        capabilities: MINIMAL_DECLARATION,
+        capabilities: { ...MINIMAL_DECLARATION, subtitleLayerFormats: [] },
         options: { quality: 'AUTO' },
       },
     })
@@ -4502,6 +4503,63 @@ describe('Player', () => {
         expect(screen.getByRole('button', { name: `Subtitles: ${picked}` })).toBeInTheDocument()
       },
     )
+
+    // WebKit's own Off turns off the full track and shows the forced track in the audio's language.
+    it('shouldLeaveTheTracksThatTheViewerPicksOffInTheElementsOwnMenuOnTheNativePath', async () => {
+      hls.supported = false
+      serveSession()
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+      )
+      const english: FakeTextTrack = {
+        kind: 'subtitles',
+        label: 'English',
+        language: 'en',
+        mode: 'disabled',
+      }
+      const forced: FakeTextTrack = {
+        kind: 'forced',
+        label: 'English Forced',
+        language: 'en',
+        mode: 'disabled',
+      }
+      giveElementTracks(renderedVideo(), { text: [english, forced] })
+      await nativeVideo()
+      await user.click(screen.getByRole('button', { name: /^Subtitles/ }))
+      await user.click(screen.getByRole('menuitemradio', { name: 'English' }))
+
+      act(() => {
+        english.mode = 'disabled'
+        forced.mode = 'showing'
+      })
+
+      expect([english.mode, forced.mode]).toEqual(['disabled', 'showing'])
+      expect(screen.getByRole('button', { name: 'Subtitles: English Forced' })).toBeInTheDocument()
+    })
+
+    it('shouldKeepTheTrackTheElementShowsByItselfWhenTimedMetadataArrivesOnTheNativePath', async () => {
+      hls.supported = false
+      serveSession()
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      const english: FakeTextTrack = {
+        kind: 'subtitles',
+        label: 'English',
+        language: 'en',
+        mode: 'disabled',
+      }
+      const { textTracks } = giveElementTracks(renderedVideo(), { text: [english] })
+      await nativeVideo()
+      act(() => {
+        english.mode = 'showing'
+      })
+
+      act(() =>
+        listTracks(textTracks, [{ kind: 'metadata', label: '', language: '', mode: 'hidden' }]),
+      )
+
+      expect(english.mode).toBe('showing')
+      expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
+    })
 
     it('shouldShowTheTrackTheStreamSessionStartsWithOnTheNativePath', async () => {
       hls.supported = false
@@ -6342,6 +6400,431 @@ describe('Player', () => {
 
         await waitFor(() => expect(shownRendition()).toBe('English Forced'))
         expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+      })
+    })
+
+    describe('subtitle layer', () => {
+      const SIGNS: FakeHlsTrack = { name: 'Signs', lang: 'en' }
+      const DIALOGUE: FakeHlsTrack = { name: 'English', lang: 'en' }
+      const SIGNS_FORCED: FakeHlsTrack = { name: 'Signs Forced', lang: 'en', forced: true }
+
+      function originalUrl(session: string, track: number) {
+        return `/api/stream/${session}/subtitles/${track}/original?t=playback-token`
+      }
+
+      function fontUrl(session: string, attachment: number) {
+        return `/api/stream/${session}/fonts/${attachment}?t=playback-token`
+      }
+
+      // As the server lists a session's tracks: SubRip dialogue, and full and forced ASS signs.
+      function subtitlesOf(session: string): SessionSubtitles {
+        return {
+          subtitleTracks: [
+            {
+              position: 0,
+              name: 'English',
+              language: 'en',
+              forced: false,
+              originalDocument: { format: 'SUBRIP', url: originalUrl(session, 0) },
+            },
+            {
+              position: 1,
+              name: 'Signs',
+              language: 'en',
+              forced: false,
+              originalDocument: { format: 'ASS', url: originalUrl(session, 1) },
+            },
+            {
+              position: 2,
+              name: 'Signs Forced',
+              language: 'en',
+              forced: true,
+              originalDocument: { format: 'ASS', url: originalUrl(session, 2) },
+            },
+          ],
+          fonts: [{ url: fontUrl(session, 3) }, { url: fontUrl(session, 4) }],
+        }
+      }
+
+      function drawing(session: string, track: number): LayerSubtitle {
+        return {
+          documentUrl: originalUrl(session, track),
+          fontUrls: [fontUrl(session, 3), fontUrl(session, 4)],
+        }
+      }
+
+      // The subtitles the layer draws now: each drawing joins at its start and leaves at its stop.
+      function fakeSubtitleLayer(): { layer: SubtitleLayer; drawn: LayerSubtitle[] } {
+        const drawn: LayerSubtitle[] = []
+        const layer: SubtitleLayer = {
+          formats: ['ASS'],
+          draw: (_target, subtitle) => {
+            drawn.push(subtitle)
+            return () => {
+              drawn.splice(drawn.indexOf(subtitle), 1)
+            }
+          },
+        }
+        return { layer, drawn }
+      }
+
+      type LayerStartingRendition = { name: string; language: string | null } | null
+
+      function serveLayerSession(startingSubtitleRendition: LayerStartingRendition): string[] {
+        const log: string[] = []
+        server.use(
+          graphql.mutation('CreatePlaybackSession', () => {
+            log.push('create')
+            return HttpResponse.json({
+              data: {
+                createPlaybackSession: {
+                  playbackSession: readyPlaybackSession({
+                    streamSession: {
+                      ...SESSION,
+                      ...subtitlesOf(SESSION.id),
+                      startingSubtitleRendition,
+                    },
+                  }),
+                  userErrors: [],
+                },
+              },
+            })
+          }),
+        )
+        recordTimelineReports()
+        return log
+      }
+
+      function offerLayerRenditions() {
+        offerHlsTracks({
+          audio: [{ name: 'English', lang: 'en' }],
+          audioTrack: 0,
+          subtitles: [DIALOGUE, SIGNS, SIGNS_FORCED],
+        })
+      }
+
+      function shownRendition(): string | undefined {
+        return hls.subtitleTracks[hls.subtitleTrack]?.name
+      }
+
+      async function playWithLayer(
+        modes: SubtitleModes,
+        layer?: SubtitleLayer,
+        startingRendition: LayerStartingRendition = null,
+      ) {
+        const log = serveLayerSession(startingRendition)
+        serveOverrides(modes)
+        const modesRead = answerDelivered('PlayerSubtitleModes')
+        const rendered = renderWithProviders(
+          <Player
+            playbackPlatform={withoutDecodingInfo}
+            mediaFileId="abcd"
+            mediaTitle={EPISODE}
+            subtitleLayer={layer}
+          />,
+        )
+        await attachedVideo()
+        await modesRead
+        offerLayerRenditions()
+        return { ...rendered, log }
+      }
+
+      // On the native path, where the element lists the stream's renditions as its own tracks.
+      async function playWithLayerOnTheNativePath(
+        modes: SubtitleModes,
+        layer: SubtitleLayer,
+        tracks: Parameters<typeof giveElementTracks>[1],
+      ) {
+        hls.supported = false
+        serveLayerSession(null)
+        serveOverrides(modes)
+        const modesRead = answerDelivered('PlayerSubtitleModes')
+        const rendered = renderWithProviders(
+          <Player
+            playbackPlatform={withoutDecodingInfo}
+            mediaFileId="abcd"
+            mediaTitle={EPISODE}
+            subtitleLayer={layer}
+          />,
+        )
+        const lists = giveElementTracks(renderedVideo(), tracks)
+        await nativeVideo()
+        await modesRead
+        return { ...rendered, ...lists }
+      }
+
+      it('shouldDeclareTheFormatsTheSubtitleLayerDrawsWhenPlaybackStarts', async () => {
+        recordTimelineReports()
+        const declarations = serveSessionRecordingDeclarations()
+
+        renderWithProviders(
+          <Player
+            playbackPlatform={withoutDecodingInfo}
+            mediaFileId="abcd"
+            subtitleLayer={fakeSubtitleLayer().layer}
+          />,
+        )
+
+        await attachedVideo()
+        expect(declarations.map(({ subtitleLayerFormats }) => subtitleLayerFormats)).toEqual([
+          ['ASS'],
+        ])
+      })
+
+      it('shouldDeclareNoSubtitleLayerWhenThePlayerHasNone', async () => {
+        recordTimelineReports()
+        const declarations = serveSessionRecordingDeclarations()
+
+        renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+
+        await attachedVideo()
+        expect(declarations.map(({ subtitleLayerFormats }) => subtitleLayerFormats)).toEqual([[]])
+      })
+
+      it('shouldDrawAnAssTrackTheViewerPicksFromItsOriginalDocumentWithEveryListedFont', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+
+        await pickTrack(user, /^Subtitles/, 'Signs')
+
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+        expect(shownRendition()).toBeUndefined()
+        expect(screen.getByRole('button', { name: 'Subtitles: Signs' })).toBeInTheDocument()
+      })
+
+      it('shouldKeepTheRenditionOfTheTrackTheLayerDrawsOffWhenHlsJsTurnsItOnByItself', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+        await pickTrack(user, /^Subtitles/, 'Signs')
+
+        hls.subtitleTrack = 1
+        act(() => hls.emit('hlsSubtitleTrackSwitch'))
+
+        expect(shownRendition()).toBeUndefined()
+        expect(drawn).toEqual([drawing('sess-1', 1)])
+      })
+
+      it('shouldDrawTheForcedAssTrackInTheAudiosLanguageWhileTheViewerHasPickedNoFullSubtitle', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        await playWithLayer({ titleMode: 'FORCED' }, layer)
+
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 2)]))
+        expect(shownRendition()).toBeUndefined()
+        expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+      })
+
+      it('shouldDrawTheAssTrackWhoseRenditionTheStreamSessionStartsWithAndMarkIt', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        await playWithLayer({ seasonMode: 'ALWAYS' }, layer, { name: 'Signs', language: 'en' })
+
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+        expect(shownRendition()).toBeUndefined()
+        expect(screen.getByRole('button', { name: 'Subtitles: Signs' })).toBeInTheDocument()
+      })
+
+      it.each([
+        { elementShows: 'English', chip: 'Subtitles: English' },
+        { elementShows: 'Signs', chip: 'Subtitles: Signs' },
+      ] as const)(
+        'shouldStopDrawingWhenTheElementShowsARenditionByItselfOnTheNativePath $elementShows',
+        async ({ elementShows, chip }) => {
+          const { layer, drawn } = fakeSubtitleLayer()
+          const renditions: Record<'English' | 'Signs', FakeTextTrack> = {
+            English: { kind: 'subtitles', label: 'English', language: 'en', mode: 'disabled' },
+            Signs: { kind: 'subtitles', label: 'Signs', language: 'en', mode: 'disabled' },
+          }
+          const { user } = await playWithLayerOnTheNativePath({ seasonMode: 'OFF' }, layer, {
+            text: [renditions.English, renditions.Signs],
+          })
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+
+          act(() => {
+            renditions[elementShows].mode = 'showing'
+          })
+
+          expect(drawn).toEqual([])
+          expect(renditions[elementShows].mode).toBe('showing')
+          expect(screen.getByRole('button', { name: chip })).toBeInTheDocument()
+        },
+      )
+
+      it('shouldTurnOffTheForcedRenditionThatWebKitShowsByItselfWhileTheLayerDrawsItsTrack', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        const forced: FakeTextTrack = {
+          kind: 'forced',
+          label: 'Signs Forced',
+          language: 'en',
+          mode: 'showing',
+        }
+        await playWithLayerOnTheNativePath({ titleMode: 'FORCED' }, layer, {
+          audio: [{ label: 'English', language: 'en', enabled: true }],
+          text: [
+            { kind: 'subtitles', label: 'English', language: 'en', mode: 'disabled' },
+            { kind: 'subtitles', label: 'Signs', language: 'en', mode: 'disabled' },
+            forced,
+          ],
+        })
+
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 2)]))
+        expect(forced.mode).toBe('disabled')
+      })
+
+      it('shouldKeepDrawingAndTurnOffTheForcedRenditionThatWebKitShowsAsItListsItLater', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        const { textTracks } = await playWithLayerOnTheNativePath({ titleMode: 'FORCED' }, layer, {
+          audio: [{ label: 'English', language: 'en', enabled: true }],
+        })
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 2)]))
+        const forced: FakeTextTrack = {
+          kind: 'forced',
+          label: 'Signs Forced',
+          language: 'en',
+          mode: 'showing',
+        }
+
+        act(() => listTracks(textTracks, [forced]))
+
+        expect(forced.mode).toBe('disabled')
+        expect(drawn).toEqual([drawing('sess-1', 2)])
+        expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+      })
+
+      it('shouldDrawNothingUnderTheModeOff', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        await playWithLayer({ seasonMode: 'OFF' }, layer)
+
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: 'Subtitles: Off' })).not.toHaveAttribute(
+            'aria-disabled',
+          ),
+        )
+        expect(drawn).toEqual([])
+        expect(shownRendition()).toBeUndefined()
+      })
+
+      it('shouldDrawTheForcedTrackInsteadWhenTheViewerPicksOffAndStartNoNewStreamSession', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        const { user, log } = await playWithLayer({ titleMode: 'FORCED' }, layer)
+        await pickTrack(user, /^Subtitles/, 'Signs')
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+
+        await pickTrack(user, /^Subtitles/, 'Off')
+
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 2)]))
+        expect(log).toEqual(['create'])
+        expect(hls.loadSource).toHaveBeenCalledOnce()
+      })
+
+      it('shouldSwitchBetweenTwoAssTracksWithoutANewStreamSession', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        const { user, log } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+        await pickTrack(user, /^Subtitles/, 'Signs')
+
+        await pickTrack(user, /^Subtitles/, 'Signs Forced')
+
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 2)]))
+        expect(screen.getByRole('button', { name: 'Subtitles: Signs Forced' })).toBeInTheDocument()
+        expect(log).toEqual(['create'])
+        expect(hls.loadSource).toHaveBeenCalledOnce()
+      })
+
+      it('shouldStopDrawingAndShowTheRenditionOfATrackWhoseFormatTheLayerDoesNotDraw', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+        await pickTrack(user, /^Subtitles/, 'Signs')
+
+        await pickTrack(user, /^Subtitles/, 'English')
+
+        await waitFor(() => expect(shownRendition()).toBe('English'))
+        expect(drawn).toEqual([])
+      })
+
+      it('shouldShowTheRenditionOfAnAssTrackWhenThePlayerHasNoLayer', async () => {
+        const { user } = await playWithLayer({ seasonMode: 'OFF' })
+
+        await pickTrack(user, /^Subtitles/, 'Signs')
+
+        await waitFor(() => expect(shownRendition()).toBe('Signs'))
+      })
+
+      it('shouldReadTheOriginalDocumentAndFontsAgainFromTheStreamSessionThatReplacesARefusedOne', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        servePlaybackChoices()
+        const replacement = replacementStream(1)
+        replaceTheRefusedStream(ORIGINAL_CHANGED_TO_AUTO, {
+          ...replacement,
+          ...subtitlesOf(replacement.id),
+        })
+        serveOverrides({ seasonMode: 'OFF' })
+        const { user } = renderWithProviders(
+          <Player
+            playbackPlatform={withoutDecodingInfo}
+            mediaFileId="abcd"
+            mediaTitle={EPISODE}
+            subtitleLayer={layer}
+          />,
+        )
+        await showingVideo(choiceStreamUrl(1))
+        await pickQuality(user, 'Original')
+        await showingVideo(choiceStreamUrl(2))
+        offerLayerRenditions()
+        await pickTrack(user, /^Subtitles/, 'Signs')
+
+        refuseTheStreamsFormat()
+        await showingVideo(replacement.streamUrl)
+        offerLayerRenditions()
+
+        await waitFor(() => expect(drawn).toEqual([drawing(replacement.id, 1)]))
+        expect(shownRendition()).toBeUndefined()
+      })
+
+      it('shouldOfferAndDrawAnAssTrackOfADirectPlayedFile', async () => {
+        const { layer, drawn } = fakeSubtitleLayer()
+        const source = { id: 'sess-1', streamUrl: '/api/stream/abcd/source.mkv?t=playback-token' }
+        server.use(
+          http.get('/api/stream/abcd/source.mkv', () => new HttpResponse(new Uint8Array([0]))),
+          graphql.mutation('CreatePlaybackSession', () =>
+            HttpResponse.json({
+              data: {
+                createPlaybackSession: {
+                  playbackSession: readyDirectPlaySession({
+                    streamSession: {
+                      ...source,
+                      sourceContainer: 'MATROSKA',
+                      ...subtitlesOf(source.id),
+                    },
+                  }),
+                  userErrors: [],
+                },
+              },
+            }),
+          ),
+        )
+        recordTimelineReports()
+        serveOverrides({ seasonMode: 'OFF' })
+        const { user } = renderWithProviders(
+          <Player
+            playbackPlatform={withoutDecodingInfo}
+            mediaFileId="abcd"
+            mediaTitle={EPISODE}
+            subtitleLayer={layer}
+          />,
+        )
+        const video = await nativeVideo(source.streamUrl)
+        loadMetadata(video)
+        loadFirstFrame(video)
+        const menu = await openPicker(user, screen.getByRole('button', { name: /^Subtitles/ }))
+        expect(
+          within(menu)
+            .getAllByRole('menuitemradio')
+            .map((row) => row.textContent),
+        ).toEqual(['Off', 'Signs', 'Signs Forced'])
+
+        await user.click(within(menu).getByRole('menuitemradio', { name: 'Signs' }))
+
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+        expect(screen.getByRole('button', { name: 'Subtitles: Signs' })).toBeInTheDocument()
       })
     })
   })
@@ -8591,6 +9074,24 @@ describe('Player', () => {
       },
     )
 
+    it('shouldTurnOffTheForcedTrackThatWebKitShowsAsItListsTheFilesTracks', async () => {
+      serveDirectPlay()
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      const { textTracks } = giveElementTracks(renderedVideo(), {})
+      await nativeVideo(SOURCE_FILE.streamUrl)
+      const forced: FakeTextTrack = {
+        kind: 'forced',
+        label: 'English Forced',
+        language: 'en',
+        mode: 'showing',
+      }
+
+      act(() => listTracks(textTracks, [forced]))
+
+      expect(forced.mode).toBe('disabled')
+      expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+    })
+
     // WebKit lists a file's audio tracks after the file's metadata and before its first frame.
     it('shouldSelectTheAudioTrackTheStreamDecisionNamesWhenTheFirstFrameLoads', async () => {
       serveDirectPlay({ audioTrackPosition: 1 })
@@ -8602,7 +9103,7 @@ describe('Player', () => {
         { label: '', language: 'en', enabled: true },
         { label: '', language: 'fr', enabled: false },
       ]
-      act(() => listAudioTracks(audioTracks, audio))
+      act(() => listTracks(audioTracks, audio))
 
       loadFirstFrame(video)
 
@@ -8617,8 +9118,8 @@ describe('Player', () => {
       const video = await nativeVideo(SOURCE_FILE.streamUrl)
       const english: FakeAudioTrack = { label: '', language: 'en', enabled: false }
       const french: FakeAudioTrack = { label: '', language: 'fr', enabled: true }
-      act(() => listAudioTracks(audioTracks, [french]))
-      act(() => listAudioTracks(audioTracks, [english], { at: 0 }))
+      act(() => listTracks(audioTracks, [french]))
+      act(() => listTracks(audioTracks, [english], { at: 0 }))
 
       loadFirstFrame(video)
 
@@ -8636,7 +9137,7 @@ describe('Player', () => {
         { label: '', language: 'en', enabled: true },
         { label: '', language: 'fr', enabled: false },
       ]
-      act(() => listAudioTracks(audioTracks, audio))
+      act(() => listTracks(audioTracks, audio))
       await user.click(screen.getByRole('button', { name: 'Audio: English' }))
       await user.click(screen.getByRole('menuitemradio', { name: 'French' }))
 
@@ -8657,7 +9158,7 @@ describe('Player', () => {
         { label: '', language: 'en', enabled: true },
         { label: '', language: 'fr', enabled: false },
       ]
-      act(() => listAudioTracks(audioTracks, audio))
+      act(() => listTracks(audioTracks, audio))
       await user.click(screen.getByRole('button', { name: 'Audio: English' }))
       await user.click(screen.getByRole('menuitemradio', { name: 'English' }))
 
@@ -8675,7 +9176,7 @@ describe('Player', () => {
         { label: '', language: 'en', enabled: true },
         { label: '', language: 'fr', enabled: false },
       ]
-      act(() => listAudioTracks(audioTracks, audio))
+      act(() => listTracks(audioTracks, audio))
       failTheSourceFile(video, 3)
       await attachedVideo(replacementStream(1).streamUrl)
 
@@ -8706,7 +9207,7 @@ describe('Player', () => {
         const video = await nativeVideo(SOURCE_FILE.streamUrl)
         loadMetadata(video)
         act(() =>
-          listAudioTracks(
+          listTracks(
             audioTracks,
             languages.map((language, position) => ({
               label: '',
@@ -9102,7 +9603,7 @@ describe('Player', () => {
           { label: '', language: 'en', enabled: false },
           { label: '', language: 'fr', enabled: true },
         ]
-        act(() => listAudioTracks(audioTracks, audio))
+        act(() => listTracks(audioTracks, audio))
 
         loadFirstFrame(video)
 
@@ -10050,7 +10551,7 @@ describe('Player', () => {
         { label: '', language: 'en', enabled: true },
         { label: '', language: 'fr', enabled: false },
       ]
-      act(() => listAudioTracks(audioTracks, audio))
+      act(() => listTracks(audioTracks, audio))
       loadFirstFrame(video)
 
       await user.click(screen.getByRole('button', { name: 'Audio: English' }))
@@ -11307,8 +11808,8 @@ describe('Player', () => {
       ]
       // The text tracks that every stream session of the file serves as RENDITIONS.
       const TEXT_TRACKS = [
-        { position: 2, name: 'English' },
-        { position: 3, name: 'Français' },
+        { position: 2, name: 'English', language: 'en', forced: false, originalDocument: null },
+        { position: 3, name: 'Français', language: 'fr', forced: false, originalDocument: null },
       ]
       const IMAGE_ROWS = [
         ['English · PGS', 'false'],

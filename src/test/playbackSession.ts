@@ -62,6 +62,7 @@ export function readyPlaybackSession({
       replacementAudioTracks: [],
       burnedInSubtitleTrackPosition: null,
       subtitleTracks: [],
+      fonts: [],
       ...streamSession,
     },
   })
@@ -91,6 +92,7 @@ export function readyDirectPlaySession({
       audioTrackPosition: 0,
       audioTracks: [],
       subtitleTracks: [],
+      fonts: [],
       ...streamSession,
     },
   })

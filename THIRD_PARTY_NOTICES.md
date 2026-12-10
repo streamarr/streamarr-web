@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-This repository ships third-party fonts and icon artwork. The notices below apply only to the identified material. Streamarr's own code and all other project material remain subject to the project license in `LICENSE` unless stated otherwise. No upstream creator or project endorses Streamarr or its use of the material.
+This repository ships third-party fonts, icon artwork, and the libraries of the player's subtitle layer. The notices below apply only to the identified material. Streamarr's own code and all other project material remain subject to the project license in `LICENSE` unless stated otherwise. No upstream creator or project endorses Streamarr or its use of the material.
 
 The complete license texts ship with the client under `public/licenses/`, so every deployment serves them beside the material they cover. `src/thirdPartyNotices.test.ts` holds each text to its pinned bytes and checks that this file names every one of them.
 
@@ -36,3 +36,44 @@ Copyright 2020 The JetBrains Mono Project Authors (<https://github.com/JetBrains
 Self-hosted as the `public/fonts/JetBrainsMono-*.woff2` weights and declared under its own family name in `src/styles/fonts.css`; Streamarr claims no Reserved Font Name.
 
 License: SIL Open Font License, Version 1.1. The complete text is served at `public/licenses/JetBrainsMono-OFL.txt`.
+
+## JASSUB (subtitle layer)
+
+The player's subtitle layer draws ASS original documents with JASSUB, imported from the `jassub` package by `src/streaming/jassubSubtitleLayer.ts`. Vite serves the package's worker, its two WebAssembly builds with their loaders, and its fallback font as the client's own assets.
+
+Version: the `jassub` release pinned exactly in `package.json`.
+
+Copyright notices retained from the package:
+
+> Copyright (c) 2021-2022 JASSUB contributors
+> Copyright (c) 2017-2021 JavascriptSubtitlesOctopus contributors
+
+Source: <https://github.com/ThaUnknown/jassub>
+
+License: MIT. The complete text, byte-identical to the package's `LICENSE`, is served at `public/licenses/jassub-MIT.txt`.
+
+Modifications by Streamarr contributors: none.
+
+### Libraries inside JASSUB's WebAssembly builds
+
+Each build compiles these libraries, at the commits that JASSUB's repository pins as submodules:
+
+- **libass**, which draws the subtitles. Copyright (C) 2006-2016 libass contributors. Source: <https://github.com/libass/libass>. License: ISC, served at `public/licenses/libass-ISC.txt`.
+- **FreeType**, which reads the fonts. Portions of this software are copyright © The FreeType Project (<https://freetype.org>). All rights reserved. Source: <https://gitlab.freedesktop.org/freetype/freetype>. License: the FreeType License, chosen from its dual license, served at `public/licenses/FreeType-FTL.txt`.
+- **FriBidi**, which orders bidirectional text. Source: <https://github.com/fribidi/fribidi>. License: GNU Lesser General Public License, version 2.1 or later, served at `public/licenses/FriBidi-LGPL-2.1.txt`. The library's source is at the link above, and JASSUB's repository holds the build that links it.
+- **HarfBuzz**, which shapes text. Source: <https://github.com/harfbuzz/harfbuzz>. License: the "Old MIT" license, served with HarfBuzz's copyright notices at `public/licenses/HarfBuzz-MIT.txt`.
+- **Brotli**, which decompresses WOFF2 fonts. Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors. Source: <https://github.com/google/brotli>. License: MIT, served at `public/licenses/Brotli-MIT.txt`.
+
+Some source files in these libraries carry their own notices under further licenses: MIT, the MIT Open Group and XFree86 licenses, Zlib, HPND, NTP, BSD-2-Clause and the Unlicense. JASSUB's build lists every notice with its `build/license_extract.sh`, but the package does not ship that list. `public/licenses/jassub-libraries-COPYRIGHT.txt` holds the same list, made by that script from the sources at the commits that the pinned JASSUB release builds, followed by the full text of each license it names.
+
+Modifications by Streamarr contributors: none.
+
+## Liberation Sans (font)
+
+Digitized data copyright (c) 2010 Google Corporation, with Reserved Font Arimo, Tinos and Cousine. Copyright (c) 2012 Red Hat, Inc., with Reserved Font Name Liberation.
+
+JASSUB ships Liberation Sans Regular, version 2.00.5, as `jassub/dist/default.woff2`. The subtitle layer loads it with every drawing and draws a line in it when no font of the media file holds the line, so a line never disappears. Streamarr redistributes the font unmodified under its own family name.
+
+Source: <https://github.com/liberationfonts/liberation-fonts>
+
+License: SIL Open Font License, Version 1.1. The complete text, from the font's 2.00.5 release, is served at `public/licenses/LiberationSans-OFL.txt`.

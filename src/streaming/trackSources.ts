@@ -273,8 +273,22 @@ interface ElementAudioTrack extends ElementTrack {
   enabled: boolean
 }
 
-/** Reads the tracks a browser that plays HLS itself lists on the element. */
-export function nativeTrackSource(video: HTMLVideoElement): TrackSource {
+/**
+ * Reads the tracks a browser that plays HLS itself lists on the element. Until `detached` aborts, it
+ * turns the element back to the subtitles it was last asked for whenever it lists a subtitle track.
+ */
+export function nativeTrackSource(video: HTMLVideoElement, detached: AbortSignal): TrackSource {
+  let chosenSubtitles: TextTrack | undefined
+  // WebKit picks subtitles by itself just before it announces each subtitle track it lists. A pick
+  // from its own menu announces no track, so the viewer's pick there stands.
+  const keepChosenSubtitles = (event: Event) => {
+    const tracks = subtitleTracksOf(video)
+    if (announcesOneOf(event, tracks)) {
+      showOnly(tracks, chosenSubtitles)
+    }
+  }
+  const stopKeeping = listenToTrackList(video.textTracks, ['addtrack'], keepChosenSubtitles)
+  detached.addEventListener('abort', stopKeeping, { once: true })
   return {
     read: unchangedUntilDifferent(() => {
       const audio = audioTracksOf(video)
@@ -288,7 +302,7 @@ export function nativeTrackSource(video: HTMLVideoElement): TrackSource {
           subtitles.map((track, index) => ({
             ...elementTrackOption(track, index),
             name: track.label,
-            forced: false,
+            forced: isForcedOnly(track),
             sdh: track.kind === 'captions',
           })),
           subtitles.findIndex((track) => track.mode === 'showing'),
@@ -297,7 +311,7 @@ export function nativeTrackSource(video: HTMLVideoElement): TrackSource {
     }),
     subscribe: (onChange) => {
       const stops = [audioTrackListOf(video), video.textTracks].map((list) =>
-        listenToTrackList(list, onChange),
+        listenToTrackList(list, TRACK_LIST_EVENTS, onChange),
       )
       return () => stops.forEach((stop) => stop())
     },
@@ -310,10 +324,21 @@ export function nativeTrackSource(video: HTMLVideoElement): TrackSource {
       return Promise.resolve(moves)
     },
     selectSubtitles: (id) => {
-      subtitleTracksOf(video).forEach((track, index) => {
-        track.mode = index === id ? 'showing' : 'disabled'
-      })
+      const tracks = subtitleTracksOf(video)
+      chosenSubtitles = id === null ? undefined : tracks[id]
+      showOnly(tracks, chosenSubtitles)
     },
+  }
+}
+
+// lib.dom's Event does not carry the track that an addtrack event announces.
+function announcesOneOf(event: Event, tracks: readonly unknown[]): boolean {
+  return tracks.includes(Reflect.get(event, 'track'))
+}
+
+function showOnly(tracks: readonly TextTrack[], shown: TextTrack | undefined) {
+  for (const track of tracks) {
+    track.mode = track === shown ? 'showing' : 'disabled'
   }
 }
 
@@ -329,20 +354,30 @@ function audioTracksOf(video: HTMLVideoElement): ElementAudioTrack[] {
 
 function subtitleTracksOf(video: HTMLVideoElement): TextTrack[] {
   return Array.from(video.textTracks).filter(
-    (track) => track.kind === 'subtitles' || track.kind === 'captions',
+    (track) => track.kind === 'subtitles' || track.kind === 'captions' || isForcedOnly(track),
   )
 }
 
-function listenToTrackList(list: unknown, onChange: () => void): () => void {
+// WebKit gives a track of forced subtitles only the kind `forced`, and may show it by itself.
+function isForcedOnly(track: TextTrack): boolean {
+  const kind: string = track.kind
+  return kind === 'forced'
+}
+
+function listenToTrackList(
+  list: unknown,
+  types: readonly string[],
+  onEvent: (event: Event) => void,
+): () => void {
   if (!(list instanceof EventTarget)) {
     return () => undefined
   }
-  for (const type of TRACK_LIST_EVENTS) {
-    list.addEventListener(type, onChange)
+  for (const type of types) {
+    list.addEventListener(type, onEvent)
   }
   return () => {
-    for (const type of TRACK_LIST_EVENTS) {
-      list.removeEventListener(type, onChange)
+    for (const type of types) {
+      list.removeEventListener(type, onEvent)
     }
   }
 }
@@ -370,13 +405,20 @@ function choice<Option extends TrackOption>(
 }
 
 function hlsTrackOption(track: HlsTrack, index: number): TrackOption {
-  // hls.js names a rendition that declares no NAME after its language code.
-  const name = track.name === track.lang ? undefined : track.name
   return {
     id: index,
-    label: trackLabel({ name, language: track.lang }, index),
+    label: renditionLabel({ name: track.name, language: track.lang }, index),
     language: track.lang || undefined,
   }
+}
+
+/** A rendition's label: its NAME, or its language when the NAME is only its language code. */
+export function renditionLabel(
+  { name, language }: { name: string; language?: string },
+  index: number,
+): string {
+  // hls.js names a rendition that declares no NAME after its language code.
+  return trackLabel({ name: name === language ? undefined : name, language }, index)
 }
 
 function elementTrackOption(track: ElementTrack, index: number): TrackOption {

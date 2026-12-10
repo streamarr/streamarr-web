@@ -30,11 +30,8 @@ import { hlsPlaybackConfig } from './hlsPlaybackConfig'
 import { type DynamicRangeChoice, hlsVideoPreference } from './hlsVideoPreference'
 import { DECLARATION_REFUSAL_TYPENAMES } from './playbackCapabilities'
 import type { QualityChoices } from './qualityChoices'
-import type {
-  ImageSubtitleTrack,
-  ServedSubtitleTrack,
-  StartingRendition,
-} from './subtitleSelection'
+import type { SessionSubtitles } from './subtitleLayer'
+import type { ImageSubtitleTrack, StartingRendition } from './subtitleSelection'
 import {
   type FileAudioTrack,
   hlsTrackSource,
@@ -78,14 +75,13 @@ export type SourcePhase =
       sourceContainer: SourceContainer | null
       /** The full subtitle rendition the stream session starts with; null when it starts none. */
       startingSubtitleRendition: StartingRendition | null
-      /** The text tracks that the stream session serves as renditions. */
-      subtitleTracks: readonly ServedSubtitleTrack[]
       /** The file's image subtitle tracks, which never become renditions. */
       imageSubtitleTracks: readonly ImageSubtitleTrack[]
       /** The position of the image track that the stream session burns in; null for none. */
       burnedInSubtitleTrackPosition: number | null
       playbackSessionId: string
       streamSessionId: string
+      subtitles: SessionSubtitles
       /** Reads what the player reports of the attached stream now. */
       streamStats: () => StreamStats
     }
@@ -894,7 +890,6 @@ function startSessionPlayback({
         streamSession.__typename === 'HlsStreamSession'
           ? streamSession.startingSubtitleRendition
           : null,
-      subtitleTracks: streamSession.subtitleTracks,
       imageSubtitleTracks: playback.imageSubtitleTracks,
       burnedInSubtitleTrackPosition:
         streamSession.__typename === 'HlsStreamSession'
@@ -902,6 +897,7 @@ function startSessionPlayback({
           : null,
       playbackSessionId: playback.id,
       streamSessionId: streamSession.id,
+      subtitles: { subtitleTracks: streamSession.subtitleTracks, fonts: streamSession.fonts },
       streamStats: () => ({ ...sourceStats(), stalls }),
     })
   }
@@ -1881,10 +1877,10 @@ function attachSourceFile(
   // lists the file's tracks in the file's order. An element that cannot switch plays the track the
   // server direct-plays the file for, so only the server's list names the others.
   const elementTracks = selectsAudioTrack
-    ? elementTracksStartingOn(video, (listed) =>
+    ? elementTracksStartingOn(video, detached.signal, (listed) =>
         audioTrackPosition !== null && audioTrackPosition < listed ? audioTrackPosition : null,
       )
-    : { tracks: nativeTrackSource(video), stop: () => undefined }
+    : { tracks: nativeTrackSource(video, detached.signal), stop: () => undefined }
   const tracks: TrackSource = selectsAudioTrack
     ? elementTracks.tracks
     : listedAudioTrackSource(elementTracks.tracks, {
@@ -1917,9 +1913,10 @@ function attachSourceFile(
 // the starting track then. A track the viewer picks before the first frame stands.
 function elementTracksStartingOn(
   video: HTMLVideoElement,
+  detached: AbortSignal,
   startingTrack: (listed: number) => number | null,
 ): { tracks: TrackSource; stop: () => void } {
-  const elementTracks = nativeTrackSource(video)
+  const elementTracks = nativeTrackSource(video, detached)
   const selectStartingTrack = () => {
     const id = startingTrack(elementTracks.read().audio.options.length)
     if (id !== null) void elementTracks.selectAudio(id)
@@ -2030,7 +2027,8 @@ function attachNative(
   options: HlsSourceOptions,
 ): StreamSource {
   const { startupDeadline, onFirstFrame, startingAudio } = options
-  const elementTracks = elementTracksStartingOn(video, (listed) =>
+  const detached = new AbortController()
+  const elementTracks = elementTracksStartingOn(video, detached.signal, (listed) =>
     renditionOfFileAudioTrack(startingAudio, listed),
   )
   const onVideoError = () => handleVideoError(video, options)
@@ -2050,6 +2048,7 @@ function attachNative(
   video.src = url
   return {
     detach: () => {
+      detached.abort()
       video.removeEventListener('error', onVideoError)
       video.removeEventListener('loadeddata', startupDeadline.end)
       elementTracks.stop()

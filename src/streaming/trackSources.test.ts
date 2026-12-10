@@ -1,6 +1,11 @@
 import Hls from 'hls.js'
 import { describe, expect, it, vi } from 'vitest'
-import { type FakeAudioTrack, type FakeTextTrack, giveElementTracks } from '../test/mediaTracks'
+import {
+  type FakeAudioTrack,
+  type FakeTextTrack,
+  giveElementTracks,
+  listTracks,
+} from '../test/mediaTracks'
 import {
   type HlsTracks,
   NO_TRACKS,
@@ -18,6 +23,8 @@ const HLS_TRACK_EVENTS = [
 ]
 
 type FakeHls = HlsTracks & { emit: (event: string) => void }
+
+const STAYS_ATTACHED = new AbortController().signal
 
 // The CHARACTERISTICS of an SDH rendition, as the server writes them.
 const SDH =
@@ -312,6 +319,20 @@ describe('hlsTrackSource', () => {
 })
 
 describe('nativeTrackSource', () => {
+  function forcedTrack(overrides: Partial<FakeTextTrack> = {}): FakeTextTrack {
+    return {
+      kind: 'forced',
+      label: 'English Forced',
+      language: 'en',
+      mode: 'disabled',
+      ...overrides,
+    }
+  }
+
+  function englishTrack(): FakeTextTrack {
+    return { kind: 'subtitles', label: 'English', language: 'en', mode: 'disabled' }
+  }
+
   it('shouldListTheElementsAudioTracksAndItsSubtitleAndCaptionTracks', () => {
     const video = document.createElement('video')
     giveElementTracks(video, {
@@ -326,7 +347,7 @@ describe('nativeTrackSource', () => {
       ],
     })
 
-    expect(nativeTrackSource(video).read()).toEqual({
+    expect(nativeTrackSource(video, STAYS_ATTACHED).read()).toEqual({
       audio: {
         options: [
           { id: 0, label: 'English', language: 'en' },
@@ -351,10 +372,116 @@ describe('nativeTrackSource', () => {
     })
   })
 
+  it('shouldListATrackOfForcedSubtitlesAsAForcedSubtitleAndTurnItOffWhenWebKitShowsIt', () => {
+    const video = document.createElement('video')
+    const forced: FakeTextTrack = {
+      kind: 'forced',
+      label: 'English Forced',
+      language: 'en',
+      mode: 'showing',
+    }
+    giveElementTracks(video, {
+      text: [{ kind: 'subtitles', label: 'English', language: 'en', mode: 'disabled' }, forced],
+    })
+    const source = nativeTrackSource(video, STAYS_ATTACHED)
+
+    expect(source.read().subtitles).toEqual({
+      options: [
+        { id: 0, label: 'English', name: 'English', language: 'en', forced: false, sdh: false },
+        {
+          id: 1,
+          label: 'English Forced',
+          name: 'English Forced',
+          language: 'en',
+          forced: true,
+          sdh: false,
+        },
+      ],
+      selected: 1,
+    })
+
+    source.selectSubtitles(null)
+    expect(forced.mode).toBe('disabled')
+  })
+
+  it('shouldTurnOffATrackThatWebKitShowsByItselfWhenItListsTheTrack', () => {
+    const video = document.createElement('video')
+    const { textTracks } = giveElementTracks(video, {})
+    nativeTrackSource(video, STAYS_ATTACHED).selectSubtitles(null)
+    const forced = forcedTrack({ mode: 'showing' })
+
+    listTracks(textTracks, [forced])
+
+    expect(forced.mode).toBe('disabled')
+  })
+
+  it('shouldShowTheTrackItWasAskedForAgainWhenWebKitListsATrackInItsPlace', () => {
+    const video = document.createElement('video')
+    const english = englishTrack()
+    const { textTracks } = giveElementTracks(video, { text: [english] })
+    nativeTrackSource(video, STAYS_ATTACHED).selectSubtitles(0)
+    const forced = forcedTrack({ mode: 'showing' })
+    english.mode = 'disabled'
+
+    listTracks(textTracks, [forced])
+
+    expect([english.mode, forced.mode]).toEqual(['showing', 'disabled'])
+  })
+
+  // WebKit's own Off shows the forced track in the audio's language.
+  it('shouldLeaveTheTracksTheViewerPicksInTheElementsOwnMenu', () => {
+    const video = document.createElement('video')
+    const english = englishTrack()
+    const forced = forcedTrack()
+    giveElementTracks(video, { text: [english, forced] })
+    nativeTrackSource(video, STAYS_ATTACHED).selectSubtitles(0)
+
+    english.mode = 'disabled'
+    forced.mode = 'showing'
+
+    expect([english.mode, forced.mode]).toEqual(['disabled', 'showing'])
+  })
+
+  // WebKit lists a metadata track when timed metadata arrives in the stream.
+  it('shouldLeaveTheSubtitlesAloneWhenTheElementListsATrackOfAnotherKind', () => {
+    const video = document.createElement('video')
+    const english = englishTrack()
+    const { textTracks } = giveElementTracks(video, { text: [english] })
+    nativeTrackSource(video, STAYS_ATTACHED).selectSubtitles(null)
+    english.mode = 'showing'
+
+    listTracks(textTracks, [{ kind: 'metadata', label: '', language: '', mode: 'hidden' }])
+
+    expect(english.mode).toBe('showing')
+  })
+
+  it('shouldKeepShowingAForcedTrackItIsAskedToShow', () => {
+    const video = document.createElement('video')
+    const forced = forcedTrack()
+    giveElementTracks(video, { text: [forced] })
+
+    nativeTrackSource(video, STAYS_ATTACHED).selectSubtitles(0)
+
+    expect(forced.mode).toBe('showing')
+  })
+
+  it('shouldLeaveTheElementsTracksAloneOnceItsStreamDetaches', () => {
+    const video = document.createElement('video')
+    const { textTracks } = giveElementTracks(video, {})
+    const attached = new AbortController()
+    nativeTrackSource(video, attached.signal).selectSubtitles(null)
+    attached.abort()
+    const forced = forcedTrack({ mode: 'showing' })
+
+    listTracks(textTracks, [forced])
+
+    expect(forced.mode).toBe('showing')
+  })
+
   it('shouldReadNoTracksFromAnElementWithoutTrackLists', () => {
     const video = document.createElement('video')
     Object.defineProperty(video, 'audioTracks', { configurable: true, value: undefined })
-    const source = nativeTrackSource(video)
+    const source = nativeTrackSource(video, STAYS_ATTACHED)
 
     const unsubscribe = source.subscribe(vi.fn())
 
@@ -366,7 +493,7 @@ describe('nativeTrackSource', () => {
     const video = document.createElement('video')
     const lists = giveElementTracks(video, {})
     const onChange = vi.fn()
-    const unsubscribe = nativeTrackSource(video).subscribe(onChange)
+    const unsubscribe = nativeTrackSource(video, STAYS_ATTACHED).subscribe(onChange)
     const announceEveryChange = () => {
       for (const list of [lists.audioTracks, lists.textTracks]) {
         for (const type of ['addtrack', 'removetrack', 'change']) {
@@ -395,7 +522,7 @@ describe('nativeTrackSource', () => {
       { kind: 'captions', label: 'English (SDH)', language: 'en', mode: 'disabled' },
     ]
     giveElementTracks(video, { audio, text })
-    const source = nativeTrackSource(video)
+    const source = nativeTrackSource(video, STAYS_ATTACHED)
 
     await expect(source.selectAudio(1)).resolves.toBe(true)
     await expect(source.selectAudio(1)).resolves.toBe(false)
@@ -411,7 +538,7 @@ describe('nativeTrackSource', () => {
 describe('listedAudioTrackSource', () => {
   it('shouldNameEachListedTrackByItsTitleThenItsLanguageThenItsPlace', () => {
     const video = document.createElement('video')
-    const source = listedAudioTrackSource(nativeTrackSource(video), {
+    const source = listedAudioTrackSource(nativeTrackSource(video, STAYS_ATTACHED), {
       audioTracks: [
         { position: 0, language: 'eng', title: 'Commentary' },
         { position: 1, language: 'fre', title: null },
@@ -433,31 +560,37 @@ describe('listedAudioTrackSource', () => {
   })
 
   it('shouldTagEachListedTrackWithTheLanguageTheFileGivesIt', () => {
-    const source = listedAudioTrackSource(nativeTrackSource(document.createElement('video')), {
-      audioTracks: [
-        { position: 0, language: 'fre', title: 'Commentaire' },
-        { position: 1, language: null, title: null },
-      ],
-      playing: 0,
-      onChooseAudio: async () => true,
-    })
+    const source = listedAudioTrackSource(
+      nativeTrackSource(document.createElement('video'), STAYS_ATTACHED),
+      {
+        audioTracks: [
+          { position: 0, language: 'fre', title: 'Commentaire' },
+          { position: 1, language: null, title: null },
+        ],
+        playing: 0,
+        onChooseAudio: async () => true,
+      },
+    )
 
     expect(source.read().audio.options.map((option) => option.language)).toEqual(['fre', undefined])
   })
 
   it('shouldHandOnlyAnotherTrackToTheSwitchWhenTheViewerChoosesOne', async () => {
     const chosen: number[] = []
-    const source = listedAudioTrackSource(nativeTrackSource(document.createElement('video')), {
-      audioTracks: [
-        { position: 0, language: 'eng' },
-        { position: 1, language: 'fre' },
-      ],
-      playing: 0,
-      onChooseAudio: async (position) => {
-        chosen.push(position)
-        return true
+    const source = listedAudioTrackSource(
+      nativeTrackSource(document.createElement('video'), STAYS_ATTACHED),
+      {
+        audioTracks: [
+          { position: 0, language: 'eng' },
+          { position: 1, language: 'fre' },
+        ],
+        playing: 0,
+        onChooseAudio: async (position) => {
+          chosen.push(position)
+          return true
+        },
       },
-    })
+    )
 
     await expect(source.selectAudio(0)).resolves.toBe(false)
     await expect(source.selectAudio(1)).resolves.toBe(true)
@@ -469,19 +602,22 @@ describe('replacementAudioTrackSource', () => {
   it('shouldTellItsSubscribersWhenTheViewerPositionReachesAReplacementAudioTracksMediaEnd', () => {
     let seconds = 59.5
     const positionMoves = new Set<() => void>()
-    const source = replacementAudioTrackSource(nativeTrackSource(document.createElement('video')), {
-      replacementAudioTracks: [
-        { position: 1, name: 'Described', language: 'en', mediaEndSeconds: 60 },
-      ],
-      onChooseAudio: async () => true,
-      viewerPosition: {
-        read: () => seconds,
-        subscribe: (onChange) => {
-          positionMoves.add(onChange)
-          return () => positionMoves.delete(onChange)
+    const source = replacementAudioTrackSource(
+      nativeTrackSource(document.createElement('video'), STAYS_ATTACHED),
+      {
+        replacementAudioTracks: [
+          { position: 1, name: 'Described', language: 'en', mediaEndSeconds: 60 },
+        ],
+        onChooseAudio: async () => true,
+        viewerPosition: {
+          read: () => seconds,
+          subscribe: (onChange) => {
+            positionMoves.add(onChange)
+            return () => positionMoves.delete(onChange)
+          },
         },
       },
-    })
+    )
     const onChange = vi.fn()
     source.subscribe(onChange)
 

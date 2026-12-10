@@ -5,7 +5,8 @@ export interface FakeAudioTrack {
 }
 
 export interface FakeTextTrack {
-  kind: TextTrackKind
+  /** WebKit gives a track of forced subtitles only the kind `forced`, outside lib.dom's kinds. */
+  kind: TextTrackKind | 'forced'
   label: string
   language: string
   mode: TextTrackMode
@@ -27,6 +28,7 @@ function announceSwitches(track: object, list: EventTarget) {
     Object.defineProperty(track, switchKey, {
       get: () => value,
       set: (next: unknown) => {
+        if (next === value) return
         value = next
         list.dispatchEvent(new Event('change'))
       },
@@ -47,17 +49,20 @@ export function giveElementTracks(
 }
 
 /**
- * Adds tracks to an element's audio track list, as a browser does once it reads them from a file:
- * at the end, or before the track at `at`, since a browser keeps the list in the file's order.
+ * Adds tracks to an element's track list, as a browser does once it reads them from a stream: at
+ * the end, or before the track at `at` to keep the stream's order, and announces each in an
+ * `addtrack` event that carries it.
  */
-export function listAudioTracks(
+export function listTracks<Track extends object>(
   list: EventTarget,
-  tracks: FakeAudioTrack[],
+  tracks: Track[],
   { at }: { at?: number } = {},
 ) {
-  const listed = Array.from(list as unknown as ArrayLike<FakeAudioTrack>)
+  const listed = Array.from(list as unknown as ArrayLike<Track>)
   listed.splice(at ?? listed.length, 0, ...tracks)
   tracks.forEach((track) => announceSwitches(track, list))
   Object.assign(list, listed, { length: listed.length })
-  list.dispatchEvent(new Event('addtrack'))
+  for (const track of tracks) {
+    list.dispatchEvent(Object.assign(new Event('addtrack'), { track }))
+  }
 }

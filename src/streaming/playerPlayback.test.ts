@@ -9,6 +9,7 @@ import type {
 } from '../graphql/generated/graphql'
 import { createApolloClient } from '../graphql/client'
 import { hls, resetFakeHls } from '../test/fakeHls'
+import { type FakeTextTrack, giveElementTracks, listTracks } from '../test/mediaTracks'
 import { MINIMAL_DECLARATION } from '../test/playbackCapabilities'
 import {
   destroyedPlaybackSession,
@@ -16,7 +17,8 @@ import {
   readyPlaybackSession,
 } from '../test/playbackSession'
 import { server } from '../test/server'
-import { type PlayerPlayback, startPlayerPlayback } from './playerPlayback'
+import { type PlayerPlayback, type SourcePhase, startPlayerPlayback } from './playerPlayback'
+import type { TrackSource } from './trackSources'
 
 vi.mock('hls.js', async () => (await import('../test/fakeHls')).hlsModule)
 
@@ -131,11 +133,13 @@ describe('startPlayerPlayback', () => {
     declaration = PQ_DECLARATION,
     session = Promise.resolve(created(readyPlaybackSession({ streamSession: PQ_SESSION }))),
     startPositionSeconds,
+    onSourcePhase = vi.fn(),
   }: {
     video: HTMLVideoElement
     declaration?: ClientCapabilityDeclarationInput
     session?: Promise<{ data: CreatePlaybackSessionMutation }>
     startPositionSeconds?: number
+    onSourcePhase?: (phase: SourcePhase) => void
   }): PlayerPlayback {
     playback = startPlayerPlayback({
       video,
@@ -146,12 +150,28 @@ describe('startPlayerPlayback', () => {
         sessions.created += 1
         return session
       },
-      onSourcePhase: vi.fn(),
+      onSourcePhase,
       onOutputShown: vi.fn(),
       onNotice: vi.fn(),
       followSubtitleExtraction: () => () => undefined,
     })
     return playback
+  }
+
+  // Starts the playback of `session` and resolves the tracks of the stream it attaches.
+  function attachedTracks(
+    video: HTMLVideoElement,
+    session: PlaybackSessionFieldsFragment,
+  ): Promise<TrackSource> {
+    return new Promise((resolve) => {
+      startPlaying({
+        video,
+        session: Promise.resolve(created(session)),
+        onSourcePhase: (phase) => {
+          if (phase.at === 'attached') resolve(phase.tracks)
+        },
+      })
+    })
   }
 
   // Plays the stream from `seconds`, as hls.js does once it has loaded the stream's metadata.
@@ -254,6 +274,36 @@ describe('startPlayerPlayback', () => {
     await vi.waitFor(() => expect(starts).toEqual([20, undefined]))
     await playingFrom(video, 0)
     expect(sessions.destroyed).toBe(1)
+  })
+
+  it.each([
+    { path: 'Hls', session: readyPlaybackSession({ streamSession: PQ_SESSION }) },
+    {
+      path: 'File',
+      session: readyDirectPlaySession({
+        streamSession: {
+          id: 'sess-file',
+          streamUrl: '/api/stream/file/source.mp4?t=playback-token',
+        },
+      }),
+    },
+  ])('shouldLeaveTheTracksTheElementListsAloneOnceThePlaybackStops$path', async ({ session }) => {
+    hls.supported = false
+    const video = fakeMedia()
+    const { textTracks } = giveElementTracks(video, {})
+    const tracks = await attachedTracks(video, session)
+    tracks.selectSubtitles(null)
+    playback?.stop()
+    const forced: FakeTextTrack = {
+      kind: 'forced',
+      label: 'English Forced',
+      language: 'en',
+      mode: 'showing',
+    }
+
+    listTracks(textTracks, [forced])
+
+    expect(forced.mode).toBe('showing')
   })
 
   describe('videoPreference', () => {

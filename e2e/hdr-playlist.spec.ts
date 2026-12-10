@@ -70,6 +70,8 @@ const PQ_SESSION = {
           mediaEndSeconds: null,
           startingSubtitleRendition: null,
           replacementAudioTracks: [],
+          subtitleTracks: [],
+          fonts: [],
         },
       },
     },

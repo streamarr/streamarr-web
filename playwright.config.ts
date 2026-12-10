@@ -12,6 +12,7 @@ const CAPABILITY_SPECS = [
   'direct-play.spec.ts',
   'subtitle-extraction.spec.ts',
   'subtitles.spec.ts',
+  'subtitle-layer.spec.ts',
 ]
 
 export default defineConfig({
@@ -35,8 +36,8 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-    // Firefox and WebKit run only the capability, direct-play and subtitle specs, whose browser
-    // answers differ by engine.
+    // Firefox and WebKit run only the capability, direct-play, subtitle and subtitle layer specs,
+    // whose browser answers differ by engine.
     {
       name: 'firefox',
       testMatch: CAPABILITY_SPECS,

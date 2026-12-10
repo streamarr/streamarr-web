@@ -139,7 +139,7 @@ export function PlayerControls({
   openPicker,
   onOpenPicker,
   onTrackChosen,
-  markedSubtitles,
+  subtitles,
   onChooseSubtitles,
   playbackDataShown,
   onTogglePlaybackData,
@@ -166,8 +166,8 @@ export function PlayerControls({
   onOpenPicker: (kind: PickerKind | null) => void
   /** Hears each audio track the viewer switches to, as the stream switches. */
   onTrackChosen?: (chosen: ChosenTrack) => void
-  /** The subtitle rendition the Subtitles picker marks; null marks Off. */
-  markedSubtitles: number | null
+  /** The subtitles the Subtitles picker offers, and the one it marks; null marks Off. */
+  subtitles: StreamTracks['subtitles']
   /** Hears every subtitle pick, Off included, even of the marked row; the player turns it on. */
   onChooseSubtitles: (id: number | null) => void
   playbackDataShown: boolean
@@ -185,10 +185,10 @@ export function PlayerControls({
   const [scrub, setScrub] = useState<Scrub | null>(null)
   const attached = tracks !== null
   const streamTracks = useStreamTracks(tracks)
-  const { audio, subtitles } = streamTracks
-  const choices = { ...streamTracks, qualities: quality.offered }
+  const { audio } = streamTracks
+  const choices = { audio, subtitles, qualities: quality.offered }
   const markedImage = imageSubtitles.find((track) => track.position === markedImageSubtitles)
-  const markedSubtitleRow = markedImage ? imageId(markedImage) : markedSubtitles
+  const markedSubtitleRow = markedImage ? imageId(markedImage) : subtitles.selected
   const durationKnown = Number.isFinite(videoState.duration)
   const timecodeAt = (seconds: number) =>
     formatTimecode({ positionSeconds: seconds, durationSeconds: videoState.duration })
