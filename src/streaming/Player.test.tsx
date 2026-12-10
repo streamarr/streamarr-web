@@ -10580,6 +10580,31 @@ describe('Player', () => {
       ])
     })
 
+    it('shouldKeepOffWhenTheViewerPicksItWhileTheSwitchToAnExtractedTrackIsPending', async () => {
+      serveSession()
+      serveSubtitleMode('OFF')
+      const answered = deferred()
+      const switches = serveSubtitleTrackSwitch(
+        [playingOn(startingOn({ name: 'Français', language: 'fr' }))],
+        answered.promise,
+      )
+      serveOverrideStores()
+      const { user } = renderEpisode()
+      const video = await playingAt(42)
+      await announceTheExtraction()
+      await pickSubtitles(user, 'Français')
+      await waitFor(() => expect(switches).toHaveLength(1))
+
+      await pickSubtitles(user, 'Off')
+      answered.resolve()
+
+      await attachedVideo(replacementStream(1).streamUrl)
+      loadMetadata(video)
+      offerHlsTracks({ subtitles: RENDITIONS })
+      expect(hls.subtitleTrack).toBe(-1)
+      expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+    })
+
     it('shouldKeepPlayingAndShowTheServersWordsWhenTheServerRefusesTheSwitch', async () => {
       serveSession()
       serveSubtitleMode('OFF')

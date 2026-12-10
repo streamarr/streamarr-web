@@ -341,14 +341,18 @@ export function Player({
     reportTrackChosen(chosenSubtitles(picked, audioLanguage))
   }
 
-  // Once playback moves to the picked track, the new stream session shows the track it starts with.
+  // Once playback moves to the picked track, the new stream session shows the track it starts with,
+  // unless the viewer chose again meanwhile.
   function chooseExtractedSubtitles(track: ExtractedSubtitleTrack) {
     const { start } = choice
+    const chosenBefore = pickedSubtitles
     const moved = extracted.choose(track)
     reportTrackChosen({ kind: 'subtitles', language: track.language, forced: track.forced, moved })
     void moved.then((didMove) => {
       if (didMove) {
-        setPickedSubtitles({ start, choice: UNPICKED })
+        setPickedSubtitles((current) =>
+          current === chosenBefore ? { start, choice: UNPICKED } : current,
+        )
       }
     })
   }
