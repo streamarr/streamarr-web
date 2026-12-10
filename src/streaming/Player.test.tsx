@@ -10523,7 +10523,7 @@ describe('Player', () => {
       expect(video.currentTime).toBe(42)
       expect(video.paused).toBe(false)
       offerHlsTracks({ subtitles: RENDITIONS })
-      expect(hls.subtitleTrack).toBe(0)
+      await waitFor(() => expect(hls.subtitleTrack).toBe(0))
       expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
     })
 
@@ -10575,7 +10575,7 @@ describe('Player', () => {
       expect(video.currentTime).toBe(42)
       expect(video.paused).toBe(false)
       offerHlsTracks({ subtitles: RENDITIONS })
-      expect(hls.subtitleTrack).toBe(1)
+      await waitFor(() => expect(hls.subtitleTrack).toBe(1))
       expect(await subtitleRows(user)).toEqual([
         ['Off', 'false'],
         ['English', 'false'],
@@ -10800,7 +10800,7 @@ describe('Player', () => {
       await attachedVideo(target.streamUrl)
       loadMetadata(video)
       offerHlsTracks({ subtitles: [{ name: 'English', lang: 'en' }] })
-      expect(hls.subtitleTrack).toBe(0)
+      await waitFor(() => expect(hls.subtitleTrack).toBe(0))
       expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
     })
 
@@ -11080,7 +11080,7 @@ describe('Player', () => {
       await attachedVideo(replacementStream(2).streamUrl)
       loadMetadata(video)
       offerHlsTracks({ subtitles: RENDITIONS })
-      expect(hls.subtitleTrack).toBe(1)
+      await waitFor(() => expect(hls.subtitleTrack).toBe(1))
       expect(screen.getByRole('button', { name: 'Subtitles: Français' })).toBeInTheDocument()
     })
 
@@ -11105,7 +11105,7 @@ describe('Player', () => {
       await attachedVideo(replacementStream(1).streamUrl)
       loadMetadata(video)
       offerHlsTracks({ subtitles: RENDITIONS })
-      expect(hls.subtitleTrack).toBe(0)
+      await waitFor(() => expect(hls.subtitleTrack).toBe(0))
       expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
       await waitFor(() =>
         expect(overrides).toEqual([
