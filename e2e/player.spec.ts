@@ -948,9 +948,15 @@ test('the explanation moves above the menu when the player narrows while it show
 
   await page.setViewportSize({ width: 375, height: 667 })
 
-  const menu = (await page.getByRole('menu', { name: 'Quality' }).boundingBox()) as Box
+  // The menu moves the explanation on the window's resize event, which follows the new viewport.
+  await expect
+    .poll(async () => {
+      const menu = (await page.getByRole('menu', { name: 'Quality' }).boundingBox()) as Box
+      const explanation = (await page.getByText(ORIGINAL_EXPLANATION).boundingBox()) as Box
+      return menu.y - (explanation.y + explanation.height)
+    })
+    .toBeGreaterThan(0)
   const explanation = (await page.getByText(ORIGINAL_EXPLANATION).boundingBox()) as Box
-  expect(explanation.y + explanation.height).toBeLessThan(menu.y)
   expect(explanation.x).toBeGreaterThanOrEqual(0)
 })
 
