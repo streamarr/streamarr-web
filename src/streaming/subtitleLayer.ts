@@ -38,7 +38,7 @@ export interface SubtitleLayer {
 const DECLARED_FORMATS: Record<
   Exclude<OriginalDocumentFormat, '%future added value'>,
   SubtitleLayerFormat
-> = { ASS: 'ASS', SUBRIP: 'SUBRIP' }
+> = { ASS: 'ASS', PGS: 'PGS', SUBRIP: 'SUBRIP' }
 
 /** The formats a capability declaration names for `layer`; an empty list declares no layer. */
 export function declaredLayerFormats(layer: SubtitleLayer | undefined): SubtitleLayerFormat[] {

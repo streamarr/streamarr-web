@@ -1829,6 +1829,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/octet-stream": string;
                     "application/x-subrip": string;
                     "text/x-ssa": string;
                 };
@@ -1839,6 +1840,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/octet-stream": string;
                     "application/x-subrip": string;
                     "text/x-ssa": string;
                 };
