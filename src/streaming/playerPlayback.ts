@@ -927,12 +927,15 @@ function startSessionPlayback({
     return playedFileAudioTrack()
   }
 
+  // Every format attempt starts on the track the server direct-plays the file for, so only a track
+  // that the element switched to needs keeping.
   function playedFileAudioTrack(): FileAudioTrack | null {
     const attempt = attachedPlayback?.currentFormatAttempt
     if (attempt?.__typename !== 'ReadyPlaybackFormatAttempt') return null
     const { streamSession } = attempt
     const position = source?.tracks.read().audio.selected ?? null
     if (streamSession.__typename !== 'DirectPlayStreamSession' || position === null) return null
+    if (position === streamSession.audioTrackPosition) return null
     return { position, fileTrackCount: streamSession.audioTracks.length }
   }
 
