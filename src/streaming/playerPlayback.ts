@@ -883,8 +883,6 @@ function startSessionPlayback({
       stalled: false,
     }
     pendingSwitch = pending
-    // The stream session that the server starts for the requested track plays that track.
-    fileAudioTrackToKeep = null
     const streamSessionId = sessionId
     const answer = await requestAudioTrackSwitch({
       playbackSessionId,
@@ -894,6 +892,8 @@ function startSessionPlayback({
     })
     if (pendingSwitch === pending) pendingSwitch = null
     if (cancelled || generation !== sourceGeneration) return false
+    // A switch that the server made, or may have made, starts its stream sessions on the track.
+    if (answer.kind === 'started' || answer.kind === 'lost') fileAudioTrackToKeep = null
     switch (answer.kind) {
       case 'started': {
         beginHandover()

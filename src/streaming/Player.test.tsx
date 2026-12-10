@@ -8918,6 +8918,62 @@ describe('Player', () => {
         offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
         expect(hls.audioTrack).toBe(1)
       })
+
+      it('shouldKeepTheAudioTrackTheViewerChoseInTheFileWhenTheServerRefusesAReplacementAudioTrackBeforeTheFallbacksFirstFrame', async () => {
+        const german = { position: 2, name: 'German', language: 'de', mediaEndSeconds: 7200 }
+        const { user, video } = await directPlayInWebKit(['en', 'fr', 'de'])
+        replaceTheRefusedStream({}, { ...replacementStream(1), replacementAudioTracks: [german] })
+        serveAudioTrackSwitch({
+          answer: () => ({
+            playbackSession: null,
+            userErrors: [{ __typename: 'AudioTrackEndedError', message: 'German has ended.' }],
+          }),
+        })
+        await playFrenchInTheFile(user, video)
+        failTheSourceFile(video, 3)
+        await attachedVideo(replacementStream(1).streamUrl)
+        offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+        await user.click(screen.getByRole('button', { name: 'Audio: French' }))
+        await user.click(screen.getByRole('menuitemradio', { name: 'German' }))
+        await waitFor(() => expect(notice()).toHaveTextContent('German has ended.'))
+        replaceTheRefusedStream({}, { ...replacementStream(2), replacementAudioTracks: [german] })
+
+        refuseTheStreamsFormat()
+
+        await attachedVideo(replacementStream(2).streamUrl)
+        offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+        expect(hls.audioTrack).toBe(1)
+      })
+
+      it('shouldStartTheReplacementAudioTracksStreamOnItsOwnTrackWhenTheSwitchsAnswerIsLostBeforeTheFallbacksFirstFrame', async () => {
+        const german = { position: 2, name: 'German', language: 'de', mediaEndSeconds: 7200 }
+        const { user, video } = await directPlayInWebKit(['en', 'fr', 'de'])
+        replaceTheRefusedStream({}, { ...replacementStream(1), replacementAudioTracks: [german] })
+        await playFrenchInTheFile(user, video)
+        failTheSourceFile(video, 3)
+        await attachedVideo(replacementStream(1).streamUrl)
+        offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+        server.use(
+          graphql.mutation('SwitchPlaybackAudioTrack', () => HttpResponse.error()),
+          graphql.query('PlaybackSession', () =>
+            HttpResponse.json({
+              data: {
+                playbackSession: readyPlaybackSession({
+                  id: 'playback-1',
+                  streamSession: replacementStream(2),
+                }),
+              },
+            }),
+          ),
+        )
+
+        await user.click(screen.getByRole('button', { name: 'Audio: French' }))
+        await user.click(screen.getByRole('menuitemradio', { name: 'German' }))
+
+        await attachedVideo(replacementStream(2).streamUrl)
+        offerHlsTracks({ audio: [...RENDITIONS, { name: 'German', lang: 'de' }], audioTrack: 2 })
+        expect(hls.audioTrack).toBe(2)
+      })
     })
 
     it.each([
