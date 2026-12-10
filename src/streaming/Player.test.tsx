@@ -8540,6 +8540,40 @@ describe('Player', () => {
         expect(hls.audioTrack).toBe(1)
       })
 
+      it('shouldLeaveTheNextAttemptsRenditionToTheServerWhenTheViewerPicksAnotherBeforeTheFallbacksFirstFrame', async () => {
+        const { user, video } = await directPlayInWebKit()
+        await playFrenchInTheFile(user, video)
+        failTheSourceFile(video, 3)
+        await attachedVideo(replacementStream(1).streamUrl)
+        offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+        await user.click(screen.getByRole('button', { name: 'Audio: French' }))
+        await user.click(screen.getByRole('menuitemradio', { name: 'English' }))
+        replaceTheRefusedStream({}, replacementStream(2))
+
+        refuseTheStreamsFormat()
+
+        await attachedVideo(replacementStream(2).streamUrl)
+        offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+        expect(hls.audioTrack).toBe(0)
+      })
+
+      it('shouldKeepTheAudioTrackTheViewerChoseInTheFileWhenTheViewerPicksItAgainBeforeTheFallbacksFirstFrame', async () => {
+        const { user, video } = await directPlayInWebKit()
+        await playFrenchInTheFile(user, video)
+        failTheSourceFile(video, 3)
+        await attachedVideo(replacementStream(1).streamUrl)
+        offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+        await user.click(screen.getByRole('button', { name: 'Audio: French' }))
+        await user.click(screen.getByRole('menuitemradio', { name: 'French' }))
+        replaceTheRefusedStream({}, replacementStream(2))
+
+        refuseTheStreamsFormat()
+
+        await attachedVideo(replacementStream(2).streamUrl)
+        offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+        expect(hls.audioTrack).toBe(1)
+      })
+
       it('shouldLeaveTheNextStreamSessionsRenditionToTheViewerOnceTheFallbackShowedItsFirstFrame', async () => {
         const { user, video } = await directPlayInWebKit()
         await playFrenchInTheFile(user, video)

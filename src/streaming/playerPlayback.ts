@@ -776,7 +776,7 @@ function startSessionPlayback({
         showFailure(PLAYBACK_FAILURE_MESSAGE)
       },
     }
-    source =
+    const attached =
       streamSession.__typename === 'DirectPlayStreamSession'
         ? attachSourceFile(video, streamSession, {
             ...options,
@@ -792,6 +792,7 @@ function startSessionPlayback({
               ),
             },
           })
+    source = { ...attached, tracks: forgettingKeptAudioOnAPick(attached.tracks) }
     const { sourceStats } = source
     onSourcePhase({
       at: 'attached',
@@ -925,6 +926,17 @@ function startSessionPlayback({
     if (switchInDoubt) return null
     if (!firstFrameShown) return fileAudioTrackToKeep
     return playedFileAudioTrack()
+  }
+
+  // The viewer's pick of another audio track replaces the track kept for the stream.
+  function forgettingKeptAudioOnAPick(tracks: TrackSource): TrackSource {
+    return {
+      ...tracks,
+      selectAudio: (id) => {
+        if (id !== tracks.read().audio.selected) fileAudioTrackToKeep = null
+        return tracks.selectAudio(id)
+      },
+    }
   }
 
   // Every format attempt starts on the track the server direct-plays the file for, so only a track
