@@ -10253,6 +10253,26 @@ describe('Player', () => {
         expect(video.currentTime).toBe(120)
         expectCaution(qualityChip(), SDR_REFUSED_EXPLANATION)
       })
+
+      it('shouldShowTheRefusalWhenThePageReturnsAfterTheToggledRangePlayedAndTheServerRefusesIt', async () => {
+        const { user, log, video } = await pickForAnHdrSource({
+          picked: '720p',
+          refuse: refusingCreations([4]),
+        })
+        await toggleHdrAt(user, video, 120)
+        await showingVideo(choiceStreamUrl(3))
+
+        hideThePage({ persisted: true })
+        restoreThePage()
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(CAPACITY_REFUSAL)
+        const creations = log.filter((entry) => entry.startsWith('create'))
+        expect(creations.slice(2)).toEqual([
+          'create HIGH_720P SDR at 120',
+          'create HIGH_720P SDR at 120',
+        ])
+        expectNoCaution(qualityChip())
+      })
     })
   })
 

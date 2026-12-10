@@ -249,9 +249,9 @@ interface PlayerPlaybackOptions {
   /** Follows a playback session's subtitle extraction from its creation; returns how to stop. */
   followSubtitleExtraction: (playbackSessionId: string) => () => void
   /**
-   * Takes over when the server refuses to start the playback session, with where a playback that
-   * replaces it should resume; playback then shows no failure. Without it, the refusal fails
-   * playback with the server's words.
+   * Takes over when the server refuses to start the playback session before any stream showed a
+   * frame, with where a playback that replaces it should resume; playback then shows no failure.
+   * Otherwise the refusal fails playback with the server's words, as after a replay or a restore.
    */
   onRefused?: (resumeFrom: ResumePoint) => void
 }
@@ -265,12 +265,23 @@ const pendingCleanups = new WeakMap<ApolloClient, () => Promise<void>>()
 // React never unmounts a page the browser unloads or keeps in its back-forward cache, so the page
 // lifecycle, not the Player effect, has to end the session when the viewer leaves the page.
 export function startPlayerPlayback(options: PlayerPlaybackOptions): PlayerPlayback {
-  let playback = startSessionPlayback({ ...options, onReplay: replay })
+  let { onRefused } = options
+  const sessionOptions = (resumeFrom = options.resumeFrom) => ({
+    ...options,
+    resumeFrom,
+    onRefused,
+    onOutputShown: (qualities: QualityChoices) => {
+      onRefused = undefined
+      options.onOutputShown(qualities)
+    },
+    onReplay: replay,
+  })
+  let playback = startSessionPlayback(sessionOptions())
   let left: ResumePoint | undefined
   function replay(resumeFrom: ResumePoint) {
     playback.stop()
     options.onSourcePhase({ at: 'starting' })
-    playback = startSessionPlayback({ ...options, resumeFrom, onReplay: replay })
+    playback = startSessionPlayback(sessionOptions(resumeFrom))
   }
   const onPageHide = () => {
     left = playback.leavePage()
@@ -283,7 +294,7 @@ export function startPlayerPlayback(options: PlayerPlaybackOptions): PlayerPlayb
     const resumeFrom = left
     left = undefined
     options.onSourcePhase({ at: 'starting' })
-    playback = startSessionPlayback({ ...options, resumeFrom, onReplay: replay })
+    playback = startSessionPlayback(sessionOptions(resumeFrom))
   }
   window.addEventListener('pagehide', onPageHide)
   window.addEventListener('pageshow', onPageShow)
