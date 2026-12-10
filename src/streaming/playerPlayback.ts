@@ -34,6 +34,7 @@ import {
   listedAudioTrackSource,
   nativeTrackSource,
   renditionOfFileAudioTrack,
+  replacementAudioTrackSource,
   type StartingAudioTrack,
   type TrackSource,
 } from './trackSources'
@@ -777,15 +778,23 @@ function startSessionPlayback({
       },
     }
     const startingAudio = startingAudioOf(streamSession, fileAudioTrackToKeep)
+    const onChooseAudio = (position: number) => switchAudioTrack(position, generation)
     const attached =
       streamSession.__typename === 'DirectPlayStreamSession'
         ? attachSourceFile(video, streamSession, {
             ...options,
             selectsAudioTrack: declaration.selectsAudioTrackInDirectPlay,
-            onChooseAudio: (position) => switchAudioTrack(position, generation),
+            onChooseAudio,
           })
         : attach(video, streamSession.streamUrl, { ...options, startingAudio })
-    source = { ...attached, tracks: forgettingKeptAudioOnAPick(attached.tracks, startingAudio) }
+    const kept = { ...attached, tracks: forgettingKeptAudioOnAPick(attached.tracks, startingAudio) }
+    source =
+      streamSession.__typename === 'DirectPlayStreamSession'
+        ? kept
+        : offeringReplacementAudioTracks(kept, {
+            replacementAudioTracks: streamSession.replacementAudioTracks,
+            onChooseAudio,
+          })
     const { sourceStats } = source
     onSourcePhase({
       at: 'attached',
@@ -851,9 +860,9 @@ function startSessionPlayback({
     }
   }
 
-  // A player that cannot switch the file's audio track moves to HLS for it: direct play goes on
-  // until the server starts that stream session, or for good if it refuses. A file failure waits
-  // for the answer and belongs to its own source. Resolves whether playback moved to the track.
+  // A track that the attached stream cannot play moves playback to a stream session that plays it.
+  // The stream goes on until the server starts that one, or for good if it refuses, and a failure
+  // of the stream waits for the answer. Resolves whether playback moved to the track.
   async function switchAudioTrack(
     audioTrackPosition: number,
     generation: number,
@@ -874,10 +883,12 @@ function startSessionPlayback({
       stalled: false,
     }
     pendingSwitch = pending
+    // The stream session that the server starts for the requested track plays that track.
+    fileAudioTrackToKeep = null
     const streamSessionId = sessionId
     const answer = await requestAudioTrackSwitch({
       playbackSessionId,
-      streamSessionId: streamSessionId,
+      streamSessionId,
       audioTrackPosition,
       positionSeconds: resumePoint().position,
     })
@@ -1487,6 +1498,13 @@ interface StreamSourceOptions {
 interface HlsSourceOptions extends StreamSourceOptions {
   /** The file's audio track whose rendition the stream starts on; null for the playlist's default. */
   startingAudio: StartingAudioTrack | null
+}
+
+function offeringReplacementAudioTracks(
+  source: StreamSource,
+  offer: Parameters<typeof replacementAudioTrackSource>[1],
+): StreamSource {
+  return { ...source, tracks: replacementAudioTrackSource(source.tracks, offer) }
 }
 
 // The stream URL carries the playback ?t= token; relative segment requests inherit it.

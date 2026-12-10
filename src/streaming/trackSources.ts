@@ -15,6 +15,12 @@ export interface SubtitleOption extends TrackOption {
   sdh: boolean
 }
 
+/** An audio track, and the media end of the stream session that a pick of it would start. */
+export interface AudioOption extends TrackOption {
+  /** Seconds from the start of the media; none for a track that the stream plays itself. */
+  mediaEndSeconds?: number
+}
+
 /** The tracks of one kind a stream offers, and the one in use; null when none is. */
 interface TrackChoice<Option extends TrackOption = TrackOption> {
   options: readonly Option[]
@@ -22,7 +28,7 @@ interface TrackChoice<Option extends TrackOption = TrackOption> {
 }
 
 export interface StreamTracks {
-  audio: TrackChoice
+  audio: TrackChoice<AudioOption>
   subtitles: TrackChoice<SubtitleOption>
 }
 
@@ -196,6 +202,52 @@ export function listedAudioTrackSource(
     subscribe: elementTracks.subscribe,
     selectAudio: (id) => (id === playing ? Promise.resolve(false) : onChooseAudio(id)),
     selectSubtitles: elementTracks.selectSubtitles,
+  }
+}
+
+/** A track of the file that an HLS stream session plays only in a stream session replacing it. */
+export interface ReplacementAudioTrack {
+  position: number
+  name: string
+  language: string | null
+  mediaEndSeconds: number
+}
+
+/**
+ * The stream's tracks, with its replacement audio tracks listed after its audio renditions.
+ * Choosing a replacement audio track hands its position to `onChooseAudio`.
+ */
+export function replacementAudioTrackSource(
+  streamTracks: TrackSource,
+  {
+    replacementAudioTracks,
+    onChooseAudio,
+  }: {
+    replacementAudioTracks: readonly ReplacementAudioTrack[]
+    /** Resolves whether playback moved to the track. */
+    onChooseAudio: (position: number) => Promise<boolean>
+  },
+): TrackSource {
+  const renditionCount = () => streamTracks.read().audio.options.length
+  return {
+    read: unchangedUntilDifferent(() => {
+      const tracks = streamTracks.read()
+      const renditions = tracks.audio.options
+      const replacements = replacementAudioTracks.map((track, index) => ({
+        id: renditions.length + index,
+        label: track.name,
+        language: track.language ?? undefined,
+        mediaEndSeconds: track.mediaEndSeconds,
+      }))
+      return { ...tracks, audio: { ...tracks.audio, options: [...renditions, ...replacements] } }
+    }),
+    subscribe: streamTracks.subscribe,
+    selectAudio: (id) => {
+      const replacement: ReplacementAudioTrack | undefined =
+        replacementAudioTracks[id - renditionCount()]
+      return replacement ? onChooseAudio(replacement.position) : streamTracks.selectAudio(id)
+    },
+    selectSubtitles: streamTracks.selectSubtitles,
   }
 }
 

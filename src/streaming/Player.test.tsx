@@ -6334,6 +6334,153 @@ describe('Player', () => {
     })
   })
 
+  describe('replacement audio tracks', () => {
+    const COMMENTARY = { position: 1, name: 'Commentary', language: 'en', mediaEndSeconds: 600 }
+    const ENDED_REFUSAL = 'Commentary ends before this point.'
+
+    // An HLS stream session that plays the first of its `renditions`, `seconds` in.
+    async function playHlsAt(
+      seconds: number,
+      {
+        replacementAudioTracks = [COMMENTARY],
+        renditions = [{ name: 'English', lang: 'en' }],
+        mediaTitle,
+      }: {
+        replacementAudioTracks?: (typeof COMMENTARY)[]
+        renditions?: FakeHlsTrack[]
+        mediaTitle?: { kind: 'episode'; id: string }
+      } = {},
+    ) {
+      serveSession({ ...SESSION, replacementAudioTracks })
+      const rendered = renderWithProviders(
+        <Player
+          playbackPlatform={withoutDecodingInfo}
+          mediaFileId="abcd"
+          mediaTitle={mediaTitle}
+        />,
+      )
+      const video = await attachedVideo()
+      loadMetadata(video)
+      loadFirstFrame(video)
+      offerHlsTracks({ audio: renditions, audioTrack: 0 })
+      playheadAt(video, seconds)
+      return { ...rendered, video }
+    }
+
+    async function openAudioMenu(user: UserEvent): Promise<HTMLElement> {
+      return openPicker(user, screen.getByRole('button', { name: /^Audio/ }))
+    }
+
+    async function pickAudio(user: UserEvent, row: string) {
+      await user.click(within(await openAudioMenu(user)).getByRole('menuitemradio', { name: row }))
+    }
+
+    const movedToCommentary = () => ({
+      playbackSession: readyPlaybackSession({
+        id: 'playback-sess-1',
+        streamSession: replacementStream(1),
+      }),
+      userErrors: [],
+    })
+
+    it('shouldListTheReplacementAudioTracksAfterTheAudioRenditions', async () => {
+      const { user } = await playHlsAt(0)
+
+      const menu = await openAudioMenu(user)
+
+      expect(
+        within(menu)
+          .getAllByRole('menuitemradio')
+          .map((row) => [row.textContent, row.ariaChecked]),
+      ).toEqual([
+        ['English', 'true'],
+        ['Commentary', 'false'],
+      ])
+    })
+
+    it('shouldStartTheReplacementAudioTrackAtThePlayheadWhenTheViewerPicksIt', async () => {
+      const switches = serveAudioTrackSwitch({ answer: movedToCommentary })
+      const { user, video } = await playHlsAt(73.25)
+      hls.destroy.mockImplementationOnce(() => video.load())
+
+      await pickAudio(user, 'Commentary')
+
+      await attachedVideo(replacementStream(1).streamUrl)
+      loadMetadata(video)
+      expect(switches).toEqual([
+        {
+          playbackSessionId: 'playback-sess-1',
+          streamSessionId: SESSION.id,
+          audioTrackPosition: 1,
+          positionSeconds: 73.25,
+        },
+      ])
+      expect(video.currentTime).toBe(73.25)
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('shouldShowTheServersRefusalAndKeepTheStreamWhenItRefusesTheReplacementAudioTrack', async () => {
+      const switches = serveAudioTrackSwitch({
+        answer: () => ({
+          playbackSession: readyPlaybackSession({ streamSession: SESSION }),
+          userErrors: [{ __typename: 'AudioTrackEndedError' as const, message: ENDED_REFUSAL }],
+        }),
+      })
+      const { user } = await playHlsAt(599.5)
+
+      await pickAudio(user, 'Commentary')
+
+      await waitFor(() => expect(notice()).toHaveTextContent(ENDED_REFUSAL))
+      expect(switches).toHaveLength(1)
+      expect(hls.loadSource).toHaveBeenCalledTimes(1)
+      expect(hls.destroy).not.toHaveBeenCalled()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Audio: English' })).toBeInTheDocument()
+    })
+
+    it('shouldSwitchTheRenditionInTheStreamWhenTheViewerPicksAnAudioRenditionBesideReplacementAudioTracks', async () => {
+      const switches = serveAudioTrackSwitch({ answer: movedToCommentary })
+      const { user } = await playHlsAt(30, {
+        renditions: [
+          { name: 'English', lang: 'en' },
+          { name: 'Français', lang: 'fr' },
+        ],
+      })
+
+      await pickAudio(user, 'Français')
+
+      expect(hls.audioTrack).toBe(1)
+      expect(screen.getByRole('button', { name: 'Audio: Français' })).toBeInTheDocument()
+      expect(switches).toEqual([])
+      expect(hls.loadSource).toHaveBeenCalledTimes(1)
+    })
+
+    it('shouldStoreTheReplacementAudioTracksLanguageForThatEpisodeOnceTheServerMovesToIt', async () => {
+      serveAudioTrackSwitch({ answer: movedToCommentary })
+      const overrides: SetLanguageOverrideInput[] = []
+      server.use(
+        graphql.mutation<SetLanguageOverrideMutation, SetLanguageOverrideMutationVariables>(
+          'SetLanguageOverride',
+          ({ variables: { input } }) => {
+            overrides.push(input)
+            return HttpResponse.json({
+              data: { setLanguageOverride: { item: null, userErrors: [] } },
+            })
+          },
+        ),
+      )
+      const { user } = await playHlsAt(30, {
+        replacementAudioTracks: [{ ...COMMENTARY, language: 'de' }],
+        mediaTitle: { kind: 'episode', id: 'e1' },
+      })
+
+      await pickAudio(user, 'Commentary')
+
+      await attachedVideo(replacementStream(1).streamUrl)
+      await waitFor(() => expect(overrides).toEqual([{ itemId: 'e1', audioLanguage: 'DE' }]))
+    })
+  })
+
   describe('quality', () => {
     it('shouldStartInAutoWhenThePlayerOpens', async () => {
       const log = servePlaybackChoices()
@@ -8678,6 +8825,58 @@ describe('Player', () => {
         failTheSourceFile(video, 3)
 
         await attachedVideo(replacementStream(1).streamUrl)
+        offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+        expect(hls.audioTrack).toBe(1)
+      })
+
+      it('shouldStartTheReplacementAudioTracksStreamOnItsOwnTrackWhenTheViewerPicksItBeforeTheFallbacksFirstFrame', async () => {
+        const { user, video } = await directPlayInWebKit(['en', 'fr', 'de'])
+        replaceTheRefusedStream(
+          {},
+          {
+            ...replacementStream(1),
+            replacementAudioTracks: [
+              { position: 2, name: 'German', language: 'de', mediaEndSeconds: 7200 },
+            ],
+          },
+        )
+        serveAudioTrackSwitch({
+          answer: () => ({
+            playbackSession: readyPlaybackSession({
+              id: 'playback-1',
+              streamSession: replacementStream(2),
+            }),
+            userErrors: [],
+          }),
+        })
+        await playFrenchInTheFile(user, video)
+        failTheSourceFile(video, 3)
+        await attachedVideo(replacementStream(1).streamUrl)
+        offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+
+        await user.click(screen.getByRole('button', { name: 'Audio: French' }))
+        await user.click(screen.getByRole('menuitemradio', { name: 'German' }))
+
+        await attachedVideo(replacementStream(2).streamUrl)
+        offerHlsTracks({ audio: [...RENDITIONS, { name: 'German', lang: 'de' }], audioTrack: 2 })
+        expect(hls.audioTrack).toBe(2)
+      })
+
+      it('shouldKeepTheAudioTrackTheViewerChoseInTheFileWhenTheViewerPicksItAgainBeforeTheFirstFrameOfAFallbackThatListsAReplacementAudioTrack', async () => {
+        const german = { position: 2, name: 'German', language: 'de', mediaEndSeconds: 7200 }
+        const { user, video } = await directPlayInWebKit(['en', 'fr', 'de'])
+        replaceTheRefusedStream({}, { ...replacementStream(1), replacementAudioTracks: [german] })
+        await playFrenchInTheFile(user, video)
+        failTheSourceFile(video, 3)
+        await attachedVideo(replacementStream(1).streamUrl)
+        offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+        await user.click(screen.getByRole('button', { name: 'Audio: French' }))
+        await user.click(screen.getByRole('menuitemradio', { name: 'French' }))
+        replaceTheRefusedStream({}, { ...replacementStream(2), replacementAudioTracks: [german] })
+
+        refuseTheStreamsFormat()
+
+        await attachedVideo(replacementStream(2).streamUrl)
         offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
         expect(hls.audioTrack).toBe(1)
       })
