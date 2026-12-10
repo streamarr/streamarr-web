@@ -9,7 +9,7 @@ import styles from './PlayerControls.module.css'
 import { qualityChipValue, qualityLabel } from './qualityChoices'
 import type { ExtractedSubtitleTrack } from './subtitleExtraction'
 import type { ImageSubtitleTrack } from './subtitleSelection'
-import type { QualityMarks } from './usePlaybackFallbacks'
+import type { PlaybackCautions, QualityCaution, QualityMarks } from './usePlaybackFallbacks'
 import type { AudioOption, StreamTracks, SubtitleOption, TrackSource } from './trackSources'
 import { useSpaceToPlayOrPause } from './useSpaceToPlayOrPause'
 import { useStreamTracks } from './useStreamTracks'
@@ -26,25 +26,28 @@ export interface PlayerTitle {
 export type PickerKind = 'quality' | 'audio' | 'subtitles' | 'menu'
 
 /**
- * The quality menu's choices, empty while no stream is attached, the choice it shows selected, and
- * the explanation beside each choice whose output fell back.
+ * The quality menu's choices, empty while no stream is attached, the choice it shows selected, the
+ * explanation beside each choice whose output fell back, and the caution on the quality control.
  */
 interface QualityMenu {
   offered: readonly VideoQuality[]
   selected: VideoQuality
   marks: QualityMarks
+  caution?: QualityCaution
   /** The HDR toggle after the choices, while the stream that plays offers one. */
   hdr?: HdrControl
 }
 
 /**
  * What each picker offers: the stream's tracks, the playback choices the server lists, the subtitle
- * tracks that finished extracting after the stream session started, and the file's image tracks.
+ * tracks that finished extracting after the stream session started, the file's image tracks, and
+ * the cautions on the controls that open them.
  */
 type PickerChoices = StreamTracks & {
   qualities: readonly VideoQuality[]
   extractedSubtitles?: readonly ExtractedSubtitleTrack[]
   imageSubtitles?: readonly ImageSubtitleTrack[]
+  cautions?: PlaybackCautions
 }
 
 // Mantine's slider ends a drag only on touchend or mouseup. After a cancelled touch its drag stays
@@ -76,19 +79,26 @@ const PLAYER_MENU: readonly PopoverOption<typeof PLAYBACK_DATA>[] = [
 ]
 
 /**
- * Whether a picker opens: only when it has a choice to make, as one option alone would only repeat
- * what its chip shows. The subtitles picker always offers Off beside the stream's tracks, and the
- * player menu always offers its items.
+ * Whether a picker opens: when its control carries a caution, whose message the picker shows, or
+ * when it has a choice to make, as one option alone repeats its chip. The subtitles picker always
+ * offers Off beside the stream's tracks, and the player menu always offers its items.
  */
 export function pickerOpens(
   kind: PickerKind,
-  { audio, subtitles, qualities, extractedSubtitles = [], imageSubtitles = [] }: PickerChoices,
+  {
+    audio,
+    subtitles,
+    qualities,
+    extractedSubtitles = [],
+    imageSubtitles = [],
+    cautions = {},
+  }: PickerChoices,
 ): boolean {
   switch (kind) {
     case 'quality':
-      return qualityOptions(qualities).length > 1
+      return cautions.quality !== undefined || qualityOptions(qualities).length > 1
     case 'audio':
-      return audio.options.length > 1
+      return cautions.audio !== undefined || audio.options.length > 1
     case 'subtitles':
       return subtitles.options.length + extractedSubtitles.length + imageSubtitles.length > 0
     case 'menu':
@@ -118,14 +128,16 @@ function subtitleRows(
   return [SUBTITLES_OFF, ...renditions, ...extractedRows, ...imageRows]
 }
 
-// A choice the server added after this client has no name here, so the menu leaves it out.
+// A choice the server added after this client has no name here, so the menu leaves it out. The
+// caution's message explains the mark of the choice it names.
 function qualityOptions(
   qualities: readonly VideoQuality[],
-  marks: QualityMarks = new Map(),
+  { marks = new Map(), caution }: Partial<QualityMenu> = {},
 ): PopoverOption<VideoQuality>[] {
   return qualities.flatMap((id) => {
     const label = qualityLabel(id)
-    return label ? [{ id, label, caution: marks.get(id) }] : []
+    const explainedByMessage = id === caution?.choice
+    return label ? [{ id, label, caution: marks.get(id), explainedByMessage }] : []
   })
 }
 
@@ -142,6 +154,7 @@ export function PlayerControls({
   onToggleHdr,
   openPicker,
   onOpenPicker,
+  audioCaution,
   onTrackChosen,
   subtitles,
   onChooseSubtitles,
@@ -169,6 +182,8 @@ export function PlayerControls({
   onToggleHdr: () => void
   openPicker: PickerKind | null
   onOpenPicker: (kind: PickerKind | null) => void
+  /** The caution on the audio control, while the track the viewer chose does not play. */
+  audioCaution?: string
   /** Hears each audio track the viewer switches to, as the stream switches. */
   onTrackChosen?: (chosen: ChosenTrack) => void
   /** The subtitles the Subtitles picker offers, and the one it marks; null marks Off. */
@@ -191,7 +206,12 @@ export function PlayerControls({
   const attached = tracks !== null
   const streamTracks = useStreamTracks(tracks)
   const { audio } = streamTracks
-  const choices = { audio, subtitles, qualities: quality.offered }
+  const choices = {
+    audio,
+    subtitles,
+    qualities: quality.offered,
+    cautions: { quality: quality.caution, audio: audioCaution },
+  }
   const markedImage = imageSubtitles.find((track) => track.position === markedImageSubtitles)
   const markedSubtitleRow = markedImage ? imageId(markedImage) : subtitles.selected
   const durationKnown = Number.isFinite(videoState.duration)
@@ -339,9 +359,10 @@ export function PlayerControls({
           <ChoicePicker
             name="Quality"
             icon="quality"
-            options={qualityOptions(quality.offered, quality.marks)}
+            options={qualityOptions(quality.offered, quality)}
             selected={quality.selected}
             value={qualityChipValue(quality.selected, videoState.videoHeight)}
+            caution={quality.caution?.message}
             choosable={pickerOpens('quality', choices)}
             toggle={
               quality.hdr && {
@@ -360,6 +381,7 @@ export function PlayerControls({
             icon="audio-track"
             options={audioOptions(audio.options)}
             selected={audio.selected}
+            caution={audioCaution}
             choosable={pickerOpens('audio', choices)}
             open={openPicker === 'audio'}
             onOpenChange={(open) => onOpenPicker(open ? 'audio' : null)}
@@ -511,6 +533,7 @@ function ChoicePicker<Id extends string | number | null>({
   selected,
   value = options.find((option) => option.id === selected)?.label,
   showsActiveTrack,
+  caution,
   choosable,
   toggle,
   open,
@@ -524,6 +547,8 @@ function ChoicePicker<Id extends string | number | null>({
   /** What the chip shows; the selected option's label unless given. */
   value?: string
   showsActiveTrack?: boolean
+  /** The message of the caution the chip carries, which the picker shows at its top. */
+  caution?: string
   choosable: boolean
   toggle?: PopoverToggle
   open: boolean
@@ -543,6 +568,7 @@ function ChoicePicker<Id extends string | number | null>({
         icon={icon}
         value={value}
         showsActiveTrack={showsActiveTrack}
+        caution={caution}
         menu={menu}
       />
       {choosable && open && (
@@ -552,6 +578,7 @@ function ChoicePicker<Id extends string | number | null>({
           anchorRef={chipRef}
           options={options}
           selected={selected}
+          message={caution}
           toggle={
             toggle && {
               ...toggle,
@@ -579,35 +606,53 @@ interface ChipMenu {
   toggle: () => void
 }
 
+// A caution's symbol is only seen; its message is the chip's description, which stays out of
+// sight, so the chip's name stays its name and value.
 function StatusChip({
   name,
   icon,
   value,
   showsActiveTrack = false,
+  caution,
   menu,
 }: Readonly<{
   name: string
   icon: IconName
   value?: string
   showsActiveTrack?: boolean
+  caution?: string
   menu?: ChipMenu
 }>) {
+  const cautionId = useId()
   return (
-    <button
-      ref={menu?.ref}
-      type="button"
-      className={styles.chip}
-      aria-label={value ? `${name}: ${value}` : name}
-      aria-disabled={!menu || undefined}
-      aria-haspopup={menu && 'menu'}
-      aria-expanded={menu?.open}
-      aria-controls={menu?.open ? menu.id : undefined}
-      onClick={menu?.toggle}
-    >
-      {showsActiveTrack && <span className={styles.activeTrack} data-testid="active-track" />}
-      <Icon name={icon} size={16} />
-      {value && <span className={styles.chipValue}>{value}</span>}
-    </button>
+    <>
+      <button
+        ref={menu?.ref}
+        type="button"
+        className={styles.chip}
+        aria-label={value ? `${name}: ${value}` : name}
+        aria-describedby={caution && cautionId}
+        aria-disabled={!menu || undefined}
+        aria-haspopup={menu && 'menu'}
+        aria-expanded={menu?.open}
+        aria-controls={menu?.open ? menu.id : undefined}
+        onClick={menu?.toggle}
+      >
+        {showsActiveTrack && <span className={styles.activeTrack} data-testid="active-track" />}
+        {caution && (
+          <span className={styles.cautionBadge} data-testid="caution-badge">
+            <Icon name="alert" size={14} />
+          </span>
+        )}
+        <Icon name={icon} size={16} />
+        {value && <span className={styles.chipValue}>{value}</span>}
+      </button>
+      {caution && (
+        <span id={cautionId} hidden>
+          {caution}
+        </span>
+      )}
+    </>
   )
 }
 

@@ -185,10 +185,12 @@ type ReplacementAnswer =
   | { kind: 'refused'; message: string; playback?: PlaybackSessionFieldsFragment }
   | { kind: 'lost'; message?: string }
 
-// What a replacement asks the server for. Only an audio track switch names an audio track.
+// What a replacement asks the server for, and who hears a refusal. Only an audio track switch
+// names an audio track.
 interface ReplacementRequest {
   audioTrackPosition: number | null
   send: (replaced: ReplacedStreamSession) => Promise<ReplacementAnswer>
+  onRefused: (message: string) => void
 }
 
 /** The stream session to replace, and the playback session that holds it. */
@@ -240,8 +242,10 @@ interface PlayerPlaybackOptions {
   onSourcePhase: (phase: SourcePhase) => void
   /** Called once each attached stream shows its first frame, with the choices that stream plays. */
   onOutputShown: (qualities: QualityChoices) => void
-  /** Shows the server's words when it refuses something the viewer asked for while playback goes on. */
+  /** Shows the server's words about a subtitle switch or a failed switch request. */
   onNotice: (text: string) => void
+  /** Hears that the server refused the viewer's audio switch, and the track that played goes on. */
+  onAudioSwitchRefused: () => void
   /** Follows a playback session's subtitle extraction from its creation; returns how to stop. */
   followSubtitleExtraction: (playbackSessionId: string) => () => void
 }
@@ -299,6 +303,7 @@ function startSessionPlayback({
   onSourcePhase,
   onOutputShown,
   onNotice,
+  onAudioSwitchRefused,
   followSubtitleExtraction,
   resumeFrom,
   onReplay,
@@ -945,6 +950,7 @@ function startSessionPlayback({
   ): Promise<boolean> {
     const outcome = await replaceStreamSession(generation, {
       audioTrackPosition,
+      onRefused: onAudioSwitchRefused,
       send: async (replaced) => {
         const answer = await requestAudioTrackSwitch({
           ...replaced,
@@ -975,6 +981,7 @@ function startSessionPlayback({
     if (asked !== subtitleSwitchGeneration || offeredByAnother(streamSessionId)) return 'dropped'
     return replaceStreamSession(sourceGeneration, {
       audioTrackPosition: null,
+      onRefused: onNotice,
       send: (replaced) =>
         requestSubtitleTrackSwitch({
           ...replaced,
@@ -1030,7 +1037,7 @@ function startSessionPlayback({
     if (pendingReplacement === pending) pendingReplacement = null
     if (cancelled) return 'dropped'
     // The viewer sees a refusal even after another stream session took this one's place.
-    if (answer.kind === 'refused') onNotice(answer.message)
+    if (answer.kind === 'refused') request.onRefused(answer.message)
     if (generation !== sourceGeneration) return 'dropped'
     switch (answer.kind) {
       case 'started':

@@ -8,7 +8,7 @@ export function PlaybackNotice({
   notice,
 }: Readonly<{ notice: { text: string; serial: number } | null }>) {
   return (
-    <output className={styles.region}>
+    <output className={styles.region} data-testid="playback-notice">
       {notice && (
         <span key={notice.serial} className={styles.notice}>
           {notice.text}

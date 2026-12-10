@@ -1,5 +1,5 @@
 import { useApolloClient, useMutation } from '@apollo/client/react'
-import { Alert, Button } from '@mantine/core'
+import { Alert, Button, VisuallyHidden } from '@mantine/core'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   CreatePlaybackSessionDocument,
@@ -304,7 +304,16 @@ export function Player({
     setChoice(startingChoice({ mediaFileId, startPositionSeconds }))
   }
   const sourcePhase = reported?.start === choice.start ? reported.phase : STARTING
-  const { notice, marks, followPlaybackSession, announce } = usePlaybackFallbacks(choice.start)
+  const {
+    notice,
+    marks,
+    cautions,
+    announcement,
+    followPlaybackSession,
+    refuseAudioSwitch,
+    clearAudioCaution,
+    showNotice,
+  } = usePlaybackFallbacks(choice.start)
   const [picker, setPicker] = useState<PickerKind | null>(null)
   // The screen as the browser reported it when the viewer opened playback data; null while closed.
   const [playbackDataScreen, setPlaybackDataScreen] = useState<PlaybackDataScreen | null>(null)
@@ -319,6 +328,7 @@ export function Player({
     offered: qualities?.offered ?? [],
     selected: qualities?.playing ?? choice.quality,
     marks,
+    caution: cautions.quality,
     hdr: ranges ? hdrControlFor(ranges) : undefined,
   }
   const streamTracks = useStreamTracks(tracks)
@@ -379,7 +389,7 @@ export function Player({
     streamSessionId: sourcePhase.at === 'attached' ? sourcePhase.streamSessionId : null,
     choice: subtitleChoice,
     playback: playbackRef,
-    onNotice: announce,
+    onNotice: showNotice,
   })
   const openPicker =
     picker !== null &&
@@ -388,6 +398,7 @@ export function Player({
       qualities: quality.offered,
       extractedSubtitles: extracted.tracks,
       imageSubtitles: imageTracks,
+      cautions,
     })
       ? picker
       : null
@@ -459,8 +470,9 @@ export function Player({
       dynamicRange: choice.dynamicRange ?? 'HDR',
       resumeFrom: choice.resumeFrom,
       onSourcePhase: reportSourcePhase,
-      onOutputShown: followPlaybackSession(choice.dynamicRange),
-      onNotice: announce,
+      onOutputShown: followPlaybackSession(),
+      onNotice: showNotice,
+      onAudioSwitchRefused: refuseAudioSwitch,
       followSubtitleExtraction: extracted.follow,
     })
     playbackRef.current = playback
@@ -473,7 +485,8 @@ export function Player({
     playbackPlatform,
     choice,
     followPlaybackSession,
-    announce,
+    showNotice,
+    refuseAudioSwitch,
     extracted.follow,
     subtitleLayer,
   ])
@@ -618,6 +631,15 @@ export function Player({
     setPickedSubtitles((current) => (current === refused ? played : current))
   }
 
+  // A new audio pick is the viewer's new choice, which a caution about an earlier one no longer
+  // describes.
+  function trackChosen(chosen: ChosenTrack) {
+    if (chosen.kind === 'audio') {
+      clearAudioCaution()
+    }
+    reportTrackChosen(chosen)
+  }
+
   function seek(seconds: number) {
     playbackRef.current?.seek(seconds)
   }
@@ -681,6 +703,12 @@ export function Player({
         </div>
         <PlaybackNotice notice={notice} />
       </div>
+      {/* Stays in the page while empty, so each caution's message is announced once, politely. */}
+      <VisuallyHidden>
+        <output data-testid="caution-announcement">
+          {announcement && <span key={announcement.serial}>{announcement.text}</span>}
+        </output>
+      </VisuallyHidden>
       {playbackDataScreen && (
         <PlaybackData
           videoRef={videoRef}
@@ -704,7 +732,8 @@ export function Player({
         onToggleHdr={toggleHdr}
         openPicker={openPicker}
         onOpenPicker={setPicker}
-        onTrackChosen={reportTrackChosen}
+        audioCaution={cautions.audio}
+        onTrackChosen={trackChosen}
         subtitles={{
           options: offeredTracks.subtitles.options,
           selected: markedSubtitles(subtitles, offeredTracks, shownRendition),

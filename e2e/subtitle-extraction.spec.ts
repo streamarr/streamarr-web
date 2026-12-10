@@ -207,7 +207,7 @@ test("a refused switch keeps the started stream playing and shows the server's w
 
   await pickExtracted(page, 'English')
 
-  await expect(page.getByRole('status')).toHaveText(REFUSAL)
+  await expect(page.getByTestId('playback-notice')).toHaveText(REFUSAL)
   await expect(page.getByRole('button', { name: 'Subtitles: Off' })).toBeVisible()
   expect(await shownCues(page)).toEqual([])
   await expect(page.getByRole('alert')).toHaveCount(0)
