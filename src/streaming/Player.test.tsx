@@ -11307,8 +11307,8 @@ describe('Player', () => {
       ]
       // The text tracks that every stream session of the file serves as RENDITIONS.
       const TEXT_TRACKS = [
-        { position: 2, name: 'English' },
-        { position: 3, name: 'Français' },
+        { position: 2, name: 'English', language: 'en', forced: false, originalDocument: null },
+        { position: 3, name: 'Français', language: 'fr', forced: false, originalDocument: null },
       ]
       const IMAGE_ROWS = [
         ['English · PGS', 'false'],

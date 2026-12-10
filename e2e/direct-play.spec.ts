@@ -335,6 +335,8 @@ const DIRECT_PLAY_STREAM = {
   startPositionSeconds: null,
   audioTrackPosition: 0,
   audioTracks: [{ position: 0, language: null, title: null }],
+  subtitleTracks: [],
+  fonts: [],
 }
 
 const DIRECT_PLAY_SESSION = readyPlaybackSession(DIRECT_PLAY_STREAM)
@@ -355,6 +357,8 @@ function twoAudioTrackDirectPlaySession(audioTrackPosition: number) {
     startPositionSeconds: null,
     audioTrackPosition,
     audioTracks: TWO_AUDIO_TRACKS,
+    subtitleTracks: [],
+    fonts: [],
   })
 }
 
@@ -367,6 +371,8 @@ const HLS_SESSION = readyPlaybackSession({
   mediaEndSeconds: null,
   startingSubtitleRendition: null,
   replacementAudioTracks: [],
+  subtitleTracks: [],
+  fonts: [],
 })
 
 // As the server decides for the two-track file when the stream decision chooses the track at
@@ -389,6 +395,8 @@ const HLS_FALLBACK_SESSION = {
     mediaEndSeconds: null,
     startingSubtitleRendition: null,
     replacementAudioTracks: [],
+    subtitleTracks: [],
+    fonts: [],
   }),
   formatAttemptCount: 2,
 }

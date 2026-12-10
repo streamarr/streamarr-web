@@ -169,6 +169,8 @@ const PLAYER_OPERATIONS: Record<string, unknown> = {
             mediaEndSeconds: null,
             startingSubtitleRendition: null,
             replacementAudioTracks: [],
+            subtitleTracks: [],
+            fonts: [],
           },
         },
       },

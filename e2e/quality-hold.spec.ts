@@ -109,6 +109,8 @@ function playbackSession(choice: string) {
         mediaEndSeconds: null,
         startingSubtitleRendition: null,
         replacementAudioTracks: [],
+        subtitleTracks: [],
+        fonts: [],
       },
     },
   }

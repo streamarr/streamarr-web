@@ -51,6 +51,8 @@ function playerOperations({
                 ? { __typename: 'SubtitleRendition', ...startingSubtitleRendition }
                 : null,
               replacementAudioTracks: [],
+              subtitleTracks: [],
+              fonts: [],
             },
           },
         },

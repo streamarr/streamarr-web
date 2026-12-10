@@ -93,6 +93,7 @@ for (const codec of ['aac', 'flac']) {
                         replacementAudioTracks: [],
                         burnedInSubtitleTrackPosition: null,
                         subtitleTracks: [],
+                        fonts: [],
                       },
                     },
                   },

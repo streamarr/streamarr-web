@@ -27,6 +27,15 @@ fragment PlaybackSessionFields on PlaybackSession {
         subtitleTracks {
           position
           name
+          language
+          forced
+          originalDocument {
+            format
+            url
+          }
+        }
+        fonts {
+          url
         }
         ... on HlsStreamSession {
           transcodeMode
