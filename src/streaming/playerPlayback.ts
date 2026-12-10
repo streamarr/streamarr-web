@@ -813,11 +813,7 @@ function startSessionPlayback({
     })
   }
 
-  async function reportFormatFailure(
-    reason: PlaybackFormatFailure,
-    generation: number,
-    { switchInDoubt = false } = {},
-  ) {
+  async function reportFormatFailure(reason: PlaybackFormatFailure, generation: number) {
     if (
       cancelled ||
       generation !== sourceGeneration ||
@@ -836,7 +832,7 @@ function startSessionPlayback({
     reportingFormat = true
     const streamSessionId = sessionId
     stopStatusCheck()
-    fileAudioTrackToKeep = audioTrackToKeepAfterFailure(switchInDoubt)
+    fileAudioTrackToKeep = audioTrackToKeepAfterFailure()
     beginHandover()
     try {
       const result = await client.mutate({
@@ -911,7 +907,7 @@ function startSessionPlayback({
         return false
       case 'lost':
         if (pending.formatFailure) {
-          void reportFormatFailure(pending.formatFailure, generation, { switchInDoubt: true })
+          void reportFormatFailure(pending.formatFailure, generation)
           return false
         }
         await recoverLostSwitch(pending)
@@ -919,11 +915,8 @@ function startSessionPlayback({
     }
   }
 
-  // A switch whose answer was lost may have moved the server to the chosen track, so the server's
-  // choice stands. A stream that failed before its first frame played no track, so the track kept
-  // for it stands.
-  function audioTrackToKeepAfterFailure(switchInDoubt: boolean): FileAudioTrack | null {
-    if (switchInDoubt) return null
+  // A stream that failed before its first frame played no track, so the track kept for it stands.
+  function audioTrackToKeepAfterFailure(): FileAudioTrack | null {
     if (!firstFrameShown) return fileAudioTrackToKeep
     return playedFileAudioTrack()
   }
