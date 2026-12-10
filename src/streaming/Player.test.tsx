@@ -10221,7 +10221,10 @@ describe('Player', () => {
       ]
 
       // The file's audio tracks are in `languages`, and the first one plays.
-      async function directPlayInWebKit(languages: string[] = ['en', 'fr']): Promise<{
+      async function directPlayInWebKit(
+        languages: string[] = ['en', 'fr'],
+        mediaTitle?: { kind: 'episode'; id: string },
+      ): Promise<{
         user: UserEvent
         video: HTMLVideoElement
       }> {
@@ -10230,7 +10233,11 @@ describe('Player', () => {
           audioTracks: languages.map((language, position) => ({ position, language, title: null })),
         })
         const { user } = renderWithProviders(
-          <Player playbackPlatform={selectingAudioTracks} mediaFileId="abcd" />,
+          <Player
+            playbackPlatform={selectingAudioTracks}
+            mediaFileId="abcd"
+            mediaTitle={mediaTitle}
+          />,
         )
         const { audioTracks } = giveElementTracks(renderedVideo(), {})
         const video = await nativeVideo(SOURCE_FILE.streamUrl)
@@ -10568,11 +10575,13 @@ describe('Player', () => {
         async function switchToGermanThenLoseTheStream({
           found,
           answer = { playbackSession: null, userErrors: [] },
+          mediaTitle,
         }: {
           found: StreamSessionFields
           answer?: SwitchPlaybackAudioTrackMutation['switchPlaybackAudioTrack']
+          mediaTitle?: { kind: 'episode'; id: string }
         }) {
-          const { user, video } = await directPlayInWebKit(['en', 'fr', 'de'])
+          const { user, video } = await directPlayInWebKit(['en', 'fr', 'de'], mediaTitle)
           replaceTheRefusedStream({}, { ...replacementStream(1), replacementAudioTracks: [GERMAN] })
           const answered = deferred()
           const switches = serveAudioTrackSwitch({
@@ -10623,6 +10632,119 @@ describe('Player', () => {
           answered.resolve()
 
           await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_REFUSED))
+        })
+
+        const FRENCH_STORED = { itemId: 'e1', audioLanguage: 'FR' }
+        const startedOnGerman = () => ({
+          playbackSession: readyPlaybackSession({
+            id: 'playback-1',
+            streamSession: replacementStream(3),
+          }),
+          userErrors: [],
+        })
+
+        // The switch to German is refused once the returned `answered` resolves, after the stream
+        // that the status check found offers German again. Returns each language override stored.
+        async function refuseGermanLateAfterTheStreamReturns() {
+          const overrides: SetLanguageOverrideInput[] = []
+          server.use(
+            graphql.mutation<SetLanguageOverrideMutation, SetLanguageOverrideMutationVariables>(
+              'SetLanguageOverride',
+              ({ variables: { input } }) => {
+                overrides.push(input)
+                return HttpResponse.json({
+                  data: { setLanguageOverride: { item: null, userErrors: [] } },
+                })
+              },
+            ),
+          )
+          const { answered, user } = await switchToGermanThenLoseTheStream({
+            found: { ...replacementStream(2), replacementAudioTracks: [GERMAN] },
+            answer: GERMAN_REFUSED,
+            mediaTitle: { kind: 'episode', id: 'e1' },
+          })
+          offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+          return { answered, user, overrides }
+        }
+
+        async function pickGerman(user: UserEvent) {
+          await user.click(audioChip())
+          await user.click(screen.getByRole('menuitemradio', { name: 'German' }))
+        }
+
+        it('shouldShowNoAudioCautionWhenTheLateRefusalArrivesAfterTheNextSwitchToGermanPlays', async () => {
+          const { answered, user, overrides } = await refuseGermanLateAfterTheStreamReturns()
+          serveAudioTrackSwitch({ answer: startedOnGerman })
+          await pickGerman(user)
+          await attachedVideo(replacementStream(3).streamUrl)
+          const announced = watchAnnouncements()
+
+          answered.resolve()
+
+          // Picks store their languages in order, so German stores once the late refusal settled.
+          await waitFor(() =>
+            expect(overrides).toEqual([FRENCH_STORED, { itemId: 'e1', audioLanguage: 'DE' }]),
+          )
+          expect(await settledAnnouncements(announced)).toEqual([])
+          expectNoCaution(audioChip())
+        })
+
+        it('shouldShowNoAudioCautionForTheLateRefusalWhenTheViewerPicksGermanAgainWhileTheNextSwitchWaits', async () => {
+          const { answered, user, overrides } = await refuseGermanLateAfterTheStreamReturns()
+          const startedNext = deferred()
+          const switches = serveAudioTrackSwitch({
+            answer: startedOnGerman,
+            answered: startedNext.promise,
+          })
+          await pickGerman(user)
+          await waitFor(() => expect(switches).toHaveLength(1))
+          await pickGerman(user)
+          startedNext.resolve()
+          await attachedVideo(replacementStream(3).streamUrl)
+          const announced = watchAnnouncements()
+
+          answered.resolve()
+
+          await waitFor(() =>
+            expect(overrides).toEqual([FRENCH_STORED, { itemId: 'e1', audioLanguage: 'DE' }]),
+          )
+          expect(await settledAnnouncements(announced)).toEqual([])
+          expectNoCaution(audioChip())
+          expect(switches).toHaveLength(1)
+        })
+
+        it('shouldShowNoAudioCautionForTheLateRefusalWhenTheStatusCheckFindsTheNextSwitchsStreamFirst', async () => {
+          const { answered, user, overrides } = await refuseGermanLateAfterTheStreamReturns()
+          const startedNext = deferred()
+          const switches = serveAudioTrackSwitch({
+            answer: startedOnGerman,
+            answered: startedNext.promise,
+          })
+          await pickGerman(user)
+          await waitFor(() => expect(switches).toHaveLength(1))
+          moveToAnotherStream('playback-1', {}, replacementStream(3))
+          await attachedVideo(replacementStream(3).streamUrl)
+          offerHlsTracks({
+            audio: [...RENDITIONS, { name: 'German', lang: 'de' }],
+            audioTrack: 2,
+            subtitles: [{ name: 'English', lang: 'en' }],
+          })
+          const announced = watchAnnouncements()
+
+          startedNext.resolve()
+          answered.resolve()
+
+          // The subtitles store after both switches settled, as picks store in order.
+          await user.click(screen.getByRole('button', { name: /^Subtitles/ }))
+          await user.click(screen.getByRole('menuitemradio', { name: 'English' }))
+          await waitFor(() =>
+            expect(overrides).toEqual([
+              FRENCH_STORED,
+              { itemId: 'e1', subtitleLanguage: 'EN', subtitleMode: 'ALWAYS' },
+            ]),
+          )
+          expect(await settledAnnouncements(announced)).toEqual([])
+          expectNoCaution(audioChip())
         })
       })
     })

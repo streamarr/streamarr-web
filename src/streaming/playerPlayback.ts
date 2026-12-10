@@ -244,7 +244,7 @@ interface PlayerPlaybackOptions {
   onOutputShown: (qualities: QualityChoices) => void
   /** Shows the server's words about a subtitle switch or a failed switch request. */
   onNotice: (text: string) => void
-  /** Hears that the server refused the viewer's audio switch, and the track that played goes on. */
+  /** Hears that the server refused the audio switch sent last; the track that played goes on. */
   onAudioSwitchRefused: () => void
   /** Follows a playback session's subtitle extraction from its creation; returns how to stop. */
   followSubtitleExtraction: (playbackSessionId: string) => () => void
@@ -321,6 +321,7 @@ function startSessionPlayback({
   let pendingReplacement: PendingReplacement | null = null
   let replacementUnderWay: Promise<unknown> = Promise.resolve()
   let subtitleSwitchGeneration = 0
+  let audioSwitchesSent = 0
   let sessionId: string | null = null
   let playbackSessionId: string | null = null
   let stopFollowingSubtitleExtraction: (() => void) | undefined
@@ -948,10 +949,15 @@ function startSessionPlayback({
     audioTrackPosition: number,
     generation: number,
   ): Promise<boolean> {
+    let sent = 0
     const outcome = await replaceStreamSession(generation, {
       audioTrackPosition,
-      onRefused: onAudioSwitchRefused,
+      // Once a later switch was sent, its answer tells what plays, not this refusal.
+      onRefused: () => {
+        if (sent === audioSwitchesSent) onAudioSwitchRefused()
+      },
       send: async (replaced) => {
+        sent = ++audioSwitchesSent
         const answer = await requestAudioTrackSwitch({
           ...replaced,
           audioTrackPosition,
