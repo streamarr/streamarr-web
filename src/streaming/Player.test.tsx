@@ -10553,14 +10553,25 @@ describe('Player', () => {
 
       describe('when the status check finds another stream before the switch to German answers', () => {
         const GERMAN = { position: 2, name: 'German', language: 'de', mediaEndSeconds: 7200 }
+        const GERMAN_REFUSED = {
+          playbackSession: null,
+          userErrors: [
+            {
+              __typename: 'PlaybackStartupFailedError' as const,
+              message: 'German could not start. Try again in a moment.',
+            },
+          ],
+        }
 
-        async function switchToGermanThenLoseTheStream(
-          found: StreamSessionFields,
-          answer: SwitchPlaybackAudioTrackMutation['switchPlaybackAudioTrack'] = {
-            playbackSession: null,
-            userErrors: [],
-          },
-        ) {
+        // Picks German, whose answer waits for the returned `answered`, then the stream fails and
+        // the status check finds the stream `found`.
+        async function switchToGermanThenLoseTheStream({
+          found,
+          answer = { playbackSession: null, userErrors: [] },
+        }: {
+          found: StreamSessionFields
+          answer?: SwitchPlaybackAudioTrackMutation['switchPlaybackAudioTrack']
+        }) {
           const { user, video } = await directPlayInWebKit(['en', 'fr', 'de'])
           replaceTheRefusedStream({}, { ...replacementStream(1), replacementAudioTracks: [GERMAN] })
           const answered = deferred()
@@ -10588,11 +10599,13 @@ describe('Player', () => {
           answerTheNextSegmentWith503({ fatal: true })
 
           await attachedVideo(found.streamUrl)
-          return answered
+          return { answered, user }
         }
 
         it('shouldStartTheStreamThatPlaysGermanOnGerman', async () => {
-          const answered = await switchToGermanThenLoseTheStream(replacementStream(2))
+          const { answered } = await switchToGermanThenLoseTheStream({
+            found: replacementStream(2),
+          })
 
           offerHlsTracks({ audio: [...RENDITIONS, { name: 'German', lang: 'de' }], audioTrack: 2 })
           expect(hls.audioTrack).toBe(2)
@@ -10600,14 +10613,10 @@ describe('Player', () => {
         })
 
         it('shouldStartTheRestartThatStillOffersGermanOnTheFilesTrackAndShowACautionForTheLateRefusal', async () => {
-          const refusal = 'German could not start. Try again in a moment.'
-          const answered = await switchToGermanThenLoseTheStream(
-            { ...replacementStream(2), replacementAudioTracks: [GERMAN] },
-            {
-              playbackSession: null,
-              userErrors: [{ __typename: 'PlaybackStartupFailedError', message: refusal }],
-            },
-          )
+          const { answered } = await switchToGermanThenLoseTheStream({
+            found: { ...replacementStream(2), replacementAudioTracks: [GERMAN] },
+            answer: GERMAN_REFUSED,
+          })
           offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
           expect(hls.audioTrack).toBe(1)
 
