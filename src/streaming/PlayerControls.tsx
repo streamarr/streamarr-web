@@ -401,9 +401,10 @@ export function PlayerControls({
               if (!tracks) {
                 return
               }
-              // A pick of the track in use still reaches the source, which lets it stand.
+              // A pick of the track in use still reaches the source, which lets it stand. A rendition
+              // in the stream plays once picked; a track the server has to start does not yet.
               const moved = tracks.selectAudio(id)
-              onAudioPicked?.({ playing: id === audio.selected })
+              onAudioPicked?.({ playing: tracks.read().audio.selected === id })
               if (id !== audio.selected) {
                 onTrackChosen?.({ kind: 'audio', language: languageOf(audio.options, id), moved })
               }

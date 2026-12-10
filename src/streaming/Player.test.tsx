@@ -7090,6 +7090,45 @@ describe('Player', () => {
       expect(switches).toHaveLength(1)
     })
 
+    it('shouldShowNoAudioCautionWhenTheViewerSwitchesToAnotherRenditionBeforeTheServerRefusesTheReplacementAudioTrack', async () => {
+      const answered = deferred()
+      const switches = serveAudioTrackSwitch({
+        answer: commentaryEnded,
+        answered: answered.promise,
+      })
+      const overrides: SetLanguageOverrideInput[] = []
+      server.use(
+        graphql.mutation<SetLanguageOverrideMutation, SetLanguageOverrideMutationVariables>(
+          'SetLanguageOverride',
+          ({ variables: { input } }) => {
+            overrides.push(input)
+            return HttpResponse.json({
+              data: { setLanguageOverride: { item: null, userErrors: [] } },
+            })
+          },
+        ),
+      )
+      const { user } = await playHlsAt(599.5, {
+        renditions: [
+          { name: 'English', lang: 'en' },
+          { name: 'Français', lang: 'fr' },
+        ],
+        mediaTitle: { kind: 'episode', id: 'e1' },
+      })
+      const announced = watchAnnouncements()
+      await pickAudio(user, 'Commentary')
+      await waitFor(() => expect(switches).toHaveLength(1))
+      await pickAudio(user, 'Français')
+
+      answered.resolve()
+
+      // A pick stores its language only once the switch picked before it has settled.
+      await waitFor(() => expect(overrides).toEqual([{ itemId: 'e1', audioLanguage: 'FR' }]))
+      expect(await settledAnnouncements(announced)).toEqual([])
+      expectNoCaution(audioChip())
+      expect(hls.audioTrack).toBe(1)
+    })
+
     it('shouldClearTheAudioCautionWhenTheServerMovesToAReplacementAudioTrackAfterARefusal', async () => {
       const answers = [commentaryEnded, movedToCommentary]
       serveAudioTrackSwitch({ answer: () => (answers.shift() ?? movedToCommentary)() })

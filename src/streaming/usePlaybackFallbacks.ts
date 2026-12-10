@@ -59,7 +59,7 @@ export type FollowPlayingChoices = (qualities: QualityChoices) => void
 
 /** A pick in the audio picker. */
 export interface AudioPick {
-  /** Whether the viewer picked the track that plays. */
+  /** Whether the track the viewer picked plays as the pick lands, the one that played included. */
   playing: boolean
 }
 
