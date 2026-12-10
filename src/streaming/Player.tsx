@@ -402,7 +402,7 @@ export function Player({
     const reportSourcePhase = (phase: SourcePhase) => {
       setReported({ start: choice.start, phase })
       if (phase.at !== 'attached') return
-      servedTracks.current = phase.subtitleTracks
+      servedTracks.current = phase.subtitles.subtitleTracks
       burnedInTrack.current = phase.imageSubtitleTracks.find(
         ({ position }) => position === phase.burnedInSubtitleTrackPosition,
       )
