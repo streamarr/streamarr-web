@@ -1,6 +1,6 @@
 import { Slider } from '@mantine/core'
 import { type Ref, type RefObject, useEffect, useId, useRef, useState } from 'react'
-import type { ImageSubtitleFormat, VideoQuality } from '../graphql/generated/graphql'
+import type { VideoQuality } from '../graphql/generated/graphql'
 import { formatTimecode } from '../media/formatting'
 import { Icon, type IconName } from '../ui/Icon'
 import { CaretPopover, type PopoverOption } from '../ui/CaretPopover'
@@ -49,13 +49,6 @@ type PickerChoices = StreamTracks & {
 type Scrub = { at: 'dragging'; seconds: number; resume: boolean } | { at: 'abandoned' }
 
 const SUBTITLES_OFF: PopoverOption<null> = { id: null, label: 'Off' }
-
-// ADR 0114's word for each image format, which tells an image track from a rendition of its name.
-const IMAGE_FORMAT_WORDS = new Map<ImageSubtitleFormat, string>([
-  ['PGS', 'PGS'],
-  ['VOBSUB', 'VobSub'],
-  ['DVB', 'DVB'],
-])
 
 /** A track the viewer chose in a picker, by the language code the stream tags it with. */
 export type ChosenTrack =
@@ -109,19 +102,13 @@ function imageId({ position }: ImageSubtitleTrack): string {
   return `image-${position}`
 }
 
-// A format the server added after this client has no word here, so its tracks show the name alone.
-function imageLabel({ name, format }: ImageSubtitleTrack): string {
-  const word = IMAGE_FORMAT_WORDS.get(format)
-  return word ? `${name} · ${word}` : name
-}
-
 function subtitleRows(
   renditions: readonly SubtitleOption[],
   extracted: readonly ExtractedSubtitleTrack[],
   images: readonly ImageSubtitleTrack[],
 ): PopoverOption<number | string | null>[] {
   const extractedRows = extracted.map((track) => ({ id: extractedId(track), label: track.name }))
-  const imageRows = images.map((track) => ({ id: imageId(track), label: imageLabel(track) }))
+  const imageRows = images.map((track) => ({ id: imageId(track), label: track.name }))
   return [SUBTITLES_OFF, ...renditions, ...extractedRows, ...imageRows]
 }
 

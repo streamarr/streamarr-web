@@ -11297,15 +11297,16 @@ describe('Player', () => {
     })
 
     describe('image tracks', () => {
-      // Two English tracks keep apart by name, as the server names them (ADR 0114).
+      // The server ends each name with the track's format and keeps two English tracks apart by a
+      // number (ADR 0114).
       const IMAGE_TRACKS: PlaybackSessionFieldsFragment['imageSubtitleTracks'] = [
-        imageTrack({ position: 4, name: 'English', language: 'eng' }),
-        imageTrack({ position: 5, name: 'English 2', language: 'eng' }),
-        imageTrack({ position: 6, name: 'Français', format: 'VOBSUB', language: 'fre' }),
+        imageTrack({ position: 4, name: 'English · PGS', language: 'eng' }),
+        imageTrack({ position: 5, name: 'English · PGS 2', language: 'eng' }),
+        imageTrack({ position: 6, name: 'Français · VobSub', format: 'VOBSUB', language: 'fre' }),
       ]
       const IMAGE_ROWS = [
         ['English · PGS', 'false'],
-        ['English 2 · PGS', 'false'],
+        ['English · PGS 2', 'false'],
         ['Français · VobSub', 'false'],
       ]
 
@@ -11405,7 +11406,7 @@ describe('Player', () => {
           ['English', 'false'],
           ['Français', 'false'],
           ['English · PGS', 'true'],
-          ['English 2 · PGS', 'false'],
+          ['English · PGS 2', 'false'],
           ['Français · VobSub', 'false'],
         ])
         expect(hls.subtitleTrack).toBe(-1)
@@ -11421,7 +11422,7 @@ describe('Player', () => {
           <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
         )
         await playingAt(42)
-        await drawnFrom(user, 'English 2 · PGS', replacementStream(1))
+        await drawnFrom(user, 'English · PGS 2', replacementStream(1))
 
         await pickSubtitles(user, 'Off')
 
@@ -11471,7 +11472,7 @@ describe('Player', () => {
         await playingAt(42)
         offerHlsTracks({ subtitles: RENDITIONS, subtitleTrack: 0 })
 
-        const video = await drawnFrom(user, 'English 2 · PGS', replacementStream(1))
+        const video = await drawnFrom(user, 'English · PGS 2', replacementStream(1))
 
         expect(switches).toEqual([
           {
@@ -11489,7 +11490,7 @@ describe('Player', () => {
           ['English', 'false'],
           ['Français', 'false'],
           ['English · PGS', 'false'],
-          ['English 2 · PGS', 'true'],
+          ['English · PGS 2', 'true'],
           ['Français · VobSub', 'false'],
         ])
       })
@@ -11770,7 +11771,7 @@ describe('Player', () => {
         await pickSubtitles(user, 'English · PGS')
         await waitFor(() => expect(switches).toHaveLength(1))
 
-        await pickSubtitles(user, 'English 2 · PGS')
+        await pickSubtitles(user, 'English · PGS 2')
         answered.resolve()
 
         await waitFor(() => expect(switches).toHaveLength(2))
@@ -11843,7 +11844,7 @@ describe('Player', () => {
         loadMetadata(video)
         loadFirstFrame(video)
 
-        await pickSubtitles(user, 'English 2 · PGS')
+        await pickSubtitles(user, 'English · PGS 2')
 
         await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
         expect(creations.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([

@@ -26,7 +26,7 @@ const IMAGE_TRACKS = [
   {
     __typename: 'ImageSubtitleTrack',
     position: 3,
-    name: 'English',
+    name: 'English · PGS',
     format: 'PGS',
     language: 'eng',
     forced: false,
