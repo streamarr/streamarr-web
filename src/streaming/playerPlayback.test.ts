@@ -321,6 +321,44 @@ describe('startPlayerPlayback', () => {
     })
   })
 
+  describe('declaresHdr', () => {
+    // A browser that plays no HLS: each entry plays only from the file, HEVC Main 10 on a PQ base
+    // included.
+    const DIRECT_PLAY_ONLY: ClientCapabilityDeclarationInput = {
+      ...PQ_DECLARATION,
+      video: PQ_DECLARATION.video.map((entry) => ({
+        ...entry,
+        hls: false,
+        directPlayContainers: ['MP4'],
+      })),
+    }
+
+    it('shouldDeclareHdrWhenOnlyTheFilePlaysTheHdrRange', async () => {
+      const attached = new Promise<SourcePhase>((resolve) => {
+        startPlaying({
+          video: fakeMedia(),
+          declaration: DIRECT_PLAY_ONLY,
+          session: Promise.resolve(
+            created(
+              readyDirectPlaySession({
+                streamSession: {
+                  id: 'sess-file',
+                  streamUrl: '/api/stream/file/source.mp4?t=playback-token',
+                  videoRange: 'PQ',
+                },
+              }),
+            ),
+          ),
+          onSourcePhase: (phase) => {
+            if (phase.at === 'attached') resolve(phase)
+          },
+        })
+      })
+
+      expect(await attached).toMatchObject({ declaresHdr: true })
+    })
+  })
+
   describe('switchSubtitleTrack', () => {
     it('shouldLeaveTheStreamPlayingWithoutAskingTheServerWhenAnotherStreamSessionPlaysNow', async () => {
       const switches: unknown[] = []
