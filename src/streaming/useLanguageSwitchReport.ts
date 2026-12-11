@@ -21,9 +21,9 @@ interface StoreRequest {
 }
 
 /**
- * Stores each switch, in the order playback moves to it, as the Profile's override for the playing
- * title (ADR 0096). Skips a forced rendition outside the audio's language, a track with no language
- * in the server's table, an audio switch playback never moved to, and one pending at a store reset.
+ * Stores each subtitle pick, and each audio switch once playback moves to its track, in that order
+ * as the Profile's override for the playing title (ADR 0096). Skips a forced rendition outside the
+ * audio's language, a track with no language in the server's table, and one pending at a reset.
  */
 export function useLanguageSwitchReport(
   mediaTitle: PlayableMediaTitle | undefined,
@@ -36,23 +36,24 @@ export function useLanguageSwitchReport(
     }
     // Fenced from the pick until its store settles, even after the player closes.
     const fence = resetFence(client)
-    void playbackMoved(chosen)
-      .then((moved) =>
-        moved ? queueStore({ client, mediaTitle, chosen, isCurrent: fence.isCurrent }) : undefined,
-      )
+    void storeOncePlaybackMoves({ client, mediaTitle, chosen, isCurrent: fence.isCurrent })
       .catch(() => undefined)
       .finally(fence.stop)
   }
 }
 
-// An audio switch queues once playback moved to its track: a replacement track's stream session
-// plays it, so it stores after a rendition picked while its switch was on its way.
-function playbackMoved(chosen: ChosenTrack): Promise<boolean> {
-  return chosen.kind === 'audio' ? chosen.moved : Promise.resolve(true)
+// A replacement audio track plays only once the stream session that its switch starts attaches,
+// after any rendition picked while the switch was on its way, so its store queues only then.
+async function storeOncePlaybackMoves(request: StoreRequest): Promise<void> {
+  const { chosen } = request
+  if (chosen.kind === 'audio' && !(await chosen.moved)) {
+    return
+  }
+  await queueStore(request)
 }
 
-// The switch already plays; a failure to store it only means a resume starts from the wider
-// levels, which is what playback did before the switch.
+// The switch already plays; a failure to store it only means that the next start plays what it
+// would have played before the switch.
 function queueStore(request: StoreRequest): Promise<void> {
   const queue = queueOf(request.client)
   queue.last = queue.last.then(() => storeSwitch(request)).catch(() => undefined)
