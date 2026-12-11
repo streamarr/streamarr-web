@@ -395,6 +395,8 @@ export function Player({
   const burnedInTrack = useRef<ImageSubtitleTrack>(undefined)
   const servedTracks = useRef<readonly ServedSubtitleTrack[]>(NO_SERVED_TRACKS)
   const imageSwitchesUnderWay = useRef(0)
+  // The image track that the latest subtitles pick asked a switch to.
+  const latestImageSwitch = useRef<number>(null)
   const subtitlesFor = (viewerChoice: SubtitleChoice) =>
     subtitleSelection({
       renditions: offeredTracks.subtitles.options,
@@ -591,6 +593,7 @@ export function Player({
       return
     }
     pickAnySubtitles()
+    latestImageSwitch.current = null
     readTheDrawnDocumentAgainUnlessLoaded()
     const audioLanguage = playingAudio(streamTracks)?.language
     tracks?.selectSubtitles(shownRenditionOf(offeredSubtitles, subtitlesFor(picked).shown))
@@ -629,6 +632,7 @@ export function Player({
   // a rendition, a forced track picked again under other audio is stored again.
   function chooseExtractedSubtitles(track: ExtractedSubtitleTrack) {
     pickAnySubtitles()
+    latestImageSwitch.current = null
     const { name, language, forced } = track
     const picked: PickedChoice = {
       kind: 'rendition',
@@ -655,14 +659,18 @@ export function Player({
   function chooseImageSubtitles(track: ImageSubtitleTrack) {
     pickAnySubtitles()
     if (subtitleChoice.kind === 'image' && subtitleChoice.track.position === track.position) {
-      // The image track that plays answers an earlier switch's failure; one on its way stays.
-      if (imageSwitchesUnderWay.current === 0) playbackRef.current?.withdrawSubtitleSwitches()
+      // The image track that plays answers an earlier switch's failure. A repeat of the latest
+      // switch's pick keeps that switch, whose stream may still fail before its first frame.
+      if (latestImageSwitch.current !== track.position) {
+        playbackRef.current?.withdrawSubtitleSwitches()
+      }
       return
     }
     const audioLanguage = playingAudio(streamTracks)?.language
     const pick = { start: choice.start, choice: { kind: 'image', track } as const, audioLanguage }
     setPickedSubtitles(pick)
     replaceTheStreamSessionFor(pick, track.position)
+    latestImageSwitch.current = track.position
     const { language, forced } = track
     reportTrackChosen({ kind: 'subtitles', language: language ?? undefined, forced, audioLanguage })
   }

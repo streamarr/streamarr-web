@@ -15125,6 +15125,25 @@ describe('Player', () => {
           expectNoCaution(subtitlesChip())
         })
 
+        it('shouldShowTheServersWordsWhenTheViewerPicksTheSwitchedImageTrackAgainBeforeItsStreamShowsAFrame', async () => {
+          serveImageTracks()
+          serveSubtitleTrackSwitch([drawing(burningIn(4, replacementStream(1)))])
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          await playingAt(42)
+          await pickSubtitles(user, 'English · PGS')
+          loadMetadata(await attachedVideo(replacementStream(1).streamUrl))
+          await pickSubtitles(user, 'English · PGS')
+          moveToAnotherStream(PLAYBACK_ID, failedSwitch)
+          const video = await attachedVideo(replacementStream(2).streamUrl)
+          loadMetadata(video)
+
+          loadFirstFrame(video)
+
+          await waitFor(() => expectCaution(subtitlesChip(), PGS_FAILED))
+        })
+
         it('shouldShowNoSubtitlesCautionWhenTheViewerPicksAgainBeforeTheFirstFrame', async () => {
           serveImageTracks()
           const { user } = renderWithProviders(
