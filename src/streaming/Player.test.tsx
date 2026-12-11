@@ -6615,12 +6615,25 @@ describe('Player', () => {
         }
       }
 
+      // The original document that the server answers for `track` of `session`.
+      function originalDocument(session: string, track: number | string): string {
+        return `[Script Info]\nTitle: ${session} track ${track}\n`
+      }
+
       function drawing(session: string, track: number): LayerSubtitle {
         return {
-          documentUrl: originalUrl(session, track),
+          document: originalDocument(session, track),
           fontUrls: [fontUrl(session, 3), fontUrl(session, 4)],
         }
       }
+
+      beforeEach(() => {
+        server.use(
+          http.get('/api/stream/:session/subtitles/:track/original', ({ params }) =>
+            HttpResponse.text(originalDocument(String(params.session), String(params.track))),
+          ),
+        )
+      })
 
       // The subtitles the layer draws now: each drawing joins at its start and leaves at its stop.
       function fakeSubtitleLayer(): { layer: SubtitleLayer; drawn: LayerSubtitle[] } {
@@ -6765,6 +6778,7 @@ describe('Player', () => {
         const { layer, drawn } = fakeSubtitleLayer()
         const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
         await pickTrack(user, /^Subtitles/, 'Signs')
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
 
         hls.subtitleTrack = 1
         act(() => hls.emit('hlsSubtitleTrackSwitch'))
