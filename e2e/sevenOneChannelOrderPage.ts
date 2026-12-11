@@ -31,7 +31,10 @@ const start = document.querySelector('button')!
 const errors: string[] = []
 // The test streams are SDR, so the page asks for SDR as a client that declares no HDR range does.
 const hls: Hls = new Hls(
-  hlsPlaybackConfig(() => hls, { preferHDR: false, allowedVideoRanges: ['SDR'] }),
+  hlsPlaybackConfig({
+    player: () => hls,
+    videoPreference: { preferHDR: false, allowedVideoRanges: ['SDR'] },
+  }),
 )
 hls.on(Hls.Events.ERROR, (_, data) => {
   errors.push(

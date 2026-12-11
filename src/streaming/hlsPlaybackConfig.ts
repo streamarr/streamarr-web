@@ -29,10 +29,13 @@ type LoadingPlayer = ForwardBuffers & Pick<Hls, 'ttfbEstimate'>
  * to; it is read only while that instance loads segments. `videoPreference` names the ranges
  * hls.js may start on, which it keeps for as long as it plays.
  */
-export function hlsPlaybackConfig(
-  player: () => LoadingPlayer,
-  videoPreference: VideoSelectionOption,
-): Partial<HlsConfig> {
+export function hlsPlaybackConfig({
+  player,
+  videoPreference,
+}: {
+  player: () => LoadingPlayer
+  videoPreference: VideoSelectionOption
+}): Partial<HlsConfig> {
   return {
     fLoader: segmentLoaderWithinForwardBuffer(player),
     errorPenaltyExpireMs: FAILED_VARIANT_PENALTY_MS,

@@ -1871,7 +1871,9 @@ function attach(video: HTMLVideoElement, url: string, options: HlsSourceOptions)
   if (!Hls.isSupported()) {
     return attachNative(video, url, options)
   }
-  const hls: Hls = new Hls(hlsPlaybackConfig(() => hls, options.videoPreference))
+  const hls: Hls = new Hls(
+    hlsPlaybackConfig({ player: () => hls, videoPreference: options.videoPreference }),
+  )
   hls.on(Hls.Events.ERROR, (_event, data) => {
     if (
       data.type === Hls.ErrorTypes.NETWORK_ERROR &&
