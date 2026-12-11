@@ -407,6 +407,10 @@ export function Player({
   // The document that the layer last read, and the read of the drawn document that a pick asked for.
   const loadedDocument = useRef<string>(null)
   const [documentAttempt, setDocumentAttempt] = useState(0)
+  // The layer reads the document again whenever it starts drawing it, so an earlier load is past.
+  useEffect(() => {
+    loadedDocument.current = null
+  }, [drawnDocument])
   // Before paint: hls.js reports the switch at once, so the picker never marks the rendition it ends.
   useLayoutEffect(() => {
     tracks?.selectSubtitles(shownRendition)

@@ -7083,6 +7083,52 @@ describe('Player', () => {
           expect(reads).toEqual(['sess-1/1', 'sess-1/1'])
         })
 
+        // The track's document loaded, the viewer picked a rendition the layer does not draw, and
+        // then the track again, whose document `answer` answers.
+        async function pickAgainAfterItLoaded(answer: () => Response | Promise<Response>) {
+          const { layer, drawn } = fakeSubtitleLayer()
+          const reads = answerTheDocuments(
+            () => HttpResponse.text(originalDocument('sess-1', '1')),
+            answer,
+          )
+          const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+          await pickTrack(user, /^Subtitles/, 'English')
+          await waitFor(() => expect(drawn).toEqual([]))
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          return { user, drawn, reads }
+        }
+
+        it('shouldReadTheDocumentAgainWhenTheViewerPicksTheTrackAgainAfterItLoadedOnceAndThenFailed', async () => {
+          const { user, drawn, reads } = await pickAgainAfterItLoaded(notFound)
+          await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+
+          await pickTrack(user, /^Subtitles/, 'Signs')
+
+          await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+          expect(reads).toEqual(['sess-1/1', 'sess-1/1', 'sess-1/1'])
+          expectNoCaution(subtitlesChip())
+        })
+
+        it('shouldRaiseNoCautionWhenAReadAfterAnEarlierLoadFailsAfterTheViewerPicksTheTrackAgain', async () => {
+          const answered = deferred()
+          const { user, drawn, reads } = await pickAgainAfterItLoaded(async () => {
+            await answered.promise
+            return notFound()
+          })
+          await waitFor(() => expect(reads).toHaveLength(2))
+          const announced = watchAnnouncements()
+
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          await waitFor(() => expect(reads).toHaveLength(3))
+          answered.resolve()
+
+          await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+          expect(await settledAnnouncements(announced)).toEqual([])
+          expectNoCaution(subtitlesChip())
+        })
+
         it('shouldReadTheDocumentOnceWhenTheViewerPicksTheDrawnTrackAgain', async () => {
           const { layer, drawn } = fakeSubtitleLayer()
           const reads = answerTheDocuments()
