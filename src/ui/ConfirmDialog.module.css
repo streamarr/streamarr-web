@@ -6,11 +6,12 @@
 
 .content {
   composes: focusRing from '../styles/focus.module.css';
-  border: 1px solid var(--color-alpha-16);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-xl);
   background: var(--surface-raised);
   color: var(--text-primary);
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 30px 80px
+    light-dark(var(--color-ink-14), color-mix(in srgb, var(--color-ground) 70%, transparent));
 }
 
 .header {
@@ -87,7 +88,7 @@
 }
 
 .confirm {
-  background: var(--ambient-accent, var(--color-blue-deep));
-  color: var(--ambient-on-accent, var(--color-white));
+  background: var(--ambient-accent, var(--selection-active));
+  color: var(--ambient-on-accent, var(--text-on-selection));
   font-weight: var(--font-weight-semibold);
 }

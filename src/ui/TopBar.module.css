@@ -13,14 +13,14 @@
   width: auto;
   aspect-ratio: 4239 / 1184;
   display: block;
-  color: var(--ambient-text-primary, var(--color-white));
+  color: var(--ambient-text-primary, var(--text-primary));
 }
 
 .topBarDivider {
   flex-shrink: 0;
   width: 1px;
   height: 26px;
-  background: color-mix(in srgb, var(--ambient-text-primary, var(--color-white)) 16%, transparent);
+  background: color-mix(in srgb, var(--ambient-text-primary, var(--text-primary)) 16%, transparent);
 }
 
 .topBarNav {
@@ -38,11 +38,11 @@
   white-space: nowrap;
   padding: 7px 18px;
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--ambient-text-primary, var(--color-white)) 10%, transparent);
+  background: color-mix(in srgb, var(--ambient-text-primary, var(--text-primary)) 10%, transparent);
   /* Before font-size: the shorthand resets every font longhand declared ahead of it. */
   font: inherit;
   font-size: 15px;
-  color: var(--ambient-text-primary, var(--color-alpha-92));
+  color: var(--ambient-text-primary, var(--text-primary));
   text-decoration: none;
   border: none;
   cursor: pointer;
@@ -50,6 +50,7 @@
 
 .navPillActive {
   background: var(--ambient-selected, var(--selection-active));
+  color: var(--ambient-text-primary, var(--text-on-selection));
   font-weight: 600;
 }
 

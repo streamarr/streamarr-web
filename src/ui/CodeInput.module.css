@@ -27,12 +27,12 @@
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-lg);
-  background: var(--color-alpha-07);
-  border: 1px solid var(--color-alpha-12);
+  background: var(--surface-panel);
+  border: 1px solid var(--border-strong);
   font-family: var(--font-family-system);
   font-size: clamp(20px, 5.5vw, 30px);
   font-weight: var(--font-weight-bold);
-  color: var(--color-alpha-92);
+  color: var(--text-primary);
 }
 
 .codeInputCellActive {
@@ -63,7 +63,7 @@
 
 .codeInputError {
   & .codeInputCell {
-    border-color: color-mix(in srgb, var(--color-red-error-text) 65%, transparent);
+    border-color: color-mix(in srgb, var(--semantic-error-text) 65%, transparent);
   }
 }
 
@@ -75,5 +75,5 @@
   width: clamp(8px, 2.5vw, 14px);
   height: 2px;
   border-radius: 1px;
-  background: color-mix(in srgb, var(--color-white) 30%, transparent);
+  background: color-mix(in srgb, var(--text-primary) 30%, transparent);
 }

@@ -8,7 +8,7 @@ import type {
 } from '../src/graphql/generated/graphql'
 import type { LibraryAdministration, ManagedLibrary } from '../src/admin/libraries/libraryModel'
 import { meFixture, profileFixture } from '../src/test/meFixture'
-import { RING, ringOnActiveElement } from './focusRing'
+import { LIGHT_RING, ringOnActiveElement } from './focusRing'
 import { routeGraphqlSocket } from './graphqlSocket'
 
 test.use({ serviceWorkers: 'block' })
@@ -498,12 +498,13 @@ test('a scan the server could not start says that nothing started', async ({ pag
   await expect(detail.getByRole('button', { name: 'Scan library' })).toBeEnabled()
 })
 
-test("keyboard focus draws the theme ring on the page's own controls", async ({ page }) => {
+test("keyboard focus draws the light theme ring on the page's own controls", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
   await fixture(page)
   await page.goto(SETTINGS)
   await page.getByRole('button', { name: 'Refresh metadata', exact: true }).focus()
   await page.keyboard.press('Tab')
-  expect(await ringOnActiveElement(page)).toEqual({ name: 'Remove library', ...RING })
+  expect(await ringOnActiveElement(page)).toEqual({ name: 'Remove library', ...LIGHT_RING })
 })
 
 test('the confirm dialog centers in the viewport, not in the pane that opened it', async ({

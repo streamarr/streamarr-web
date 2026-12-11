@@ -437,8 +437,16 @@ test.afterEach(async ({ page }) => {
   if (!page.isClosed()) await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-test('keyboard focus draws the theme ring on each player control', async ({ page, request }) => {
+test('keyboard focus keeps the dark ring on each player control under a light OS', async ({
+  page,
+  request,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' })
   await openPlayer(page, request)
+  await expect(page.getByRole('region', { name: 'Player', exact: true })).toHaveCSS(
+    'color-scheme',
+    'dark',
+  )
 
   const controls = [
     page.getByRole('button', { name: 'Back', exact: true }),

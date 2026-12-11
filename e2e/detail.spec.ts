@@ -48,7 +48,9 @@ test('the signed-in chrome takes the artwork text color on a bright theme', asyn
   page,
   request,
 }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
   await openMovie(page, request, { backdropImages: [AMBER_BACKDROP] })
+  await expect(page.getByTestId('ambient-scope')).toHaveCSS('color-scheme', 'dark')
 
   const ink = 'rgb(36, 21, 5)'
   const nav = page.getByRole('navigation', { name: 'Primary' })

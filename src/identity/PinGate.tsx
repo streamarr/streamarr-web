@@ -52,7 +52,7 @@ export function PinGate({
       <div className={styles.pinGateColumn}>
         <AuthTitle>Enter {profileName}&rsquo;s PIN</AuthTitle>
         {failure && (
-          <Text role="alert" style={{ color: 'var(--color-red-error-text)' }}>
+          <Text role="alert" style={{ color: 'var(--semantic-error-text)' }}>
             {failure}
           </Text>
         )}
