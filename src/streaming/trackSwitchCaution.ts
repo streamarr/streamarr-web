@@ -98,7 +98,9 @@ export function createTrackSwitchCaution<Track>({
         settleLost()
         return
       }
-      lost = null
+      // A later switch's lost answer still stands when the stream names an earlier switch.
+      if (named.isLatest()) lost = null
+      else settleLost()
       answered = named
       fail(named)
     },

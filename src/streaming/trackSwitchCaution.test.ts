@@ -61,4 +61,21 @@ describe('createTrackSwitchCaution', () => {
 
     expect(shown).toEqual([LOST])
   })
+
+  it('shouldShowTheLostWordsWhenALaterSwitchsAnswerIsLostBeforeTheFirstFrameOfAStreamNamingAnEarlierFailure', () => {
+    const shown: string[] = []
+    let plays = false
+    const caution = cautionShowing(shown, () => plays)
+    let latest = 1
+    caution.send({ track: 4, isLatest: () => latest === 1 })
+    const named = caution.failureNamedIn(NAMING_THE_FAILED_SWITCH)
+    latest = 2
+    caution.pick()
+    caution.lose({ track: 5, isLatest: () => latest === 2, words: LOST })
+    plays = true
+
+    caution.settleAtFirstFrame(named)
+
+    expect(shown).toEqual([LOST])
+  })
 })

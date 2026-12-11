@@ -7538,6 +7538,45 @@ describe('Player', () => {
         expectNoCaution(audioChip())
       })
 
+      it('shouldShowACautionOnAudioWhenTheAnswerToAReplacementTrackPickedBeforeTheFirstFrameIsLost', async () => {
+        const overrides = serveOverrideStores()
+        const { user } = await playHlsAt(30, {
+          replacementAudioTracks: [COMMENTARY, DESCRIBED],
+          mediaTitle: { kind: 'episode', id: 'e1' },
+        })
+        serveAudioTrackSwitch({ answer: movedToCommentary })
+        await pickAudio(user, 'Commentary')
+        await attachedVideo(replacementStream(1).streamUrl)
+        const bothTracks = { ...earlierTrack, replacementAudioTracks: [COMMENTARY, DESCRIBED] }
+        moveToAnotherStream('playback-sess-1', failedSwitch, bothTracks)
+        const video = await attachedVideo(bothTracks.streamUrl)
+        loadMetadata(video)
+        offerHlsTracks({
+          audio: [{ name: 'English', lang: 'en' }],
+          audioTrack: 0,
+          subtitles: [{ name: 'English', lang: 'en' }],
+        })
+        server.use(
+          graphql.mutation('SwitchPlaybackAudioTrack', () => HttpResponse.error()),
+          graphql.query('PlaybackSession', () => HttpResponse.error()),
+        )
+        await pickAudio(user, 'Described')
+        // The subtitles store once the lost answer to Described settled, as picks store in order.
+        await user.click(screen.getByRole('button', { name: /^Subtitles/ }))
+        await user.click(screen.getByRole('menuitemradio', { name: 'English' }))
+        await waitFor(() =>
+          expect(overrides).toContainEqual({
+            itemId: 'e1',
+            subtitleLanguage: 'EN',
+            subtitleMode: 'ALWAYS',
+          }),
+        )
+
+        loadFirstFrame(video)
+
+        await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
+      })
+
       it('shouldShowNoAudioCautionWhenTheViewerPicksAnotherRenditionBeforeTheFirstFrame', async () => {
         const { user } = await playHlsAt(30, {
           renditions: [
