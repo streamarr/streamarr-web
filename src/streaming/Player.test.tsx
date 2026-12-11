@@ -337,7 +337,7 @@ function serveAudioTrackSwitch({
 // with `choices`.
 function moveToAnotherStream(
   id: string,
-  choices: Partial<PlaybackChoices> & { sourceRange?: VideoRange },
+  choices: Omit<Parameters<typeof readyPlaybackSession>[0], 'id' | 'streamSession'>,
   stream: Parameters<typeof readyPlaybackSession>[0]['streamSession'] = replacementStream(2),
 ) {
   server.use(
@@ -7150,6 +7150,58 @@ describe('Player', () => {
       expect(hls.audioTrack).toBe(1)
     })
 
+    describe('when the stream that the switch started fails before its first segment', () => {
+      const COMMENTARY_FAILED = "Commentary couldn't start. Choose the audio track again."
+      const earlierTrack = { ...replacementStream(2), replacementAudioTracks: [COMMENTARY] }
+      const failedSwitch = {
+        trackSwitchFailure: { track: 'AUDIO' as const, message: COMMENTARY_FAILED },
+      }
+
+      async function failTheSwitchedStream(user: UserEvent) {
+        serveAudioTrackSwitch({ answer: movedToCommentary })
+        await pickAudio(user, 'Commentary')
+        await attachedVideo(replacementStream(1).streamUrl)
+        moveToAnotherStream('playback-sess-1', failedSwitch, earlierTrack)
+        return attachedVideo(earlierTrack.streamUrl)
+      }
+
+      it('shouldShowACautionOnAudioWithTheServersWordsAtTheFirstFrameOfTheEarlierTrack', async () => {
+        const { user } = await playHlsAt(30)
+        const video = await failTheSwitchedStream(user)
+        loadMetadata(video)
+        expectNoCaution(audioChip())
+
+        loadFirstFrame(video)
+
+        await waitFor(() => expectCaution(audioChip(), COMMENTARY_FAILED))
+        expect(notice()).toBeEmptyDOMElement()
+      })
+
+      it('shouldShowNoAudioCautionWhenTheViewerPicksAnotherRenditionBeforeTheFirstFrame', async () => {
+        const { user } = await playHlsAt(30, {
+          renditions: [
+            { name: 'English', lang: 'en' },
+            { name: 'Français', lang: 'fr' },
+          ],
+        })
+        const video = await failTheSwitchedStream(user)
+        loadMetadata(video)
+        offerHlsTracks({
+          audio: [
+            { name: 'English', lang: 'en' },
+            { name: 'Français', lang: 'fr' },
+          ],
+          audioTrack: 0,
+        })
+        await pickAudio(user, 'Français')
+
+        loadFirstFrame(video)
+
+        await waitFor(() => expect(hls.audioTrack).toBe(1))
+        expectNoCaution(audioChip())
+      })
+    })
+
     it('shouldClearTheAudioCautionWhenTheServerMovesToAReplacementAudioTrackAfterARefusal', async () => {
       const answers = [commentaryEnded, movedToCommentary]
       serveAudioTrackSwitch({ answer: () => (answers.shift() ?? movedToCommentary)() })
@@ -11642,31 +11694,47 @@ describe('Player', () => {
           expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
         })
 
-        it('shouldShowACautionOnAudioAtTheFirstFrameWhenTheStatusNamesAStreamOnTheEarlierTrack', async () => {
-          serveDirectPlay({ audioTracks: TWO_TRACKS })
-          const earlierTrack = {
-            ...replacementStream(1),
-            replacementAudioTracks: [
-              { position: 1, name: 'French', language: 'fr', mediaEndSeconds: 7200 },
-            ],
-          }
-          loseTheSwitch(
-            () => HttpResponse.error(),
-            () => readyPlaybackSession({ id: 'playback-1', streamSession: earlierTrack }),
-          )
-          const { user } = renderWithProviders(
-            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
-          )
-          await directPlayAt(42)
-          await chooseAudioTrack(user, { from: 'English', to: 'French' })
-          const video = await attachedVideo(earlierTrack.streamUrl)
-          loadMetadata(video)
-          expectNoCaution(audioChip())
+        const FRENCH_FAILED = "French couldn't start. Choose the audio track again."
+        it.each([
+          { told: 'no failure', trackSwitchFailure: null, shown: AUDIO_SWITCH_LOST },
+          {
+            told: 'the failed switch',
+            trackSwitchFailure: { track: 'AUDIO' as const, message: FRENCH_FAILED },
+            shown: FRENCH_FAILED,
+          },
+        ])(
+          'shouldShowACautionOnAudioAtTheFirstFrameWhenTheStatusNamesAStreamOnTheEarlierTrack(status tells: $told)',
+          async ({ trackSwitchFailure, shown }) => {
+            serveDirectPlay({ audioTracks: TWO_TRACKS })
+            const earlierTrack = {
+              ...replacementStream(1),
+              replacementAudioTracks: [
+                { position: 1, name: 'French', language: 'fr', mediaEndSeconds: 7200 },
+              ],
+            }
+            loseTheSwitch(
+              () => HttpResponse.error(),
+              () =>
+                readyPlaybackSession({
+                  id: 'playback-1',
+                  streamSession: earlierTrack,
+                  trackSwitchFailure,
+                }),
+            )
+            const { user } = renderWithProviders(
+              <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+            )
+            await directPlayAt(42)
+            await chooseAudioTrack(user, { from: 'English', to: 'French' })
+            const video = await attachedVideo(earlierTrack.streamUrl)
+            loadMetadata(video)
+            expectNoCaution(audioChip())
 
-          loadFirstFrame(video)
+            loadFirstFrame(video)
 
-          await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
-        })
+            await waitFor(() => expectCaution(audioChip(), shown))
+          },
+        )
 
         it('shouldShowNoAudioCautionWhenTheViewerPicksAnotherTrackWhileTheStatusChecksTheSwitch', async () => {
           serveDirectPlay({

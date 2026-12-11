@@ -355,6 +355,7 @@ function startSessionPlayback({
   // The track of the viewer's latest audio pick that needs a switch, and of the failed switch whose
   // caution shows, which goes once a stream plays that track.
   let latestAudioPick: number | null = null
+  let sentAudioTrack: number | null = null
   let cautionedAudioTrack: number | null = null
   // A switch whose answer was lost, until a stream that plays shows whether the server made it.
   let lostAudioSwitch: LostAudioSwitch | null = null
@@ -1009,6 +1010,7 @@ function startSessionPlayback({
       },
       send: async (replaced) => {
         sent = ++audioSwitchesSent
+        sentAudioTrack = audioTrackPosition
         const answer = await requestAudioTrackSwitch({
           ...replaced,
           audioTrackPosition,
@@ -1050,13 +1052,22 @@ function startSessionPlayback({
       failAudioSwitch(lost.position, lost.words)
   }
 
-  // A caution goes once a stream plays its track, and a lost switch then shows whether it was made.
+  // A caution goes once a stream plays its track. A stream that the server started after a switch
+  // failed, or that a lost switch led to, then shows whether the switch was made.
   function settleAudioAtFirstFrame() {
     if (cautionedAudioTrack !== null && deliversAudioTrack(attachedPlayback, cautionedAudioTrack)) {
       cautionedAudioTrack = null
       onFailedAudioSwitchPlays()
     }
-    settleLostAudioSwitch()
+    const failure = attachedPlayback?.trackSwitchFailure
+    if (failure?.track !== 'AUDIO') {
+      settleLostAudioSwitch()
+      return
+    }
+    // The server confirms that the switch sent last failed, in its own words (ADR 0106).
+    lostAudioSwitch = null
+    if (sentAudioTrack !== null && sentAudioTrack === latestAudioPick)
+      failAudioSwitch(sentAudioTrack, failure.message)
   }
 
   // A switch that the server made, or may have made, starts its stream sessions on the track.
