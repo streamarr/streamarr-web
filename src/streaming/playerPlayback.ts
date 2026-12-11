@@ -27,7 +27,11 @@ import { requestFailureMessage } from '../graphql/requestErrors'
 import { type UserErrorLike, userErrorMessage, userErrorMessageOr } from '../graphql/userErrors'
 import { discardWatchedState } from '../media/watchedState'
 import { hlsPlaybackConfig } from './hlsPlaybackConfig'
-import { type DynamicRangeChoice, hlsVideoPreference } from './hlsVideoPreference'
+import {
+  type DynamicRangeChoice,
+  declaresHdrForHls,
+  hlsVideoPreference,
+} from './hlsVideoPreference'
 import { DECLARATION_REFUSAL_TYPENAMES } from './playbackCapabilities'
 import type { QualityChoices } from './qualityChoices'
 import type { SessionSubtitles } from './subtitleLayer'
@@ -71,6 +75,10 @@ export type SourcePhase =
       tracks: TrackSource
       qualities: QualityChoices
       videoRange: VideoRange
+      /** The source's dynamic range, or null while no decision names it. */
+      sourceRange: VideoRange | null
+      /** Whether the declaration lists an HDR range that the player can show. */
+      declaresHdr: boolean
       /** The container of a directly played file; null for HLS. */
       sourceContainer: SourceContainer | null
       /** The full subtitle rendition the stream session starts with; null when it starts none. */
@@ -135,12 +143,6 @@ export interface PlayerPlayback {
    * element's seeking event starts the seek's own limit.
    */
   seek: (seconds: number) => void
-  /**
-   * Asks hls.js for the viewer's HDR choice, which starts as HDR. hls.js keeps the range it
-   * started on, so a changed choice attaches the stream again at the playhead. A stream with no SDR
-   * variant still plays HDR after an SDR choice, until the server can be asked for SDR.
-   */
-  chooseDynamicRange: (choice: DynamicRangeChoice) => void
   /**
    * Replaces the stream session that plays with one that plays a subtitle track, from where the
    * viewer watches. Settles once playback moved to another stream session or played on.
@@ -228,6 +230,11 @@ interface PlayerPlaybackOptions {
     request: PlaybackSessionRequest,
   ) => Promise<{ data?: CreatePlaybackSessionMutation | null }>
   startPositionSeconds?: number
+  /**
+   * The viewer's HDR choice, which hls.js's video preference follows. hls.js keeps the range it
+   * started on, so a changed choice is a new playback.
+   */
+  dynamicRange: DynamicRangeChoice
   /** Takes the place of the start position when this playback replaces one the viewer was watching. */
   resumeFrom?: ResumePoint
   onSourcePhase: (phase: SourcePhase) => void
@@ -248,13 +255,12 @@ const pendingCleanups = new WeakMap<ApolloClient, () => Promise<void>>()
 // React never unmounts a page the browser unloads or keeps in its back-forward cache, so the page
 // lifecycle, not the Player effect, has to end the session when the viewer leaves the page.
 export function startPlayerPlayback(options: PlayerPlaybackOptions): PlayerPlayback {
-  let dynamicRange: DynamicRangeChoice = 'HDR'
-  let playback = startSessionPlayback({ ...options, dynamicRange, onReplay: replay })
+  let playback = startSessionPlayback({ ...options, onReplay: replay })
   let left: ResumePoint | undefined
   function replay(resumeFrom: ResumePoint) {
     playback.stop()
     options.onSourcePhase({ at: 'starting' })
-    playback = startSessionPlayback({ ...options, resumeFrom, dynamicRange, onReplay: replay })
+    playback = startSessionPlayback({ ...options, resumeFrom, onReplay: replay })
   }
   const onPageHide = () => {
     left = playback.leavePage()
@@ -267,7 +273,7 @@ export function startPlayerPlayback(options: PlayerPlaybackOptions): PlayerPlayb
     const resumeFrom = left
     left = undefined
     options.onSourcePhase({ at: 'starting' })
-    playback = startSessionPlayback({ ...options, resumeFrom, dynamicRange, onReplay: replay })
+    playback = startSessionPlayback({ ...options, resumeFrom, onReplay: replay })
   }
   window.addEventListener('pagehide', onPageHide)
   window.addEventListener('pageshow', onPageShow)
@@ -279,10 +285,6 @@ export function startPlayerPlayback(options: PlayerPlaybackOptions): PlayerPlayb
     },
     resumePoint: () => playback.resumePoint(),
     seek: (seconds) => playback.seek(seconds),
-    chooseDynamicRange: (choice) => {
-      dynamicRange = choice
-      playback.chooseDynamicRange(choice)
-    },
     switchSubtitleTrack: (request) => playback.switchSubtitleTrack(request),
     withdrawSubtitleSwitches: () => playback.withdrawSubtitleSwitches(),
   }
@@ -300,9 +302,8 @@ function startSessionPlayback({
   followSubtitleExtraction,
   resumeFrom,
   onReplay,
-  dynamicRange: initialDynamicRange,
+  dynamicRange,
 }: PlayerPlaybackOptions & {
-  dynamicRange: DynamicRangeChoice
   onReplay: (resumeFrom: ResumePoint) => void
 }): SessionPlayback {
   let source: StreamSource | null = null
@@ -311,7 +312,6 @@ function startSessionPlayback({
     audio: [],
     selectsAudioTrackInDirectPlay: false,
   }
-  let dynamicRange = initialDynamicRange
   let cancelled = false
   let pendingReplacement: PendingReplacement | null = null
   let replacementUnderWay: Promise<unknown> = Promise.resolve()
@@ -560,19 +560,6 @@ function startSessionPlayback({
     reportEnd(realEnd)
   }
 
-  // Playback that ended at the real end attaches the stream again when the viewer plays on.
-  function chooseDynamicRange(choice: DynamicRangeChoice) {
-    if (choice === dynamicRange) return
-    dynamicRange = choice
-    if (!source?.followsVideoPreference || endedAtRealEnd) return
-    resume = resumePoint()
-    stopStatusCheck()
-    detachSource()
-    startupDeadline.end()
-    startupDeadline = createStartupDeadline(expireStartup)
-    adoptPlayback(attachedPlayback)
-  }
-
   function restartStoppedSource() {
     resume = { position: video.currentTime, playing: !video.paused }
     detachSource()
@@ -819,6 +806,7 @@ function startSessionPlayback({
       requested: playback.requestedChoice,
       playing: playback.playbackChoice,
       formatChange: playback.formatChange,
+      videoRange: attempt.streamSession.videoRange,
     }
     const { streamSession } = attempt
     // A source file holds no start position of its own, as a playlist's EXT-X-START does, so the
@@ -882,6 +870,8 @@ function startSessionPlayback({
       tracks: source.tracks,
       qualities,
       videoRange: streamSession.videoRange,
+      sourceRange: playback.decisions.at(-1)?.video.source.videoRange ?? null,
+      declaresHdr: declaresHdrForHls(declaration),
       sourceContainer:
         streamSession.__typename === 'DirectPlayStreamSession'
           ? streamSession.sourceContainer
@@ -1508,7 +1498,6 @@ function startSessionPlayback({
     resumePoint,
     seek,
     leavePage,
-    chooseDynamicRange,
     switchSubtitleTrack,
     withdrawSubtitleSwitches: () => {
       subtitleSwitchGeneration += 1
@@ -1698,8 +1687,6 @@ function ignoreTimelineReportFailure() {
 
 interface StreamSource {
   detach: () => void
-  /** Whether attaching the stream again with another video preference can change its range. */
-  followsVideoPreference: boolean
   tracks: TrackSource
   /** The playlist's target segment duration, when the player can read it. */
   segmentSeconds: () => number | undefined
@@ -1771,7 +1758,6 @@ function attach(video: HTMLVideoElement, url: string, options: HlsSourceOptions)
       video.removeEventListener('error', onVideoError)
       hls.destroy()
     },
-    followsVideoPreference: true,
     tracks: hlsTrackSource(hls, options.startingAudio),
     segmentSeconds: () => hls.latestLevelDetails?.targetduration,
     sourceStats: () => hlsSourceStats(hls),
@@ -1901,8 +1887,6 @@ function attachSourceFile(
       video.removeEventListener('loadeddata', onFirstFrame)
       releaseElementSource(video)
     },
-    // The element plays the file itself, so no video preference picks its range.
-    followsVideoPreference: false,
     tracks,
     segmentSeconds: () => undefined,
     sourceStats: noSourceStats,
@@ -2057,7 +2041,6 @@ function attachNative(
       video.removeEventListener('play', startupDeadline.rearm)
       releaseElementSource(video)
     },
-    followsVideoPreference: false,
     tracks: elementTracks.tracks,
     segmentSeconds: () => undefined,
     sourceStats: noSourceStats,
