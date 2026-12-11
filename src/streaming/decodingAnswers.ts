@@ -14,8 +14,8 @@ export interface DecodingAnswers {
 }
 
 // WebKit answers one question at a time, and a synchronous canPlayType or isTypeSupported call for
-// a new type waits behind them all (docs/research/webkit-decoding-info.md). Safari 26.6 took 114 ms
-// over one question of a page's first declaration, so a shorter turn would give up on it.
+// a new type waits behind them all. Safari 26.6 took 114 ms over one question of a page's first
+// declaration, so a shorter turn would give up on it.
 const QUESTION_TURN_MS = 250
 
 interface Question {
@@ -39,9 +39,9 @@ export function browserDecodingInfo(
  * where the browser lacks MediaCapabilities.
  */
 export function browserDecodingAnswers(): DecodingAnswers | undefined {
-  // A source study found that Apple's WebKit answers from page settings alone and keeps no answer
-  // (docs/research/webkit-decoding-info.md). Chromium answers from how earlier playback went, and
-  // no study covers Firefox or WebKit's other ports, such as GStreamer on Linux.
+  // Apple's WebKit answers from page settings alone and keeps no answer. Chromium answers from how
+  // earlier playback went, and no study covers Firefox or WebKit's other ports, such as GStreamer
+  // on Linux.
   const onApplesWebKit =
     isWebKit(navigator.userAgent) && /^(?:Mac|iPhone|iPad|iPod)/.test(navigator.platform)
   if (!onApplesWebKit || !('mediaCapabilities' in navigator)) {
@@ -96,8 +96,8 @@ export function createDecodingAnswers({
     }, QUESTION_TURN_MS)
     try {
       const answer = await decodingInfo(configuration)
-      // WebKit resolves a question whose reply it cancelled with the values of a refusal
-      // (docs/research/webkit-decoding-info.md), so a refusal may be no answer at all.
+      // WebKit resolves a question whose reply it cancelled with the values of a refusal, so a
+      // refusal may be no answer at all.
       if (!answer.supported) {
         stopSharing()
         return answer

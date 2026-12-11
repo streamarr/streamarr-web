@@ -824,7 +824,7 @@ type KeepsUp<T> = (answers: T, answerOf: AnswerOf<T>) => boolean
 
 // iOS Safari answers hardware HEVC power-efficient but never smooth, so on WebKit power efficiency
 // stands in for smooth HEVC up to the highest H.264 tier answered smooth, until a profile answers
-// smooth at any tier (docs/research/webkit-decoding-info.md). Elsewhere only smooth keeps up.
+// smooth at any tier. Elsewhere only smooth keeps up.
 function keepsUpOn<T extends { tier: PictureTier }>({
   platform,
   family,
