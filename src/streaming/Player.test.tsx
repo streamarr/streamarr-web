@@ -15099,6 +15099,37 @@ describe('Player', () => {
           expect(await settledAnnouncements(announced)).toEqual([PGS_FAILED])
         })
 
+        it('shouldKeepTheServersWordsWhenTheSwitchsAnswerIsLostAfterTheEarlierChoicesFirstFrame', async () => {
+          serveImageTracks()
+          const answered = deferred()
+          let switches = 0
+          server.use(
+            graphql.mutation('SwitchPlaybackSubtitleTrack', async () => {
+              switches += 1
+              await answered.promise
+              return HttpResponse.error()
+            }),
+          )
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          await playingAt(42)
+          await pickSubtitles(user, 'English · PGS')
+          await waitFor(() => expect(switches).toBe(1))
+          moveToAnotherStream(PLAYBACK_ID, failedSwitch)
+          const video = await attachedVideo(replacementStream(2).streamUrl)
+          loadMetadata(video)
+          loadFirstFrame(video)
+          await waitFor(() => expectCaution(subtitlesChip(), PGS_FAILED))
+          vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+
+          answered.resolve()
+
+          await act(async () => vi.advanceTimersByTimeAsync(1_000))
+          vi.useRealTimers()
+          expectCaution(subtitlesChip(), PGS_FAILED)
+        })
+
         it('shouldShowNoSubtitlesCautionWhenTheViewerPicksTheImageTrackThatPlaysAgainBeforeTheFirstFrame', async () => {
           serveImageTracks()
           serveSubtitleTrackSwitch([

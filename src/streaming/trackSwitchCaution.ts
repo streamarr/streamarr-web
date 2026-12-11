@@ -54,6 +54,9 @@ export function createTrackSwitchCaution<Track>({
   let sent: TrackSwitch<Track> | null = null
   let cautioned: { track: Track } | null = cautionedEarlier
   let lost: FailedTrackSwitch<Track> | null = null
+  // The switch whose failure a playing stream named. One switch at most is the latest, so a lost
+  // answer while this one is still the latest is its own, which the stream has answered already.
+  let answered: TrackSwitch<Track> | null = null
 
   function fail(failed: FailedTrackSwitch<Track>) {
     if (!failed.isLatest()) return
@@ -76,6 +79,7 @@ export function createTrackSwitchCaution<Track>({
     },
     fail,
     lose: (failed) => {
+      if (answered?.isLatest()) return
       lost = failed
       if (streamPlays()) settleLost()
     },
@@ -94,6 +98,7 @@ export function createTrackSwitchCaution<Track>({
         return
       }
       lost = null
+      answered = named
       fail(named)
     },
   }
