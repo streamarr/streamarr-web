@@ -34,6 +34,8 @@ const hls: Hls = new Hls(
   hlsPlaybackConfig({
     player: () => hls,
     videoPreference: { preferHDR: false, allowedVideoRanges: ['SDR'] },
+    // The test streams carry no subtitles.
+    onSubtitleRenditionFailed: () => undefined,
   }),
 )
 hls.on(Hls.Events.ERROR, (_, data) => {

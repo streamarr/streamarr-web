@@ -6566,6 +6566,110 @@ describe('Player', () => {
         await waitFor(() => expect(shownRendition()).toBe('English Forced'))
         expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
       })
+
+      describe('when hls.js gives up loading the chosen rendition', () => {
+        const DELIVERY_FAILED =
+          "The subtitle track you chose couldn't load, so its subtitles aren't showing."
+
+        // hls.js gives up on rendition `rendition` as it reports doing so, before stopping playback.
+        const GIVE_UPS = [
+          {
+            on: 'its playlist',
+            giveUp: (rendition: number) =>
+              hls.reportError({
+                type: 'networkError',
+                details: 'subtitleTrackLoadError',
+                fatal: false,
+                context: { type: 'subtitleTrack', id: rendition },
+                errorAction: { action: 2, flags: 1 },
+              }),
+          },
+          {
+            on: 'a segment',
+            giveUp: (rendition: number) =>
+              hls.reportError({
+                type: 'networkError',
+                details: 'fragLoadError',
+                fatal: false,
+                frag: { type: 'subtitle', level: rendition },
+                errorAction: { action: 2, flags: 0 },
+              }),
+          },
+        ]
+
+        function subtitleSegmentLoaded(rendition: number) {
+          act(() =>
+            hls.emit('hlsSubtitleFragProcessed', { success: true, frag: { level: rendition } }),
+          )
+        }
+
+        it.each(GIVE_UPS)(
+          'shouldCautionOnSubtitlesAndKeepThePickWhileHlsStopsLoadingTheRendition(gives up on: $on)',
+          async ({ giveUp }) => {
+            const { user } = await playEpisodeIn({ seasonMode: 'OFF' })
+            await pickTrack(user, /^Subtitles/, 'English')
+            const announced = watchAnnouncements()
+
+            act(() => giveUp(0))
+
+            await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+            expect(await settledAnnouncements(announced)).toEqual([DELIVERY_FAILED])
+            expect(shownRendition()).toBeUndefined()
+            expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
+            expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+            expect(hls.destroy).not.toHaveBeenCalled()
+            const menu = await openPicker(user, subtitlesChip())
+            expectCautionInHeading(menu, DELIVERY_FAILED)
+            expect(marksIn(menu)).toEqual([])
+          },
+        )
+
+        it('shouldLoadTheRenditionAgainAndTakeDownTheCautionWhenTheViewerPicksItAgain', async () => {
+          const { user } = await playEpisodeIn({ seasonMode: 'OFF' })
+          await pickTrack(user, /^Subtitles/, 'English')
+          act(() => GIVE_UPS[0]?.giveUp(0))
+          await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+
+          await pickTrack(user, /^Subtitles/, 'English')
+
+          expect(shownRendition()).toBe('English')
+          expectNoCaution(subtitlesChip())
+        })
+
+        it.each(GIVE_UPS)(
+          'shouldRaiseNoCautionWhenHlsGivesUpOnARenditionTheViewerNoLongerChose(gives up on: $on)',
+          async ({ giveUp }) => {
+            const { user } = await playEpisodeIn({ seasonMode: 'OFF' })
+            await pickTrack(user, /^Subtitles/, 'English')
+            await pickTrack(user, /^Subtitles/, 'French Forced')
+            const announced = watchAnnouncements()
+
+            act(() => giveUp(0))
+
+            expect(await settledAnnouncements(announced)).toEqual([])
+            expectNoCaution(subtitlesChip())
+            expect(shownRendition()).toBe('French Forced')
+          },
+        )
+
+        it('shouldTakeDownTheCautionOnceASegmentOfTheRenditionLoadsInAStreamSessionThatReplacesTheFailedOne', async () => {
+          const { user } = await playOriginalThatTheServerReplaces()
+          await pickTrack(user, /^Subtitles/, 'English')
+          act(() => GIVE_UPS[1]?.giveUp(0))
+          await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+
+          await replaceTheStreamSession()
+          await waitFor(() => expect(shownRendition()).toBe('English'))
+          subtitleSegmentLoaded(0)
+          act(() => hls.emit('hlsSubtitleFragProcessed', { success: false, frag: { level: 2 } }))
+          expectCaution(subtitlesChip(), DELIVERY_FAILED)
+
+          subtitleSegmentLoaded(2)
+
+          expectNoCaution(subtitlesChip())
+          expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
+        })
+      })
     })
 
     describe('subtitle layer', () => {

@@ -142,6 +142,8 @@ describe('startPlayerPlayback', () => {
       onFailedAudioSwitchPlays: vi.fn(),
       onSubtitleSwitchFailed: vi.fn(),
       onFailedSubtitleSwitchPlays: vi.fn(),
+      onSubtitleRenditionFailed: vi.fn(),
+      onSubtitleRenditionLoaded: vi.fn(),
       followSubtitleExtraction: () => () => undefined,
     })
     return playback
@@ -258,6 +260,8 @@ describe('startPlayerPlayback', () => {
       onFailedAudioSwitchPlays: vi.fn(),
       onSubtitleSwitchFailed: vi.fn(),
       onFailedSubtitleSwitchPlays: vi.fn(),
+      onSubtitleRenditionFailed: vi.fn(),
+      onSubtitleRenditionLoaded: vi.fn(),
       followSubtitleExtraction: () => () => undefined,
     })
     await vi.waitFor(() => expect(onSourcePhase).toHaveBeenCalledWith({ at: 'ended' }))

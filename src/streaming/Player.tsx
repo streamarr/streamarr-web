@@ -509,6 +509,8 @@ export function Player({
       onFailedAudioSwitchPlays: takeDownAudioCaution,
       onSubtitleSwitchFailed: failSubtitleSwitch,
       onFailedSubtitleSwitchPlays: takeDownSubtitleSwitchCaution,
+      onSubtitleRenditionFailed: failSubtitleDelivery,
+      onSubtitleRenditionLoaded: takeDownSubtitleDeliveryCaution,
       followSubtitleExtraction: extracted.follow,
       onRefused:
         choice.rangeChange === 'asked'
@@ -529,6 +531,8 @@ export function Player({
     takeDownAudioCaution,
     failSubtitleSwitch,
     takeDownSubtitleSwitchCaution,
+    failSubtitleDelivery,
+    takeDownSubtitleDeliveryCaution,
     extracted.follow,
     subtitleLayer,
   ])
