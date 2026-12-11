@@ -14323,6 +14323,30 @@ describe('Player', () => {
       ])
     })
 
+    it('shouldShowTheRefusedSwitchsWordsAgainWhenTheLaterAnnouncementsFailureIsOver', async () => {
+      serveSession()
+      serveSubtitleMode('OFF')
+      serveSubtitleTrackSwitch([playingOn(SESSION, [CAPACITY_REFUSAL_ERROR])])
+      holdTheReads()
+      const { user } = renderEpisode()
+      const announced = watchAnnouncements()
+      await playingAt(42)
+      await announceTheExtraction()
+      await pickSubtitles(user, 'Français')
+      await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
+      await announce(failedAnnouncement(INTERNAL))
+      await waitFor(() => expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED))
+
+      await announceTheExtraction()
+
+      await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
+      expect(await settledAnnouncements(announced)).toEqual([
+        CAPACITY_REFUSAL,
+        ANNOUNCEMENT_FAILED,
+        CAPACITY_REFUSAL,
+      ])
+    })
+
     it('shouldKeepPlayingAndShowTheServersWordsInTheSubtitlesCautionWhenTheReadFails', async () => {
       serveSession()
       server.use(
