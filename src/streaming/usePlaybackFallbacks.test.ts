@@ -39,6 +39,23 @@ describe('usePlaybackFallbacks', () => {
     expect(result.current.announcement).toBeNull()
   })
 
+  it('shouldShowTheSubtitlesFailureThatStillStandsWhenTheLaterFailureIsOver', () => {
+    const viewing = {}
+    const { result } = renderHook(() => usePlaybackFallbacks(viewing))
+    act(() => result.current.failSubtitleSwitch("This subtitle track isn't available."))
+    act(() =>
+      result.current.failSubtitleAnnouncement('The list of subtitle tracks did not update.'),
+    )
+    expect(result.current.cautions.subtitles).toBe('The list of subtitle tracks did not update.')
+
+    act(() => result.current.takeDownSubtitleAnnouncementCaution())
+
+    expect(result.current.cautions.subtitles).toBe("This subtitle track isn't available.")
+    expect(result.current.announcement?.text).toBe("This subtitle track isn't available.")
+    act(() => result.current.takeDownSubtitleSwitchCaution())
+    expect(result.current.cautions.subtitles).toBeUndefined()
+  })
+
   it('shouldKeepTheCautionsAsTheyAreWhenNoSubtitleSwitchCautionStands', () => {
     const viewing = {}
     const { result } = renderHook(() => usePlaybackFallbacks(viewing))

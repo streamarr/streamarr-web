@@ -1,5 +1,4 @@
 import type { ApolloClient, ErrorLike } from '@apollo/client'
-import { CombinedGraphQLErrors } from '@apollo/client/errors'
 import {
   PlaybackSubtitleExtractionDocument,
   PlaybackSubtitleExtractionFinishedDocument,
@@ -9,7 +8,7 @@ import { requestFailureMessage } from '../graphql/requestErrors'
 import { installRevalidation } from '../graphql/revalidation'
 import type { SubscriptionTransport } from '../graphql/subscriptionTransport'
 
-const UNCHECKED = "Couldn't check for new subtitles."
+const ANNOUNCEMENT_FAILED = "The list of subtitle tracks couldn't update, so some may be missing."
 
 /** A subtitle track that finished extracting after its stream session started (ADR 0097). */
 export interface ExtractedSubtitleTrack {
@@ -39,8 +38,10 @@ interface FollowedPlaybackSession extends PageEvents {
   >
   playbackSessionId: string
   onExtraction: (extraction: SubtitleExtraction) => void
-  /** Hears the server's words when a delivery or a read of the playback session fails. */
+  /** Hears why an announcement or a read of the playback session failed, in the server's words if any. */
   onFailure: (message: string) => void
+  /** Hears an announcement or a read of the playback session that brought its tracks. */
+  onTracksRead: () => void
 }
 
 /**
@@ -54,19 +55,28 @@ export function followSubtitleExtraction({
   playbackSessionId,
   onExtraction,
   onFailure,
+  onTracksRead,
   window,
   document,
 }: FollowedPlaybackSession): () => void {
   let stopped = false
+  let failures = 0
+  // A request error of any kind, one on the way included, leaves the list as it was. A read that
+  // began before a failure may lack the tracks that the failed announcement was about.
   const hear = (
     playbackSession: SubtitleExtractionFieldsFragment | null | undefined,
     error: ErrorLike | undefined,
+    failuresBefore = failures,
   ) => {
     if (stopped) return
-    const message = serverMessageOf(error)
-    if (message) onFailure(message)
     const extraction = extractionIn(playbackSession)
     if (extraction) onExtraction(extraction)
+    if (error) {
+      failures += 1
+      onFailure(requestFailureMessage(error, ANNOUNCEMENT_FAILED))
+      return
+    }
+    if (failuresBefore === failures) onTracksRead()
   }
   const subscription = client
     .subscribe({
@@ -77,6 +87,7 @@ export function followSubtitleExtraction({
     })
     .subscribe({ next: ({ data, error }) => hear(data?.playbackSubtitleExtractionFinished, error) })
   const read = async () => {
+    const failuresBefore = failures
     const { data, error } = await client.query({
       query: PlaybackSubtitleExtractionDocument,
       variables: { id: playbackSessionId },
@@ -84,7 +95,7 @@ export function followSubtitleExtraction({
       errorPolicy: 'all',
       context: { queryDeduplication: false },
     })
-    hear(data?.playbackSession, error)
+    hear(data?.playbackSession, error, failuresBefore)
   }
   // Every read starts here, so revalidation already knows of each one in flight.
   const stopReading = installRevalidation({
@@ -120,8 +131,4 @@ function extractionIn(
       preferred,
     })),
   }
-}
-
-function serverMessageOf(error: ErrorLike | undefined): string | undefined {
-  return CombinedGraphQLErrors.is(error) ? requestFailureMessage(error, UNCHECKED) : undefined
 }

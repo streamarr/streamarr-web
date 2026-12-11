@@ -333,8 +333,9 @@ export function Player({
     pickAudio,
     failSubtitleSwitch,
     takeDownSubtitleSwitchCaution,
+    failSubtitleAnnouncement,
+    takeDownSubtitleAnnouncementCaution,
     pickSubtitles,
-    showNotice,
   } = usePlaybackFallbacks(choice.start)
   const [picker, setPicker] = useState<PickerKind | null>(null)
   // The screen as the browser reported it when the viewer opened playback data; null while closed.
@@ -411,7 +412,8 @@ export function Player({
     streamSessionId: sourcePhase.at === 'attached' ? sourcePhase.streamSessionId : null,
     choice: subtitleChoice,
     playback: playbackRef,
-    onNotice: showNotice,
+    onAnnouncementFailed: failSubtitleAnnouncement,
+    onTracksRead: takeDownSubtitleAnnouncementCaution,
   })
   const openPicker =
     picker !== null &&

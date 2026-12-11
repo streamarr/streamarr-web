@@ -12802,6 +12802,8 @@ describe('Player', () => {
     const SWITCH_FAILURE = 'The subtitle track could not be switched right now.'
     const SUBTITLE_SWITCH_LOST = "The server didn't answer, so the subtitles didn't change."
     const FRENCH_FAILED = "Français couldn't start. Choose the subtitle track again."
+    const ANNOUNCEMENT_FAILED =
+      "The list of subtitle tracks couldn't update, so some may be missing."
     const FRENCH_OVERRIDE = { itemId: 'e1', subtitleLanguage: 'FR', subtitleMode: 'ALWAYS' }
     // A coded error carries a sentence for people, unlike an INTERNAL one (ADR 0026).
     const UNAVAILABLE = { code: 'UNAVAILABLE' }
@@ -12849,6 +12851,31 @@ describe('Player', () => {
 
     function announceTheExtraction(playbackSession = extractionOn(SESSION.id)) {
       return announce({ data: { playbackSubtitleExtractionFinished: playbackSession } })
+    }
+
+    // Holds each read of the playback session, which then finds the extraction, until the test
+    // answers it. The socket reads in place of an announcement that fails.
+    function holdTheReads(): ReturnType<typeof deferred>[] {
+      const reads: ReturnType<typeof deferred>[] = []
+      server.use(
+        graphql.query('PlaybackSubtitleExtraction', async () => {
+          const read = deferred()
+          reads.push(read)
+          await read.promise
+          return HttpResponse.json({ data: { playbackSession: extractionOn(SESSION.id) } })
+        }),
+      )
+      return reads
+    }
+
+    // An announcement that failed with a request error of the server's.
+    function failedAnnouncement(extensions: { code: string }) {
+      return {
+        data: { playbackSubtitleExtractionFinished: null },
+        errors: [
+          { message: DELIVERY_FAILURE, path: ['playbackSubtitleExtractionFinished'], extensions },
+        ],
+      }
     }
 
     function serveSubtitleMode(titleMode: SubtitleMode) {
@@ -13009,7 +13036,10 @@ describe('Player', () => {
         ),
       )
       recordTimelineReports()
-      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      holdTheReads()
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+      )
       const video = await nativeVideo(sourceFile.streamUrl)
       loadMetadata(video)
       loadFirstFrame(video)
@@ -13017,22 +13047,17 @@ describe('Player', () => {
         extractionOn(sourceFile.id, { kind: 'DirectPlayStreamSession', served: [2, 3] }),
       )
 
-      // Deliveries arrive in order, so the failure's notice shows after the delivery before it.
-      await announce({
-        data: { playbackSubtitleExtractionFinished: null },
-        errors: [
-          {
-            message: DELIVERY_FAILURE,
-            path: ['playbackSubtitleExtractionFinished'],
-            extensions: UNAVAILABLE,
-          },
-        ],
-      })
+      // Deliveries arrive in order, so the failure's caution shows after the delivery before it.
+      await announce(failedAnnouncement(UNAVAILABLE))
 
-      await waitFor(() => expect(notice()).toHaveTextContent(DELIVERY_FAILURE))
-      expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toHaveAttribute(
-        'aria-disabled',
-      )
+      await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILURE))
+      const menu = await subtitlesMenu(user)
+      expectCautionInHeading(menu, DELIVERY_FAILURE)
+      expect(
+        within(menu)
+          .getAllByRole('menuitemradio')
+          .map((item) => [item.textContent, item.ariaChecked]),
+      ).toEqual([['Off', 'true']])
     })
 
     it('shouldSwitchByItselfToTheTrackTheServerPrefersWhereTheViewerWatches', async () => {
@@ -13385,23 +13410,15 @@ describe('Player', () => {
         playingOn(SESSION, [CAPACITY_REFUSAL_ERROR]),
         playingOn(startingOn({ name: 'Français', language: 'fr' })),
       ])
+      holdTheReads()
       const { user } = renderEpisode()
       await playingAt(42)
       const preferringEnglish = extractionOn(SESSION.id, { tracks: preferring('English') })
       await announceTheExtraction(preferringEnglish)
       await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
       await announceTheExtraction(preferringEnglish)
-      await announce({
-        data: { playbackSubtitleExtractionFinished: null },
-        errors: [
-          {
-            message: DELIVERY_FAILURE,
-            path: ['playbackSubtitleExtractionFinished'],
-            extensions: UNAVAILABLE,
-          },
-        ],
-      })
-      await waitFor(() => expect(notice()).toHaveTextContent(DELIVERY_FAILURE))
+      await announce(failedAnnouncement(UNAVAILABLE))
+      await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILURE))
 
       await pickSubtitles(user, 'Français')
 
@@ -13882,36 +13899,46 @@ describe('Player', () => {
       expect(marksIn(await openQualityMenu(user))).toEqual(['Original: the message'])
     })
 
-    it('shouldKeepPlayingAndShowTheServersWordsWhenADeliveryFailsThenOfferWhatTheReadAfterItFinds', async () => {
+    it('shouldKeepPlayingAndShowTheServersWordsInTheSubtitlesCautionWhenAnAnnouncementFailsUntilTheReadInItsPlaceBringsTheTracks', async () => {
       serveSession()
-      let extracted = false
-      server.use(
-        graphql.query('PlaybackSubtitleExtraction', () =>
-          HttpResponse.json({
-            data: { playbackSession: extracted ? extractionOn(SESSION.id) : null },
-          }),
-        ),
+      const reads = holdTheReads()
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
       )
+      const announced = watchAnnouncements()
+      await playingAt(42)
+      await waitFor(() => expect(reads).toHaveLength(1))
+
+      await announce(failedAnnouncement(UNAVAILABLE))
+
+      await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILURE))
+      expect(await settledAnnouncements(announced)).toEqual([DELIVERY_FAILURE])
+      expect(notice()).toBeEmptyDOMElement()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(hls.loadSource).toHaveBeenCalledTimes(1)
+      // The read that began before the failure may lack the tracks that the failure was about.
+      reads[0]?.resolve()
+      const menu = await subtitlesMenu(user)
+      await waitFor(() => expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(3))
+      expectCautionInHeading(menu, DELIVERY_FAILURE)
+      await waitFor(() => expect(reads).toHaveLength(2))
+      reads[1]?.resolve()
+      await waitFor(() => expectNoCaution(subtitlesChip()))
+    })
+
+    it('shouldTakeDownTheAnnouncementsCautionWhenALaterAnnouncementBringsTheTracks', async () => {
+      serveSession()
+      holdTheReads()
       const { user } = renderWithProviders(
         <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
       )
       await playingAt(42)
-      extracted = true
+      await announce(failedAnnouncement(UNAVAILABLE))
+      await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILURE))
 
-      await announce({
-        data: { playbackSubtitleExtractionFinished: null },
-        errors: [
-          {
-            message: DELIVERY_FAILURE,
-            path: ['playbackSubtitleExtractionFinished'],
-            extensions: UNAVAILABLE,
-          },
-        ],
-      })
+      await announceTheExtraction()
 
-      await waitFor(() => expect(notice()).toHaveTextContent(DELIVERY_FAILURE))
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-      expect(hls.loadSource).toHaveBeenCalledTimes(1)
+      await waitFor(() => expectNoCaution(subtitlesChip()))
       expect(await subtitleRows(user)).toEqual([
         ['Off', 'true'],
         ['English', 'false'],
@@ -13919,7 +13946,7 @@ describe('Player', () => {
       ])
     })
 
-    it('shouldKeepPlayingAndShowTheServersWordsWhenTheReadFails', async () => {
+    it('shouldKeepPlayingAndShowTheServersWordsInTheSubtitlesCautionWhenTheReadFails', async () => {
       serveSession()
       server.use(
         graphql.query('PlaybackSubtitleExtraction', () =>
@@ -13934,53 +13961,45 @@ describe('Player', () => {
       renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
       await playingAt(42)
 
-      await waitFor(() => expect(notice()).toHaveTextContent(DELIVERY_FAILURE))
+      await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILURE))
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       expect(hls.loadSource).toHaveBeenCalledTimes(1)
     })
 
-    it('shouldKeepPlayingAndExplainWhenADeliveryFailsWithoutASentenceForPeople', async () => {
+    it('shouldKeepPlayingAndExplainInTheSubtitlesCautionWhenAnAnnouncementFailsWithoutASentenceForPeople', async () => {
       serveSession()
+      holdTheReads()
       renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
       await playingAt(42)
 
-      await announce({
-        data: { playbackSubtitleExtractionFinished: null },
-        errors: [
-          {
-            message: DELIVERY_FAILURE,
-            path: ['playbackSubtitleExtractionFinished'],
-            extensions: INTERNAL,
-          },
-        ],
-      })
+      await announce(failedAnnouncement(INTERNAL))
 
-      await waitFor(() => expect(notice()).toHaveTextContent("Couldn't check for new subtitles."))
-      expect(notice()).not.toHaveTextContent(DELIVERY_FAILURE)
+      await waitFor(() => expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED))
       expect(hls.loadSource).toHaveBeenCalledTimes(1)
     })
 
-    it('shouldOfferWhatTheReadFindsWhenTheNetworkReturns', async () => {
+    it('shouldExplainInTheSubtitlesCautionWhenTheReadFailsOnTheWayThenOfferWhatTheReadFindsWhenTheNetworkReturns', async () => {
       serveSession()
       const reads: boolean[] = []
       let extracted = false
       server.use(
         graphql.query('PlaybackSubtitleExtraction', () => {
           reads.push(extracted)
-          return HttpResponse.json({
-            data: { playbackSession: extracted ? extractionOn(SESSION.id) : null },
-          })
+          if (!extracted) return HttpResponse.error()
+          return HttpResponse.json({ data: { playbackSession: extractionOn(SESSION.id) } })
         }),
       )
       const { user } = renderWithProviders(
         <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
       )
       await playingAt(42)
-      await waitFor(() => expect(reads).toEqual([false]))
+      await waitFor(() => expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED))
+      expect(reads).toEqual([false])
       extracted = true
 
       window.dispatchEvent(new Event('online'))
 
+      await waitFor(() => expectNoCaution(subtitlesChip()))
       expect(await subtitleRows(user)).toEqual([
         ['Off', 'true'],
         ['English', 'false'],

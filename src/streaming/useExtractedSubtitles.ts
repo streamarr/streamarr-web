@@ -29,13 +29,17 @@ export function useExtractedSubtitles({
   streamSessionId,
   choice,
   playback,
-  onNotice,
+  onAnnouncementFailed,
+  onTracksRead,
 }: {
   /** The stream session that plays; null while none is attached. */
   streamSessionId: string | null
   choice: SubtitleChoice
   playback: RefObject<PlayerPlayback | null>
-  onNotice: (text: string) => void
+  /** Hears why the tracks could not be announced or read, in the server's words if any. */
+  onAnnouncementFailed: (message: string) => void
+  /** Hears an announcement or a read that brought the tracks. */
+  onTracksRead: () => void
 }): ExtractedSubtitles {
   const client = useApolloClient()
   const { subscriptions } = useRouter().options.context
@@ -55,11 +59,12 @@ export function useExtractedSubtitles({
         playbackSessionId,
         onExtraction: (extraction) =>
           setExtractions((known) => new Map(known).set(extraction.streamSessionId, extraction)),
-        onFailure: onNotice,
+        onFailure: onAnnouncementFailed,
+        onTracksRead,
         window,
         document,
       }),
-    [client, subscriptions, onNotice],
+    [client, subscriptions, onAnnouncementFailed, onTracksRead],
   )
 
   useEffect(() => {

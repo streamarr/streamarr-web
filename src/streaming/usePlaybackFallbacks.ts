@@ -96,6 +96,10 @@ export interface PlaybackFallbacks {
   failSubtitleSwitch: (message: string) => void
   /** Takes down the failed switch's caution once a stream plays the subtitles it was about. */
   takeDownSubtitleSwitchCaution: () => void
+  /** Cautions on the subtitles control, in the words given, that the list of tracks did not update. */
+  failSubtitleAnnouncement: (message: string) => void
+  /** Takes down the failed announcement's caution once an announcement or a read brings the tracks. */
+  takeDownSubtitleAnnouncementCaution: () => void
   /** Hears the viewer pick any subtitles, Off included, which takes down the subtitles caution. */
   pickSubtitles: () => void
   /** Shows a text of the caller's own over the video, about what no control's caution covers. */
@@ -103,7 +107,7 @@ export interface PlaybackFallbacks {
 }
 
 // What failed about the subtitles: each failure's caution stands until that failure is over.
-type SubtitlesFailure = 'switch'
+type SubtitlesFailure = 'switch' | 'announcement'
 
 interface SubtitlesCaution {
   failure: SubtitlesFailure
@@ -341,6 +345,17 @@ export function usePlaybackFallbacks(viewing: object): PlaybackFallbacks {
     [update],
   )
 
+  const failSubtitleAnnouncement = useCallback(
+    (message: string) =>
+      update((state) => afterSubtitlesFailed(state, { failure: 'announcement', message })),
+    [update],
+  )
+
+  const takeDownSubtitleAnnouncementCaution = useCallback(
+    () => update((state) => afterSubtitlesFailureOver(state, 'announcement')),
+    [update],
+  )
+
   const pickSubtitles = useCallback(
     () =>
       update((state) => (state.subtitles.length > 0 ? withSubtitlesFailures(state, []) : state)),
@@ -358,6 +373,8 @@ export function usePlaybackFallbacks(viewing: object): PlaybackFallbacks {
     pickAudio,
     failSubtitleSwitch,
     takeDownSubtitleSwitchCaution,
+    failSubtitleAnnouncement,
+    takeDownSubtitleAnnouncementCaution,
     pickSubtitles,
     showNotice,
   }
