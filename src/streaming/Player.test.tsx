@@ -8006,6 +8006,33 @@ describe('Player', () => {
       },
     )
 
+    it('shouldRetryTheStartingChoicePausedWhenTheViewerPausedItBeforeItsFirstFrame', async () => {
+      const log = servePlaybackChoices()
+      const { user } = renderWithProviders(
+        <Player
+          playbackPlatform={withoutDecodingInfo}
+          mediaFileId="abcd"
+          startPositionSeconds={12}
+        />,
+      )
+      const video = await attachedVideo(choiceStreamUrl(1))
+      hls.destroy.mockImplementation(() => video.load())
+      loadMetadata(video)
+      pressPause(video)
+      raiseHlsFatalError()
+
+      await user.click(await screen.findByRole('button', { name: 'Retry playback' }))
+
+      await waitFor(() => expect(hls.loadSource).toHaveBeenCalledWith(choiceStreamUrl(2)))
+      loadMetadata(video)
+      expect(log.filter((entry) => entry.startsWith('create'))).toEqual([
+        'create AUTO at 12',
+        'create AUTO at 12',
+      ])
+      expect(video.currentTime).toBe(12)
+      expect(video.paused).toBe(true)
+    })
+
     it('shouldStartAtTheNewStartPositionInAutoWhenTheStartPositionChangesAfterAPick', async () => {
       const log = servePlaybackChoices()
       const { user } = renderWithProviders(<StartPositionHarness />)
