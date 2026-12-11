@@ -7534,7 +7534,8 @@ describe('Player', () => {
 
       answered.resolve()
 
-      // A pick stores its language only once the switch picked before it has settled.
+      // An audio switch stores once playback moves to its track: the rendition at once, and the
+      // refused replacement audio track never.
       await waitFor(() => expect(overrides).toEqual([{ itemId: 'e1', audioLanguage: 'FR' }]))
       expect(await settledAnnouncements(announced)).toEqual([])
       expectNoCaution(audioChip())
