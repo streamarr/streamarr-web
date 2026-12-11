@@ -78,8 +78,9 @@ export function createTrackSwitchCaution<Track>({
       sent = trackSwitch
     },
     fail,
+    // A lost answer of a switch that a later pick replaced must not take the later loss's place.
     lose: (failed) => {
-      if (answered?.isLatest()) return
+      if (!failed.isLatest() || answered?.isLatest()) return
       lost = failed
       if (streamPlays()) settleLost()
     },
@@ -97,7 +98,9 @@ export function createTrackSwitchCaution<Track>({
         settleLost()
         return
       }
-      lost = null
+      // A later switch's lost answer still stands when the stream names an earlier switch.
+      if (named.isLatest()) lost = null
+      else settleLost()
       answered = named
       fail(named)
     },

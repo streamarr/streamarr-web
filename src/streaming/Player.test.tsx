@@ -1013,6 +1013,22 @@ function playheadAt(video: HTMLVideoElement, seconds: number) {
   fireEvent(video, new Event('timeupdate'))
 }
 
+function serveOverrideStores(): SetLanguageOverrideInput[] {
+  const overrides: SetLanguageOverrideInput[] = []
+  server.use(
+    graphql.mutation<SetLanguageOverrideMutation, SetLanguageOverrideMutationVariables>(
+      'SetLanguageOverride',
+      ({ variables: { input } }) => {
+        overrides.push(input)
+        return HttpResponse.json({
+          data: { setLanguageOverride: { item: null, userErrors: [] } },
+        })
+      },
+    ),
+  )
+  return overrides
+}
+
 function offerHlsTracks({
   audio = [],
   audioTrack = -1,
@@ -7433,18 +7449,7 @@ describe('Player', () => {
         answer: commentaryEnded,
         answered: answered.promise,
       })
-      const overrides: SetLanguageOverrideInput[] = []
-      server.use(
-        graphql.mutation<SetLanguageOverrideMutation, SetLanguageOverrideMutationVariables>(
-          'SetLanguageOverride',
-          ({ variables: { input } }) => {
-            overrides.push(input)
-            return HttpResponse.json({
-              data: { setLanguageOverride: { item: null, userErrors: [] } },
-            })
-          },
-        ),
-      )
+      const overrides = serveOverrideStores()
       const { user } = await playHlsAt(599.5, {
         renditions: [
           { name: 'English', lang: 'en' },
@@ -7533,6 +7538,45 @@ describe('Player', () => {
         expectNoCaution(audioChip())
       })
 
+      it('shouldShowACautionOnAudioWhenTheAnswerToAReplacementTrackPickedBeforeTheFirstFrameIsLost', async () => {
+        const overrides = serveOverrideStores()
+        const { user } = await playHlsAt(30, {
+          replacementAudioTracks: [COMMENTARY, DESCRIBED],
+          mediaTitle: { kind: 'episode', id: 'e1' },
+        })
+        serveAudioTrackSwitch({ answer: movedToCommentary })
+        await pickAudio(user, 'Commentary')
+        await attachedVideo(replacementStream(1).streamUrl)
+        const bothTracks = { ...earlierTrack, replacementAudioTracks: [COMMENTARY, DESCRIBED] }
+        moveToAnotherStream('playback-sess-1', failedSwitch, bothTracks)
+        const video = await attachedVideo(bothTracks.streamUrl)
+        loadMetadata(video)
+        offerHlsTracks({
+          audio: [{ name: 'English', lang: 'en' }],
+          audioTrack: 0,
+          subtitles: [{ name: 'English', lang: 'en' }],
+        })
+        server.use(
+          graphql.mutation('SwitchPlaybackAudioTrack', () => HttpResponse.error()),
+          graphql.query('PlaybackSession', () => HttpResponse.error()),
+        )
+        await pickAudio(user, 'Described')
+        // The subtitles store once the lost answer to Described settled, as picks store in order.
+        await user.click(screen.getByRole('button', { name: /^Subtitles/ }))
+        await user.click(screen.getByRole('menuitemradio', { name: 'English' }))
+        await waitFor(() =>
+          expect(overrides).toContainEqual({
+            itemId: 'e1',
+            subtitleLanguage: 'EN',
+            subtitleMode: 'ALWAYS',
+          }),
+        )
+
+        loadFirstFrame(video)
+
+        await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
+      })
+
       it('shouldShowNoAudioCautionWhenTheViewerPicksAnotherRenditionBeforeTheFirstFrame', async () => {
         const { user } = await playHlsAt(30, {
           renditions: [
@@ -7591,18 +7635,7 @@ describe('Player', () => {
 
     it('shouldStoreTheReplacementAudioTracksLanguageForThatEpisodeOnceTheServerMovesToIt', async () => {
       serveAudioTrackSwitch({ answer: movedToCommentary })
-      const overrides: SetLanguageOverrideInput[] = []
-      server.use(
-        graphql.mutation<SetLanguageOverrideMutation, SetLanguageOverrideMutationVariables>(
-          'SetLanguageOverride',
-          ({ variables: { input } }) => {
-            overrides.push(input)
-            return HttpResponse.json({
-              data: { setLanguageOverride: { item: null, userErrors: [] } },
-            })
-          },
-        ),
-      )
+      const overrides = serveOverrideStores()
       const { user } = await playHlsAt(30, {
         replacementAudioTracks: [{ ...COMMENTARY, language: 'de' }],
         mediaTitle: { kind: 'episode', id: 'e1' },
@@ -8011,6 +8044,33 @@ describe('Player', () => {
         expect(video.paused).toBe(paused)
       },
     )
+
+    it('shouldRetryTheStartingChoicePausedWhenTheViewerPausedItBeforeItsFirstFrame', async () => {
+      const log = servePlaybackChoices()
+      const { user } = renderWithProviders(
+        <Player
+          playbackPlatform={withoutDecodingInfo}
+          mediaFileId="abcd"
+          startPositionSeconds={12}
+        />,
+      )
+      const video = await attachedVideo(choiceStreamUrl(1))
+      hls.destroy.mockImplementation(() => video.load())
+      loadMetadata(video)
+      pressPause(video)
+      raiseHlsFatalError()
+
+      await user.click(await screen.findByRole('button', { name: 'Retry playback' }))
+
+      await waitFor(() => expect(hls.loadSource).toHaveBeenCalledWith(choiceStreamUrl(2)))
+      loadMetadata(video)
+      expect(log.filter((entry) => entry.startsWith('create'))).toEqual([
+        'create AUTO at 12',
+        'create AUTO at 12',
+      ])
+      expect(video.currentTime).toBe(12)
+      expect(video.paused).toBe(true)
+    })
 
     it('shouldStartAtTheNewStartPositionInAutoWhenTheStartPositionChangesAfterAPick', async () => {
       const log = servePlaybackChoices()
@@ -11334,18 +11394,7 @@ describe('Player', () => {
         // The switch to German is refused once the returned `answered` resolves, after the stream
         // that the status check found offers German again. Returns each language override stored.
         async function refuseGermanLateAfterTheStreamReturns() {
-          const overrides: SetLanguageOverrideInput[] = []
-          server.use(
-            graphql.mutation<SetLanguageOverrideMutation, SetLanguageOverrideMutationVariables>(
-              'SetLanguageOverride',
-              ({ variables: { input } }) => {
-                overrides.push(input)
-                return HttpResponse.json({
-                  data: { setLanguageOverride: { item: null, userErrors: [] } },
-                })
-              },
-            ),
-          )
+          const overrides = serveOverrideStores()
           const { answered, user } = await switchToGermanThenLoseTheStream({
             found: { ...replacementStream(2), replacementAudioTracks: [GERMAN] },
             answer: GERMAN_REFUSED,
@@ -11434,6 +11483,73 @@ describe('Player', () => {
           expect(await settledAnnouncements(announced)).toEqual([])
           expectNoCaution(audioChip())
         })
+
+        it('shouldShowACautionOnAudioWhenTheEarlierSwitchsAnswerIsLostAfterTheNextSwitchsAnswer', async () => {
+          const found = { ...replacementStream(2), replacementAudioTracks: [GERMAN] }
+          const overrides = serveOverrideStores()
+          const { user, video } = await directPlayInWebKit(['en', 'fr', 'de'], {
+            kind: 'episode',
+            id: 'e1',
+          })
+          replaceTheRefusedStream({}, { ...replacementStream(1), replacementAudioTracks: [GERMAN] })
+          const earlierLost = deferred()
+          let switches = 0
+          server.use(
+            graphql.mutation('SwitchPlaybackAudioTrack', async () => {
+              switches += 1
+              if (switches === 1) await earlierLost.promise
+              return HttpResponse.error()
+            }),
+          )
+          await playFrenchInTheFile(user, video)
+          failTheSourceFile(video, 3)
+          await attachedVideo(replacementStream(1).streamUrl)
+          offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+          server.use(
+            graphql.query('PlaybackSession', () =>
+              HttpResponse.json({
+                data: {
+                  playbackSession: readyPlaybackSession({ id: 'playback-1', streamSession: found }),
+                },
+              }),
+            ),
+          )
+          await pickGerman(user)
+          await waitFor(() => expect(switches).toBe(1))
+          answerTheNextSegmentWith503({ fatal: true })
+          const foundVideo = await attachedVideo(found.streamUrl)
+          offerHlsTracks({
+            audio: RENDITIONS,
+            audioTrack: 0,
+            subtitles: [{ name: 'English', lang: 'en' }],
+          })
+          let statusReads = 0
+          server.use(
+            graphql.query('PlaybackSession', () => {
+              statusReads += 1
+              return HttpResponse.error()
+            }),
+          )
+          await pickGerman(user)
+          // The status read fails, which ends the next switch's status check with its answer lost.
+          await waitFor(() => expect(statusReads).toBe(1))
+          earlierLost.resolve()
+          // The subtitles store once the earlier switch's answer settled, as picks store in order.
+          await user.click(screen.getByRole('button', { name: /^Subtitles/ }))
+          await user.click(screen.getByRole('menuitemradio', { name: 'English' }))
+          await waitFor(() =>
+            expect(overrides).toContainEqual({
+              itemId: 'e1',
+              subtitleLanguage: 'EN',
+              subtitleMode: 'ALWAYS',
+            }),
+          )
+          loadMetadata(foundVideo)
+
+          loadFirstFrame(foundVideo)
+
+          await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
+        })
       })
     })
 
@@ -11502,22 +11618,6 @@ describe('Player', () => {
           ['French', 'false'],
         ])
       })
-
-      function serveOverrideStores(): SetLanguageOverrideInput[] {
-        const overrides: SetLanguageOverrideInput[] = []
-        server.use(
-          graphql.mutation<SetLanguageOverrideMutation, SetLanguageOverrideMutationVariables>(
-            'SetLanguageOverride',
-            ({ variables: { input } }) => {
-              overrides.push(input)
-              return HttpResponse.json({
-                data: { setLanguageOverride: { item: null, userErrors: [] } },
-              })
-            },
-          ),
-        )
-        return overrides
-      }
 
       const movedToHls = () => ({
         playbackSession: readyPlaybackSession({
@@ -11978,7 +12078,7 @@ describe('Player', () => {
           })
 
         function loseTheSwitch(
-          lose: () => Response,
+          lose: () => Response | Promise<Response>,
           playbackSession: () => ReturnType<typeof readyPlaybackSession> = directPlayStill,
         ) {
           server.use(
@@ -12005,24 +12105,34 @@ describe('Player', () => {
           'shouldKeepDirectPlayingAndShowACautionOnAudioWhenTheStatusShowsNoSwitch(lost to: $lostTo)',
           async ({ lose, shown }) => {
             serveDirectPlay({ audioTracks: TWO_TRACKS })
+            const sent = deferred()
+            const answered = deferred()
             const statusAsked = deferred()
-            loseTheSwitch(lose, () => {
-              statusAsked.resolve()
-              return directPlayStill()
-            })
+            loseTheSwitch(
+              async () => {
+                sent.resolve()
+                await answered.promise
+                return lose()
+              },
+              () => {
+                statusAsked.resolve()
+                return directPlayStill()
+              },
+            )
             const { user } = renderWithProviders(
               <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
             )
             const video = await directPlayAt(42)
-            vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
-
             await chooseAudioTrack(user, { from: 'English', to: 'French' })
+            await sent.promise
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+            answered.resolve()
 
             await statusAsked.promise
-            await act(async () => vi.advanceTimersByTimeAsync(1_000))
-            await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS - 2_000))
+            await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS - 1))
             expectNoCaution(audioChip())
-            await act(async () => vi.advanceTimersByTimeAsync(1_000))
+            await act(async () => vi.advanceTimersByTimeAsync(1))
             vi.useRealTimers()
             await waitFor(() => expectCaution(audioChip(), shown))
             expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
@@ -13212,22 +13322,6 @@ describe('Player', () => {
       return switches
     }
 
-    function serveOverrideStores(): SetLanguageOverrideInput[] {
-      const overrides: SetLanguageOverrideInput[] = []
-      server.use(
-        graphql.mutation<SetLanguageOverrideMutation, SetLanguageOverrideMutationVariables>(
-          'SetLanguageOverride',
-          ({ variables: { input } }) => {
-            overrides.push(input)
-            return HttpResponse.json({
-              data: { setLanguageOverride: { item: null, userErrors: [] } },
-            })
-          },
-        ),
-      )
-      return overrides
-    }
-
     function playingOn(
       streamSession: StreamSessionFields,
       userErrors: (typeof CAPACITY_REFUSAL_ERROR)[] = [],
@@ -13590,7 +13684,7 @@ describe('Player', () => {
         })
 
       function loseTheSwitch(
-        lose: () => Response,
+        lose: () => Response | Promise<Response>,
         playbackSession: () => Response | Promise<Response> = () =>
           HttpResponse.json({ data: { playbackSession: playingOn(SESSION).playbackSession } }),
       ) {
@@ -13613,24 +13707,35 @@ describe('Player', () => {
         async ({ lose, shown }) => {
           serveSession()
           serveSubtitleMode('OFF')
+          const sent = deferred()
+          const answered = deferred()
           const statusAsked = deferred()
-          loseTheSwitch(lose, () => {
-            statusAsked.resolve()
-            return HttpResponse.json({
-              data: { playbackSession: playingOn(SESSION).playbackSession },
-            })
-          })
+          loseTheSwitch(
+            async () => {
+              sent.resolve()
+              await answered.promise
+              return lose()
+            },
+            () => {
+              statusAsked.resolve()
+              return HttpResponse.json({
+                data: { playbackSession: playingOn(SESSION).playbackSession },
+              })
+            },
+          )
           const { user } = renderEpisode()
           const video = await playingAt(42)
           await announceTheExtraction()
-          vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
-
           await pickSubtitles(user, 'Français')
+          await sent.promise
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+          answered.resolve()
 
           await statusAsked.promise
-          await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS - 1_000))
+          await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS - 1))
           expectNoCaution(subtitlesChip())
-          await act(async () => vi.advanceTimersByTimeAsync(1_000))
+          await act(async () => vi.advanceTimersByTimeAsync(1))
           vi.useRealTimers()
           await waitFor(() => expectCaution(subtitlesChip(), shown))
           expect(hls.loadSource).toHaveBeenCalledTimes(1)
@@ -14302,6 +14407,30 @@ describe('Player', () => {
       ])
     })
 
+    it('shouldShowTheRefusedSwitchsWordsAgainWhenTheLaterAnnouncementsFailureIsOver', async () => {
+      serveSession()
+      serveSubtitleMode('OFF')
+      serveSubtitleTrackSwitch([playingOn(SESSION, [CAPACITY_REFUSAL_ERROR])])
+      holdTheReads()
+      const { user } = renderEpisode()
+      const announced = watchAnnouncements()
+      await playingAt(42)
+      await announceTheExtraction()
+      await pickSubtitles(user, 'Français')
+      await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
+      await announce(failedAnnouncement(INTERNAL))
+      await waitFor(() => expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED))
+
+      await announceTheExtraction()
+
+      await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
+      expect(await settledAnnouncements(announced)).toEqual([
+        CAPACITY_REFUSAL,
+        ANNOUNCEMENT_FAILED,
+        CAPACITY_REFUSAL,
+      ])
+    })
+
     it('shouldKeepPlayingAndShowTheServersWordsInTheSubtitlesCautionWhenTheReadFails', async () => {
       serveSession()
       server.use(
@@ -14361,6 +14490,64 @@ describe('Player', () => {
         ['English', 'false'],
         ['Français', 'false'],
       ])
+    })
+
+    it('shouldKeepTheSubtitlesCautionWhenTheReadWhileTheNetworkReturnsFindsTheNextStreamPending', async () => {
+      serveSession()
+      const reads: string[] = []
+      server.use(
+        graphql.query('PlaybackSubtitleExtraction', () => {
+          reads.push(reads.length === 0 ? 'failed' : 'pending')
+          if (reads.length === 1) return HttpResponse.error()
+          return HttpResponse.json({
+            data: {
+              playbackSession: {
+                id: PLAYBACK_ID,
+                currentFormatAttempt: { __typename: 'PendingPlaybackFormatAttempt' },
+              },
+            },
+          })
+        }),
+      )
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      await playingAt(42)
+      await waitFor(() => expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED))
+
+      window.dispatchEvent(new Event('online'))
+
+      // Reads that overlap share one, so the network's return starts another read only once the
+      // pending read has ended, and the player has heard what it found.
+      await waitFor(() => {
+        window.dispatchEvent(new Event('online'))
+        expect(reads).toEqual(['failed', 'pending', 'pending'])
+      })
+      expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED)
+    })
+
+    it('shouldMoveFocusToTheCheckedRowWhenTheCautionGoesWhileFocusIsOnItsSymbolInTheHeading', async () => {
+      serveSession()
+      let extracted = false
+      server.use(
+        graphql.query('PlaybackSubtitleExtraction', () => {
+          if (!extracted) return HttpResponse.error()
+          return HttpResponse.json({ data: { playbackSession: extractionOn(SESSION.id) } })
+        }),
+      )
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+      )
+      await playingAt(42)
+      await waitFor(() => expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED))
+      await openPicker(user, subtitlesChip())
+      await user.tab({ shift: true })
+      expect(headingCaution(ANNOUNCEMENT_FAILED)).toHaveFocus()
+      extracted = true
+
+      window.dispatchEvent(new Event('online'))
+
+      await waitFor(() => expectNoCaution(subtitlesChip()))
+      const menu = screen.getByRole('menu', { name: 'Subtitles' })
+      expect(within(menu).getByRole('menuitemradio', { name: 'Off' })).toHaveFocus()
     })
 
     it('shouldStopFollowingTheExtractionWhenThePlayerCloses', async () => {

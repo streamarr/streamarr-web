@@ -46,6 +46,20 @@ describe('pathOnto', () => {
     expect(onThePath?.({ x: 200, y: 180 })).toBe(false)
   })
 
+  // The browser reports the leave at the point that the move off the row reached, outside the row,
+  // and the first move after the leave lands on that point. The explanation reaches below the row.
+  it.each([
+    { edge: 'top', exit: { x: 200, y: 199 } },
+    { edge: 'bottom', exit: { x: 145, y: 241 } },
+  ])(
+    'shouldHoldTheExitPointWhenThePointerLeavesTheRowWithTheExplanationBesideTheMenu(edge: $edge)',
+    ({ exit }) => {
+      const onThePath = pathOnto({ exit, from: ROW, to: BESIDE_THE_MENU })
+
+      expect(onThePath?.(exit)).toBe(true)
+    },
+  )
+
   // The path keeps a short stretch of the crossed edge, so it starts where the pointer left.
   it.each([
     {

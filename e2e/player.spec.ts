@@ -854,11 +854,11 @@ const FIXED_QUALITY_EXPLANATION =
   "This video couldn't play in its original form at this quality, so a converted version is playing."
 
 // What the server answers a pick of `quality` with: a playback session that plays `playbackChoice`
-// after `formatChange`.
+// after `formatChange`, if any.
 interface AnsweredPick {
   quality: string
   playbackChoice: string
-  formatChange: string
+  formatChange: string | null
 }
 
 // Every destruction is acknowledged by its own ID, so a later pick can start.
@@ -924,15 +924,26 @@ async function startOriginalWithAnEncode(page: Page): Promise<Locator> {
 }
 
 // After Original changed to Auto, the viewer picks 720p, which plays as asked: the caution goes,
-// and Original keeps a mark that explains itself. Returns once the new stream shows its picture,
-// whose height the chip then names.
+// and Original keeps a mark that explains itself. Returns once the 720p stream, which the element
+// plays from a new source, shows its first frame.
 async function markOriginal(page: Page): Promise<void> {
   const chip = await startOriginalWithAnEncode(page)
+  await answerPick(page, { quality: 'HIGH_720P', playbackChoice: 'HIGH_720P', formatChange: null })
+  const video = page.locator('video')
+  const autosSource = await video.evaluate((element: HTMLVideoElement) => element.currentSrc)
   await chip.click()
   await page.getByRole('menuitemradio', { name: '720p' }).click()
-  await expect(
-    page.getByRole('button', { name: /^Quality: Auto · \d+p$/ }),
-  ).toHaveAccessibleDescription('')
+  await expect
+    .poll(() =>
+      video.evaluate(
+        (element: HTMLVideoElement, earlier) =>
+          element.currentSrc !== earlier &&
+          element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA,
+        autosSource,
+      ),
+    )
+    .toBe(true)
+  await expect(page.getByRole('button', { name: 'Quality: 720p' })).toHaveAccessibleDescription('')
 }
 
 // Paused playback holds the controls on screen.
@@ -1148,8 +1159,8 @@ test('on a phone the message above the menu stays while the pointer moves onto i
 })
 
 // WCAG 2.2 asks a pointer target for 24px. A touch screen gives the caution the 44px of the mark.
-// Returns what a press lands on 1px inside each edge of a square that size, centred on the glyph:
-// the top, the right, the bottom and the left edge, in that order.
+// Returns what a press lands on a quarter pixel inside each edge of a square that size, centred on
+// the glyph, so a target half a pixel short misses: the top, right, bottom and left edge, in order.
 async function pressesAtTheEdgesOfTheCautionInTheHeading(
   page: Page,
   { request, size }: { request: APIRequestContext; size: number },
@@ -1161,7 +1172,7 @@ async function pressesAtTheEdgesOfTheCautionInTheHeading(
     .locator('svg')
     .boundingBox()) as Box
   const centre = { x: glyph.x + glyph.width / 2, y: glyph.y + glyph.height / 2 }
-  const reach = size / 2 - 1
+  const reach = size / 2 - 0.25
   const edges = [
     { x: centre.x, y: centre.y - reach },
     { x: centre.x + reach, y: centre.y },
@@ -1499,7 +1510,7 @@ test('the mark that outlives its caution explains itself beside the menu, level 
   await openPlayerShowingMedia(page, request)
   await markOriginal(page)
 
-  await page.getByRole('button', { name: 'Quality: Auto' }).click()
+  await page.getByRole('button', { name: 'Quality: 720p' }).click()
   await page.keyboard.press('Home')
 
   const menu = (await page.getByRole('menu', { name: 'Quality' }).boundingBox()) as Box
@@ -1618,7 +1629,7 @@ test('on a phone the explanation sits above the menu', async ({ page, request })
   await openPlayerShowingMedia(page, request)
   await markOriginal(page)
 
-  await page.getByRole('button', { name: 'Quality: Auto' }).click()
+  await page.getByRole('button', { name: 'Quality: 720p' }).click()
   await page.keyboard.press('Home')
 
   const menu = (await page.getByRole('menu', { name: 'Quality' }).boundingBox()) as Box
@@ -1634,7 +1645,7 @@ test('the explanation moves above the menu when the player narrows while it show
 }) => {
   await openPlayerShowingMedia(page, request)
   await markOriginal(page)
-  await page.getByRole('button', { name: 'Quality: Auto' }).click()
+  await page.getByRole('button', { name: 'Quality: 720p' }).click()
   await page.keyboard.press('Home')
   await expect(page.getByText(ORIGINAL_EXPLANATION)).toBeVisible()
 
@@ -1659,7 +1670,7 @@ test('on a small phone held sideways the explanation above the menu stays on scr
   await page.setViewportSize({ width: 568, height: 320 })
   await openPlayerShowingMedia(page, request)
   await markOriginal(page)
-  await page.getByRole('button', { name: 'Quality: Auto' }).click()
+  await page.getByRole('button', { name: 'Quality: 720p' }).click()
 
   await page.keyboard.press('Home')
 
@@ -1677,7 +1688,7 @@ test('on a small phone held sideways hovering the marked row keeps the menu stil
   await page.setViewportSize({ width: 568, height: 320 })
   await openPlayerShowingMedia(page, request)
   await markOriginal(page)
-  await page.getByRole('button', { name: 'Quality: Auto' }).click()
+  await page.getByRole('button', { name: 'Quality: 720p' }).click()
   const original = page.getByRole('menuitemradio', { name: /^Original/ })
 
   await original.hover()
