@@ -175,6 +175,7 @@
   height: 52px;
   border-radius: 50%;
   background: var(--selection-active);
+  color: var(--text-on-selection);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--selection-active) 32%, transparent);
 }
 
@@ -228,7 +229,7 @@
 
 .chip[aria-expanded='true'] {
   background: var(--selection-active);
-  color: var(--color-white);
+  color: var(--text-on-selection);
 }
 
 .iconChip {

@@ -44,13 +44,6 @@ const AMBIENT_ROUTES = new Set<FileRouteTypes['id']>([
   '/_authenticated/season/$seasonId',
 ])
 
-// Settings are neutral pages: the chrome stays, the browsing wash behind it does not.
-const SETTINGS_ROUTES = new Set<FileRouteTypes['id']>([
-  '/_authenticated/settings/server',
-  '/_authenticated/settings/profile',
-  '/_authenticated/settings/household',
-])
-
 // The player fills the screen and carries its own Back.
 const PLAYER_ROUTES = new Set<FileRouteTypes['id']>(['/_authenticated/play/$mediaFileId'])
 
@@ -90,9 +83,6 @@ function RootFrame() {
     select: (state) => state.matches.some((match) => AMBIENT_ROUTES.has(match.routeId)),
   })
   const theme = useAmbientTheme()
-  const settings = useRouterState({
-    select: (state) => state.matches.some((match) => SETTINGS_ROUTES.has(match.routeId)),
-  })
   const player = useRouterState({
     select: (state) => state.matches.some((match) => PLAYER_ROUTES.has(match.routeId)),
   })
@@ -111,7 +101,7 @@ function RootFrame() {
   }
 
   return (
-    <HomeShell chrome={signedIn && <TopBar />} ambient={!settings}>
+    <HomeShell chrome={signedIn && <TopBar />}>
       <Outlet />
     </HomeShell>
   )

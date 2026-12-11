@@ -776,6 +776,7 @@ export function Player({
     <section
       ref={playerRef}
       aria-label="Player"
+      data-color-scheme="dark"
       className={`${styles.player} ${focusStyles.focusRing}`}
       data-idle={idle || undefined}
     >

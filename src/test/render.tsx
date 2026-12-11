@@ -1,6 +1,5 @@
 import type { ApolloClient } from '@apollo/client'
 import { ApolloProvider } from '@apollo/client/react'
-import { MantineProvider } from '@mantine/core'
 import { createMemoryHistory, RouterContextProvider, RouterProvider } from '@tanstack/react-router'
 import { render, type RenderResult } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -13,7 +12,7 @@ import { createApolloClient } from '../graphql/client'
 import type { SubscriptionTransport } from '../graphql/subscriptionTransport'
 import { createAppRouter } from '../router'
 import type { DecodingAnswers } from '../streaming/decodingAnswers'
-import { cssVariablesResolver, theme } from '../theme'
+import { AppTheme } from '../AppTheme'
 
 type Rendered = RenderResult & { user: ReturnType<typeof userEvent.setup> }
 type AppRouter = ReturnType<typeof createAppRouter>['router']
@@ -94,15 +93,11 @@ function renderUnderProviders({
   const user = userEvent.setup()
   const result = render(
     <ApolloProvider client={client}>
-      <MantineProvider
-        defaultColorScheme="dark"
-        theme={theme}
-        cssVariablesResolver={cssVariablesResolver}
-      >
+      <AppTheme>
         <AuthProvider sessionStore={session} renewal={renewal} subscriptions={subscriptions}>
           {ui}
         </AuthProvider>
-      </MantineProvider>
+      </AppTheme>
     </ApolloProvider>,
   )
   return { ...result, user }

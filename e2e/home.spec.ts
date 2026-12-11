@@ -157,6 +157,7 @@ test('the billboard action takes the selection color when the title has no ambie
   const action = page
     .getByTestId('billboard-hero')
     .getByRole('link', { name: 'Resume', exact: true })
+  await expect(page.getByTestId('billboard-hero')).toHaveCSS('color-scheme', 'dark')
   await expect(action).toHaveCSS('background-image', 'none')
   await expect(action).toHaveCSS(
     'background-color',
@@ -211,6 +212,7 @@ test("the billboard action takes the featured title's accent", async ({ page }) 
   const action = page
     .getByTestId('billboard-hero')
     .getByRole('link', { name: 'Resume', exact: true })
+  await expect(page.getByTestId('billboard-hero')).toHaveCSS('color-scheme', 'dark')
   await expect(action).toHaveCSS('background-image', 'none')
   await expect(action).toHaveCSS('background-color', 'rgb(111, 224, 191)')
   await expect(action).toHaveCSS('color', 'rgb(6, 35, 28)')

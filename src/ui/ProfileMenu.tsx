@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { useSignOut } from '../auth/useSignOut'
 import type { MeQuery } from '../graphql/generated/graphql'
 import { initials, tileColor } from './ProfileTile'
+import { AppearanceChoice } from './AppearanceChoice'
 import { Icon } from './Icon'
 import { canManageServer } from '../admin/access'
 import { canManageHousehold } from '../identity/householdAccess'
@@ -169,6 +170,7 @@ export function ProfileMenu({
             </div>
           )}
           <div className={styles.profileMenuDivider} aria-hidden />
+          <AppearanceChoice />
           {me.selectedProfile && onProfileSettings && (
             <button
               type="button"

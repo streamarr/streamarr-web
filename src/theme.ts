@@ -75,13 +75,17 @@ export const theme = createTheme({
   },
 })
 
-// Dark-first: the light block stays empty on purpose.
+const schemeVariables = {
+  '--mantine-color-body': 'var(--color-ground)',
+  '--mantine-color-text': 'var(--text-primary)',
+  '--mantine-color-dimmed': 'var(--text-secondary)',
+  '--mantine-color-placeholder': 'var(--text-tertiary)',
+  '--mantine-color-error': 'var(--semantic-error-text)',
+  '--mantine-color-anchor': 'var(--indicator-active-track)',
+}
+
 export const cssVariablesResolver: CSSVariablesResolver = () => ({
   variables: {},
-  light: {},
-  dark: {
-    '--mantine-color-body': 'var(--color-ground)',
-    '--mantine-color-text': 'var(--text-primary)',
-    '--mantine-color-error': 'var(--semantic-error)',
-  },
+  light: schemeVariables,
+  dark: schemeVariables,
 })

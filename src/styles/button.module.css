@@ -6,7 +6,7 @@
 }
 .button[data-variant='filled'] {
   background: var(--selection-active);
-  color: var(--color-white);
+  color: var(--text-on-selection);
   border: none;
   font-weight: var(--font-weight-semibold);
 }
