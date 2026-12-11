@@ -5,6 +5,10 @@ fragment PlaybackSessionFields on PlaybackSession {
   requestedChoice
   playbackChoice
   formatChange
+  trackSwitchFailure {
+    track
+    message
+  }
   offeredChoices
   imageSubtitleTracks {
     position

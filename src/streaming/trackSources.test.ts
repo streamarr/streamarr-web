@@ -230,6 +230,53 @@ describe('hlsTrackSource', () => {
     expect(hls.subtitleTrack).toBe(-1)
   })
 
+  describe('when the chosen subtitle rendition cannot load', () => {
+    const englishAndForced = () =>
+      fakeHls({ subtitleTracks: [{ name: 'English' }, { name: 'English Forced' }] })
+
+    it('shouldTurnHlsAwayFromTheRenditionWhileReadingItAsTheChosenOne', () => {
+      const hls = englishAndForced()
+      const source = hlsTrackSource(hls)
+      source.selectSubtitles(0)
+
+      expect(source.stopFailedSubtitles(0)).toBe(true)
+      expect(hls.subtitleTrack).toBe(-1)
+      expect(source.read().subtitles.selected).toBe(0)
+
+      hls.subtitleTrack = 0
+      hls.emit(Hls.Events.SUBTITLE_TRACK_SWITCH)
+      expect(hls.subtitleTrack).toBe(-1)
+      expect(source.stopFailedSubtitles(0)).toBe(false)
+    })
+
+    it('shouldLoadTheRenditionAgainWhenItIsChosenAgain', () => {
+      const hls = englishAndForced()
+      const source = hlsTrackSource(hls)
+      source.selectSubtitles(0)
+      source.stopFailedSubtitles(0)
+
+      source.selectSubtitles(0)
+
+      expect(hls.subtitleTrack).toBe(0)
+      expect(source.read().subtitles.selected).toBe(0)
+      expect(source.stopFailedSubtitles(0)).toBe(true)
+    })
+
+    it('shouldLeaveHlsOnTheChosenSubtitlesWhenAnotherRenditionCannotLoad', () => {
+      const hls = englishAndForced()
+      const source = hlsTrackSource(hls)
+      source.selectSubtitles(0)
+      source.selectSubtitles(1)
+
+      expect(source.stopFailedSubtitles(0)).toBe(false)
+      expect(hls.subtitleTrack).toBe(1)
+
+      source.selectSubtitles(null)
+      expect(source.stopFailedSubtitles(1)).toBe(false)
+      expect(source.read().subtitles.selected).toBeNull()
+    })
+  })
+
   describe('when the stream starts on an audio track of the file', () => {
     const TWO_RENDITIONS = [{ name: 'English' }, { name: 'French' }]
 

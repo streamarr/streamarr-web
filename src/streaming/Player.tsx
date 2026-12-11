@@ -1,5 +1,5 @@
 import { useApolloClient, useMutation } from '@apollo/client/react'
-import { Alert, Button } from '@mantine/core'
+import { Alert, Button, VisuallyHidden } from '@mantine/core'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   CreatePlaybackSessionDocument,
@@ -11,7 +11,6 @@ import { DetailBackButton } from '../media/DetailBack'
 import focusStyles from '../styles/focus.module.css'
 import { BufferingRing } from './BufferingRing'
 import { PlaybackData, type PlaybackDataScreen, type PlaybackDataStream } from './PlaybackData'
-import { PlaybackNotice } from './PlaybackNotice'
 import { declarePlaybackCapabilities, type PlaybackPlatform } from './playbackCapabilities'
 import styles from './Player.module.css'
 import {
@@ -19,7 +18,7 @@ import {
   PlayerControls,
   type PickerKind,
   type PlayerTitle,
-  pickerOffersChoice,
+  pickerOpens,
 } from './PlayerControls'
 import {
   type PlayerPlayback,
@@ -68,6 +67,11 @@ interface ChoiceRequest {
   /** The viewer's HDR choice, which only a fixed quality takes. */
   dynamicRange?: DynamicRangeChoice
   resumeFrom?: ResumePoint
+  /**
+   * An HDR toggle's change of range: `asked` goes back to the range that played when the server
+   * refuses it, and `refused` is that range going on, with a caution.
+   */
+  rangeChange?: 'asked' | 'refused'
 }
 
 // The audio language that plays from a start, which every later playback session of that start asks
@@ -258,6 +262,17 @@ function startingChoice(start: PlaybackStart): ChoiceRequest {
   return { start, quality: 'AUTO' }
 }
 
+// Any range is better than no video, so when the server refuses the range the toggle asked for, the
+// range that played before goes on in the same quality, where the refused playback would resume.
+function rangeThatPlayed(asked: ChoiceRequest, resumeFrom: ResumePoint): ChoiceRequest {
+  return {
+    ...asked,
+    dynamicRange: asked.dynamicRange === 'SDR' ? 'HDR' : 'SDR',
+    resumeFrom,
+    rangeChange: 'refused',
+  }
+}
+
 function playingRanges(phase: Extract<SourcePhase, { at: 'attached' }>): PlayingRanges {
   return {
     choice: phase.qualities.playing,
@@ -304,7 +319,24 @@ export function Player({
     setChoice(startingChoice({ mediaFileId, startPositionSeconds }))
   }
   const sourcePhase = reported?.start === choice.start ? reported.phase : STARTING
-  const { notice, marks, followPlaybackSession, announce } = usePlaybackFallbacks(choice.start)
+  // The choice whose playback has shown a frame, which Retry no longer resumes where it was picked.
+  const playedChoice = useRef<ChoiceRequest>(null)
+  const {
+    marks,
+    cautions,
+    announcement,
+    followPlaybackSession,
+    failAudioSwitch,
+    takeDownAudioCaution,
+    pickAudio,
+    failSubtitleSwitch,
+    takeDownSubtitleSwitchCaution,
+    failSubtitleDelivery,
+    takeDownSubtitleDeliveryCaution,
+    failSubtitleAnnouncement,
+    takeDownSubtitleAnnouncementCaution,
+    pickSubtitles,
+  } = usePlaybackFallbacks(choice.start)
   const [picker, setPicker] = useState<PickerKind | null>(null)
   // The screen as the browser reported it when the viewer opened playback data; null while closed.
   const [playbackDataScreen, setPlaybackDataScreen] = useState<PlaybackDataScreen | null>(null)
@@ -319,6 +351,7 @@ export function Player({
     offered: qualities?.offered ?? [],
     selected: qualities?.playing ?? choice.quality,
     marks,
+    caution: cautions.quality,
     hdr: ranges ? hdrControlFor(ranges) : undefined,
   }
   const streamTracks = useStreamTracks(tracks)
@@ -356,9 +389,14 @@ export function Player({
   }, [pickedSubtitles])
   // The pick that the stream session plays, to which a refused switch returns the choice.
   const playedPick = useRef<PickedSubtitles>(null)
+  // The failed subtitle switch whose caution stands in this viewing, which a later playback session
+  // takes down once it plays the switch's track.
+  const failedSubtitleSwitch = useRef<{ start: PlaybackStart; trackPosition: number | null }>(null)
   const burnedInTrack = useRef<ImageSubtitleTrack>(undefined)
   const servedTracks = useRef<readonly ServedSubtitleTrack[]>(NO_SERVED_TRACKS)
   const imageSwitchesUnderWay = useRef(0)
+  // The image track that the latest subtitles pick asked a switch to.
+  const latestImageSwitch = useRef<number>(null)
   const subtitlesFor = (viewerChoice: SubtitleChoice) =>
     subtitleSelection({
       renditions: offeredTracks.subtitles.options,
@@ -370,6 +408,14 @@ export function Player({
   const subtitleChoice = subtitleChoiceFrom(pickedSubtitles, choice.start)
   const subtitles = subtitlesFor(subtitleChoice)
   const shownRendition = shownRenditionOf(offeredSubtitles, subtitles.shown)
+  const drawnDocument = drawnDocumentOf(offeredSubtitles, subtitles, streamTracks)
+  // The document that the layer last read, and the read of the drawn document that a pick asked for.
+  const loadedDocument = useRef<string>(null)
+  const [documentAttempt, setDocumentAttempt] = useState(0)
+  // The layer reads the document again whenever it starts drawing it, so an earlier load is past.
+  useEffect(() => {
+    loadedDocument.current = null
+  }, [drawnDocument])
   // Before paint: hls.js reports the switch at once, so the picker never marks the rendition it ends.
   useLayoutEffect(() => {
     tracks?.selectSubtitles(shownRendition)
@@ -379,15 +425,17 @@ export function Player({
     streamSessionId: sourcePhase.at === 'attached' ? sourcePhase.streamSessionId : null,
     choice: subtitleChoice,
     playback: playbackRef,
-    onNotice: announce,
+    onAnnouncementFailed: failSubtitleAnnouncement,
+    onTracksRead: takeDownSubtitleAnnouncementCaution,
   })
   const openPicker =
     picker !== null &&
-    pickerOffersChoice(picker, {
+    pickerOpens(picker, {
       ...offeredTracks,
       qualities: quality.offered,
       extractedSubtitles: extracted.tracks,
       imageSubtitles: imageTracks,
+      cautions,
     })
       ? picker
       : null
@@ -427,6 +475,9 @@ export function Player({
       setPickedSubtitles((current) => (current === played ? followed : current))
     }
     reportSourcePhase(STARTING)
+    const followOutput = followPlaybackSession(
+      choice.rangeChange === 'refused' ? choice.dynamicRange : undefined,
+    )
 
     const playback = startPlayerPlayback({
       video,
@@ -459,9 +510,31 @@ export function Player({
       dynamicRange: choice.dynamicRange ?? 'HDR',
       resumeFrom: choice.resumeFrom,
       onSourcePhase: reportSourcePhase,
-      onOutputShown: followPlaybackSession(choice.dynamicRange),
-      onNotice: announce,
+      onOutputShown: (qualities) => {
+        playedChoice.current = choice
+        followOutput(qualities)
+      },
+      onAudioSwitchFailed: failAudioSwitch,
+      onFailedAudioSwitchPlays: takeDownAudioCaution,
+      onSubtitleSwitchFailed: ({ message, trackPosition }) => {
+        failedSubtitleSwitch.current = { start: choice.start, trackPosition }
+        failSubtitleSwitch(message)
+      },
+      onFailedSubtitleSwitchPlays: () => {
+        failedSubtitleSwitch.current = null
+        takeDownSubtitleSwitchCaution()
+      },
+      failedSubtitleSwitch: () => {
+        const failed = failedSubtitleSwitch.current
+        return failed?.start === choice.start ? failed : null
+      },
+      onSubtitleRenditionFailed: failSubtitleDelivery,
+      onSubtitleRenditionLoaded: takeDownSubtitleDeliveryCaution,
       followSubtitleExtraction: extracted.follow,
+      onRefused:
+        choice.rangeChange === 'asked'
+          ? (resumeFrom) => setChoice(rangeThatPlayed(choice, resumeFrom))
+          : undefined,
     })
     playbackRef.current = playback
     return playback.stop
@@ -473,7 +546,12 @@ export function Player({
     playbackPlatform,
     choice,
     followPlaybackSession,
-    announce,
+    failAudioSwitch,
+    takeDownAudioCaution,
+    failSubtitleSwitch,
+    takeDownSubtitleSwitchCaution,
+    failSubtitleDelivery,
+    takeDownSubtitleDeliveryCaution,
     extracted.follow,
     subtitleLayer,
   ])
@@ -503,6 +581,7 @@ export function Player({
       quality: quality.selected,
       dynamicRange: hdr.on ? 'SDR' : 'HDR',
       resumeFrom: playback.resumePoint(),
+      rangeChange: 'asked',
     })
   }
 
@@ -513,6 +592,9 @@ export function Player({
     if (!picked) {
       return
     }
+    pickAnySubtitles()
+    latestImageSwitch.current = null
+    readTheDrawnDocumentAgainUnlessLoaded()
     const audioLanguage = playingAudio(streamTracks)?.language
     tracks?.selectSubtitles(shownRenditionOf(offeredSubtitles, subtitlesFor(picked).shown))
     playbackRef.current?.withdrawSubtitleSwitches()
@@ -528,9 +610,29 @@ export function Player({
     reportTrackChosen(chosenSubtitles(picked, audioLanguage))
   }
 
+  // Any subtitles pick answers the failed switch, so no later playback session takes its caution on.
+  function pickAnySubtitles() {
+    failedSubtitleSwitch.current = null
+    pickSubtitles()
+  }
+
+  // A pick reads the drawn document again after it failed, or while it is still loading, so a
+  // failure of the read before the pick is no longer the viewer's. A loaded document draws on.
+  function readTheDrawnDocumentAgainUnlessLoaded() {
+    if (drawnDocument === null || loadedDocument.current === drawnDocument) return
+    setDocumentAttempt((attempt) => attempt + 1)
+  }
+
+  function documentLoaded(documentUrl: string) {
+    loadedDocument.current = documentUrl
+    takeDownSubtitleDeliveryCaution()
+  }
+
   // The pick is the viewer's choice at once, so whichever stream session lists it shows it. As with
   // a rendition, a forced track picked again under other audio is stored again.
   function chooseExtractedSubtitles(track: ExtractedSubtitleTrack) {
+    pickAnySubtitles()
+    latestImageSwitch.current = null
     const { name, language, forced } = track
     const picked: PickedChoice = {
       kind: 'rendition',
@@ -555,13 +657,20 @@ export function Player({
   }
 
   function chooseImageSubtitles(track: ImageSubtitleTrack) {
+    pickAnySubtitles()
     if (subtitleChoice.kind === 'image' && subtitleChoice.track.position === track.position) {
+      // The image track that plays answers an earlier switch's failure. A repeat of the latest
+      // switch's pick keeps that switch, whose stream may still fail before its first frame.
+      if (latestImageSwitch.current !== track.position) {
+        playbackRef.current?.withdrawSubtitleSwitches()
+      }
       return
     }
     const audioLanguage = playingAudio(streamTracks)?.language
     const pick = { start: choice.start, choice: { kind: 'image', track } as const, audioLanguage }
     setPickedSubtitles(pick)
     replaceTheStreamSessionFor(pick, track.position)
+    latestImageSwitch.current = track.position
     const { language, forced } = track
     reportTrackChosen({ kind: 'subtitles', language: language ?? undefined, forced, audioLanguage })
   }
@@ -647,9 +756,20 @@ export function Player({
     setPlaybackDataScreen({ screen, displaysHighDynamicRange, userAgent })
   }
 
-  // The pick's resume point is long past by now, so Retry starts where playback first started.
+  // A choice that never played is asked for again as it was, from where the viewer picked it, and
+  // plays or stays paused as the viewer last asked while it tried to start. Once it played, its
+  // resume point is long past, so Retry starts where playback first started.
   function retry() {
-    setChoice({ start: choice.start, quality: choice.quality, dynamicRange: choice.dynamicRange })
+    if (playedChoice.current === choice) {
+      setChoice({ start: choice.start, quality: choice.quality, dynamicRange: choice.dynamicRange })
+      return
+    }
+    let { resumeFrom } = choice
+    const failed = playbackRef.current
+    if (resumeFrom && failed) {
+      resumeFrom = { ...resumeFrom, playing: failed.resumePoint().playing }
+    }
+    setChoice({ ...choice, resumeFrom })
   }
 
   return (
@@ -663,8 +783,11 @@ export function Player({
       <SubtitleLayerView
         videoRef={videoRef}
         layer={subtitleLayer}
-        documentUrl={drawnDocumentOf(offeredSubtitles, subtitles, streamTracks)}
+        documentUrl={drawnDocument}
         fonts={sessionSubtitles.fonts}
+        attempt={documentAttempt}
+        onDocumentLoaded={documentLoaded}
+        onDocumentFailed={failSubtitleDelivery}
       />
       {videoState.buffering && <BufferingRing />}
       {sourcePhase.at === 'failed' && (
@@ -679,8 +802,13 @@ export function Player({
         <div ref={backRef} className={`${styles.back} ${styles.chrome}`}>
           <DetailBackButton />
         </div>
-        <PlaybackNotice notice={notice} />
       </div>
+      {/* Stays in the page while empty, so each caution's message is announced once, politely. */}
+      <VisuallyHidden>
+        <output data-testid="caution-announcement">
+          {announcement && <span key={announcement.serial}>{announcement.text}</span>}
+        </output>
+      </VisuallyHidden>
       {playbackDataScreen && (
         <PlaybackData
           videoRef={videoRef}
@@ -704,11 +832,14 @@ export function Player({
         onToggleHdr={toggleHdr}
         openPicker={openPicker}
         onOpenPicker={setPicker}
+        audioCaution={cautions.audio}
+        onAudioPicked={pickAudio}
         onTrackChosen={reportTrackChosen}
         subtitles={{
           options: offeredTracks.subtitles.options,
           selected: markedSubtitles(subtitles, offeredTracks, shownRendition),
         }}
+        subtitlesCaution={cautions.subtitles}
         onChooseSubtitles={chooseSubtitles}
         playbackDataShown={playbackDataScreen !== null}
         onTogglePlaybackData={togglePlaybackData}

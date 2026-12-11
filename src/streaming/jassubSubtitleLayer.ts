@@ -16,7 +16,7 @@ export const jassubSubtitleLayer: SubtitleLayer = { formats: ['ASS'], draw: draw
 // Each drawing gets its own canvas, since JASSUB hands a canvas's control to its worker for good.
 // Only the media file's fonts and the fallback are drawn, never a font of this machine or the web.
 function drawWithJassub(
-  ...[{ video, layer }, { documentUrl, fontUrls }]: Parameters<DrawSubtitles>
+  ...[{ video, layer }, { document: subContent, fontUrls }]: Parameters<DrawSubtitles>
 ): ReturnType<DrawSubtitles> {
   const canvas = document.createElement('canvas')
   layer.append(canvas)
@@ -25,7 +25,7 @@ function drawWithJassub(
     drawing = new JASSUB({
       video,
       canvas,
-      subUrl: documentUrl,
+      subContent,
       fonts: [...fontUrls, fallbackFontUrl],
       defaultFont: FALLBACK_FONT,
       queryFonts: false,

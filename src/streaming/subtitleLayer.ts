@@ -18,7 +18,8 @@ export type SubtitleTrack = SessionSubtitles['subtitleTracks'][number]
 
 /** What the subtitle layer draws: a track's original document, and its stream session's fonts. */
 export interface LayerSubtitle {
-  documentUrl: string
+  /** The original document's text, as the player read it. */
+  document: string
   fontUrls: readonly string[]
 }
 
@@ -34,11 +35,27 @@ export interface SubtitleLayer {
   draw: DrawSubtitles
 }
 
+/**
+ * Reads the original document at `url`. Resolves null when the request fails on the way, the server
+ * answers with an error status, or `signal` aborts the read.
+ */
+export async function readOriginalDocument(
+  url: string,
+  signal: AbortSignal,
+): Promise<string | null> {
+  try {
+    const response = await fetch(url, { signal })
+    return response.ok ? await response.text() : null
+  } catch {
+    return null
+  }
+}
+
 // The capability declaration names each format of original document that a layer draws alike.
 const DECLARED_FORMATS: Record<
   Exclude<OriginalDocumentFormat, '%future added value'>,
   SubtitleLayerFormat
-> = { ASS: 'ASS', SUBRIP: 'SUBRIP' }
+> = { ASS: 'ASS', PGS: 'PGS', SUBRIP: 'SUBRIP' }
 
 /** The formats a capability declaration names for `layer`; an empty list declares no layer. */
 export function declaredLayerFormats(layer: SubtitleLayer | undefined): SubtitleLayerFormat[] {

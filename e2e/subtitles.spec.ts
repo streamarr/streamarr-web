@@ -16,6 +16,9 @@ import {
 // each engine shows the cues of the rendition it turned on (ADR 0097).
 test.use({ viewport: { width: 1512, height: 850 }, serviceWorkers: 'block' })
 
+const DELIVERY_FAILED =
+  "The subtitle track you chose couldn't load, so its subtitles aren't showing."
+
 // The title's subtitle mode, and the full rendition the server starts by it; none by default.
 interface PlayerStart {
   mode: SubtitleMode
@@ -36,6 +39,7 @@ function playerOperations({
           requestedChoice: 'AUTO',
           playbackChoice: 'AUTO',
           formatChange: null,
+          trackSwitchFailure: null,
           offeredChoices: ['ORIGINAL', 'AUTO', 'HIGH_720P'],
           imageSubtitleTracks: [],
           decisions: [],
@@ -160,3 +164,73 @@ test('the rendition that the stream session starts with shows its cues, and the 
   await page.getByRole('button', { name: 'Subtitles: English' }).click()
   await expect(page.getByRole('menuitemradio', { checked: true })).toHaveText('English')
 })
+
+// Answers the full English rendition's requests at `path` with `refusal` until `served` is called,
+// then as the stream does; `refusals` counts the refused requests.
+async function refuseTheEnglishRendition(
+  page: Page,
+  { path, refusal }: { path: RegExp; refusal: { status: number; body?: string } },
+) {
+  let refused = true
+  let refusals = 0
+  await page.route(path, (route) => {
+    if (!refused) return route.fallback()
+    refusals += 1
+    return route.fulfill(refusal)
+  })
+  return {
+    refusals: () => refusals,
+    served: () => {
+      refused = false
+    },
+  }
+}
+
+const ENGLISH_PLAYLIST = /\/api\/stream\/e2e\/subtitles\/0\/stream\.m3u8/
+const ENGLISH_FIRST_SEGMENT = /\/api\/stream\/e2e\/subtitles\/0\/segment0\.vtt/
+
+// hls.js retries a missing playlist twice, gives up on a missing segment at once, and loads no
+// segment after one it cannot read.
+for (const { file, path, refusal, requests } of [
+  { file: 'playlist is missing', path: ENGLISH_PLAYLIST, refusal: { status: 404 }, requests: 3 },
+  {
+    file: 'first segment is missing',
+    path: ENGLISH_FIRST_SEGMENT,
+    refusal: { status: 404 },
+    requests: 1,
+  },
+  {
+    file: 'first segment is empty',
+    path: ENGLISH_FIRST_SEGMENT,
+    refusal: { status: 200, body: '' },
+    requests: 1,
+  },
+]) {
+  test(`the Subtitles caution shows while playback goes on when the rendition's ${file}, and picking it again shows its cues`, async ({
+    page,
+    request,
+  }) => {
+    await openPlayer(page, request, { mode: 'OFF' })
+    const rendition = await refuseTheEnglishRendition(page, { path, refusal })
+
+    await pick(page, /^Subtitles/, 'English')
+
+    const chip = page.getByRole('button', { name: 'Subtitles: English' })
+    await expect(chip.getByTestId('caution-badge')).toBeVisible()
+    await expect(chip).toHaveAccessibleDescription(DELIVERY_FAILED)
+    expect(await shownCues(page)).toEqual([])
+    expect(rendition.refusals()).toBe(requests)
+    await page.waitForTimeout(1_500) // NOSONAR: proving hls.js stops asking needs a bounded settle
+    expect(rendition.refusals()).toBe(requests)
+    await expect(page.getByRole('alert')).toHaveCount(0)
+
+    rendition.served()
+    // The settle leaves the controls idle long enough to fade, and a key press brings them back.
+    await page.keyboard.press('Shift')
+    await pick(page, /^Subtitles/, 'English')
+
+    await expect.poll(() => shownCues(page)).toEqual(['Full English line'])
+    await expect(chip.getByTestId('caution-badge')).toHaveCount(0)
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+}

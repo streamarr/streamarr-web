@@ -24,9 +24,10 @@ type PlaybackSession {
     playbackChoice: VideoQuality!
     """
     The latest change from the output that requestedChoice asked for to another output, which the client
-    tells the viewer about with a notice, and marks beside requestedChoice in its quality control. Null while
-    the playback session plays the output that requestedChoice asked for. In Auto it stays null: Auto's
-    recoveries are not announced. The fallback from direct play to the HLS copy never sets it.
+    tells the viewer about with a notice, and marks beside requestedChoice in its quality control. Null until
+    the playback session plays another output than requestedChoice asked for, then set until the playback
+    session ends, except where HDR_NOT_KEPT says. In Auto only HDR_NOT_KEPT sets it: Auto's other recoveries
+    are not announced. The fallback from direct play to the HLS copy never sets it.
     """
     formatChange: PlaybackFormatChange
     """
@@ -49,10 +50,13 @@ type PlaybackSession {
     """
     decisions: [PlaybackDecision!]!
     """
-    The audio or subtitle switch whose new stream session failed before storing its first media segment, after
-    which the server started a stream session on the earlier track at the viewer's position (ADR 0106). It is
-    set while that stream session is the current format attempt and has not failed, and null otherwise. A
-    switch that the server refuses, or whose replaced stream session plays on, answers with its error alone.
+    The audio or subtitle switch whose new stream session failed before storing its first media segment
+    (ADR 0106). The server then started a stream session on the earlier track at the viewer's position. When
+    that stream session fails later, the server can replace the failed stream session with another one. The
+    server can replace each replacement in the same way. This field names the switch while one of these
+    stream sessions is the current format attempt and has not failed. A replacement that plays the track that
+    the switch chose does not count. The field is null otherwise. A switch that the server refuses, or whose
+    replaced stream session plays on, answers with its error alone.
     """
     trackSwitchFailure: TrackSwitchFailure
 }
@@ -107,9 +111,10 @@ type ImageSubtitleTrack {
     """
     The name that a subtitle menu shows. It follows the naming rule of the subtitle renditions (ADR 0114) among
     the file's image tracks: the track's title when no other image track has it, else the English name of the
-    language with the track's flags, such as English Forced. A text subtitle rendition can have the same name,
-    and format tells the two apart. The name of a track for viewers who are deaf or hard of hearing leaves out
-    SDH, which hearingImpaired states, unless SDH alone tells the track from an image track that is not SDH.
+    language with the track's flags, and either one ends with the track's format, such as English Forced · PGS.
+    A text subtitle rendition in the same language ends with its own format, so the two names differ. The name of
+    a track for viewers who are deaf or hard of hearing leaves out SDH, which hearingImpaired states, unless SDH
+    alone tells the track from an image track that is not SDH.
     """
     name: String!
     format: ImageSubtitleFormat!
@@ -428,7 +433,10 @@ enum DecisionReason {
     DIRECT_PLAY_FAILED
     "The copy of the format attempt before this one failed, so this one encodes the video."
     COPY_FAILED
-    "The encode of the format attempt before this one failed, so this one encodes in another codec family."
+    """
+    The encode of the format attempt before this one failed, so this one encodes in another codec family or in another
+    range and bit depth.
+    """
     ENCODE_FAILED
     """
     The Dolby Vision copy of the format attempt before this one failed, so this one copies the video with its Dolby
@@ -461,6 +469,15 @@ enum PlaybackFormatChange {
     an image track into the picture. An encode plays, and Auto stays after the viewer switches away from that track.
     """
     SUBTITLE_TRACK_SWITCHED
+    """
+    SDR plays, although the source's compatible base is PQ, HLG or none. The server sets it when a format
+    attempt plays SDR of such a source after the client sent dynamicRange HDR with a fixed quality, or after
+    an earlier format attempt of the playback session played PQ or HLG. The server sets it only while no
+    other value is set, so in Original or a fixed quality a failed copy whose encode plays SDR stays
+    COPY_FAILED. When a track switch's stream session set it and failed before its first media segment, that
+    SDR never played, so it clears once the earlier track plays again, unless that plays SDR as well.
+    """
+    HDR_NOT_KEPT
 }
 
 union PlaybackFormatAttempt = PendingPlaybackFormatAttempt | ReadyPlaybackFormatAttempt | FailedPlaybackFormatAttempt

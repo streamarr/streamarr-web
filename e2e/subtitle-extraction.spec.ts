@@ -191,7 +191,7 @@ test('the track the server prefers plays by itself once extracted', async ({ pag
   expect(await playhead(page)).toBeGreaterThanOrEqual(4)
 })
 
-test("a refused switch keeps the started stream playing and shows the server's words", async ({
+test("a refused switch keeps the started stream playing and shows the server's words in the Subtitles caution", async ({
   page,
   request,
 }) => {
@@ -207,8 +207,9 @@ test("a refused switch keeps the started stream playing and shows the server's w
 
   await pickExtracted(page, 'English')
 
-  await expect(page.getByRole('status')).toHaveText(REFUSAL)
-  await expect(page.getByRole('button', { name: 'Subtitles: Off' })).toBeVisible()
+  const subtitles = page.getByRole('button', { name: 'Subtitles: Off' })
+  await expect(subtitles.getByTestId('caution-badge')).toBeVisible()
+  await expect(subtitles).toHaveAccessibleDescription(REFUSAL)
   expect(await shownCues(page)).toEqual([])
   await expect(page.getByRole('alert')).toHaveCount(0)
 })

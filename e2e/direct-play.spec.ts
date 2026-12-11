@@ -320,6 +320,7 @@ function readyPlaybackSession(streamSession: Record<string, unknown>) {
     requestedChoice: 'ORIGINAL',
     playbackChoice: 'ORIGINAL',
     formatChange: null,
+    trackSwitchFailure: null,
     offeredChoices: ['ORIGINAL', 'AUTO'],
     imageSubtitleTracks: [],
     decisions: [],

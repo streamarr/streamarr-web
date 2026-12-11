@@ -80,23 +80,22 @@ const withoutDecodingInfo = () => playbackPlatformFixture()
 // WebKit lists a direct-played file's audio tracks on the element and switches between them.
 const selectingAudioTracks = () => playbackPlatformFixture({ selectsAudioTrackInDirectPlay: true })
 const STREAM_URL = '/api/stream/abcd/multivariant.m3u8?t=playback-token'
-const CHANGED_TO_AUTO_NOTICE =
-  "This video couldn't play in its original form, so a converted version is playing. " +
-  'Quality is now set to Auto. To choose another quality, open the Quality menu.'
-const CONVERTED_NOTICE =
-  "This video couldn't play in its original form, so a converted version is playing. " +
-  'To choose another quality, open the Quality menu.'
-const AUDIO_TRACK_SWITCHED_NOTICE =
-  'The audio track you chose plays in a converted version. Quality is now set to Auto. ' +
-  'To choose another quality, open the Quality menu.'
-const DOLBY_VISION_NOTICE =
-  "This video couldn't play in Dolby Vision, so the HDR version is playing."
 const ORIGINAL_EXPLANATION =
   "This video couldn't play in its original form, so Quality changed to Auto."
 const FIXED_QUALITY_EXPLANATION =
   "This video couldn't play in its original form at this quality, so a converted version is playing."
 const DOLBY_VISION_EXPLANATION =
   "This video couldn't play in Dolby Vision, so the HDR version is playing."
+const AUDIO_TRACK_SWITCHED_EXPLANATION =
+  'The audio track you chose plays in a converted version, so Quality changed to Auto.'
+const HDR_NOT_PLAYED_EXPLANATION =
+  "This video couldn't play in HDR at this quality, so it's playing in SDR."
+const HDR_NOT_KEPT_EXPLANATION =
+  "This video couldn't stay in HDR at this quality, so it's playing in SDR."
+const AUTO_HDR_NOT_KEPT_EXPLANATION = "This video couldn't stay in HDR, so it's playing in SDR."
+const AUDIO_SWITCH_LOST = "The server didn't answer, so the audio didn't change."
+const SDR_REFUSED_EXPLANATION =
+  "This video couldn't play in SDR at this quality, so it's playing in HDR."
 const ORIGINAL_CHANGED_TO_AUTO: Partial<PlaybackChoices> = {
   requestedChoice: 'ORIGINAL',
   playbackChoice: 'AUTO',
@@ -184,9 +183,20 @@ function serveSessionRecordingDeclarations(): ClientCapabilityDeclarationInput[]
   return declarations
 }
 
+// A refusal of a playback session, as the server words it.
+interface SessionRefusal {
+  __typename: string
+  message: string
+}
+
+const CAPACITY_REFUSED: SessionRefusal = {
+  __typename: 'TranscodeCapacityUnavailableError',
+  message: CAPACITY_REFUSAL,
+}
+
 // Each creation answers the choice asked for, Auto when none was, or the one `playing` names, with
-// `formatChange`, from a `sourceRange` source whose stream plays `videoRange`. Every creation, with
-// its HDR choice and start position, and every destruction joins the log.
+// `formatChange`, from a `sourceRange` source playing `videoRange`, unless `refuse` refuses it by
+// number. Every creation, with its HDR choice and start position, and every destruction is logged.
 function servePlaybackChoices({
   playing = (requested) => requested,
   formatChange = () => null,
@@ -194,13 +204,18 @@ function servePlaybackChoices({
   startingSubtitleRendition = () => null,
   sourceRange,
   videoRange = () => 'SDR',
+  refuse = () => null,
 }: {
   playing?: (requested: VideoQuality) => VideoQuality
-  formatChange?: (requested: VideoQuality) => PlaybackFormatChange | null
+  formatChange?: (
+    requested: VideoQuality,
+    options: StreamingOptionsInput,
+  ) => PlaybackFormatChange | null
   offered?: VideoQuality[]
   startingSubtitleRendition?: (creation: number) => StreamSessionFields['startingSubtitleRendition']
   sourceRange?: VideoRange
   videoRange?: (options: StreamingOptionsInput) => VideoRange
+  refuse?: (creation: number) => SessionRefusal | null
 } = {}): string[] {
   const log: string[] = []
   server.use(
@@ -212,6 +227,12 @@ function servePlaybackChoices({
       log.push(`create ${options?.quality ?? 'without a choice'}${range}${startsAt}`)
       const requested = options?.quality ?? 'AUTO'
       const number = log.filter((entry) => entry.startsWith('create')).length
+      const refusal = refuse(number)
+      if (refusal) {
+        return HttpResponse.json({
+          data: { createPlaybackSession: { playbackSession: null, userErrors: [refusal] } },
+        })
+      }
       return HttpResponse.json({
         data: {
           createPlaybackSession: {
@@ -227,7 +248,7 @@ function servePlaybackChoices({
               sourceRange,
               requestedChoice: requested,
               playbackChoice: playing(requested),
-              formatChange: formatChange(requested),
+              formatChange: formatChange(requested, options ?? {}),
               offeredChoices: offered,
             }),
             userErrors: [],
@@ -312,6 +333,45 @@ function serveAudioTrackSwitch({
   return switches
 }
 
+// The status read after a failed segment answers the playback session `id` on another stream,
+// with `choices`.
+function moveToAnotherStream(
+  id: string,
+  choices: Omit<Parameters<typeof readyPlaybackSession>[0], 'id' | 'streamSession'>,
+  stream: Parameters<typeof readyPlaybackSession>[0]['streamSession'] = replacementStream(2),
+) {
+  server.use(
+    graphql.query('PlaybackSession', () =>
+      HttpResponse.json({
+        data: { playbackSession: readyPlaybackSession({ id, streamSession: stream, ...choices }) },
+      }),
+    ),
+  )
+  const onError = hls.on.mock.calls.findLast(([event]) => event === 'hlsError')?.[1]
+  act(() => onError?.('hlsError', { fatal: false, type: 'networkError', response: { code: 503 } }))
+}
+
+// The status read after a failed segment answers the playback session `id`, with `choices`, while
+// its next stream is still pending: the player releases the failed stream and waits.
+function holdTheNextStreamPending(id: string, choices: Partial<PlaybackChoices>) {
+  const next = replacementStream(2)
+  server.use(
+    graphql.query('PlaybackSession', () =>
+      HttpResponse.json({
+        data: {
+          playbackSession: {
+            ...readyPlaybackSession({ id, streamSession: next, ...choices }),
+            currentFormatAttempt: {
+              __typename: 'PendingPlaybackFormatAttempt',
+              streamSessionId: next.id,
+            },
+          },
+        },
+      }),
+    ),
+  )
+}
+
 // What a player raises when the browser cannot play the stream's codecs, on the latest stream.
 function refuseTheStreamsFormat() {
   const onError = hls.on.mock.calls.findLast(([event]) => event === 'hlsError')?.[1]
@@ -325,18 +385,94 @@ function refuseTheStreamsFormat() {
   )
 }
 
-function notice(): HTMLElement {
-  return screen.getByRole('status')
+function qualityChip(): HTMLElement {
+  return screen.getByRole('button', { name: /^Quality/ })
+}
+
+function audioChip(): HTMLElement {
+  return screen.getByRole('button', { name: /^Audio/ })
+}
+
+function subtitlesChip(): HTMLElement {
+  return screen.getByRole('button', { name: /^Subtitles/ })
+}
+
+// A control carries a caution while the symbol shows on it and its description is the message.
+function expectCaution(chip: HTMLElement, message: string) {
+  expect(within(chip).queryByTestId('caution-badge')).toBeInTheDocument()
+  expect(chip).toHaveAccessibleDescription(message)
+}
+
+function expectNoCaution(chip: HTMLElement) {
+  expect(within(chip).queryByTestId('caution-badge')).not.toBeInTheDocument()
+  expect(chip).toHaveAccessibleDescription('')
+}
+
+// The caution symbol in an open picker's heading, which the message names.
+function headingCaution(message: string): HTMLElement {
+  return screen.getByRole('button', { name: message })
+}
+
+// Every text on the page that shows the message. The control's description and the announcement
+// hold the words out of sight, so they are left out.
+function messageTexts(message: string): HTMLElement[] {
+  return screen.queryAllByText(message, { ignore: '[hidden], output *' })
+}
+
+// The tooltip that shows the message beside the menu.
+function messageTooltip(message: string): HTMLElement {
+  const [tooltip, ...others] = messageTexts(message)
+  expect(others).toEqual([])
+  assert(tooltip, `no text holds "${message}"`)
+  return tooltip
+}
+
+function expectMessageOutOfSight(message: string) {
+  for (const text of messageTexts(message)) {
+    expect(text).not.toBeVisible()
+  }
+}
+
+// An open picker carries the caution in its heading, outside the rows. The message is the menu's
+// description, and nothing in sight shows it until the viewer points at, focuses or taps the symbol.
+function expectCautionInHeading(menu: HTMLElement, message: string) {
+  expect(menu).not.toContainElement(headingCaution(message))
+  expect(menu).toHaveAccessibleDescription(message)
+  expectMessageOutOfSight(message)
+}
+
+// Every text that the status region, which announces politely, announces from here on, in order. A
+// text that stays in the region is announced once.
+function watchAnnouncements(): string[] {
+  const announced: string[] = []
+  const region = screen.getByTestId('caution-announcement')
+  new MutationObserver((records) => {
+    for (const { addedNodes } of records) {
+      announced.push(...Array.from(addedNodes, (node) => node.textContent ?? ''))
+    }
+  }).observe(region, { childList: true, subtree: true })
+  return announced
+}
+
+// MutationObserver reports after the task that changed the region.
+async function settledAnnouncements(announced: string[]): Promise<string[]> {
+  await act(async () => undefined)
+  return announced
 }
 
 async function openQualityMenu(user: UserEvent): Promise<HTMLElement> {
-  return openPicker(user, screen.getByRole('button', { name: /^Quality/ }))
+  return openPicker(user, qualityChip())
 }
 
+// Each marked row's label, with the explanation its mark carries, or with "the message" when the
+// caution in the menu's heading explains it instead.
 function marksIn(menu: HTMLElement): string[] {
   return within(menu)
-    .queryAllByRole('img')
-    .map((mark) => `${mark.closest('[role="menuitemradio"]')?.textContent}: ${mark.ariaLabel}`)
+    .queryAllByTestId('mark')
+    .map((mark) => {
+      const explanation = within(mark).queryByRole('img')?.ariaLabel ?? 'the message'
+      return `${mark.closest('[role="menuitemradio"]')?.textContent}: ${explanation}`
+    })
 }
 
 // The stream at `streamUrl` attached, loaded and shows its first frame.
@@ -821,6 +957,25 @@ function tap(target: Element, { mouseTarget = target, clientX = 0 } = {}) {
     fireEvent.mouseUp(mouseTarget, { clientX })
   }
   fireEvent.click(mouseTarget, { clientX })
+}
+
+// A screen that takes touch and a mouse gives each pointer its own id. A finger that lifts, or that
+// the browser takes back to scroll, leaves what it touched for no element.
+const SECOND_FINGER = { pointerType: 'touch', pointerId: 2 }
+
+function tapWithASecondFinger(target: Element) {
+  fireEvent.pointerOver(target, SECOND_FINGER)
+  fireEvent.pointerDown(target, SECOND_FINGER)
+  fireEvent.pointerUp(target, SECOND_FINGER)
+  fireEvent.pointerOut(target, SECOND_FINGER)
+  fireEvent.click(target)
+}
+
+function scrollWithASecondFinger(target: Element) {
+  fireEvent.pointerOver(target, SECOND_FINGER)
+  fireEvent.pointerDown(target, SECOND_FINGER)
+  fireEvent.pointerCancel(target, SECOND_FINGER)
+  fireEvent.pointerOut(target, SECOND_FINGER)
 }
 
 // Mantine's slider follows a finger through touch events; the controls watch its pointer events.
@@ -6411,6 +6566,115 @@ describe('Player', () => {
         await waitFor(() => expect(shownRendition()).toBe('English Forced'))
         expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
       })
+
+      describe('when the chosen rendition cannot load', () => {
+        const DELIVERY_FAILED =
+          "The subtitle track you chose couldn't load, so its subtitles aren't showing."
+
+        // hls.js gives up on rendition `rendition` as it reports doing so: an error that stops
+        // playback, or a segment it could not read, after which it loads none of the rendition.
+        const GIVE_UPS = [
+          {
+            on: 'its playlist',
+            giveUp: (rendition: number) =>
+              hls.reportError({
+                type: 'networkError',
+                details: 'subtitleTrackLoadError',
+                fatal: false,
+                context: { type: 'subtitleTrack', id: rendition },
+                errorAction: { action: 2, flags: 1 },
+              }),
+          },
+          {
+            on: 'a segment',
+            giveUp: (rendition: number) =>
+              hls.reportError({
+                type: 'networkError',
+                details: 'fragLoadError',
+                fatal: false,
+                frag: { type: 'subtitle', level: rendition },
+                errorAction: { action: 2, flags: 0 },
+              }),
+          },
+          {
+            on: "a segment's text",
+            giveUp: (rendition: number) =>
+              hls.emit('hlsSubtitleFragProcessed', { success: false, frag: { level: rendition } }),
+          },
+        ]
+
+        function subtitleSegmentLoaded(rendition: number) {
+          act(() =>
+            hls.emit('hlsSubtitleFragProcessed', { success: true, frag: { level: rendition } }),
+          )
+        }
+
+        it.each(GIVE_UPS)(
+          'shouldCautionOnSubtitlesAndKeepThePickWhileHlsStopsLoadingTheRendition(gives up on: $on)',
+          async ({ giveUp }) => {
+            const { user } = await playEpisodeIn({ seasonMode: 'OFF' })
+            await pickTrack(user, /^Subtitles/, 'English')
+            const announced = watchAnnouncements()
+
+            act(() => giveUp(0))
+
+            await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+            expect(await settledAnnouncements(announced)).toEqual([DELIVERY_FAILED])
+            expect(shownRendition()).toBeUndefined()
+            expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
+            expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+            expect(hls.destroy).not.toHaveBeenCalled()
+            const menu = await openPicker(user, subtitlesChip())
+            expectCautionInHeading(menu, DELIVERY_FAILED)
+            expect(marksIn(menu)).toEqual([])
+          },
+        )
+
+        it('shouldLoadTheRenditionAgainAndTakeDownTheCautionWhenTheViewerPicksItAgain', async () => {
+          const { user } = await playEpisodeIn({ seasonMode: 'OFF' })
+          await pickTrack(user, /^Subtitles/, 'English')
+          act(() => GIVE_UPS[0]?.giveUp(0))
+          await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+
+          await pickTrack(user, /^Subtitles/, 'English')
+
+          expect(shownRendition()).toBe('English')
+          expectNoCaution(subtitlesChip())
+        })
+
+        it.each(GIVE_UPS)(
+          'shouldRaiseNoCautionWhenHlsGivesUpOnARenditionTheViewerNoLongerChose(gives up on: $on)',
+          async ({ giveUp }) => {
+            const { user } = await playEpisodeIn({ seasonMode: 'OFF' })
+            await pickTrack(user, /^Subtitles/, 'English')
+            await pickTrack(user, /^Subtitles/, 'French Forced')
+            const announced = watchAnnouncements()
+
+            act(() => giveUp(0))
+
+            expect(await settledAnnouncements(announced)).toEqual([])
+            expectNoCaution(subtitlesChip())
+            expect(shownRendition()).toBe('French Forced')
+          },
+        )
+
+        it('shouldTakeDownTheCautionOnceASegmentOfTheRenditionLoadsInAStreamSessionThatReplacesTheFailedOne', async () => {
+          const { user } = await playOriginalThatTheServerReplaces()
+          await pickTrack(user, /^Subtitles/, 'English')
+          act(() => GIVE_UPS[1]?.giveUp(0))
+          await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+
+          await replaceTheStreamSession()
+          await waitFor(() => expect(shownRendition()).toBe('English'))
+          subtitleSegmentLoaded(0)
+          expectCaution(subtitlesChip(), DELIVERY_FAILED)
+
+          subtitleSegmentLoaded(2)
+
+          expectNoCaution(subtitlesChip())
+          expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
+        })
+      })
     })
 
     describe('subtitle layer', () => {
@@ -6456,12 +6720,25 @@ describe('Player', () => {
         }
       }
 
+      // The original document that the server answers for `track` of `session`.
+      function originalDocument(session: string, track: number | string): string {
+        return `[Script Info]\nTitle: ${session} track ${track}\n`
+      }
+
       function drawing(session: string, track: number): LayerSubtitle {
         return {
-          documentUrl: originalUrl(session, track),
+          document: originalDocument(session, track),
           fontUrls: [fontUrl(session, 3), fontUrl(session, 4)],
         }
       }
+
+      beforeEach(() => {
+        server.use(
+          http.get('/api/stream/:session/subtitles/:track/original', ({ params }) =>
+            HttpResponse.text(originalDocument(String(params.session), String(params.track))),
+          ),
+        )
+      })
 
       // The subtitles the layer draws now: each drawing joins at its start and leaves at its stop.
       function fakeSubtitleLayer(): { layer: SubtitleLayer; drawn: LayerSubtitle[] } {
@@ -6606,6 +6883,7 @@ describe('Player', () => {
         const { layer, drawn } = fakeSubtitleLayer()
         const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
         await pickTrack(user, /^Subtitles/, 'Signs')
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
 
         hls.subtitleTrack = 1
         act(() => hls.emit('hlsSubtitleTrackSwitch'))
@@ -6750,6 +7028,199 @@ describe('Player', () => {
         expect(drawn).toEqual([])
       })
 
+      describe('when the original document fails to load', () => {
+        const DELIVERY_FAILED =
+          "The subtitle track you chose couldn't load, so its subtitles aren't showing."
+
+        // Answers each read of an original document with the next of `answers`, then serves it.
+        function answerTheDocuments(...answers: (() => Response | Promise<Response>)[]): string[] {
+          const reads: string[] = []
+          server.use(
+            http.get('/api/stream/:session/subtitles/:track/original', ({ params }) => {
+              const { session, track } = params as { session: string; track: string }
+              reads.push(`${session}/${track}`)
+              const answer = answers.shift()
+              return answer ? answer() : HttpResponse.text(originalDocument(session, track))
+            }),
+          )
+          return reads
+        }
+
+        const notFound = () => new HttpResponse(null, { status: 404 })
+
+        it.each([
+          { failedBy: 'a 404', answer: notFound },
+          { failedBy: 'a network error', answer: () => HttpResponse.error() },
+        ])(
+          'shouldCautionOnSubtitlesAndKeepThePickWhenThePickedTracksDocumentFails(failed by: $failedBy)',
+          async ({ answer }) => {
+            const { layer, drawn } = fakeSubtitleLayer()
+            answerTheDocuments(answer)
+            const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+            const announced = watchAnnouncements()
+
+            await pickTrack(user, /^Subtitles/, 'Signs')
+
+            await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+            expect(await settledAnnouncements(announced)).toEqual([DELIVERY_FAILED])
+            expect(drawn).toEqual([])
+            expect(shownRendition()).toBeUndefined()
+            expect(screen.getByRole('button', { name: 'Subtitles: Signs' })).toBeInTheDocument()
+            expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+            expect(hls.loadSource).toHaveBeenCalledOnce()
+            const menu = await openPicker(user, subtitlesChip())
+            expectCautionInHeading(menu, DELIVERY_FAILED)
+            expect(marksIn(menu)).toEqual([])
+          },
+        )
+
+        it('shouldReadTheDocumentAgainWhenTheViewerPicksTheTrackAgain', async () => {
+          const { layer, drawn } = fakeSubtitleLayer()
+          const reads = answerTheDocuments(notFound)
+          const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+
+          await pickTrack(user, /^Subtitles/, 'Signs')
+
+          await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+          expectNoCaution(subtitlesChip())
+          expect(reads).toEqual(['sess-1/1', 'sess-1/1'])
+        })
+
+        // The track's document loaded, the viewer picked a rendition the layer does not draw, and
+        // then the track again, whose document `answer` answers.
+        async function pickAgainAfterItLoaded(answer: () => Response | Promise<Response>) {
+          const { layer, drawn } = fakeSubtitleLayer()
+          const reads = answerTheDocuments(
+            () => HttpResponse.text(originalDocument('sess-1', '1')),
+            answer,
+          )
+          const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+          await pickTrack(user, /^Subtitles/, 'English')
+          await waitFor(() => expect(drawn).toEqual([]))
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          return { user, drawn, reads }
+        }
+
+        it('shouldReadTheDocumentAgainWhenTheViewerPicksTheTrackAgainAfterItLoadedOnceAndThenFailed', async () => {
+          const { user, drawn, reads } = await pickAgainAfterItLoaded(notFound)
+          await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+
+          await pickTrack(user, /^Subtitles/, 'Signs')
+
+          await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+          expect(reads).toEqual(['sess-1/1', 'sess-1/1', 'sess-1/1'])
+          expectNoCaution(subtitlesChip())
+        })
+
+        it('shouldRaiseNoCautionWhenAReadAfterAnEarlierLoadFailsAfterTheViewerPicksTheTrackAgain', async () => {
+          const answered = deferred()
+          const { user, drawn, reads } = await pickAgainAfterItLoaded(async () => {
+            await answered.promise
+            return notFound()
+          })
+          await waitFor(() => expect(reads).toHaveLength(2))
+          const announced = watchAnnouncements()
+
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          await waitFor(() => expect(reads).toHaveLength(3))
+          answered.resolve()
+
+          await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+          expect(await settledAnnouncements(announced)).toEqual([])
+          expectNoCaution(subtitlesChip())
+        })
+
+        it('shouldReadTheDocumentOnceWhenTheViewerPicksTheDrawnTrackAgain', async () => {
+          const { layer, drawn } = fakeSubtitleLayer()
+          const reads = answerTheDocuments()
+          const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+
+          await pickTrack(user, /^Subtitles/, 'Signs')
+
+          expect(drawn).toEqual([drawing('sess-1', 1)])
+          expect(reads).toEqual(['sess-1/1'])
+        })
+
+        it.each([
+          { pickedAgain: 'Signs', drawnAfter: 1 },
+          { pickedAgain: 'Signs Forced', drawnAfter: 2 },
+        ])(
+          'shouldRaiseNoCautionWhenTheDocumentOfAnEarlierPickFailsAfterTheViewerPicksAgain(picked again: $pickedAgain)',
+          async ({ pickedAgain, drawnAfter }) => {
+            const { layer, drawn } = fakeSubtitleLayer()
+            const firstAnswered = deferred()
+            const secondAnswered = deferred()
+            const reads = answerTheDocuments(
+              async () => {
+                await firstAnswered.promise
+                return notFound()
+              },
+              async () => {
+                await secondAnswered.promise
+                return HttpResponse.text(originalDocument('sess-1', String(drawnAfter)))
+              },
+            )
+            const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+            await pickTrack(user, /^Subtitles/, 'Signs')
+            await waitFor(() => expect(reads).toHaveLength(1))
+            const announced = watchAnnouncements()
+
+            await pickTrack(user, /^Subtitles/, pickedAgain)
+            await waitFor(() => expect(reads).toHaveLength(2))
+            firstAnswered.resolve()
+
+            expect(await settledAnnouncements(announced)).toEqual([])
+            expectNoCaution(subtitlesChip())
+            secondAnswered.resolve()
+            await waitFor(() => expect(drawn).toEqual([drawing('sess-1', drawnAfter)]))
+          },
+        )
+
+        it('shouldTakeDownTheCautionOnceTheDocumentOfAStreamSessionThatReplacesTheFailedOneLoads', async () => {
+          const { layer, drawn } = fakeSubtitleLayer()
+          const replacement = replacementStream(1)
+          server.use(
+            http.get('/api/stream/:session/subtitles/:track/original', ({ params }) => {
+              const { session, track } = params as { session: string; track: string }
+              if (session === 'sess-1') return notFound()
+              return HttpResponse.text(originalDocument(session, track))
+            }),
+          )
+          const log = serveLayerSession(null)
+          serveOverrides({ seasonMode: 'OFF' })
+          replaceTheRefusedStream(ORIGINAL_CHANGED_TO_AUTO, {
+            ...replacement,
+            ...subtitlesOf(replacement.id),
+          })
+          const { user } = renderWithProviders(
+            <Player
+              playbackPlatform={withoutDecodingInfo}
+              mediaFileId="abcd"
+              mediaTitle={EPISODE}
+              subtitleLayer={layer}
+            />,
+          )
+          await showingVideo(SESSION.streamUrl)
+          offerLayerRenditions()
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+
+          refuseTheStreamsFormat()
+          await showingVideo(replacement.streamUrl)
+          offerLayerRenditions()
+
+          await waitFor(() => expect(drawn).toEqual([drawing(replacement.id, 1)]))
+          expectNoCaution(subtitlesChip())
+          expect(log).toEqual(['create'])
+        })
+      })
+
       it('shouldShowTheRenditionOfAnAssTrackWhenThePlayerHasNoLayer', async () => {
         const { user } = await playWithLayer({ seasonMode: 'OFF' })
 
@@ -6889,6 +7360,11 @@ describe('Player', () => {
       userErrors: [],
     })
 
+    const commentaryEnded = () => ({
+      playbackSession: readyPlaybackSession({ streamSession: SESSION }),
+      userErrors: [{ __typename: 'AudioTrackEndedError' as const, message: ENDED_REFUSAL }],
+    })
+
     it('shouldListTheReplacementAudioTracksAfterTheAudioRenditions', async () => {
       const { user } = await playHlsAt(0)
 
@@ -6925,23 +7401,175 @@ describe('Player', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 
-    it('shouldShowTheServersRefusalAndKeepTheStreamWhenItRefusesTheReplacementAudioTrack', async () => {
-      const switches = serveAudioTrackSwitch({
-        answer: () => ({
-          playbackSession: readyPlaybackSession({ streamSession: SESSION }),
-          userErrors: [{ __typename: 'AudioTrackEndedError' as const, message: ENDED_REFUSAL }],
-        }),
-      })
+    it('shouldShowACautionOnAudioAndKeepTheStreamWhenTheServerRefusesTheReplacementAudioTrack', async () => {
+      const switches = serveAudioTrackSwitch({ answer: commentaryEnded })
       const { user } = await playHlsAt(599.5)
 
       await pickAudio(user, 'Commentary')
 
-      await waitFor(() => expect(notice()).toHaveTextContent(ENDED_REFUSAL))
+      await waitFor(() => expectCaution(audioChip(), ENDED_REFUSAL))
       expect(switches).toHaveLength(1)
       expect(hls.loadSource).toHaveBeenCalledTimes(1)
       expect(hls.destroy).not.toHaveBeenCalled()
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Audio: English' })).toBeInTheDocument()
+    })
+
+    it('shouldClearTheAudioCautionWhenTheViewerPicksTheRenditionThatPlaysAfterTheServerRefusesTheReplacementAudioTrack', async () => {
+      const switches = serveAudioTrackSwitch({ answer: commentaryEnded })
+      const { user } = await playHlsAt(599.5)
+      await pickAudio(user, 'Commentary')
+      await waitFor(() => expectCaution(audioChip(), ENDED_REFUSAL))
+
+      await pickAudio(user, 'English')
+
+      expectNoCaution(audioChip())
+      expect(switches).toHaveLength(1)
+    })
+
+    it('shouldShowNoAudioCautionWhenTheViewerSwitchesToAnotherRenditionBeforeTheServerRefusesTheReplacementAudioTrack', async () => {
+      const answered = deferred()
+      const switches = serveAudioTrackSwitch({
+        answer: commentaryEnded,
+        answered: answered.promise,
+      })
+      const overrides: SetLanguageOverrideInput[] = []
+      server.use(
+        graphql.mutation<SetLanguageOverrideMutation, SetLanguageOverrideMutationVariables>(
+          'SetLanguageOverride',
+          ({ variables: { input } }) => {
+            overrides.push(input)
+            return HttpResponse.json({
+              data: { setLanguageOverride: { item: null, userErrors: [] } },
+            })
+          },
+        ),
+      )
+      const { user } = await playHlsAt(599.5, {
+        renditions: [
+          { name: 'English', lang: 'en' },
+          { name: 'Français', lang: 'fr' },
+        ],
+        mediaTitle: { kind: 'episode', id: 'e1' },
+      })
+      const announced = watchAnnouncements()
+      await pickAudio(user, 'Commentary')
+      await waitFor(() => expect(switches).toHaveLength(1))
+      await pickAudio(user, 'Français')
+
+      answered.resolve()
+
+      // A pick stores its language only once the switch picked before it has settled.
+      await waitFor(() => expect(overrides).toEqual([{ itemId: 'e1', audioLanguage: 'FR' }]))
+      expect(await settledAnnouncements(announced)).toEqual([])
+      expectNoCaution(audioChip())
+      expect(hls.audioTrack).toBe(1)
+    })
+
+    it('shouldShowACautionOnAudioWhenTheSwitchsAnswerIsLostAfterAnotherStreamWithoutTheTrackTookOver', async () => {
+      const lost = deferred()
+      server.use(
+        graphql.mutation('SwitchPlaybackAudioTrack', async () => {
+          await lost.promise
+          return HttpResponse.error()
+        }),
+      )
+      const { user } = await playHlsAt(30)
+      await pickAudio(user, 'Commentary')
+      const earlierTrack = { ...replacementStream(2), replacementAudioTracks: [COMMENTARY] }
+      moveToAnotherStream('playback-sess-1', {}, earlierTrack)
+      await showingVideo(earlierTrack.streamUrl)
+      expectNoCaution(audioChip())
+
+      lost.resolve()
+
+      await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
+    })
+
+    describe('when the stream that the switch started fails before its first segment', () => {
+      const COMMENTARY_FAILED = "Commentary couldn't start. Choose the audio track again."
+      const earlierTrack = { ...replacementStream(2), replacementAudioTracks: [COMMENTARY] }
+      const failedSwitch = {
+        trackSwitchFailure: { track: 'AUDIO' as const, message: COMMENTARY_FAILED },
+      }
+
+      async function failTheSwitchedStream(user: UserEvent) {
+        serveAudioTrackSwitch({ answer: movedToCommentary })
+        await pickAudio(user, 'Commentary')
+        await attachedVideo(replacementStream(1).streamUrl)
+        moveToAnotherStream('playback-sess-1', failedSwitch, earlierTrack)
+        return attachedVideo(earlierTrack.streamUrl)
+      }
+
+      it('shouldShowACautionOnAudioWithTheServersWordsAtTheFirstFrameOfTheEarlierTrack', async () => {
+        const { user } = await playHlsAt(30)
+        const video = await failTheSwitchedStream(user)
+        loadMetadata(video)
+        expectNoCaution(audioChip())
+
+        loadFirstFrame(video)
+
+        await waitFor(() => expectCaution(audioChip(), COMMENTARY_FAILED))
+      })
+
+      it('shouldShowNoAudioCautionWhenTheViewerPicksAnotherReplacementTrackBeforeTheFirstFrame', async () => {
+        const { user } = await playHlsAt(30, { replacementAudioTracks: [COMMENTARY, DESCRIBED] })
+        serveAudioTrackSwitch({ answer: movedToCommentary })
+        await pickAudio(user, 'Commentary')
+        await attachedVideo(replacementStream(1).streamUrl)
+        const bothTracks = { ...earlierTrack, replacementAudioTracks: [COMMENTARY, DESCRIBED] }
+        moveToAnotherStream('playback-sess-1', failedSwitch, bothTracks)
+        const video = await attachedVideo(bothTracks.streamUrl)
+        loadMetadata(video)
+        const switches = serveAudioTrackSwitch({
+          answered: new Promise(() => {}),
+          answer: movedToCommentary,
+        })
+        await pickAudio(user, 'Described')
+        await waitFor(() => expect(switches).toHaveLength(1))
+
+        loadFirstFrame(video)
+
+        expectNoCaution(audioChip())
+      })
+
+      it('shouldShowNoAudioCautionWhenTheViewerPicksAnotherRenditionBeforeTheFirstFrame', async () => {
+        const { user } = await playHlsAt(30, {
+          renditions: [
+            { name: 'English', lang: 'en' },
+            { name: 'Français', lang: 'fr' },
+          ],
+        })
+        const video = await failTheSwitchedStream(user)
+        loadMetadata(video)
+        offerHlsTracks({
+          audio: [
+            { name: 'English', lang: 'en' },
+            { name: 'Français', lang: 'fr' },
+          ],
+          audioTrack: 0,
+        })
+        await pickAudio(user, 'Français')
+
+        loadFirstFrame(video)
+
+        await waitFor(() => expect(hls.audioTrack).toBe(1))
+        expectNoCaution(audioChip())
+      })
+    })
+
+    it('shouldClearTheAudioCautionWhenTheServerMovesToAReplacementAudioTrackAfterARefusal', async () => {
+      const answers = [commentaryEnded, movedToCommentary]
+      serveAudioTrackSwitch({ answer: () => (answers.shift() ?? movedToCommentary)() })
+      const { user } = await playHlsAt(30)
+      await pickAudio(user, 'Commentary')
+      await waitFor(() => expectCaution(audioChip(), ENDED_REFUSAL))
+
+      await pickAudio(user, 'Commentary')
+
+      expectNoCaution(audioChip())
+      await attachedVideo(replacementStream(1).streamUrl)
+      expectNoCaution(audioChip())
     })
 
     it('shouldSwitchTheRenditionInTheStreamWhenTheViewerPicksAnAudioRenditionBesideReplacementAudioTracks', async () => {
@@ -7278,7 +7906,7 @@ describe('Player', () => {
       expect(hls.destroy).not.toHaveBeenCalled()
     })
 
-    it('shouldRetryThePickedQualityFromTheStartPositionWhenTheViewerRetries', async () => {
+    it('shouldRetryThePickedQualityFromTheStartPositionWhenItFailsAfterItPlayed', async () => {
       const log = servePlaybackChoices()
       const { user } = renderWithProviders(
         <Player
@@ -7293,8 +7921,7 @@ describe('Player', () => {
       pressPause(video)
       hls.destroy.mockImplementation(() => video.load())
       await pickQuality(user, '720p')
-      await waitFor(() => expect(hls.loadSource).toHaveBeenCalledWith(choiceStreamUrl(2)))
-      loadMetadata(video)
+      await showingVideo(choiceStreamUrl(2))
 
       raiseHlsFatalError()
       await user.click(await screen.findByRole('button', { name: 'Retry playback' }))
@@ -7309,6 +7936,81 @@ describe('Player', () => {
       expect(video.currentTime).toBe(12)
       expect(video.paused).toBe(false)
     })
+
+    // The picked quality's stream loads its metadata, where the viewer may press Play or Pause, and
+    // fails before its first frame.
+    const failingBeforeItsFirstFrame =
+      (press: (video: HTMLVideoElement) => void = () => undefined) =>
+      async (video: HTMLVideoElement) => {
+        await waitFor(() => expect(hls.loadSource).toHaveBeenCalledWith(choiceStreamUrl(2)))
+        loadMetadata(video)
+        press(video)
+        raiseHlsFatalError()
+      }
+
+    it.each([
+      {
+        failure: 'the server refuses it',
+        refuse: (creation: number) => (creation === 2 ? CAPACITY_REFUSED : null),
+        leaveAtThePick: pressPause,
+        fail: async () => {
+          expect(await screen.findByRole('alert')).toHaveTextContent(CAPACITY_REFUSAL)
+        },
+        paused: true,
+      },
+      {
+        failure: 'its stream fails before its first frame',
+        refuse: () => null,
+        leaveAtThePick: pressPause,
+        fail: failingBeforeItsFirstFrame(),
+        paused: true,
+      },
+      {
+        failure: 'its stream fails before its first frame, after the viewer pressed Play',
+        refuse: () => null,
+        leaveAtThePick: pressPause,
+        fail: failingBeforeItsFirstFrame(pressPlay),
+        paused: false,
+      },
+      {
+        failure: 'its stream fails before its first frame, after the viewer pressed Pause',
+        refuse: () => null,
+        leaveAtThePick: () => undefined,
+        fail: failingBeforeItsFirstFrame(pressPause),
+        paused: true,
+      },
+    ])(
+      'shouldRetryThePickedQualityWhereTheViewerPickedItAsTheyLastLeftItWhenItNeverPlayed(failure: $failure)',
+      async ({ refuse, leaveAtThePick, fail, paused }) => {
+        const log = servePlaybackChoices({ refuse })
+        const { user } = renderWithProviders(
+          <Player
+            playbackPlatform={withoutDecodingInfo}
+            mediaFileId="abcd"
+            startPositionSeconds={12}
+          />,
+        )
+        const video = await attachedVideo(choiceStreamUrl(1))
+        loadMetadata(video)
+        playheadAt(video, 73.25)
+        leaveAtThePick(video)
+        hls.destroy.mockImplementation(() => video.load())
+        await pickQuality(user, '720p')
+        await fail(video)
+
+        await user.click(await screen.findByRole('button', { name: 'Retry playback' }))
+
+        await waitFor(() => expect(hls.loadSource).toHaveBeenCalledWith(choiceStreamUrl(3)))
+        loadMetadata(video)
+        expect(log.filter((entry) => entry.startsWith('create'))).toEqual([
+          'create AUTO at 12',
+          'create HIGH_720P at 73.25',
+          'create HIGH_720P at 73.25',
+        ])
+        expect(video.currentTime).toBe(73.25)
+        expect(video.paused).toBe(paused)
+      },
+    )
 
     it('shouldStartAtTheNewStartPositionInAutoWhenTheStartPositionChangesAfterAPick', async () => {
       const log = servePlaybackChoices()
@@ -7647,7 +8349,7 @@ describe('Player', () => {
 
       expect(video.paused).toBe(true)
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-      expect(notice()).toBeEmptyDOMElement()
+      expectNoCaution(qualityChip())
     })
 
     it('shouldReportStoppedOnceWhenTheElementAlsoEndsAtTheRealEnd', async () => {
@@ -8506,7 +9208,16 @@ describe('Player', () => {
   })
 
   describe('format changes', () => {
-    it('shouldSelectAutoAndShowTheNoticeWhenOriginalsCopyFallsBackToAnEncode', async () => {
+    // Original falls back to Auto, then the viewer picks 720p, which plays as asked: the caution
+    // goes, and Original keeps a mark that explains itself.
+    async function markOriginalThenPlay720p() {
+      const watched = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
+      await pickQuality(watched.user, '720p')
+      await showingVideo(choiceStreamUrl(3))
+      return watched
+    }
+
+    it('shouldSelectAutoAndShowTheCautionWhenOriginalsCopyFallsBackToAnEncode', async () => {
       servePlaybackChoices()
       const replacement = replacementStream(1)
       server.use(
@@ -8545,44 +9256,47 @@ describe('Player', () => {
       await showingVideo(choiceStreamUrl(1))
       await pickQuality(user, 'Original')
       await showingVideo(choiceStreamUrl(2))
-      expect(notice()).toBeEmptyDOMElement()
+      expectNoCaution(qualityChip())
 
       refuseTheStreamsFormat()
 
       await showingVideo(replacement.streamUrl)
-      expect(notice().textContent).toBe(CHANGED_TO_AUTO_NOTICE)
-      expect(screen.getByRole('button', { name: 'Quality: Auto' })).toBeInTheDocument()
+      expectCaution(screen.getByRole('button', { name: 'Quality: Auto' }), ORIGINAL_EXPLANATION)
     })
 
-    it('shouldShowTheNoticeAndSelectAutoWhenOriginalStartsWithAnEncode', async () => {
-      servePlaybackChoices({
-        playing: (requested) => (requested === 'ORIGINAL' ? 'AUTO' : requested),
-        formatChange: (requested) => (requested === 'ORIGINAL' ? 'STARTED_WITH_ENCODE' : null),
-      })
-      const { user } = renderWithProviders(
-        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
-      )
-      await showingVideo(choiceStreamUrl(1))
+    it.each(['DIRECT_PLAY_FAILED', 'STARTED_WITH_ENCODE'] as const)(
+      'shouldShowTheCautionAndSelectAutoWhenOriginalChangesToAutoFor(%s)',
+      async (change) => {
+        servePlaybackChoices({
+          playing: (requested) => (requested === 'ORIGINAL' ? 'AUTO' : requested),
+          formatChange: (requested) => (requested === 'ORIGINAL' ? change : null),
+        })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await showingVideo(choiceStreamUrl(1))
 
-      await pickQuality(user, 'Original')
+        await pickQuality(user, 'Original')
 
-      await showingVideo(choiceStreamUrl(2))
-      expect(notice().textContent).toBe(CHANGED_TO_AUTO_NOTICE)
-      expect(screen.getByRole('button', { name: 'Quality: Auto' })).toBeInTheDocument()
-    })
+        await showingVideo(choiceStreamUrl(2))
+        expectCaution(screen.getByRole('button', { name: 'Quality: Auto' }), ORIGINAL_EXPLANATION)
+      },
+    )
 
-    it('shouldKeepTheFixedQualityAndOmitTheAutoSentenceWhenItsCopyFallsBack', async () => {
+    it('shouldKeepTheFixedQualityAndShowItsCautionWhenItsCopyFallsBack', async () => {
       await watchAFallback('720p', FIXED_QUALITY_CONVERTED)
 
-      expect(notice().textContent).toBe(CONVERTED_NOTICE)
-      expect(screen.getByRole('button', { name: 'Quality: 720p' })).toBeInTheDocument()
+      expectCaution(
+        screen.getByRole('button', { name: 'Quality: 720p' }),
+        FIXED_QUALITY_EXPLANATION,
+      )
     })
 
     it.each([
       { picked: 'Original', requested: 'ORIGINAL' },
       { picked: '720p', requested: 'HIGH_720P' },
     ] as const)(
-      'shouldShowTheDolbyVisionNoticeAndKeepTheSelectionWhenDolbyVisionIsStripped(picked: $picked)',
+      'shouldShowTheDolbyVisionCautionAndKeepTheSelectionWhenDolbyVisionIsStripped(picked: $picked)',
       async ({ picked, requested }) => {
         await watchAFallback(picked, {
           requestedChoice: requested,
@@ -8590,12 +9304,14 @@ describe('Player', () => {
           formatChange: 'DOLBY_VISION_STRIPPED',
         })
 
-        expect(notice().textContent).toBe(DOLBY_VISION_NOTICE)
-        expect(screen.getByRole('button', { name: `Quality: ${picked}` })).toBeInTheDocument()
+        expectCaution(
+          screen.getByRole('button', { name: `Quality: ${picked}` }),
+          DOLBY_VISION_EXPLANATION,
+        )
       },
     )
 
-    it('shouldHideTheNoticeAfterSixSecondsWithoutPausingPlayback', async () => {
+    it('shouldKeepTheCautionWithoutPausingPlaybackWhenAMinutePasses', async () => {
       servePlaybackChoices()
       replaceTheRefusedStream(FIXED_QUALITY_CONVERTED)
       const { user } = renderWithProviders(
@@ -8611,53 +9327,38 @@ describe('Player', () => {
       refuseTheStreamsFormat()
       await showingVideo(replacementStream(1).streamUrl)
       loadMetadata(video)
-      expect(notice().textContent).toBe(CONVERTED_NOTICE)
+      expectCaution(qualityChip(), FIXED_QUALITY_EXPLANATION)
 
-      await act(async () => vi.advanceTimersByTimeAsync(5_900))
-      expect(notice().textContent).toBe(CONVERTED_NOTICE)
-      await act(async () => vi.advanceTimersByTimeAsync(100))
-      expect(notice()).toBeEmptyDOMElement()
+      await act(async () => vi.advanceTimersByTimeAsync(60_000))
+
+      expectCaution(qualityChip(), FIXED_QUALITY_EXPLANATION)
       expect(video.paused).toBe(false)
     })
 
-    it('shouldShowTheNoticeOnceWhenTheSameChangeMovesToAnotherStream', async () => {
+    it('shouldAnnounceTheCautionOnceWithoutMovingFocusWhenTheSameChangeMovesToAnotherStream', async () => {
       servePlaybackChoices()
       replaceTheRefusedStream(ORIGINAL_CHANGED_TO_AUTO)
-      server.use(
-        graphql.query('PlaybackSession', () =>
-          HttpResponse.json({
-            data: {
-              playbackSession: readyPlaybackSession({
-                id: 'playback-2',
-                streamSession: replacementStream(2),
-                ...ORIGINAL_CHANGED_TO_AUTO,
-              }),
-            },
-          }),
-        ),
-      )
       const { user } = renderWithProviders(
         <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
       )
+      const announced = watchAnnouncements()
       await showingVideo(choiceStreamUrl(1))
       await pickQuality(user, 'Original')
       await showingVideo(choiceStreamUrl(2))
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const focused = document.activeElement
       refuseTheStreamsFormat()
       await showingVideo(replacementStream(1).streamUrl)
-      await act(async () => vi.advanceTimersByTimeAsync(6_000))
-      expect(notice()).toBeEmptyDOMElement()
+      expect(await settledAnnouncements(announced)).toEqual([ORIGINAL_EXPLANATION])
 
-      const onError = hls.on.mock.calls.findLast(([event]) => event === 'hlsError')?.[1]
-      act(() =>
-        onError?.('hlsError', { fatal: false, type: 'networkError', response: { code: 503 } }),
-      )
+      moveToAnotherStream('playback-2', ORIGINAL_CHANGED_TO_AUTO)
 
       await showingVideo(replacementStream(2).streamUrl)
-      expect(notice()).toBeEmptyDOMElement()
+      expect(await settledAnnouncements(announced)).toEqual([ORIGINAL_EXPLANATION])
+      expectCaution(qualityChip(), ORIGINAL_EXPLANATION)
+      expect(document.activeElement).toBe(focused)
     })
 
-    it('shouldReplaceTheNoticeAndStartItsTimeAgainWhenTheCopyWithoutDolbyVisionAlsoFallsBack', async () => {
+    it('shouldReplaceTheCautionsMessageAndAnnounceItWhenTheCopyWithoutDolbyVisionAlsoFallsBack', async () => {
       servePlaybackChoices()
       replaceTheRefusedStream({
         requestedChoice: 'ORIGINAL',
@@ -8667,23 +9368,23 @@ describe('Player', () => {
       const { user } = renderWithProviders(
         <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
       )
+      const announced = watchAnnouncements()
       await showingVideo(choiceStreamUrl(1))
       await pickQuality(user, 'Original')
       await showingVideo(choiceStreamUrl(2))
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       refuseTheStreamsFormat()
       await showingVideo(replacementStream(1).streamUrl)
-      expect(notice().textContent).toBe(DOLBY_VISION_NOTICE)
-      await act(async () => vi.advanceTimersByTimeAsync(4_000))
+      expectCaution(qualityChip(), DOLBY_VISION_EXPLANATION)
       replaceTheRefusedStream(ORIGINAL_CHANGED_TO_AUTO, replacementStream(2))
 
       refuseTheStreamsFormat()
       await showingVideo(replacementStream(2).streamUrl)
 
-      expect(notice().textContent).toBe(CHANGED_TO_AUTO_NOTICE)
-      await act(async () => vi.advanceTimersByTimeAsync(5_900))
-      expect(notice().textContent).toBe(CHANGED_TO_AUTO_NOTICE)
-      expect(screen.getByRole('button', { name: 'Quality: Auto' })).toBeInTheDocument()
+      expectCaution(screen.getByRole('button', { name: 'Quality: Auto' }), ORIGINAL_EXPLANATION)
+      expect(await settledAnnouncements(announced)).toEqual([
+        DOLBY_VISION_EXPLANATION,
+        ORIGINAL_EXPLANATION,
+      ])
     })
 
     it.each([
@@ -8691,13 +9392,13 @@ describe('Player', () => {
         picked: 'Original',
         choices: ORIGINAL_CHANGED_TO_AUTO,
         selected: 'Auto',
-        mark: `Original: ${ORIGINAL_EXPLANATION}`,
+        message: ORIGINAL_EXPLANATION,
       },
       {
         picked: '720p',
         choices: FIXED_QUALITY_CONVERTED,
         selected: '720p',
-        mark: `720p: ${FIXED_QUALITY_EXPLANATION}`,
+        message: FIXED_QUALITY_EXPLANATION,
       },
       {
         picked: 'Original',
@@ -8707,21 +9408,186 @@ describe('Player', () => {
           formatChange: 'DOLBY_VISION_STRIPPED',
         },
         selected: 'Original',
-        mark: `Original: ${DOLBY_VISION_EXPLANATION}`,
+        message: DOLBY_VISION_EXPLANATION,
       },
     ] as const)(
-      'shouldMarkTheChoiceWhoseOutputFellBackWithItsExplanation(picked: $picked, plays: $selected)',
-      async ({ picked, choices, selected, mark }) => {
+      'shouldPutTheCautionInTheHeadingAndMarkItsChoiceWhenTheMenuOpens(picked: $picked, plays: $selected)',
+      async ({ picked, choices, selected, message }) => {
         const { user } = await watchAFallback(picked, choices)
 
         const menu = await openQualityMenu(user)
 
-        expect(marksIn(menu)).toEqual([mark])
+        expectCautionInHeading(menu, message)
+        expect(marksIn(menu)).toEqual([`${picked}: the message`])
         expect(within(menu).getByRole('menuitemradio', { checked: true }).textContent).toBe(
           selected,
         )
       },
     )
+
+    it('shouldKeepTheMessageOutOfSightAndFocusTheSelectedRowWhenTheKeyboardOpensTheMenu', async () => {
+      const { user } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
+      qualityChip().focus()
+
+      await user.keyboard('{Enter}')
+
+      const menu = screen.getByRole('menu')
+      expectCautionInHeading(menu, ORIGINAL_EXPLANATION)
+      expect(within(menu).getByRole('menuitemradio', { name: 'Auto' })).toHaveFocus()
+    })
+
+    it('shouldShowTheMessageWhenThePointerHoversTheCautionInTheHeading', async () => {
+      const { user } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
+      await openQualityMenu(user)
+
+      await user.hover(headingCaution(ORIGINAL_EXPLANATION))
+      expect(messageTooltip(ORIGINAL_EXPLANATION)).toBeVisible()
+
+      await user.unhover(headingCaution(ORIGINAL_EXPLANATION))
+      expectMessageOutOfSight(ORIGINAL_EXPLANATION)
+    })
+
+    it('shouldShowTheMessageWhenKeyboardFocusIsOnTheCautionInTheHeading', async () => {
+      const { user } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
+      const menu = await openQualityMenu(user)
+
+      await user.tab({ shift: true })
+      expect(headingCaution(ORIGINAL_EXPLANATION)).toHaveFocus()
+      expect(messageTooltip(ORIGINAL_EXPLANATION)).toBeVisible()
+
+      await user.tab()
+      expect(within(menu).getByRole('menuitemradio', { name: 'Auto' })).toHaveFocus()
+      expectMessageOutOfSight(ORIGINAL_EXPLANATION)
+    })
+
+    it('shouldCloseTheMenuWhenShiftTabLeavesTheCautionInTheHeadingForTheChip', async () => {
+      const { user } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
+      await openQualityMenu(user)
+      await user.tab({ shift: true })
+
+      await user.tab({ shift: true })
+
+      expect(qualityChip()).toHaveFocus()
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+      expect(qualityChip()).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it('shouldKeepTheMessageWhenThePointerMovesFromItBackOntoTheMenusName', async () => {
+      const { user } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
+      const menu = await openQualityMenu(user)
+      await user.hover(headingCaution(ORIGINAL_EXPLANATION))
+      const tooltip = messageTooltip(ORIGINAL_EXPLANATION)
+      moveMouse(tooltip, headingCaution(ORIGINAL_EXPLANATION))
+      const name = document.getElementById(menu.getAttribute('aria-labelledby') ?? '')
+      assert(name, 'the menu has no name')
+
+      moveMouse(name, tooltip)
+
+      expect(tooltip).toBeVisible()
+    })
+
+    // WCAG 2.2 asks for a way to hide what hover or focus shows without moving either (1.4.13).
+    it.each([
+      {
+        shownBy: 'focus',
+        showTheMessage: (user: UserEvent) => user.tab({ shift: true }),
+      },
+      {
+        shownBy: 'hover',
+        showTheMessage: (user: UserEvent) => user.hover(headingCaution(ORIGINAL_EXPLANATION)),
+      },
+    ])(
+      'shouldHideTheMessageAndKeepTheMenuOpenWhenTheViewerPressesEscapeWhileItShows(shown by: $shownBy)',
+      async ({ showTheMessage }) => {
+        const { user } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
+        const menu = await openQualityMenu(user)
+        await showTheMessage(user)
+        const focused = document.activeElement
+        expect(messageTooltip(ORIGINAL_EXPLANATION)).toBeVisible()
+
+        await user.keyboard('{Escape}')
+
+        expectMessageOutOfSight(ORIGINAL_EXPLANATION)
+        expect(screen.getByRole('menu')).toBe(menu)
+        expect(document.activeElement).toBe(focused)
+      },
+    )
+
+    it('shouldCloseTheMenuWhenTheViewerPressesEscapeAgainAfterEscapeHidTheMessage', async () => {
+      const { user } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
+      await openQualityMenu(user)
+      await user.tab({ shift: true })
+      await user.keyboard('{Escape}')
+
+      await user.keyboard('{Escape}')
+
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+      expect(qualityChip()).toHaveFocus()
+    })
+
+    it('shouldShowTheMessageWithoutPickingAChoiceWhenTheViewerTapsTheCautionInTheHeading', async () => {
+      const { user, log } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
+      const menu = await openQualityMenu(user)
+
+      tap(headingCaution(ORIGINAL_EXPLANATION))
+
+      expect(messageTooltip(ORIGINAL_EXPLANATION)).toBeVisible()
+      expect(screen.getByRole('menu')).toBe(menu)
+      expect(log.filter((entry) => entry.startsWith('create'))).toEqual([
+        'create AUTO',
+        'create ORIGINAL',
+      ])
+    })
+
+    it('shouldKeepTheMessageOutOfSightWhenThePointerOrFocusIsOnTheRowThatTheMessageExplains', async () => {
+      const { user } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
+      const menu = await openQualityMenu(user)
+      const original = within(menu).getByRole('menuitemradio', { name: 'Original' })
+
+      await user.hover(original)
+      await user.keyboard('{Home}')
+
+      expect(original).toHaveFocus()
+      expectMessageOutOfSight(ORIGINAL_EXPLANATION)
+    })
+
+    it('shouldKeepTheCautionWhenTheViewerOpensAndClosesTheQualityMenu', async () => {
+      const { user } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
+
+      await openQualityMenu(user)
+      await user.keyboard('{Escape}')
+
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+      expectCaution(qualityChip(), ORIGINAL_EXPLANATION)
+    })
+
+    it('shouldOpenTheQualityMenuThatCarriesACautionWhenItOffersOneChoice', async () => {
+      servePlaybackChoices({ offered: ['AUTO'], formatChange: () => 'HDR_NOT_KEPT' })
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+      )
+      await showingVideo(choiceStreamUrl(1))
+      expect(qualityChip()).not.toHaveAttribute('aria-disabled')
+
+      const menu = await openQualityMenu(user)
+
+      expectCautionInHeading(menu, AUTO_HDR_NOT_KEPT_EXPLANATION)
+      expect(marksIn(menu)).toEqual(['Auto: the message'])
+    })
+
+    it('shouldOpenNoMenuWhenTheQualityChipCarriesACautionWhileTheNextStreamStarts', async () => {
+      const { user } = await watchAFallback('720p', FIXED_QUALITY_CONVERTED)
+      holdTheNextStreamPending('playback-2', FIXED_QUALITY_CONVERTED)
+      const released = hls.destroy.mock.calls.length + 1
+      answerTheNextSegmentWith503({ fatal: false })
+      await waitFor(() => expect(hls.destroy).toHaveBeenCalledTimes(released))
+
+      await user.click(qualityChip())
+
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+      expect(qualityChip()).toHaveAttribute('aria-disabled', 'true')
+      expectCaution(qualityChip(), FIXED_QUALITY_EXPLANATION)
+    })
 
     it('shouldReplaceTheMarksExplanationWhenTheCopyWithoutDolbyVisionAlsoFallsBack', async () => {
       const { user } = await watchAFallback('Original', {
@@ -8730,18 +9596,20 @@ describe('Player', () => {
         formatChange: 'DOLBY_VISION_STRIPPED',
       })
       replaceTheRefusedStream(ORIGINAL_CHANGED_TO_AUTO, replacementStream(2))
-
       refuseTheStreamsFormat()
       await showingVideo(replacementStream(2).streamUrl)
+
+      await pickQuality(user, '720p')
+      await showingVideo(choiceStreamUrl(3))
 
       expect(marksIn(await openQualityMenu(user))).toEqual([`Original: ${ORIGINAL_EXPLANATION}`])
     })
 
     it('shouldReadTheExplanationOnceWithTheMarkedRowForAssistiveTechnology', async () => {
-      const { user } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
+      const { user } = await markOriginalThenPlay720p()
       const menu = await openQualityMenu(user)
 
-      await user.keyboard('{ArrowUp}')
+      await user.keyboard('{Home}')
 
       const row = within(menu).getByRole('menuitemradio', {
         name: `Original. ${ORIGINAL_EXPLANATION}`,
@@ -8751,11 +9619,11 @@ describe('Player', () => {
     })
 
     it('shouldExplainTheMarkWhileKeyboardFocusIsOnTheMarkedRow', async () => {
-      const { user } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
+      const { user } = await markOriginalThenPlay720p()
       await openQualityMenu(user)
       expect(screen.getByText(ORIGINAL_EXPLANATION)).not.toBeVisible()
 
-      await user.keyboard('{ArrowUp}')
+      await user.keyboard('{Home}')
       expect(screen.getByText(ORIGINAL_EXPLANATION)).toBeVisible()
 
       await user.keyboard('{ArrowDown}')
@@ -8763,7 +9631,7 @@ describe('Player', () => {
     })
 
     it('shouldExplainTheMarkWhileThePointerHoversTheMarkedRow', async () => {
-      const { user } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
+      const { user } = await markOriginalThenPlay720p()
       const menu = await openQualityMenu(user)
       const row = within(menu).getByRole('menuitemradio', { name: /^Original/ })
 
@@ -8774,8 +9642,222 @@ describe('Player', () => {
       expect(screen.getByText(ORIGINAL_EXPLANATION)).not.toBeVisible()
     })
 
+    // WCAG 2.2 asks that the pointer can move onto what its hover shows (1.4.13).
+    it('shouldKeepTheMarksExplanationWhileThePointerMovesFromTheMarkedRowOntoIt', async () => {
+      const { user } = await markOriginalThenPlay720p()
+      const menu = await openQualityMenu(user)
+      const row = within(menu).getByRole('menuitemradio', { name: /^Original/ })
+      await user.hover(row)
+      const explanation = screen.getByText(ORIGINAL_EXPLANATION)
+
+      moveMouse(explanation, row)
+
+      expect(explanation).toBeVisible()
+    })
+
+    it('shouldHideTheMarksExplanationWhenThePointerLeavesItForTheVideo', async () => {
+      const { user } = await markOriginalThenPlay720p()
+      const menu = await openQualityMenu(user)
+      const row = within(menu).getByRole('menuitemradio', { name: /^Original/ })
+      await user.hover(row)
+      const explanation = screen.getByText(ORIGINAL_EXPLANATION)
+      moveMouse(explanation, row)
+
+      moveMouse(renderedVideo(), explanation)
+
+      expect(explanation).not.toBeVisible()
+    })
+
+    it('shouldKeepTheMarksExplanationWhenThePointerMovesFromItBackOntoTheMarkedRow', async () => {
+      const { user } = await markOriginalThenPlay720p()
+      const menu = await openQualityMenu(user)
+      const row = within(menu).getByRole('menuitemradio', { name: /^Original/ })
+      await user.hover(row)
+      const explanation = screen.getByText(ORIGINAL_EXPLANATION)
+      moveMouse(explanation, row)
+
+      moveMouse(row, explanation)
+
+      expect(explanation).toBeVisible()
+    })
+
+    // Nothing hovers a touch screen, so a finger ends no hover. What the mouse's hover shows stays
+    // until the mouse leaves (WCAG 2.2, 1.4.13).
+    it('shouldKeepTheMarksExplanationWhileTheMouseRestsOnItAndASecondFingerTapsIt', async () => {
+      const { user } = await markOriginalThenPlay720p()
+      const menu = await openQualityMenu(user)
+      const row = within(menu).getByRole('menuitemradio', { name: /^Original/ })
+      await user.hover(row)
+      const explanation = screen.getByText(ORIGINAL_EXPLANATION)
+      moveMouse(explanation, row)
+
+      tapWithASecondFinger(explanation)
+
+      expect(explanation).toBeVisible()
+    })
+
+    it('shouldKeepTheMarksExplanationWhileTheMouseRestsOnTheMarkedRowAndASecondFingerScrollsFromIt', async () => {
+      const { user } = await markOriginalThenPlay720p()
+      const menu = await openQualityMenu(user)
+      const row = within(menu).getByRole('menuitemradio', { name: /^Original/ })
+      await user.hover(row)
+
+      scrollWithASecondFinger(row)
+
+      expect(screen.getByText(ORIGINAL_EXPLANATION)).toBeVisible()
+    })
+
+    describe('when the pointer leaves the marked row', () => {
+      // jsdom lays nothing out. Every box takes the same 1000 by 40 pixels, so the path from the
+      // marked row's top edge onto its explanation covers that box and nothing outside it.
+      function layOutEveryBoxInOnePlace() {
+        vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+          ...{ x: 0, y: 0, left: 0, top: 0, right: 1000, bottom: 40, width: 1000, height: 40 },
+          toJSON: () => ({}),
+        })
+      }
+
+      // The pointer rests on Original, then leaves its top edge for Auto.
+      async function leaveOriginalForAuto() {
+        const { user } = await markOriginalThenPlay720p()
+        const menu = await openQualityMenu(user)
+        const original = within(menu).getByRole('menuitemradio', { name: /^Original/ })
+        const auto = within(menu).getByRole('menuitemradio', { name: 'Auto' })
+        await user.hover(original)
+        layOutEveryBoxInOnePlace()
+        const exit = { pointerType: 'mouse', clientX: 500, clientY: 0 }
+        fireEvent.pointerOut(original, { ...exit, relatedTarget: auto })
+        fireEvent.pointerOver(auto, { ...exit, relatedTarget: original })
+        return auto
+      }
+
+      it('shouldKeepTheMarksExplanationWhileThePointerCrossesThatRowOnItsWayOntoTheExplanation', async () => {
+        const auto = await leaveOriginalForAuto()
+
+        fireEvent.pointerMove(auto, { pointerType: 'mouse', clientX: 500, clientY: 20 })
+
+        expect(screen.getByText(ORIGINAL_EXPLANATION)).toBeVisible()
+      })
+
+      it('shouldHideTheMarksExplanationWhenThePointerStraysOffItsWayOntoTheExplanation', async () => {
+        const auto = await leaveOriginalForAuto()
+
+        fireEvent.pointerMove(auto, { pointerType: 'mouse', clientX: 500, clientY: 100 })
+
+        expect(screen.getByText(ORIGINAL_EXPLANATION)).not.toBeVisible()
+      })
+
+      // A pen that leaves hover range, like a pointer that leaves the page, leaves for no element
+      // and moves no more until it comes back (Pointer Events, "Suppressing a pointer event
+      // stream").
+      it('shouldHideTheMarksExplanationWhenThePenLeavesHoverRangeOverTheMarkedRow', async () => {
+        const { user } = await markOriginalThenPlay720p()
+        const menu = await openQualityMenu(user)
+        const original = within(menu).getByRole('menuitemradio', { name: /^Original/ })
+        fireEvent.pointerOver(original, { pointerType: 'pen' })
+        layOutEveryBoxInOnePlace()
+
+        fireEvent.pointerOut(original, { pointerType: 'pen', clientX: 500, clientY: 0 })
+
+        expect(screen.getByText(ORIGINAL_EXPLANATION)).not.toBeVisible()
+      })
+
+      // A screen that takes touch and a mouse sends both pointers' events, each with its own id.
+      it.each([
+        {
+          touch: 'moves off the way',
+          send: (auto: Element) => fireEvent.pointerMove(auto, { ...SECOND_FINGER, clientY: 100 }),
+        },
+        {
+          touch: 'leaves the page',
+          send: (auto: Element) => fireEvent.pointerOut(auto, SECOND_FINGER),
+        },
+        {
+          touch: 'taps the explanation',
+          send: () => tapWithASecondFinger(screen.getByText(ORIGINAL_EXPLANATION)),
+        },
+      ])(
+        'shouldKeepTheMarksExplanationWhileTheMouseIsOnItsWayAndATouch(touch: $touch)',
+        async ({ send }) => {
+          const auto = await leaveOriginalForAuto()
+
+          send(auto)
+
+          expect(screen.getByText(ORIGINAL_EXPLANATION)).toBeVisible()
+        },
+      )
+
+      it('shouldHideTheMarksExplanationWhenTheMouseLeavesThePageAfterAPenCrossedTheMarkedRow', async () => {
+        const auto = await leaveOriginalForAuto()
+        const original = screen.getByRole('menuitemradio', { name: /^Original/ })
+        const pen = { pointerType: 'pen', pointerId: 3, clientX: 500, clientY: 0 }
+        fireEvent.pointerOver(original, pen)
+        fireEvent.pointerOut(original, { ...pen, relatedTarget: auto })
+
+        fireEvent.pointerOut(auto, { pointerType: 'mouse', clientX: 500, clientY: 20 })
+
+        expect(screen.getByText(ORIGINAL_EXPLANATION)).not.toBeVisible()
+      })
+
+      it('shouldHideTheMarksExplanationWhenThePointerLeavesThePageOnItsWayOntoTheExplanation', async () => {
+        const auto = await leaveOriginalForAuto()
+
+        fireEvent.pointerOut(auto, { pointerType: 'mouse', clientX: 500, clientY: 20 })
+
+        expect(screen.getByText(ORIGINAL_EXPLANATION)).not.toBeVisible()
+      })
+    })
+
+    // WCAG 2.2 asks for a way to hide what hover or focus shows without moving either (1.4.13).
+    it.each([
+      { shownBy: 'focus', showTheExplanation: (user: UserEvent) => user.keyboard('{Home}') },
+      {
+        shownBy: 'hover',
+        showTheExplanation: (user: UserEvent) =>
+          user.hover(screen.getByRole('menuitemradio', { name: /^Original/ })),
+      },
+    ])(
+      'shouldHideTheMarksExplanationAndKeepTheMenuOpenWhenTheViewerPressesEscapeWhileItShows(shown by: $shownBy)',
+      async ({ showTheExplanation }) => {
+        const { user } = await markOriginalThenPlay720p()
+        const menu = await openQualityMenu(user)
+        await showTheExplanation(user)
+        const focused = document.activeElement
+        expect(screen.getByText(ORIGINAL_EXPLANATION)).toBeVisible()
+
+        await user.keyboard('{Escape}')
+
+        expect(screen.getByText(ORIGINAL_EXPLANATION)).not.toBeVisible()
+        expect(screen.getByRole('menu')).toBe(menu)
+        expect(document.activeElement).toBe(focused)
+      },
+    )
+
+    it('shouldCloseTheMenuWhenTheViewerPressesEscapeAgainAfterEscapeHidTheMarksExplanation', async () => {
+      const { user } = await markOriginalThenPlay720p()
+      await openQualityMenu(user)
+      await user.keyboard('{Home}{Escape}')
+
+      await user.keyboard('{Escape}')
+
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+      expect(qualityChip()).toHaveFocus()
+    })
+
+    // Nothing hovers a touch screen: a tap on the mark explains it, and a tap elsewhere picks the row.
+    it('shouldShowNoExplanationWhileAFingerRestsOnTheMarkedRowOutsideItsMark', async () => {
+      const { user } = await markOriginalThenPlay720p()
+      const menu = await openQualityMenu(user)
+      const row = within(menu).getByRole('menuitemradio', { name: /^Original/ })
+
+      fireEvent.pointerOver(row, { pointerType: 'touch' })
+      fireEvent.pointerDown(row, { pointerType: 'touch' })
+
+      expect(screen.getByText(ORIGINAL_EXPLANATION)).not.toBeVisible()
+    })
+
     it('shouldExplainTheMarkOnATapWithoutPickingItsChoice', async () => {
-      const { user, log } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
+      const { user, log } = await markOriginalThenPlay720p()
       const menu = await openQualityMenu(user)
       const row = within(menu).getByRole('menuitemradio', { name: /^Original/ })
 
@@ -8786,7 +9868,19 @@ describe('Player', () => {
       expect(log.filter((entry) => entry.startsWith('create'))).toEqual([
         'create AUTO',
         'create ORIGINAL',
+        'create HIGH_720P',
       ])
+    })
+
+    it('shouldPickTheRowWhenTheViewerTapsTheMarkThatTheMessageExplains', async () => {
+      const { user, log } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
+      const menu = await openQualityMenu(user)
+      const row = within(menu).getByRole('menuitemradio', { name: 'Original' })
+
+      tap(within(row).getByTestId('mark'))
+
+      await showingVideo(choiceStreamUrl(3))
+      expect(log.slice(-2)).toEqual(['destroy playback-2', 'create ORIGINAL'])
     })
 
     it.each([
@@ -8804,29 +9898,26 @@ describe('Player', () => {
         },
       },
     ])('shouldPickTheMarkedChoiceOn($way)', async ({ press }) => {
-      const { user, log } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
+      const { user, log } = await markOriginalThenPlay720p()
       const menu = await openQualityMenu(user)
 
       await press(within(menu).getByRole('menuitemradio', { name: /^Original/ }), user)
 
-      await showingVideo(choiceStreamUrl(3))
-      expect(log.slice(-2)).toEqual(['destroy playback-2', 'create ORIGINAL'])
+      await showingVideo(choiceStreamUrl(4))
+      expect(log.slice(-2)).toEqual(['destroy playback-3', 'create ORIGINAL'])
     })
 
     it('shouldStartOriginalAfreshWhenTheViewerPicksItAgainAfterAFallback', async () => {
       const { user, log } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
 
-      await pickQuality(user, `Original. ${ORIGINAL_EXPLANATION}`)
+      await pickQuality(user, 'Original')
 
       await showingVideo(choiceStreamUrl(3))
       expect(log.slice(-2)).toEqual(['destroy playback-2', 'create ORIGINAL'])
     })
 
     it('shouldKeepTheMarkBesideOriginalWhenTheViewerPicksAFixedQualityAfterAFallback', async () => {
-      const { user } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
-
-      await pickQuality(user, '720p')
-      await showingVideo(choiceStreamUrl(3))
+      const { user } = await markOriginalThenPlay720p()
 
       const menu = await openQualityMenu(user)
       expect(marksIn(menu)).toEqual([`Original: ${ORIGINAL_EXPLANATION}`])
@@ -8836,26 +9927,26 @@ describe('Player', () => {
     it('shouldClearTheMarkWhenThePickedOriginalPlaysWithoutAFallback', async () => {
       const { user } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
 
-      await pickQuality(user, `Original. ${ORIGINAL_EXPLANATION}`)
+      await pickQuality(user, 'Original')
       await showingVideo(choiceStreamUrl(3))
 
       expect(marksIn(await openQualityMenu(user))).toEqual([])
     })
 
-    it('shouldShowTheNoticeAgainWhenOriginalPickedAfreshFallsBackAgain', async () => {
+    it('shouldShowTheCautionAgainWhenOriginalPickedAfreshFallsBackAgain', async () => {
       const { user } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
-      await pickQuality(user, `Original. ${ORIGINAL_EXPLANATION}`)
+      await pickQuality(user, 'Original')
       await showingVideo(choiceStreamUrl(3))
-      expect(notice()).toBeEmptyDOMElement()
+      expectNoCaution(qualityChip())
       replaceTheRefusedStream(ORIGINAL_CHANGED_TO_AUTO, replacementStream(2))
 
       refuseTheStreamsFormat()
 
       await showingVideo(replacementStream(2).streamUrl)
-      expect(notice().textContent).toBe(CHANGED_TO_AUTO_NOTICE)
+      expectCaution(qualityChip(), ORIGINAL_EXPLANATION)
       const menu = await openQualityMenu(user)
       expect(within(menu).getByRole('menuitemradio', { checked: true }).textContent).toBe('Auto')
-      expect(marksIn(menu)).toEqual([`Original: ${ORIGINAL_EXPLANATION}`])
+      expect(marksIn(menu)).toEqual(['Original: the message'])
     })
 
     it('shouldForgetTheMarksWhenTheNextMediaFileStarts', async () => {
@@ -8874,7 +9965,7 @@ describe('Player', () => {
       expect(marksIn(await openQualityMenu(user))).toEqual([])
     })
 
-    it('shouldShowTheNoticeOnceTheReplacementShowsItsFirstFrame', async () => {
+    it('shouldShowTheCautionOnlyWhenTheReplacementShowsItsFirstFrame', async () => {
       servePlaybackChoices()
       replaceTheRefusedStream(FIXED_QUALITY_CONVERTED)
       const { user } = renderWithProviders(
@@ -8886,14 +9977,14 @@ describe('Player', () => {
       refuseTheStreamsFormat()
       const video = await attachedVideo(replacementStream(1).streamUrl)
       loadMetadata(video)
-      expect(notice()).toBeEmptyDOMElement()
+      expectNoCaution(qualityChip())
 
       loadFirstFrame(video)
 
-      expect(notice().textContent).toBe(CONVERTED_NOTICE)
+      expectCaution(qualityChip(), FIXED_QUALITY_EXPLANATION)
     })
 
-    it('shouldShowNoNoticeWhenTheReplacementFailsBeforeItsFirstFrame', async () => {
+    it('shouldShowNoCautionWhenTheReplacementFailsBeforeItsFirstFrame', async () => {
       servePlaybackChoices()
       replaceTheRefusedStream(FIXED_QUALITY_CONVERTED)
       const { user } = renderWithProviders(
@@ -8908,19 +9999,35 @@ describe('Player', () => {
       raiseHlsFatalError()
 
       expect(await screen.findByRole('alert')).toBeInTheDocument()
-      expect(notice()).toBeEmptyDOMElement()
+      expectNoCaution(qualityChip())
     })
 
-    it('shouldClearTheNoticeWhenTheViewerPicksAnotherChoice', async () => {
+    it('shouldClearTheCautionWhenTheViewerPicksAnotherChoiceThatPlaysAsAsked', async () => {
       const { user } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
-      expect(notice().textContent).toBe(CHANGED_TO_AUTO_NOTICE)
+      expectCaution(qualityChip(), ORIGINAL_EXPLANATION)
 
       await pickQuality(user, '720p')
+      expectNoCaution(screen.getByRole('button', { name: 'Quality: 720p' }))
+      await showingVideo(choiceStreamUrl(3))
 
-      expect(notice()).toBeEmptyDOMElement()
+      expectNoCaution(screen.getByRole('button', { name: 'Quality: 720p' }))
+      expect(screen.getByTestId('caution-announcement')).toBeEmptyDOMElement()
     })
 
-    it('shouldClearTheNoticeWhenTheNextMediaFileStarts', async () => {
+    it('shouldKeepTheCautionAndThePlaybackSessionWhenTheViewerPicksTheAutoThatOriginalChangedTo', async () => {
+      const { user, log } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
+      const sessions = [...log]
+      const released = hls.destroy.mock.calls.length
+
+      await pickQuality(user, 'Auto')
+
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+      expect(log).toEqual(sessions)
+      expect(hls.destroy).toHaveBeenCalledTimes(released)
+      expectCaution(qualityChip(), ORIGINAL_EXPLANATION)
+    })
+
+    it('shouldClearTheCautionWhenTheNextMediaFileStarts', async () => {
       servePlaybackChoices({
         playing: (requested) => (requested === 'ORIGINAL' ? 'AUTO' : requested),
         formatChange: (requested) => (requested === 'ORIGINAL' ? 'STARTED_WITH_ENCODE' : null),
@@ -8929,19 +10036,21 @@ describe('Player', () => {
       await showingVideo(choiceStreamUrl(1))
       await pickQuality(user, 'Original')
       await showingVideo(choiceStreamUrl(2))
-      expect(notice().textContent).toBe(CHANGED_TO_AUTO_NOTICE)
+      expectCaution(qualityChip(), ORIGINAL_EXPLANATION)
 
       await user.click(screen.getByRole('button', { name: 'Next' }))
 
-      expect(notice()).toBeEmptyDOMElement()
+      expectNoCaution(qualityChip())
+      expect(screen.getByTestId('caution-announcement')).toBeEmptyDOMElement()
     })
 
     it('shouldKeepTheMarkUntilThePickedOriginalShowsItsFirstFrame', async () => {
       const { user } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
-      await pickQuality(user, `Original. ${ORIGINAL_EXPLANATION}`)
+      await pickQuality(user, 'Original')
       const video = await attachedVideo(choiceStreamUrl(3))
       expect(marksIn(await openQualityMenu(user))).toEqual([`Original: ${ORIGINAL_EXPLANATION}`])
-      await user.keyboard('{Escape}')
+      // Focus starts on the picked Original, whose explanation shows, so the first Escape hides it.
+      await user.keyboard('{Escape}{Escape}')
 
       loadFirstFrame(video)
 
@@ -8949,16 +10058,16 @@ describe('Player', () => {
     })
 
     it('shouldExplainTheFocusedMarkWhileThePointerRestsOnAnUnmarkedRow', async () => {
-      const { user } = await watchAFallback('Original', ORIGINAL_CHANGED_TO_AUTO)
+      const { user } = await markOriginalThenPlay720p()
       const menu = await openQualityMenu(user)
       await user.hover(within(menu).getByRole('menuitemradio', { name: 'Auto' }))
 
-      await user.keyboard('{ArrowUp}')
+      await user.keyboard('{Home}')
 
       expect(screen.getByText(ORIGINAL_EXPLANATION)).toBeVisible()
     })
 
-    it('shouldShowNoNoticeWhenAutoRecoversFromAFailedCopy', async () => {
+    it('shouldShowNoCautionWhenAutoRecoversFromAFailedCopy', async () => {
       servePlaybackChoices()
       replaceTheRefusedStream({
         requestedChoice: 'AUTO',
@@ -8971,8 +10080,7 @@ describe('Player', () => {
       refuseTheStreamsFormat()
 
       await showingVideo(replacementStream(1).streamUrl)
-      expect(notice()).toBeEmptyDOMElement()
-      expect(screen.getByRole('button', { name: 'Quality: Auto' })).toBeInTheDocument()
+      expectNoCaution(screen.getByRole('button', { name: 'Quality: Auto' }))
     })
   })
 
@@ -9002,13 +10110,26 @@ describe('Player', () => {
       platform = showingHdr,
       videoRange = playsHdrUnlessSdrIsChosen,
       playing,
+      formatChange,
+      refuse,
     }: {
       picked: string
       platform?: () => PlaybackPlatform
       videoRange?: (options: StreamingOptionsInput) => VideoRange
       playing?: (requested: VideoQuality) => VideoQuality
+      formatChange?: (
+        requested: VideoQuality,
+        options: StreamingOptionsInput,
+      ) => PlaybackFormatChange | null
+      refuse?: (creation: number) => SessionRefusal | null
     }) {
-      const log = servePlaybackChoices({ sourceRange: 'PQ', videoRange, playing })
+      const log = servePlaybackChoices({
+        sourceRange: 'PQ',
+        videoRange,
+        playing,
+        formatChange,
+        refuse,
+      })
       const { user } = renderWithProviders(
         <Player playbackPlatform={platform} mediaFileId="abcd" />,
       )
@@ -9191,7 +10312,7 @@ describe('Player', () => {
       refuseTheStreamsFormat()
       await showingVideo(replacementStream(1).streamUrl)
 
-      expect(notice().textContent).toBe(CONVERTED_NOTICE)
+      expectCaution(qualityChip(), FIXED_QUALITY_EXPLANATION)
       expect(hdrToggleIn(await openQualityMenu(user))).toHaveAttribute('aria-checked', 'false')
     })
 
@@ -9245,56 +10366,154 @@ describe('Player', () => {
       expect(log).toHaveLength(3)
     })
 
-    it('shouldShowTheConvertedNoticeWhenAFixedQualityPlaysSdrUnderTheViewersHdrChoice', async () => {
+    const sdrUnlessAuto = ({ quality }: StreamingOptionsInput): VideoRange =>
+      quality === 'AUTO' ? 'PQ' : 'SDR'
+    // As the server answers HDR asked for in 720p with SDR.
+    const hdrNotKeptIn720p = (
+      requested: VideoQuality,
+      { dynamicRange }: StreamingOptionsInput,
+    ): PlaybackFormatChange | null =>
+      requested === 'HIGH_720P' && dynamicRange === 'HDR' ? 'HDR_NOT_KEPT' : null
+    const HDR_NOT_KEPT_IN_720P: Partial<PlaybackChoices> & { sourceRange: VideoRange } = {
+      sourceRange: 'PQ',
+      requestedChoice: 'HIGH_720P',
+      playbackChoice: 'HIGH_720P',
+      formatChange: 'HDR_NOT_KEPT',
+    }
+    const SDR_STREAM = { ...replacementStream(2), videoRange: 'SDR' } as const
+
+    it('shouldShowTheHdrCautionWhenTheServerSaysAFixedQualityStartedInSdrUnderTheHdrChoice', async () => {
       const { user, log } = await pickForAnHdrSource({
         picked: '720p',
-        videoRange: ({ quality }) => (quality === 'AUTO' ? 'PQ' : 'SDR'),
+        videoRange: sdrUnlessAuto,
+        formatChange: hdrNotKeptIn720p,
       })
 
       expect(log.at(-1)).toBe('create HIGH_720P HDR')
-      expect(notice().textContent).toBe(CONVERTED_NOTICE)
+      expectCaution(
+        screen.getByRole('button', { name: 'Quality: 720p' }),
+        HDR_NOT_PLAYED_EXPLANATION,
+      )
       const menu = await openQualityMenu(user)
+      expectCautionInHeading(menu, HDR_NOT_PLAYED_EXPLANATION)
+      expect(marksIn(menu)).toEqual(['720p: the message'])
       expect(hdrToggleIn(menu)).toHaveAttribute('aria-checked', 'false')
-      expect(marksIn(menu)).toEqual([])
     })
 
-    it('shouldShowTheSdrNoticeOnceWhenThePlaybackSessionMovesToAnotherStream', async () => {
-      const sdrUnderHdrChoice = ({ quality }: StreamingOptionsInput): VideoRange =>
-        quality === 'AUTO' ? 'PQ' : 'SDR'
-      server.use(
-        graphql.query('PlaybackSession', () =>
-          HttpResponse.json({
-            data: {
-              playbackSession: readyPlaybackSession({
-                id: 'playback-2',
-                streamSession: { ...replacementStream(2), videoRange: 'SDR' },
-                sourceRange: 'PQ',
-                requestedChoice: 'HIGH_720P',
-                playbackChoice: 'HIGH_720P',
-              }),
-            },
-          }),
-        ),
+    it('shouldShowNoCautionWhenAFixedQualityPlaysSdrUnderTheHdrChoiceWithoutAFormatChange', async () => {
+      const { user } = await pickForAnHdrSource({ picked: '720p', videoRange: sdrUnlessAuto })
+
+      expectNoCaution(qualityChip())
+      expect(marksIn(await openQualityMenu(user))).toEqual([])
+    })
+
+    it('shouldKeepTheHdrCautionsWordsAndAnnounceThemOnceWhenThePlaybackSessionMovesToAnotherStream', async () => {
+      servePlaybackChoices({
+        sourceRange: 'PQ',
+        videoRange: sdrUnlessAuto,
+        formatChange: hdrNotKeptIn720p,
+      })
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={showingHdr} mediaFileId="abcd" />,
       )
-      servePlaybackChoices({ sourceRange: 'PQ', videoRange: sdrUnderHdrChoice })
+      const announced = watchAnnouncements()
+      await showingVideo(choiceStreamUrl(1))
+      await pickQuality(user, '720p')
+      await showingVideo(choiceStreamUrl(2))
+
+      moveToAnotherStream('playback-2', HDR_NOT_KEPT_IN_720P, SDR_STREAM)
+
+      await showingVideo(SDR_STREAM.streamUrl)
+      expectCaution(qualityChip(), HDR_NOT_PLAYED_EXPLANATION)
+      expect(await settledAnnouncements(announced)).toEqual([HDR_NOT_PLAYED_EXPLANATION])
+    })
+
+    it('shouldSayHdrCouldNotStayWhenAFixedQualityThatShowedHdrGoesOnInSdr', async () => {
+      const { user } = await pickForAnHdrSource({ picked: '720p' })
+      expectNoCaution(qualityChip())
+
+      moveToAnotherStream('playback-2', HDR_NOT_KEPT_IN_720P, SDR_STREAM)
+
+      await showingVideo(SDR_STREAM.streamUrl)
+      expectCaution(screen.getByRole('button', { name: 'Quality: 720p' }), HDR_NOT_KEPT_EXPLANATION)
+      const menu = await openQualityMenu(user)
+      expect(marksIn(menu)).toEqual(['720p: the message'])
+      expect(hdrToggleIn(menu)).toHaveAttribute('aria-checked', 'false')
+    })
+
+    it('shouldMarkAutoAndSayHdrCouldNotStayWhenAutoGivesUpHdrForSdr', async () => {
+      servePlaybackChoices({ sourceRange: 'PQ', videoRange: playsHdrUnlessSdrIsChosen })
       const { user } = renderWithProviders(
         <Player playbackPlatform={showingHdr} mediaFileId="abcd" />,
       )
       await showingVideo(choiceStreamUrl(1))
-      await pickQuality(user, '720p')
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-      await showingVideo(choiceStreamUrl(2))
-      expect(notice().textContent).toBe(CONVERTED_NOTICE)
-      await act(async () => vi.advanceTimersByTimeAsync(6_000))
-      expect(notice()).toBeEmptyDOMElement()
 
-      const onError = hls.on.mock.calls.findLast(([event]) => event === 'hlsError')?.[1]
-      act(() =>
-        onError?.('hlsError', { fatal: false, type: 'networkError', response: { code: 503 } }),
+      moveToAnotherStream(
+        'playback-1',
+        {
+          sourceRange: 'PQ',
+          requestedChoice: 'AUTO',
+          playbackChoice: 'AUTO',
+          formatChange: 'HDR_NOT_KEPT',
+        },
+        SDR_STREAM,
       )
 
-      await showingVideo(replacementStream(2).streamUrl)
-      expect(notice()).toBeEmptyDOMElement()
+      await showingVideo(SDR_STREAM.streamUrl)
+      expectCaution(
+        screen.getByRole('button', { name: 'Quality: Auto' }),
+        AUTO_HDR_NOT_KEPT_EXPLANATION,
+      )
+      const menu = await openQualityMenu(user)
+      expectCautionInHeading(menu, AUTO_HDR_NOT_KEPT_EXPLANATION)
+      expect(marksIn(menu)).toEqual(['Auto: the message'])
+    })
+
+    const HDR_TAKEN_BACK_IN_720P = { ...HDR_NOT_KEPT_IN_720P, formatChange: null }
+    const HDR_RETURN_STREAM = { ...replacementStream(3), videoRange: 'PQ' } as const
+
+    // A track switch's SDR stream fails before its first frame, so the server takes HDR_NOT_KEPT
+    // back once the earlier track plays HDR again.
+    it('shouldShowNoHdrCautionWhenTheServerTakesBackHdrNotKeptWhoseSdrStreamShowedNoFrame', async () => {
+      const { user } = await pickForAnHdrSource({ picked: '720p' })
+      const announced = watchAnnouncements()
+      moveToAnotherStream('playback-2', HDR_NOT_KEPT_IN_720P, SDR_STREAM)
+      await attachedVideo(SDR_STREAM.streamUrl)
+
+      moveToAnotherStream('playback-2', HDR_TAKEN_BACK_IN_720P, HDR_RETURN_STREAM)
+
+      await showingVideo(HDR_RETURN_STREAM.streamUrl)
+      expectNoCaution(qualityChip())
+      expect(marksIn(await openQualityMenu(user))).toEqual([])
+      expect(await settledAnnouncements(announced)).toEqual([])
+    })
+
+    it('shouldTakeDownTheHdrCautionWhenTheNextStreamOfTheFixedQualityNamesNoFormatChange', async () => {
+      const { user } = await pickForAnHdrSource({ picked: '720p' })
+      moveToAnotherStream('playback-2', HDR_NOT_KEPT_IN_720P, SDR_STREAM)
+      await showingVideo(SDR_STREAM.streamUrl)
+      expectCaution(qualityChip(), HDR_NOT_KEPT_EXPLANATION)
+
+      moveToAnotherStream('playback-2', HDR_TAKEN_BACK_IN_720P, HDR_RETURN_STREAM)
+
+      await showingVideo(HDR_RETURN_STREAM.streamUrl)
+      expectNoCaution(qualityChip())
+      expect(marksIn(await openQualityMenu(user))).toEqual([])
+    })
+
+    it('shouldClearTheHdrCautionWhenTheViewerPicksAQualityThatPlaysAsAsked', async () => {
+      const { user, log } = await pickForAnHdrSource({
+        picked: '720p',
+        videoRange: sdrUnlessAuto,
+        formatChange: hdrNotKeptIn720p,
+      })
+
+      await pickQuality(user, '1080p')
+      await showingVideo(choiceStreamUrl(3))
+
+      expect(log.at(-1)).toBe('create FULL_HD_1080P SDR')
+      expectNoCaution(screen.getByRole('button', { name: 'Quality: 1080p' }))
+      expect(marksIn(await openQualityMenu(user))).toEqual([`720p: ${HDR_NOT_PLAYED_EXPLANATION}`])
     })
 
     it('shouldKeepTheHdrChoiceWhenTheViewerRetries', async () => {
@@ -9309,13 +10528,159 @@ describe('Player', () => {
       expect(log.at(-1)).toBe('create HIGH_720P SDR')
     })
 
-    it('shouldShowNoNoticeWhenAFixedQualityPlaysTheSdrTheViewerChose', async () => {
+    it('shouldShowNoCautionWhenAFixedQualityPlaysTheSdrTheViewerChose', async () => {
       const { user } = await pickForAnHdrSource({ picked: '720p' })
 
       await user.click(hdrToggleIn(await openQualityMenu(user)) as HTMLElement)
       await showingVideo(choiceStreamUrl(3))
 
-      expect(notice()).toBeEmptyDOMElement()
+      expectNoCaution(qualityChip())
+    })
+
+    describe('when the server refuses the range the toggle asks for', () => {
+      // A refusal the server lifts once it has capacity again, and one that stands for the file.
+      const FRAME_RATE_REFUSED: SessionRefusal = {
+        __typename: 'MediaFileFrameRateUnknownError',
+        message:
+          "This video needs converting, but the server can't find its frame rate. Ask your server admin to check the file.",
+      }
+      // Auto plays SDR, so a fixed quality asks for SDR too, and HDR plays only once it is asked for.
+      const sdrUntilHdrIsAsked = ({ quality, dynamicRange }: StreamingOptionsInput): VideoRange =>
+        quality === 'AUTO' || dynamicRange === 'SDR' ? 'SDR' : 'PQ'
+
+      const refusingCreations =
+        (creations: number[], refusal = CAPACITY_REFUSED) =>
+        (creation: number) =>
+          creations.includes(creation) ? refusal : null
+
+      async function toggleHdrAt(user: UserEvent, video: HTMLVideoElement, seconds: number) {
+        playheadAt(video, seconds)
+        await user.click(hdrToggleIn(await openQualityMenu(user)) as HTMLElement)
+      }
+
+      it.each([CAPACITY_REFUSED, FRAME_RATE_REFUSED])(
+        'shouldGoOnInHdrWhereTheViewerWasWithACautionOnQualityWhenSdrIsRefused(refusal: $__typename)',
+        async (refusal) => {
+          const { user, log, video } = await pickForAnHdrSource({
+            picked: '720p',
+            refuse: refusingCreations([3], refusal),
+          })
+
+          await toggleHdrAt(user, video, 120)
+
+          await showingVideo(choiceStreamUrl(4))
+          expect(log.slice(3)).toEqual([
+            'destroy playback-2',
+            'create HIGH_720P SDR at 120',
+            'create HIGH_720P HDR at 120',
+          ])
+          expect(video.currentTime).toBe(120)
+          expect(video.paused).toBe(false)
+          expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+          const chip = screen.getByRole('button', { name: 'Quality: 720p' })
+          expect(chip).not.toHaveAttribute('aria-disabled')
+          expectCaution(chip, SDR_REFUSED_EXPLANATION)
+          const menu = await openQualityMenu(user)
+          expectCautionInHeading(menu, SDR_REFUSED_EXPLANATION)
+          expect(marksIn(menu)).toEqual([])
+          expect(hdrToggleIn(menu)).toHaveAttribute('aria-checked', 'true')
+        },
+      )
+
+      it('shouldGoOnInSdrWhereTheViewerWasWithACautionOnQualityWhenHdrIsRefused', async () => {
+        const { user, log, video } = await pickForAnHdrSource({
+          picked: '720p',
+          videoRange: sdrUntilHdrIsAsked,
+          refuse: refusingCreations([3]),
+        })
+
+        await toggleHdrAt(user, video, 120)
+
+        await showingVideo(choiceStreamUrl(4))
+        expect(log.slice(2)).toEqual([
+          'create HIGH_720P SDR',
+          'destroy playback-2',
+          'create HIGH_720P HDR at 120',
+          'create HIGH_720P SDR at 120',
+        ])
+        expect(video.currentTime).toBe(120)
+        expectCaution(
+          screen.getByRole('button', { name: 'Quality: 720p' }),
+          HDR_NOT_PLAYED_EXPLANATION,
+        )
+        const menu = await openQualityMenu(user)
+        expectCautionInHeading(menu, HDR_NOT_PLAYED_EXPLANATION)
+        expect(hdrToggleIn(menu)).toHaveAttribute('aria-checked', 'false')
+      })
+
+      it('shouldClearTheCautionWhenTheViewerTogglesAgainAndTheRangePlays', async () => {
+        const { user, log, video } = await pickForAnHdrSource({
+          picked: '720p',
+          refuse: refusingCreations([3]),
+        })
+        await toggleHdrAt(user, video, 120)
+        await showingVideo(choiceStreamUrl(4))
+
+        await toggleHdrAt(user, video, 150)
+
+        await showingVideo(choiceStreamUrl(5))
+        expect(log.at(-1)).toBe('create HIGH_720P SDR at 150')
+        expectNoCaution(qualityChip())
+        expect(hdrToggleIn(await openQualityMenu(user))).toHaveAttribute('aria-checked', 'false')
+      })
+
+      it('shouldShowTheFormatChangeInsteadOfTheRefusalWhenTheRangeThatGoesOnPlaysConverted', async () => {
+        const { user, video } = await pickForAnHdrSource({
+          picked: '720p',
+          refuse: refusingCreations([3]),
+          formatChange: (requested) => (requested === 'HIGH_720P' ? 'COPY_FAILED' : null),
+        })
+
+        await toggleHdrAt(user, video, 120)
+
+        await showingVideo(choiceStreamUrl(4))
+        expectCaution(qualityChip(), FIXED_QUALITY_EXPLANATION)
+      })
+
+      it('shouldRetryTheRangeThatPlayedWhereTheViewerToggledWhenTheServerRefusesItToo', async () => {
+        const { user, log, video } = await pickForAnHdrSource({
+          picked: '720p',
+          refuse: refusingCreations([3, 4]),
+        })
+        await toggleHdrAt(user, video, 120)
+        expect(await screen.findByRole('alert')).toHaveTextContent(CAPACITY_REFUSAL)
+
+        await user.click(screen.getByRole('button', { name: 'Retry playback' }))
+
+        await showingVideo(choiceStreamUrl(5))
+        expect(log.slice(4)).toEqual([
+          'create HIGH_720P SDR at 120',
+          'create HIGH_720P HDR at 120',
+          'create HIGH_720P HDR at 120',
+        ])
+        expect(video.currentTime).toBe(120)
+        expectCaution(qualityChip(), SDR_REFUSED_EXPLANATION)
+      })
+
+      it('shouldShowTheRefusalWhenThePageReturnsAfterTheToggledRangePlayedAndTheServerRefusesIt', async () => {
+        const { user, log, video } = await pickForAnHdrSource({
+          picked: '720p',
+          refuse: refusingCreations([4]),
+        })
+        await toggleHdrAt(user, video, 120)
+        await showingVideo(choiceStreamUrl(3))
+
+        hideThePage({ persisted: true })
+        restoreThePage()
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(CAPACITY_REFUSAL)
+        const creations = log.filter((entry) => entry.startsWith('create'))
+        expect(creations.slice(2)).toEqual([
+          'create HIGH_720P SDR at 120',
+          'create HIGH_720P SDR at 120',
+        ])
+        expectNoCaution(qualityChip())
+      })
     })
   })
 
@@ -9545,7 +10910,10 @@ describe('Player', () => {
       ]
 
       // The file's audio tracks are in `languages`, and the first one plays.
-      async function directPlayInWebKit(languages: string[] = ['en', 'fr']): Promise<{
+      async function directPlayInWebKit(
+        languages: string[] = ['en', 'fr'],
+        mediaTitle?: { kind: 'episode'; id: string },
+      ): Promise<{
         user: UserEvent
         video: HTMLVideoElement
       }> {
@@ -9554,7 +10922,11 @@ describe('Player', () => {
           audioTracks: languages.map((language, position) => ({ position, language, title: null })),
         })
         const { user } = renderWithProviders(
-          <Player playbackPlatform={selectingAudioTracks} mediaFileId="abcd" />,
+          <Player
+            playbackPlatform={selectingAudioTracks}
+            mediaFileId="abcd"
+            mediaTitle={mediaTitle}
+          />,
         )
         const { audioTracks } = giveElementTracks(renderedVideo(), {})
         const video = await nativeVideo(SOURCE_FILE.streamUrl)
@@ -9820,13 +11192,14 @@ describe('Player', () => {
       })
 
       it('shouldKeepTheAudioTrackTheViewerChoseInTheFileWhenTheServerRefusesAReplacementAudioTrackBeforeTheFallbacksFirstFrame', async () => {
+        const GERMAN_ENDED = 'German has ended.'
         const german = { position: 2, name: 'German', language: 'de', mediaEndSeconds: 7200 }
         const { user, video } = await directPlayInWebKit(['en', 'fr', 'de'])
         replaceTheRefusedStream({}, { ...replacementStream(1), replacementAudioTracks: [german] })
         serveAudioTrackSwitch({
           answer: () => ({
             playbackSession: null,
-            userErrors: [{ __typename: 'AudioTrackEndedError', message: 'German has ended.' }],
+            userErrors: [{ __typename: 'AudioTrackEndedError', message: GERMAN_ENDED }],
           }),
         })
         await playFrenchInTheFile(user, video)
@@ -9835,7 +11208,7 @@ describe('Player', () => {
         offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
         await user.click(screen.getByRole('button', { name: 'Audio: French' }))
         await user.click(screen.getByRole('menuitemradio', { name: 'German' }))
-        await waitFor(() => expect(notice()).toHaveTextContent('German has ended.'))
+        await waitFor(() => expectCaution(audioChip(), GERMAN_ENDED))
         replaceTheRefusedStream({}, { ...replacementStream(2), replacementAudioTracks: [german] })
 
         refuseTheStreamsFormat()
@@ -9877,15 +11250,26 @@ describe('Player', () => {
 
       describe('when the status check finds another stream before the switch to German answers', () => {
         const GERMAN = { position: 2, name: 'German', language: 'de', mediaEndSeconds: 7200 }
+        const GERMAN_REFUSAL = 'German could not start. Try again in a moment.'
+        const GERMAN_REFUSED = {
+          playbackSession: null,
+          userErrors: [
+            { __typename: 'PlaybackStartupFailedError' as const, message: GERMAN_REFUSAL },
+          ],
+        }
 
-        async function switchToGermanThenLoseTheStream(
-          found: StreamSessionFields,
-          answer: SwitchPlaybackAudioTrackMutation['switchPlaybackAudioTrack'] = {
-            playbackSession: null,
-            userErrors: [],
-          },
-        ) {
-          const { user, video } = await directPlayInWebKit(['en', 'fr', 'de'])
+        // Picks German, whose answer waits for the returned `answered`, then the stream fails and
+        // the status check finds the stream `found`.
+        async function switchToGermanThenLoseTheStream({
+          found,
+          answer = { playbackSession: null, userErrors: [] },
+          mediaTitle,
+        }: {
+          found: StreamSessionFields
+          answer?: SwitchPlaybackAudioTrackMutation['switchPlaybackAudioTrack']
+          mediaTitle?: { kind: 'episode'; id: string }
+        }) {
+          const { user, video } = await directPlayInWebKit(['en', 'fr', 'de'], mediaTitle)
           replaceTheRefusedStream({}, { ...replacementStream(1), replacementAudioTracks: [GERMAN] })
           const answered = deferred()
           const switches = serveAudioTrackSwitch({
@@ -9912,32 +11296,143 @@ describe('Player', () => {
           answerTheNextSegmentWith503({ fatal: true })
 
           await attachedVideo(found.streamUrl)
-          return answered
+          return { answered, user }
         }
 
         it('shouldStartTheStreamThatPlaysGermanOnGerman', async () => {
-          const answered = await switchToGermanThenLoseTheStream(replacementStream(2))
+          const { answered } = await switchToGermanThenLoseTheStream({
+            found: replacementStream(2),
+          })
 
           offerHlsTracks({ audio: [...RENDITIONS, { name: 'German', lang: 'de' }], audioTrack: 2 })
           expect(hls.audioTrack).toBe(2)
           answered.resolve()
         })
 
-        it('shouldStartTheRestartThatStillOffersGermanOnTheFilesTrackAndShowTheLateRefusal', async () => {
-          const refusal = 'German could not start. Try again in a moment.'
-          const answered = await switchToGermanThenLoseTheStream(
-            { ...replacementStream(2), replacementAudioTracks: [GERMAN] },
-            {
-              playbackSession: null,
-              userErrors: [{ __typename: 'PlaybackStartupFailedError', message: refusal }],
-            },
-          )
+        it('shouldStartTheRestartThatStillOffersGermanOnTheFilesTrackAndShowACautionForTheLateRefusal', async () => {
+          const { answered } = await switchToGermanThenLoseTheStream({
+            found: { ...replacementStream(2), replacementAudioTracks: [GERMAN] },
+            answer: GERMAN_REFUSED,
+          })
           offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
           expect(hls.audioTrack).toBe(1)
 
           answered.resolve()
 
-          await waitFor(() => expect(notice()).toHaveTextContent(refusal))
+          await waitFor(() => expectCaution(audioChip(), GERMAN_REFUSAL))
+        })
+
+        const FRENCH_STORED = { itemId: 'e1', audioLanguage: 'FR' }
+        const startedOnGerman = () => ({
+          playbackSession: readyPlaybackSession({
+            id: 'playback-1',
+            streamSession: replacementStream(3),
+          }),
+          userErrors: [],
+        })
+
+        // The switch to German is refused once the returned `answered` resolves, after the stream
+        // that the status check found offers German again. Returns each language override stored.
+        async function refuseGermanLateAfterTheStreamReturns() {
+          const overrides: SetLanguageOverrideInput[] = []
+          server.use(
+            graphql.mutation<SetLanguageOverrideMutation, SetLanguageOverrideMutationVariables>(
+              'SetLanguageOverride',
+              ({ variables: { input } }) => {
+                overrides.push(input)
+                return HttpResponse.json({
+                  data: { setLanguageOverride: { item: null, userErrors: [] } },
+                })
+              },
+            ),
+          )
+          const { answered, user } = await switchToGermanThenLoseTheStream({
+            found: { ...replacementStream(2), replacementAudioTracks: [GERMAN] },
+            answer: GERMAN_REFUSED,
+            mediaTitle: { kind: 'episode', id: 'e1' },
+          })
+          offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+          return { answered, user, overrides }
+        }
+
+        async function pickGerman(user: UserEvent) {
+          await user.click(audioChip())
+          await user.click(screen.getByRole('menuitemradio', { name: 'German' }))
+        }
+
+        it('shouldShowNoAudioCautionWhenTheLateRefusalArrivesAfterTheNextSwitchToGermanPlays', async () => {
+          const { answered, user, overrides } = await refuseGermanLateAfterTheStreamReturns()
+          serveAudioTrackSwitch({ answer: startedOnGerman })
+          await pickGerman(user)
+          await attachedVideo(replacementStream(3).streamUrl)
+          const announced = watchAnnouncements()
+
+          answered.resolve()
+
+          // Picks store their languages in order, so German stores once the late refusal settled.
+          await waitFor(() =>
+            expect(overrides).toEqual([FRENCH_STORED, { itemId: 'e1', audioLanguage: 'DE' }]),
+          )
+          expect(await settledAnnouncements(announced)).toEqual([])
+          expectNoCaution(audioChip())
+        })
+
+        it('shouldShowNoAudioCautionForTheLateRefusalWhenTheViewerPicksGermanAgainWhileTheNextSwitchWaits', async () => {
+          const { answered, user, overrides } = await refuseGermanLateAfterTheStreamReturns()
+          const startedNext = deferred()
+          const switches = serveAudioTrackSwitch({
+            answer: startedOnGerman,
+            answered: startedNext.promise,
+          })
+          await pickGerman(user)
+          await waitFor(() => expect(switches).toHaveLength(1))
+          await pickGerman(user)
+          startedNext.resolve()
+          await attachedVideo(replacementStream(3).streamUrl)
+          const announced = watchAnnouncements()
+
+          answered.resolve()
+
+          await waitFor(() =>
+            expect(overrides).toEqual([FRENCH_STORED, { itemId: 'e1', audioLanguage: 'DE' }]),
+          )
+          expect(await settledAnnouncements(announced)).toEqual([])
+          expectNoCaution(audioChip())
+          expect(switches).toHaveLength(1)
+        })
+
+        it('shouldShowNoAudioCautionForTheLateRefusalWhenTheStatusCheckFindsTheNextSwitchsStreamFirst', async () => {
+          const { answered, user, overrides } = await refuseGermanLateAfterTheStreamReturns()
+          const startedNext = deferred()
+          const switches = serveAudioTrackSwitch({
+            answer: startedOnGerman,
+            answered: startedNext.promise,
+          })
+          await pickGerman(user)
+          await waitFor(() => expect(switches).toHaveLength(1))
+          moveToAnotherStream('playback-1', {}, replacementStream(3))
+          await attachedVideo(replacementStream(3).streamUrl)
+          offerHlsTracks({
+            audio: [...RENDITIONS, { name: 'German', lang: 'de' }],
+            audioTrack: 2,
+            subtitles: [{ name: 'English', lang: 'en' }],
+          })
+          const announced = watchAnnouncements()
+
+          startedNext.resolve()
+          answered.resolve()
+
+          // The subtitles store after both switches settled, as picks store in order.
+          await user.click(screen.getByRole('button', { name: /^Subtitles/ }))
+          await user.click(screen.getByRole('menuitemradio', { name: 'English' }))
+          await waitFor(() =>
+            expect(overrides).toEqual([
+              FRENCH_STORED,
+              { itemId: 'e1', subtitleLanguage: 'EN', subtitleMode: 'ALWAYS' },
+            ]),
+          )
+          expect(await settledAnnouncements(announced)).toEqual([])
+          expectNoCaution(audioChip())
         })
       })
     })
@@ -10034,6 +11529,13 @@ describe('Player', () => {
         userErrors: [],
       })
 
+      const refusedSwitch = () => ({
+        playbackSession: directPlayStill(),
+        userErrors: [
+          { __typename: 'TranscodeCapacityUnavailableError' as const, message: SWITCH_REFUSAL },
+        ],
+      })
+
       function renderEpisode() {
         return renderWithProviders(
           <Player
@@ -10059,29 +11561,289 @@ describe('Player', () => {
 
       it('shouldStoreNoLanguageForASwitchTheServerRefuses', async () => {
         serveDirectPlay({ audioTracks: TWO_TRACKS })
-        const answers = [
-          () => ({
-            playbackSession: directPlayStill(),
-            userErrors: [
-              {
-                __typename: 'TranscodeCapacityUnavailableError' as const,
-                message: SWITCH_REFUSAL,
-              },
-            ],
-          }),
-          movedToHls,
-        ]
+        const answers = [refusedSwitch, movedToHls]
         serveAudioTrackSwitch({ answer: () => (answers.shift() ?? movedToHls)() })
         const overrides = serveOverrideStores()
         const { user } = renderEpisode()
         await directPlayAt(0)
         await chooseAudioTrack(user, { from: 'English', to: 'French' })
-        await waitFor(() => expect(notice()).toHaveTextContent(SWITCH_REFUSAL))
+        await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
 
         await chooseAudioTrack(user, { from: 'English', to: 'French' })
 
         await attachedVideo(replacementStream(1).streamUrl)
         await waitFor(() => expect(overrides).toEqual([{ itemId: 'e1', audioLanguage: 'FR' }]))
+      })
+
+      it('shouldClearTheAudioCautionWhenTheViewerPicksAnotherTrackAfterARefusal', async () => {
+        serveDirectPlay({ audioTracks: TWO_TRACKS })
+        const answers = [refusedSwitch, movedToHls]
+        serveAudioTrackSwitch({ answer: () => (answers.shift() ?? movedToHls)() })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await directPlayAt(0)
+        await chooseAudioTrack(user, { from: 'English', to: 'French' })
+        await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
+
+        await chooseAudioTrack(user, { from: 'English', to: 'French' })
+
+        expectNoCaution(audioChip())
+        await attachedVideo(replacementStream(1).streamUrl)
+        expectNoCaution(audioChip())
+      })
+
+      it('shouldClearTheAudioCautionWhenTheViewerPicksThePlayingTrackAfterARefusal', async () => {
+        serveDirectPlay({ audioTracks: TWO_TRACKS })
+        const switches = serveAudioTrackSwitch({ answer: refusedSwitch })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await directPlayAt(0)
+        await chooseAudioTrack(user, { from: 'English', to: 'French' })
+        await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
+
+        await chooseAudioTrack(user, { from: 'English', to: 'English' })
+
+        expectNoCaution(audioChip())
+        expect(switches).toHaveLength(1)
+      })
+
+      it('shouldShowNoAudioCautionWhenTheViewerPicksThePlayingTrackBeforeTheServerRefusesTheSwitch', async () => {
+        serveDirectPlay({ audioTracks: TWO_TRACKS })
+        const answered = deferred()
+        const switches = serveAudioTrackSwitch({
+          answered: answered.promise,
+          answer: refusedSwitch,
+        })
+        const overrides = serveOverrideStores()
+        const { user } = renderEpisode()
+        const text: FakeTextTrack[] = [
+          { kind: 'subtitles', label: 'English', language: 'en', mode: 'disabled' },
+        ]
+        giveElementTracks(renderedVideo(), { text })
+        const announced = watchAnnouncements()
+        await directPlayAt(0)
+        await chooseAudioTrack(user, { from: 'English', to: 'French' })
+        await waitFor(() => expect(switches).toHaveLength(1))
+        await chooseAudioTrack(user, { from: 'English', to: 'English' })
+        // Switches store in the order the viewer made them, so this one stores only once the
+        // refused switch before it has settled.
+        await user.click(screen.getByRole('button', { name: 'Subtitles: Off' }))
+        await user.click(screen.getByRole('menuitemradio', { name: 'English' }))
+
+        answered.resolve()
+
+        await waitFor(() =>
+          expect(overrides).toEqual([
+            { itemId: 'e1', subtitleLanguage: 'EN', subtitleMode: 'ALWAYS' },
+          ]),
+        )
+        expect(await settledAnnouncements(announced)).toEqual([])
+        expectNoCaution(audioChip())
+      })
+
+      it('shouldShowTheAudioCautionWhenTheViewerPicksTheRefusedTrackAgainBeforeTheServerRefusesIt', async () => {
+        serveDirectPlay({ audioTracks: TWO_TRACKS })
+        const answered = deferred()
+        const switches = serveAudioTrackSwitch({
+          answered: answered.promise,
+          answer: refusedSwitch,
+        })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await directPlayAt(0)
+        await chooseAudioTrack(user, { from: 'English', to: 'French' })
+        await waitFor(() => expect(switches).toHaveLength(1))
+        await chooseAudioTrack(user, { from: 'English', to: 'English' })
+        await chooseAudioTrack(user, { from: 'English', to: 'French' })
+
+        answered.resolve()
+
+        await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
+      })
+
+      it('shouldKeepTheAudioCautionWhenTheViewerPicksSubtitlesAfterARefusal', async () => {
+        serveDirectPlay({ audioTracks: TWO_TRACKS })
+        serveAudioTrackSwitch({ answer: refusedSwitch })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        const text: FakeTextTrack[] = [
+          { kind: 'subtitles', label: 'English', language: 'en', mode: 'disabled' },
+        ]
+        giveElementTracks(renderedVideo(), { text })
+        await directPlayAt(0)
+        await chooseAudioTrack(user, { from: 'English', to: 'French' })
+        await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
+
+        await user.click(screen.getByRole('button', { name: 'Subtitles: Off' }))
+        await user.click(screen.getByRole('menuitemradio', { name: 'English' }))
+
+        expect(text.map((track) => track.mode)).toEqual(['showing'])
+        expectCaution(audioChip(), SWITCH_REFUSAL)
+      })
+
+      it('shouldAnnounceTheAudioCautionOnceWhenTheServerRefusesTheSwitch', async () => {
+        serveDirectPlay({ audioTracks: TWO_TRACKS })
+        serveAudioTrackSwitch({ answer: refusedSwitch })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        const announced = watchAnnouncements()
+        await directPlayAt(0)
+
+        await chooseAudioTrack(user, { from: 'English', to: 'French' })
+
+        await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
+        expect(await settledAnnouncements(announced)).toEqual([SWITCH_REFUSAL])
+      })
+
+      it('shouldOpenTheAudioPickerThatCarriesACautionWhenTheNextStreamOffersOneTrack', async () => {
+        serveDirectPlay({ audioTracks: TWO_TRACKS })
+        serveAudioTrackSwitch({ answer: refusedSwitch })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        const video = await directPlayAt(42)
+        await chooseAudioTrack(user, { from: 'English', to: 'French' })
+        await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
+        failTheSourceFile(video, 3)
+        await attachedVideo(replacementStream(1).streamUrl)
+        offerHlsTracks({ audio: [{ name: 'English' }], audioTrack: 0 })
+
+        const menu = await openPicker(user, audioChip())
+
+        expectCautionInHeading(menu, SWITCH_REFUSAL)
+      })
+
+      // The server refused a switch during direct play, then the source failed and an HLS stream
+      // that offers `tracks` replaced it. Returns the open Audio picker.
+      async function openTheAudioPickerWithACautionOverHls(tracks: FakeHlsTrack[]) {
+        serveDirectPlay({ audioTracks: TWO_TRACKS })
+        serveAudioTrackSwitch({ answer: refusedSwitch })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        const video = await directPlayAt(42)
+        await chooseAudioTrack(user, { from: 'English', to: 'French' })
+        await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
+        failTheSourceFile(video, 3)
+        await attachedVideo(replacementStream(1).streamUrl)
+        offerHlsTracks({ audio: tracks, audioTrack: 0 })
+        return { user, menu: await openPicker(user, audioChip()) }
+      }
+
+      it('shouldKeepShowingTheMessageWhenATrackArrivesWhileFocusIsOnTheCautionInTheHeading', async () => {
+        const { user } = await openTheAudioPickerWithACautionOverHls([
+          { name: 'English' },
+          { name: 'French' },
+        ])
+        await user.tab({ shift: true })
+        expect(messageTooltip(SWITCH_REFUSAL)).toBeVisible()
+
+        offerHlsTracks({
+          audio: [{ name: 'English' }, { name: 'French' }, { name: 'German' }],
+          audioTrack: 0,
+        })
+
+        expect(headingCaution(SWITCH_REFUSAL)).toHaveFocus()
+        expect(messageTooltip(SWITCH_REFUSAL)).toBeVisible()
+      })
+
+      it('shouldKeepFocusOnTheCautionInTheHeadingWhenTheTrackFocusedBeforeItGoes', async () => {
+        const { user, menu } = await openTheAudioPickerWithACautionOverHls([
+          { name: 'English' },
+          { name: 'French' },
+        ])
+        await user.keyboard('{ArrowDown}')
+        expect(within(menu).getByRole('menuitemradio', { name: 'French' })).toHaveFocus()
+        await user.tab({ shift: true })
+
+        offerHlsTracks({ audio: [{ name: 'English' }], audioTrack: 0 })
+
+        expect(headingCaution(SWITCH_REFUSAL)).toHaveFocus()
+        expect(messageTooltip(SWITCH_REFUSAL)).toBeVisible()
+      })
+
+      // A tap shows the message without focusing the caution, as in Safari, so focus stays on French.
+      it.each([
+        {
+          shownBy: 'hover',
+          showTheMessage: (user: UserEvent) => user.hover(headingCaution(SWITCH_REFUSAL)),
+        },
+        {
+          shownBy: 'tap',
+          showTheMessage: () => tap(headingCaution(SWITCH_REFUSAL)),
+        },
+      ])(
+        'shouldKeepShowingTheMessageWhenTheTrackThatHasFocusGoes(shown by: $shownBy)',
+        async ({ showTheMessage }) => {
+          const { user, menu } = await openTheAudioPickerWithACautionOverHls([
+            { name: 'English' },
+            { name: 'French' },
+          ])
+          await user.keyboard('{ArrowDown}')
+          await showTheMessage(user)
+          expect(within(menu).getByRole('menuitemradio', { name: 'French' })).toHaveFocus()
+          expect(messageTooltip(SWITCH_REFUSAL)).toBeVisible()
+
+          offerHlsTracks({ audio: [{ name: 'English' }], audioTrack: 0 })
+
+          expect(within(menu).getByRole('menuitemradio', { name: 'English' })).toHaveFocus()
+          expect(messageTooltip(SWITCH_REFUSAL)).toBeVisible()
+        },
+      )
+
+      it('shouldKeepTheMessageOutOfSightWhenTheTrackThatHasFocusGoesWithThePointerElsewhere', async () => {
+        const { user, menu } = await openTheAudioPickerWithACautionOverHls([
+          { name: 'English' },
+          { name: 'French' },
+        ])
+        await user.keyboard('{ArrowDown}')
+
+        offerHlsTracks({ audio: [{ name: 'English' }], audioTrack: 0 })
+
+        expect(within(menu).getByRole('menuitemradio', { name: 'English' })).toHaveFocus()
+        expectMessageOutOfSight(SWITCH_REFUSAL)
+      })
+
+      it('shouldHideTheMessageUnderThePointerWhenTheViewerMovesFocusAfterTheFocusedTrackWent', async () => {
+        const { user, menu } = await openTheAudioPickerWithACautionOverHls([
+          { name: 'English' },
+          { name: 'French' },
+          { name: 'German' },
+        ])
+        await user.keyboard('{ArrowDown}{ArrowDown}')
+        await user.hover(headingCaution(SWITCH_REFUSAL))
+        offerHlsTracks({ audio: [{ name: 'English' }, { name: 'French' }], audioTrack: 0 })
+        expect(within(menu).getByRole('menuitemradio', { name: 'English' })).toHaveFocus()
+        expect(messageTooltip(SWITCH_REFUSAL)).toBeVisible()
+
+        await user.keyboard('{ArrowDown}')
+
+        expect(within(menu).getByRole('menuitemradio', { name: 'French' })).toHaveFocus()
+        expectMessageOutOfSight(SWITCH_REFUSAL)
+      })
+
+      it('shouldOpenNoMenuWhenTheAudioChipCarriesACautionWhileTheNextStreamStarts', async () => {
+        serveDirectPlay({ audioTracks: TWO_TRACKS })
+        serveAudioTrackSwitch({ answer: refusedSwitch })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        const video = await directPlayAt(42)
+        await chooseAudioTrack(user, { from: 'English', to: 'French' })
+        await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
+        failTheSourceFile(video, 3)
+        await attachedVideo(replacementStream(1).streamUrl)
+
+        await user.click(audioChip())
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+        expect(audioChip()).toHaveAttribute('aria-disabled', 'true')
+        expectCaution(audioChip(), SWITCH_REFUSAL)
       })
 
       it('shouldStoreOnlyTheTrackTheServerMovesToWhenTheViewerPicksAnotherBeforeItAnswers', async () => {
@@ -10182,15 +11944,10 @@ describe('Player', () => {
         await waitFor(() => expect(switches.map((input) => input.positionSeconds)).toEqual([0]))
       })
 
-      it('shouldKeepDirectPlayingAndShowTheServersWordsWhenTheServerRefusesTheSwitch', async () => {
+      it('shouldKeepDirectPlayingAndShowACautionOnAudioWhenTheServerRefusesTheSwitch', async () => {
         serveDirectPlay({ audioTracks: TWO_TRACKS })
         serveAudioTrackSwitch({
-          answer: () => ({
-            playbackSession: directPlayStill(),
-            userErrors: [
-              { __typename: 'TranscodeCapacityUnavailableError', message: SWITCH_REFUSAL },
-            ],
-          }),
+          answer: refusedSwitch,
         })
         const { user } = renderWithProviders(
           <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
@@ -10199,10 +11956,255 @@ describe('Player', () => {
 
         await chooseAudioTrack(user, { from: 'English', to: 'French' })
 
-        await waitFor(() => expect(notice()).toHaveTextContent(SWITCH_REFUSAL))
+        await waitFor(() =>
+          expectCaution(screen.getByRole('button', { name: 'Audio: English' }), SWITCH_REFUSAL),
+        )
         expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
         expect(hls.loadSource).not.toHaveBeenCalled()
-        expect(screen.getByRole('button', { name: 'Audio: English' })).toBeInTheDocument()
+        expectNoCaution(qualityChip())
+        const menu = await openPicker(user, audioChip())
+        expectCautionInHeading(menu, SWITCH_REFUSAL)
+        expect(marksIn(menu)).toEqual([])
+      })
+
+      describe('when the answer to the switch is lost', () => {
+        const SWITCH_UNAVAILABLE = 'The audio track could not be switched right now.'
+        const failedWith = (extensions: { code: string }) => () =>
+          HttpResponse.json({
+            data: { switchPlaybackAudioTrack: null },
+            errors: [
+              { message: SWITCH_UNAVAILABLE, path: ['switchPlaybackAudioTrack'], extensions },
+            ],
+          })
+
+        function loseTheSwitch(
+          lose: () => Response,
+          playbackSession: () => ReturnType<typeof readyPlaybackSession> = directPlayStill,
+        ) {
+          server.use(
+            graphql.mutation('SwitchPlaybackAudioTrack', lose),
+            graphql.query('PlaybackSession', () =>
+              HttpResponse.json({ data: { playbackSession: playbackSession() } }),
+            ),
+          )
+        }
+
+        it.each([
+          { lostTo: 'a network error', lose: () => HttpResponse.error(), shown: AUDIO_SWITCH_LOST },
+          {
+            lostTo: 'an UNAVAILABLE error',
+            lose: failedWith({ code: 'UNAVAILABLE' }),
+            shown: SWITCH_UNAVAILABLE,
+          },
+          {
+            lostTo: 'an INTERNAL error',
+            lose: failedWith({ code: 'INTERNAL' }),
+            shown: AUDIO_SWITCH_LOST,
+          },
+        ])(
+          'shouldKeepDirectPlayingAndShowACautionOnAudioWhenTheStatusShowsNoSwitch(lost to: $lostTo)',
+          async ({ lose, shown }) => {
+            serveDirectPlay({ audioTracks: TWO_TRACKS })
+            const statusAsked = deferred()
+            loseTheSwitch(lose, () => {
+              statusAsked.resolve()
+              return directPlayStill()
+            })
+            const { user } = renderWithProviders(
+              <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+            )
+            const video = await directPlayAt(42)
+            vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+
+            await chooseAudioTrack(user, { from: 'English', to: 'French' })
+
+            await statusAsked.promise
+            await act(async () => vi.advanceTimersByTimeAsync(1_000))
+            await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS - 2_000))
+            expectNoCaution(audioChip())
+            await act(async () => vi.advanceTimersByTimeAsync(1_000))
+            vi.useRealTimers()
+            await waitFor(() => expectCaution(audioChip(), shown))
+            expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
+            expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+          },
+        )
+
+        it('shouldShowACautionOnAudioWhenTheStatusCannotBeRead', async () => {
+          serveDirectPlay({ audioTracks: TWO_TRACKS })
+          server.use(
+            graphql.mutation('SwitchPlaybackAudioTrack', () => HttpResponse.error()),
+            graphql.query('PlaybackSession', () => HttpResponse.error()),
+          )
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          const video = await directPlayAt(42)
+
+          await chooseAudioTrack(user, { from: 'English', to: 'French' })
+
+          await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
+          expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
+        })
+
+        const FRENCH_FAILED = "French couldn't start. Choose the audio track again."
+        it.each([
+          { told: 'no failure', trackSwitchFailure: null, shown: AUDIO_SWITCH_LOST },
+          {
+            told: 'the failed switch',
+            trackSwitchFailure: { track: 'AUDIO' as const, message: FRENCH_FAILED },
+            shown: FRENCH_FAILED,
+          },
+        ])(
+          'shouldShowACautionOnAudioAtTheFirstFrameWhenTheStatusNamesAStreamOnTheEarlierTrack(status tells: $told)',
+          async ({ trackSwitchFailure, shown }) => {
+            serveDirectPlay({ audioTracks: TWO_TRACKS })
+            const earlierTrack = {
+              ...replacementStream(1),
+              replacementAudioTracks: [
+                { position: 1, name: 'French', language: 'fr', mediaEndSeconds: 7200 },
+              ],
+            }
+            loseTheSwitch(
+              () => HttpResponse.error(),
+              () =>
+                readyPlaybackSession({
+                  id: 'playback-1',
+                  streamSession: earlierTrack,
+                  trackSwitchFailure,
+                }),
+            )
+            const { user } = renderWithProviders(
+              <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+            )
+            await directPlayAt(42)
+            await chooseAudioTrack(user, { from: 'English', to: 'French' })
+            const video = await attachedVideo(earlierTrack.streamUrl)
+            loadMetadata(video)
+            expectNoCaution(audioChip())
+
+            loadFirstFrame(video)
+
+            await waitFor(() => expectCaution(audioChip(), shown))
+          },
+        )
+
+        it('shouldShowNoAudioCautionWhenTheViewerPicksAnotherTrackWhileTheStatusChecksTheSwitch', async () => {
+          serveDirectPlay({
+            audioTracks: [...TWO_TRACKS, { position: 2, language: 'ger', title: null }],
+          })
+          const statusAsked = deferred()
+          const statusAnswered = deferred()
+          server.use(
+            graphql.mutation('SwitchPlaybackAudioTrack', () => HttpResponse.error()),
+            graphql.query('PlaybackSession', async () => {
+              statusAsked.resolve()
+              await statusAnswered.promise
+              return HttpResponse.error()
+            }),
+          )
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          const video = await directPlayAt(42)
+          vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+          await chooseAudioTrack(user, { from: 'English', to: 'French' })
+          await statusAsked.promise
+          await chooseAudioTrack(user, { from: 'English', to: 'German' })
+
+          statusAnswered.resolve()
+
+          await act(async () => vi.advanceTimersByTimeAsync(1_000))
+          vi.useRealTimers()
+          expectNoCaution(audioChip())
+          expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
+        })
+
+        it('shouldTakeDownTheAudioCautionWhenAStreamPlaysTheChosenTrackAfterAll', async () => {
+          serveDirectPlay({ audioTracks: TWO_TRACKS })
+          let statusReads = 0
+          server.use(
+            graphql.mutation('SwitchPlaybackAudioTrack', () => HttpResponse.error()),
+            graphql.query('PlaybackSession', () => {
+              statusReads += 1
+              if (statusReads === 1) return HttpResponse.error()
+              return HttpResponse.json({
+                data: {
+                  playbackSession: readyPlaybackSession({
+                    id: 'playback-1',
+                    streamSession: replacementStream(1),
+                  }),
+                },
+              })
+            }),
+          )
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          const video = await directPlayAt(42)
+          await chooseAudioTrack(user, { from: 'English', to: 'French' })
+          await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
+
+          failTheSourceFile(video, 3)
+          await attachedVideo(replacementStream(1).streamUrl)
+          loadMetadata(video)
+          loadFirstFrame(video)
+
+          await waitFor(() => expectNoCaution(audioChip()))
+        })
+
+        it('shouldShowNoAudioCautionWhenThePageReturnsWhileTheStatusChecksTheSwitch', async () => {
+          serveDirectPlay({ audioTracks: TWO_TRACKS })
+          const statusAsked = deferred()
+          loseTheSwitch(
+            () => HttpResponse.error(),
+            () => {
+              statusAsked.resolve()
+              return directPlayStill()
+            },
+          )
+          let created = 0
+          server.use(
+            graphql.mutation('CreatePlaybackSession', () => {
+              created += 1
+            }),
+          )
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          await directPlayAt(42)
+          vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+          await chooseAudioTrack(user, { from: 'English', to: 'French' })
+          await statusAsked.promise
+
+          hideThePage({ persisted: true })
+          restoreThePage()
+
+          await waitFor(() => expect(created).toBe(2))
+          await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
+          vi.useRealTimers()
+          expectNoCaution(audioChip())
+        })
+
+        it('shouldShowNoAudioCautionWhenTheStatusShowsTheSwitch', async () => {
+          serveDirectPlay({ audioTracks: TWO_TRACKS })
+          loseTheSwitch(failedWith({ code: 'INTERNAL' }), () =>
+            readyPlaybackSession({ id: 'playback-1', streamSession: replacementStream(1) }),
+          )
+          const overrides = serveOverrideStores()
+          const { user } = renderEpisode()
+          const announced = watchAnnouncements()
+          await directPlayAt(0)
+
+          await chooseAudioTrack(user, { from: 'English', to: 'French' })
+
+          const video = await attachedVideo(replacementStream(1).streamUrl)
+          loadMetadata(video)
+          loadFirstFrame(video)
+          await waitFor(() => expect(overrides).toEqual([{ itemId: 'e1', audioLanguage: 'FR' }]))
+          expectNoCaution(audioChip())
+          expect(await settledAnnouncements(announced)).toEqual([])
+        })
       })
 
       it('shouldKeepDirectPlayingWhenTheServerKeepsTheSameStreamSession', async () => {
@@ -10232,12 +12234,7 @@ describe('Player', () => {
         const answered = deferred()
         const switches = serveAudioTrackSwitch({
           answered: answered.promise,
-          answer: () => ({
-            playbackSession: directPlayStill(),
-            userErrors: [
-              { __typename: 'TranscodeCapacityUnavailableError', message: SWITCH_REFUSAL },
-            ],
-          }),
+          answer: refusedSwitch,
         })
         const { user } = renderWithProviders(
           <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
@@ -10372,6 +12369,7 @@ describe('Player', () => {
           audioTrack: 1,
         })
         expect(hls.audioTrack).toBe(1)
+        expectNoCaution(audioChip())
       })
 
       it('shouldShowThePlaybackFailureWhenTheSourceFileFailsAndTheServerRefusesTheSwitch', async () => {
@@ -10379,12 +12377,7 @@ describe('Player', () => {
         const answered = deferred()
         serveAudioTrackSwitch({
           answered: answered.promise,
-          answer: () => ({
-            playbackSession: directPlayStill(),
-            userErrors: [
-              { __typename: 'TranscodeCapacityUnavailableError', message: SWITCH_REFUSAL },
-            ],
-          }),
+          answer: refusedSwitch,
         })
         const { user } = renderWithProviders(
           <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
@@ -10511,6 +12504,7 @@ describe('Player', () => {
           audioTrack: 1,
         })
         expect(hls.audioTrack).toBe(1)
+        expectNoCaution(audioChip())
       })
 
       it('shouldMoveToHlsWhenTheSourceFileFailsWhileAStallsStatusCheckAnswersALostSwitch', async () => {
@@ -10755,12 +12749,7 @@ describe('Player', () => {
           const answered = deferred()
           const switches = serveAudioTrackSwitch({
             answered: answered.promise,
-            answer: () => ({
-              playbackSession: directPlayStill(),
-              userErrors: [
-                { __typename: 'TranscodeCapacityUnavailableError', message: SWITCH_REFUSAL },
-              ],
-            }),
+            answer: refusedSwitch,
           })
           const { user } = renderWithProviders(
             <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
@@ -10780,7 +12769,7 @@ describe('Player', () => {
           recover(video)
           answered.resolve()
 
-          await waitFor(() => expect(notice()).toHaveTextContent(SWITCH_REFUSAL))
+          await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
           expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
           expect(video.currentTime).toBe(43)
           expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -10799,12 +12788,7 @@ describe('Player', () => {
         const answered = deferred()
         const switches = serveAudioTrackSwitch({
           answered: answered.promise,
-          answer: () => ({
-            playbackSession: directPlayStill(),
-            userErrors: [
-              { __typename: 'TranscodeCapacityUnavailableError', message: SWITCH_REFUSAL },
-            ],
-          }),
+          answer: refusedSwitch,
         })
         const { user } = renderWithProviders(
           <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
@@ -10882,7 +12866,11 @@ describe('Player', () => {
 
         loadFirstFrame(video)
 
-        expect(notice()).toHaveTextContent(AUDIO_TRACK_SWITCHED_NOTICE)
+        expectCaution(
+          screen.getByRole('button', { name: 'Quality: Auto' }),
+          AUDIO_TRACK_SWITCHED_EXPLANATION,
+        )
+        expectNoCaution(audioChip())
       })
     })
 
@@ -11120,13 +13108,15 @@ describe('Player', () => {
     ]
     const DELIVERY_FAILURE = 'The playback session could not be read.'
     const SWITCH_FAILURE = 'The subtitle track could not be switched right now.'
+    const SUBTITLE_SWITCH_LOST = "The server didn't answer, so the subtitles didn't change."
+    const FRENCH_FAILED = "Français couldn't start. Choose the subtitle track again."
+    const ANNOUNCEMENT_FAILED =
+      "The list of subtitle tracks couldn't update, so some may be missing."
     const FRENCH_OVERRIDE = { itemId: 'e1', subtitleLanguage: 'FR', subtitleMode: 'ALWAYS' }
     // A coded error carries a sentence for people, unlike an INTERNAL one (ADR 0026).
     const UNAVAILABLE = { code: 'UNAVAILABLE' }
     const INTERNAL = { code: 'INTERNAL' }
-    const SUBTITLE_TRACK_SWITCHED_NOTICE =
-      'To show subtitles, a converted version is playing. Quality is now set to Auto. ' +
-      'To choose another quality, open the Quality menu.'
+    const SUBTITLE_TRACK_SWITCHED_EXPLANATION = 'To show subtitles, Quality changed to Auto.'
     const CAPACITY_REFUSAL_ERROR = {
       __typename: 'TranscodeCapacityUnavailableError',
       message: CAPACITY_REFUSAL,
@@ -11169,6 +13159,31 @@ describe('Player', () => {
 
     function announceTheExtraction(playbackSession = extractionOn(SESSION.id)) {
       return announce({ data: { playbackSubtitleExtractionFinished: playbackSession } })
+    }
+
+    // Holds each read of the playback session, which then finds the extraction, until the test
+    // answers it. The socket reads in place of an announcement that fails.
+    function holdTheReads(): ReturnType<typeof deferred>[] {
+      const reads: ReturnType<typeof deferred>[] = []
+      server.use(
+        graphql.query('PlaybackSubtitleExtraction', async () => {
+          const read = deferred()
+          reads.push(read)
+          await read.promise
+          return HttpResponse.json({ data: { playbackSession: extractionOn(SESSION.id) } })
+        }),
+      )
+      return reads
+    }
+
+    // An announcement that failed with a request error of the server's.
+    function failedAnnouncement(extensions: { code: string }) {
+      return {
+        data: { playbackSubtitleExtractionFinished: null },
+        errors: [
+          { message: DELIVERY_FAILURE, path: ['playbackSubtitleExtractionFinished'], extensions },
+        ],
+      }
     }
 
     function serveSubtitleMode(titleMode: SubtitleMode) {
@@ -11329,7 +13344,10 @@ describe('Player', () => {
         ),
       )
       recordTimelineReports()
-      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      holdTheReads()
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+      )
       const video = await nativeVideo(sourceFile.streamUrl)
       loadMetadata(video)
       loadFirstFrame(video)
@@ -11337,22 +13355,17 @@ describe('Player', () => {
         extractionOn(sourceFile.id, { kind: 'DirectPlayStreamSession', served: [2, 3] }),
       )
 
-      // Deliveries arrive in order, so the failure's notice shows after the delivery before it.
-      await announce({
-        data: { playbackSubtitleExtractionFinished: null },
-        errors: [
-          {
-            message: DELIVERY_FAILURE,
-            path: ['playbackSubtitleExtractionFinished'],
-            extensions: UNAVAILABLE,
-          },
-        ],
-      })
+      // Deliveries arrive in order, so the failure's caution shows after the delivery before it.
+      await announce(failedAnnouncement(UNAVAILABLE))
 
-      await waitFor(() => expect(notice()).toHaveTextContent(DELIVERY_FAILURE))
-      expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toHaveAttribute(
-        'aria-disabled',
-      )
+      await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILURE))
+      const menu = await subtitlesMenu(user)
+      expectCautionInHeading(menu, DELIVERY_FAILURE)
+      expect(
+        within(menu)
+          .getAllByRole('menuitemradio')
+          .map((item) => [item.textContent, item.ariaChecked]),
+      ).toEqual([['Off', 'true']])
     })
 
     it('shouldSwitchByItselfToTheTrackTheServerPrefersWhereTheViewerWatches', async () => {
@@ -11464,62 +13477,288 @@ describe('Player', () => {
       expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
     })
 
-    it('shouldKeepPlayingAndShowTheServersWordsWhenTheServerRefusesTheSwitch', async () => {
+    it('shouldKeepPlayingAndShowTheServersWordsInTheSubtitlesCautionWhenTheServerRefusesTheSwitch', async () => {
       serveSession()
       serveSubtitleMode('OFF')
       serveSubtitleTrackSwitch([playingOn(SESSION, [CAPACITY_REFUSAL_ERROR])])
       const { user } = renderEpisode()
+      const announced = watchAnnouncements()
       const video = await playingAt(42)
       await announceTheExtraction()
 
       await pickSubtitles(user, 'Français')
 
-      await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+      await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
+      expect(await settledAnnouncements(announced)).toEqual([CAPACITY_REFUSAL])
       expect(hls.loadSource).toHaveBeenCalledTimes(1)
       expect(video.currentTime).toBe(42)
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-      expect(await subtitleRows(user)).toEqual([
+      expectNoCaution(qualityChip())
+      expectNoCaution(audioChip())
+      const menu = await subtitlesMenu(user)
+      expectCautionInHeading(menu, CAPACITY_REFUSAL)
+      expect(marksIn(menu)).toEqual([])
+      expect(
+        within(menu)
+          .getAllByRole('menuitemradio')
+          .map((item) => [item.textContent, item.ariaChecked]),
+      ).toEqual([
         ['Off', 'true'],
         ['English', 'false'],
         ['Français', 'false'],
       ])
     })
 
-    it.each([
-      { extensions: UNAVAILABLE, shown: SWITCH_FAILURE },
-      { extensions: INTERNAL, shown: "Couldn't switch the track." },
-    ])(
-      'shouldKeepPlayingAndExplainWhenTheSwitchRequestFailsWithA $extensions.code Error',
-      async ({ extensions, shown }) => {
+    it('shouldTakeDownTheSubtitlesCautionOnceThePlaybackOfAnotherQualityPlaysTheRefusedTrack', async () => {
+      const listingFrench = {
+        ...SESSION,
+        id: 'sess-2',
+        streamUrl: choiceStreamUrl(2),
+        subtitleTracks: [
+          { position: 3, name: 'Français', language: 'fr', forced: false, originalDocument: null },
+        ],
+      }
+      const asked: (number | null | undefined)[] = []
+      server.use(
+        graphql.mutation('CreatePlaybackSession', ({ variables }) => {
+          const { subtitleTrackPosition } = (variables as { input: CreatePlaybackSessionInput })
+            .input
+          asked.push(subtitleTrackPosition)
+          const streamSession = asked.length === 1 ? SESSION : listingFrench
+          return HttpResponse.json({
+            data: {
+              createPlaybackSession: {
+                playbackSession: readyPlaybackSession({
+                  streamSession,
+                  offeredChoices: OFFERED_FOR_FULL_HD,
+                }),
+                userErrors: [],
+              },
+            },
+          })
+        }),
+        graphql.mutation('DestroyPlaybackSession', ({ variables }) =>
+          HttpResponse.json({
+            data: { destroyPlaybackSession: destroyedPlaybackSession(variables) },
+          }),
+        ),
+      )
+      recordTimelineReports()
+      serveSubtitleMode('OFF')
+      serveSubtitleTrackSwitch([playingOn(SESSION, [CAPACITY_REFUSAL_ERROR])])
+      serveOverrideStores()
+      const { user } = renderEpisode()
+      await playingAt(42)
+      await announceTheExtraction()
+      await pickSubtitles(user, 'Français')
+      await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
+
+      await pickQuality(user, '720p')
+      await showingVideo(listingFrench.streamUrl)
+
+      expect(asked).toEqual([undefined, 3])
+      await waitFor(() => expectNoCaution(subtitlesChip()))
+    })
+
+    it.each(['Off', 'English'])(
+      'shouldTakeDownTheSubtitlesCautionWhenTheViewerPicksAnyRow(picked: %s)',
+      async (row) => {
         serveSession()
         serveSubtitleMode('OFF')
+        serveSubtitleTrackSwitch([
+          playingOn(SESSION, [CAPACITY_REFUSAL_ERROR]),
+          playingOn(startingOn({ name: 'English', language: 'en' })),
+        ])
+        serveOverrideStores()
+        const { user } = renderEpisode()
+        await playingAt(42)
+        await announceTheExtraction()
+        await pickSubtitles(user, 'Français')
+        await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
+
+        await pickSubtitles(user, row)
+
+        expectNoCaution(subtitlesChip())
+      },
+    )
+
+    describe('when the answer to the switch is lost', () => {
+      const failedWith = (extensions: { code: string }) => () =>
+        HttpResponse.json({
+          data: { switchPlaybackSubtitleTrack: null },
+          errors: [{ message: SWITCH_FAILURE, path: ['switchPlaybackSubtitleTrack'], extensions }],
+        })
+
+      function loseTheSwitch(
+        lose: () => Response,
+        playbackSession: () => Response | Promise<Response> = () =>
+          HttpResponse.json({ data: { playbackSession: playingOn(SESSION).playbackSession } }),
+      ) {
         server.use(
-          graphql.mutation('SwitchPlaybackSubtitleTrack', () =>
-            HttpResponse.json({
-              data: { switchPlaybackSubtitleTrack: null },
-              errors: [
-                { message: SWITCH_FAILURE, path: ['switchPlaybackSubtitleTrack'], extensions },
-              ],
-            }),
-          ),
-          graphql.query('PlaybackSession', () =>
-            HttpResponse.json({
-              data: { playbackSession: readyPlaybackSession({ streamSession: SESSION }) },
-            }),
-          ),
+          graphql.mutation('SwitchPlaybackSubtitleTrack', lose),
+          graphql.query('PlaybackSession', playbackSession),
+        )
+      }
+
+      it.each([
+        {
+          lostTo: 'a network error',
+          lose: () => HttpResponse.error(),
+          shown: SUBTITLE_SWITCH_LOST,
+        },
+        { lostTo: 'an UNAVAILABLE error', lose: failedWith(UNAVAILABLE), shown: SWITCH_FAILURE },
+        { lostTo: 'an INTERNAL error', lose: failedWith(INTERNAL), shown: SUBTITLE_SWITCH_LOST },
+      ])(
+        'shouldKeepPlayingAndShowACautionOnSubtitlesWhenTheStatusShowsNoSwitch(lost to: $lostTo)',
+        async ({ lose, shown }) => {
+          serveSession()
+          serveSubtitleMode('OFF')
+          const statusAsked = deferred()
+          loseTheSwitch(lose, () => {
+            statusAsked.resolve()
+            return HttpResponse.json({
+              data: { playbackSession: playingOn(SESSION).playbackSession },
+            })
+          })
+          const { user } = renderEpisode()
+          const video = await playingAt(42)
+          await announceTheExtraction()
+          vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+
+          await pickSubtitles(user, 'Français')
+
+          await statusAsked.promise
+          await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS - 1_000))
+          expectNoCaution(subtitlesChip())
+          await act(async () => vi.advanceTimersByTimeAsync(1_000))
+          vi.useRealTimers()
+          await waitFor(() => expectCaution(subtitlesChip(), shown))
+          expect(hls.loadSource).toHaveBeenCalledTimes(1)
+          expect(video.paused).toBe(false)
+          expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        },
+      )
+
+      it('shouldShowACautionOnSubtitlesWhenTheStatusCannotBeRead', async () => {
+        serveSession()
+        serveSubtitleMode('OFF')
+        loseTheSwitch(
+          () => HttpResponse.error(),
+          () => HttpResponse.error(),
         )
         const { user } = renderEpisode()
-        const video = await playingAt(42)
+        await playingAt(42)
         await announceTheExtraction()
 
         await pickSubtitles(user, 'Français')
 
-        await waitFor(() => expect(notice()).toHaveTextContent(shown))
+        await waitFor(() => expectCaution(subtitlesChip(), SUBTITLE_SWITCH_LOST))
         expect(hls.loadSource).toHaveBeenCalledTimes(1)
-        expect(video.paused).toBe(false)
-        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-      },
-    )
+      })
+
+      it.each([
+        { told: 'no failure', trackSwitchFailure: null, shown: SUBTITLE_SWITCH_LOST },
+        {
+          told: 'the failed switch',
+          trackSwitchFailure: { track: 'SUBTITLE' as const, message: FRENCH_FAILED },
+          shown: FRENCH_FAILED,
+        },
+      ])(
+        'shouldShowACautionOnSubtitlesAtTheFirstFrameWhenTheStatusNamesAStreamOnTheEarlierChoice(status tells: $told)',
+        async ({ trackSwitchFailure, shown }) => {
+          serveSession()
+          serveSubtitleMode('OFF')
+          loseTheSwitch(
+            () => HttpResponse.error(),
+            () =>
+              HttpResponse.json({
+                data: {
+                  playbackSession: readyPlaybackSession({
+                    id: PLAYBACK_ID,
+                    streamSession: replacementStream(1),
+                    trackSwitchFailure,
+                  }),
+                },
+              }),
+          )
+          const { user } = renderEpisode()
+          await playingAt(42)
+          await announceTheExtraction()
+          await pickSubtitles(user, 'Français')
+          const video = await attachedVideo(replacementStream(1).streamUrl)
+          loadMetadata(video)
+          expectNoCaution(subtitlesChip())
+
+          loadFirstFrame(video)
+
+          await waitFor(() => expectCaution(subtitlesChip(), shown))
+        },
+      )
+
+      it('shouldShowNoSubtitlesCautionWhenTheStatusShowsTheSwitch', async () => {
+        serveSession()
+        serveSubtitleMode('OFF')
+        const switched = {
+          ...startingOn({ name: 'Français', language: 'fr' }),
+          subtitleTracks: [
+            { position: 2, name: 'English', language: 'en', forced: false, originalDocument: null },
+            {
+              position: 3,
+              name: 'Français',
+              language: 'fr',
+              forced: false,
+              originalDocument: null,
+            },
+          ],
+        }
+        loseTheSwitch(failedWith(INTERNAL), () =>
+          HttpResponse.json({ data: { playbackSession: playingOn(switched).playbackSession } }),
+        )
+        const { user } = renderEpisode()
+        const announced = watchAnnouncements()
+        await playingAt(42)
+        await announceTheExtraction()
+
+        await pickSubtitles(user, 'Français')
+
+        const video = await attachedVideo(switched.streamUrl)
+        loadMetadata(video)
+        loadFirstFrame(video)
+        offerHlsTracks({ subtitles: RENDITIONS })
+        await waitFor(() => expect(hls.subtitleTrack).toBe(1))
+        expectNoCaution(subtitlesChip())
+        expect(await settledAnnouncements(announced)).toEqual([])
+      })
+
+      it('shouldShowNoSubtitlesCautionWhenTheViewerPicksAgainWhileTheStatusChecksTheSwitch', async () => {
+        serveSession()
+        serveSubtitleMode('OFF')
+        const statusAsked = deferred()
+        const statusAnswered = deferred()
+        loseTheSwitch(
+          () => HttpResponse.error(),
+          async () => {
+            statusAsked.resolve()
+            await statusAnswered.promise
+            return HttpResponse.error()
+          },
+        )
+        serveOverrideStores()
+        const { user } = renderEpisode()
+        await playingAt(42)
+        await announceTheExtraction()
+        vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+        await pickSubtitles(user, 'Français')
+        await statusAsked.promise
+        await pickSubtitles(user, 'Off')
+
+        statusAnswered.resolve()
+
+        await act(async () => vi.advanceTimersByTimeAsync(1_000))
+        vi.useRealTimers()
+        expectNoCaution(subtitlesChip())
+      })
+    })
 
     it('shouldSwitchByItselfOnceWhenTheServerRefusesThatSwitch', async () => {
       serveSession()
@@ -11528,23 +13767,15 @@ describe('Player', () => {
         playingOn(SESSION, [CAPACITY_REFUSAL_ERROR]),
         playingOn(startingOn({ name: 'Français', language: 'fr' })),
       ])
+      holdTheReads()
       const { user } = renderEpisode()
       await playingAt(42)
       const preferringEnglish = extractionOn(SESSION.id, { tracks: preferring('English') })
       await announceTheExtraction(preferringEnglish)
-      await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+      await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
       await announceTheExtraction(preferringEnglish)
-      await announce({
-        data: { playbackSubtitleExtractionFinished: null },
-        errors: [
-          {
-            message: DELIVERY_FAILURE,
-            path: ['playbackSubtitleExtractionFinished'],
-            extensions: UNAVAILABLE,
-          },
-        ],
-      })
-      await waitFor(() => expect(notice()).toHaveTextContent(DELIVERY_FAILURE))
+      await announce(failedAnnouncement(UNAVAILABLE))
+      await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILURE))
 
       await pickSubtitles(user, 'Français')
 
@@ -11733,7 +13964,7 @@ describe('Player', () => {
 
       await pickSubtitles(user, 'Off')
       answerTheAudioSwitch()
-      await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+      await waitFor(() => expectCaution(audioChip(), CAPACITY_REFUSAL))
       await pickSubtitles(user, 'English')
 
       await waitFor(() => expect(switches).toHaveLength(1))
@@ -11773,7 +14004,7 @@ describe('Player', () => {
       await pickSubtitles(user, 'Français')
 
       await attachedVideo(replacementStream(1).streamUrl)
-      expect(notice()).toHaveTextContent(CAPACITY_REFUSAL)
+      expectCaution(subtitlesChip(), CAPACITY_REFUSAL)
       loadMetadata(video)
       expect(video.currentTime).toBe(42)
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -11804,7 +14035,7 @@ describe('Player', () => {
 
       answered.resolve()
 
-      await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+      await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
     })
 
     it('shouldStoreThePickedTracksLanguageForThatEpisodeOnceWhenTheViewerPicksIt', async () => {
@@ -11821,7 +14052,7 @@ describe('Player', () => {
 
       await pickSubtitles(user, 'Français')
 
-      await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+      await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
       await waitFor(() => expect(overrides).toEqual([FRENCH_OVERRIDE]))
       await pickSubtitles(user, 'Français')
       await attachedVideo(replacementStream(1).streamUrl)
@@ -11876,7 +14107,7 @@ describe('Player', () => {
         }),
       )
       await pickSubtitles(user, 'French Forced')
-      await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+      await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
       await user.click(screen.getByRole('button', { name: 'Audio: English' }))
       await user.click(screen.getByRole('menuitemradio', { name: 'Français' }))
 
@@ -11916,7 +14147,7 @@ describe('Player', () => {
         }),
       )
       await pickSubtitles(user, 'English Forced')
-      await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+      await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
 
       await pickSubtitles(user, 'English Forced')
       await user.click(screen.getByRole('button', { name: 'Audio: English' }))
@@ -11999,7 +14230,7 @@ describe('Player', () => {
       )
     })
 
-    it('shouldSayThatQualityChangedToAutoToShowSubtitlesWhenTheSwitchPlaysAnEncode', async () => {
+    it('shouldShowACautionOnQualityThatItChangedToAutoToShowSubtitlesWhenTheSwitchPlaysAnEncode', async () => {
       serveSession()
       serveSubtitleMode('ALWAYS')
       serveSubtitleTrackSwitch([
@@ -12021,42 +14252,49 @@ describe('Player', () => {
 
       loadFirstFrame(video)
 
-      expect(notice()).toHaveTextContent(SUBTITLE_TRACK_SWITCHED_NOTICE)
-      expect(marksIn(await openQualityMenu(user))).toEqual([
-        'Original: To show subtitles, Quality changed to Auto.',
-      ])
+      expectCaution(qualityChip(), SUBTITLE_TRACK_SWITCHED_EXPLANATION)
+      expect(marksIn(await openQualityMenu(user))).toEqual(['Original: the message'])
     })
 
-    it('shouldKeepPlayingAndShowTheServersWordsWhenADeliveryFailsThenOfferWhatTheReadAfterItFinds', async () => {
+    it('shouldKeepPlayingAndShowTheServersWordsInTheSubtitlesCautionWhenAnAnnouncementFailsUntilTheReadInItsPlaceBringsTheTracks', async () => {
       serveSession()
-      let extracted = false
-      server.use(
-        graphql.query('PlaybackSubtitleExtraction', () =>
-          HttpResponse.json({
-            data: { playbackSession: extracted ? extractionOn(SESSION.id) : null },
-          }),
-        ),
+      const reads = holdTheReads()
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
       )
+      const announced = watchAnnouncements()
+      await playingAt(42)
+      await waitFor(() => expect(reads).toHaveLength(1))
+
+      await announce(failedAnnouncement(UNAVAILABLE))
+
+      await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILURE))
+      expect(await settledAnnouncements(announced)).toEqual([DELIVERY_FAILURE])
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(hls.loadSource).toHaveBeenCalledTimes(1)
+      // The read that began before the failure may lack the tracks that the failure was about.
+      reads[0]?.resolve()
+      const menu = await subtitlesMenu(user)
+      await waitFor(() => expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(3))
+      expectCautionInHeading(menu, DELIVERY_FAILURE)
+      await waitFor(() => expect(reads).toHaveLength(2))
+      reads[1]?.resolve()
+      await waitFor(() => expectNoCaution(subtitlesChip()))
+    })
+
+    it('shouldTakeDownTheAnnouncementsCautionWhenALaterAnnouncementBringsTheTracks', async () => {
+      serveSession()
+      holdTheReads()
       const { user } = renderWithProviders(
         <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
       )
       await playingAt(42)
-      extracted = true
+      await announce(failedAnnouncement(UNAVAILABLE))
+      await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILURE))
 
-      await announce({
-        data: { playbackSubtitleExtractionFinished: null },
-        errors: [
-          {
-            message: DELIVERY_FAILURE,
-            path: ['playbackSubtitleExtractionFinished'],
-            extensions: UNAVAILABLE,
-          },
-        ],
-      })
+      await announceTheExtraction()
 
-      await waitFor(() => expect(notice()).toHaveTextContent(DELIVERY_FAILURE))
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-      expect(hls.loadSource).toHaveBeenCalledTimes(1)
+      await waitFor(() => expectNoCaution(subtitlesChip()))
       expect(await subtitleRows(user)).toEqual([
         ['Off', 'true'],
         ['English', 'false'],
@@ -12064,7 +14302,7 @@ describe('Player', () => {
       ])
     })
 
-    it('shouldKeepPlayingAndShowTheServersWordsWhenTheReadFails', async () => {
+    it('shouldKeepPlayingAndShowTheServersWordsInTheSubtitlesCautionWhenTheReadFails', async () => {
       serveSession()
       server.use(
         graphql.query('PlaybackSubtitleExtraction', () =>
@@ -12079,53 +14317,45 @@ describe('Player', () => {
       renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
       await playingAt(42)
 
-      await waitFor(() => expect(notice()).toHaveTextContent(DELIVERY_FAILURE))
+      await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILURE))
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       expect(hls.loadSource).toHaveBeenCalledTimes(1)
     })
 
-    it('shouldKeepPlayingAndExplainWhenADeliveryFailsWithoutASentenceForPeople', async () => {
+    it('shouldKeepPlayingAndExplainInTheSubtitlesCautionWhenAnAnnouncementFailsWithoutASentenceForPeople', async () => {
       serveSession()
+      holdTheReads()
       renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
       await playingAt(42)
 
-      await announce({
-        data: { playbackSubtitleExtractionFinished: null },
-        errors: [
-          {
-            message: DELIVERY_FAILURE,
-            path: ['playbackSubtitleExtractionFinished'],
-            extensions: INTERNAL,
-          },
-        ],
-      })
+      await announce(failedAnnouncement(INTERNAL))
 
-      await waitFor(() => expect(notice()).toHaveTextContent("Couldn't check for new subtitles."))
-      expect(notice()).not.toHaveTextContent(DELIVERY_FAILURE)
+      await waitFor(() => expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED))
       expect(hls.loadSource).toHaveBeenCalledTimes(1)
     })
 
-    it('shouldOfferWhatTheReadFindsWhenTheNetworkReturns', async () => {
+    it('shouldExplainInTheSubtitlesCautionWhenTheReadFailsOnTheWayThenOfferWhatTheReadFindsWhenTheNetworkReturns', async () => {
       serveSession()
       const reads: boolean[] = []
       let extracted = false
       server.use(
         graphql.query('PlaybackSubtitleExtraction', () => {
           reads.push(extracted)
-          return HttpResponse.json({
-            data: { playbackSession: extracted ? extractionOn(SESSION.id) : null },
-          })
+          if (!extracted) return HttpResponse.error()
+          return HttpResponse.json({ data: { playbackSession: extractionOn(SESSION.id) } })
         }),
       )
       const { user } = renderWithProviders(
         <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
       )
       await playingAt(42)
-      await waitFor(() => expect(reads).toEqual([false]))
+      await waitFor(() => expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED))
+      expect(reads).toEqual([false])
       extracted = true
 
       window.dispatchEvent(new Event('online'))
 
+      await waitFor(() => expectNoCaution(subtitlesChip()))
       expect(await subtitleRows(user)).toEqual([
         ['Off', 'true'],
         ['English', 'false'],
@@ -12712,7 +14942,7 @@ describe('Player', () => {
 
         await pickSubtitles(user, 'English · PGS')
 
-        await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+        await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
         expect(hls.loadSource).toHaveBeenCalledTimes(1)
         expect(video.currentTime).toBe(42)
         expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -12744,6 +14974,266 @@ describe('Player', () => {
         expect(switches.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([4, 3])
       })
 
+      it('shouldRaiseNoSubtitlesCautionWhenTheServerRefusesAnEarlierPick', async () => {
+        serveImageTracks()
+        const answered = deferred()
+        const switches = serveSubtitleTrackSwitch(
+          [drawing(SESSION, [CAPACITY_REFUSAL_ERROR]), drawing(SESSION)],
+          answered.promise,
+        )
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        const announced = watchAnnouncements()
+        await playingAt(42)
+        await pickSubtitles(user, 'English · PGS')
+        await waitFor(() => expect(switches).toHaveLength(1))
+        await pickSubtitles(user, 'Off')
+
+        answered.resolve()
+
+        await waitFor(() => expect(switches).toHaveLength(2))
+        expectNoCaution(subtitlesChip())
+        expect(await settledAnnouncements(announced)).toEqual([])
+      })
+
+      it('shouldTakeDownTheSubtitlesCautionWhenAStreamPlaysTheChosenImageTrackAfterAll', async () => {
+        serveImageTracks()
+        let statusReads = 0
+        server.use(
+          graphql.mutation('SwitchPlaybackSubtitleTrack', () => HttpResponse.error()),
+          graphql.query('PlaybackSession', () => {
+            statusReads += 1
+            if (statusReads === 1) return HttpResponse.error()
+            return HttpResponse.json({
+              data: {
+                playbackSession: drawing(burningIn(4, replacementStream(1))).playbackSession,
+              },
+            })
+          }),
+        )
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        await pickSubtitles(user, 'English · PGS')
+        await waitFor(() => expectCaution(subtitlesChip(), SUBTITLE_SWITCH_LOST))
+
+        answerTheNextSegmentWith503({ fatal: true })
+        const video = await attachedVideo(replacementStream(1).streamUrl)
+        loadMetadata(video)
+        loadFirstFrame(video)
+
+        await waitFor(() => expectNoCaution(subtitlesChip()))
+        expect(screen.getByRole('button', { name: 'Subtitles: English · PGS' })).toBeInTheDocument()
+      })
+
+      it.each([
+        { shows: 'the image track that played', burnedIn: 4, shown: SUBTITLE_SWITCH_LOST },
+        { shows: 'no image track', burnedIn: null, shown: '' },
+        { shows: 'the forced image track', burnedIn: 7, shown: '' },
+      ])(
+        'shouldCautionOnSubtitlesOnlyWhenALostSwitchToOffLeavesAStreamThatDrawsTheImageTrack(status shows: $shows)',
+        async ({ burnedIn, shown }) => {
+          serveImageTracks()
+          serveSubtitleTrackSwitch([drawing(burningIn(4, replacementStream(1)))])
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          await playingAt(42)
+          await drawnFrom(user, 'English · PGS', replacementStream(1))
+          server.use(
+            graphql.mutation('SwitchPlaybackSubtitleTrack', () => HttpResponse.error()),
+            graphql.query('PlaybackSession', () =>
+              HttpResponse.json({
+                data: {
+                  playbackSession: drawing(burningIn(burnedIn, replacementStream(2)))
+                    .playbackSession,
+                },
+              }),
+            ),
+          )
+          vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+
+          await pickSubtitles(user, 'Off')
+
+          const video = await attachedVideo(replacementStream(2).streamUrl)
+          loadMetadata(video)
+          loadFirstFrame(video)
+          await act(async () => vi.advanceTimersByTimeAsync(1_000))
+          vi.useRealTimers()
+          expect(subtitlesChip()).toHaveAccessibleDescription(shown)
+        },
+      )
+
+      describe('when the stream that the switch started fails before its first segment', () => {
+        const PGS_FAILED = "English · PGS couldn't start. Choose the subtitle track again."
+        const failedSwitch = {
+          imageSubtitleTracks: IMAGE_TRACKS,
+          trackSwitchFailure: { track: 'SUBTITLE' as const, message: PGS_FAILED },
+        }
+
+        async function failTheSwitchedStream(user: UserEvent) {
+          serveSubtitleTrackSwitch([drawing(burningIn(4, replacementStream(1)))])
+          await pickSubtitles(user, 'English · PGS')
+          await attachedVideo(replacementStream(1).streamUrl)
+          moveToAnotherStream(PLAYBACK_ID, failedSwitch)
+          const video = await attachedVideo(replacementStream(2).streamUrl)
+          loadMetadata(video)
+          return video
+        }
+
+        it('shouldShowACautionOnSubtitlesWithTheServersWordsAtTheFirstFrameOfTheEarlierChoice', async () => {
+          serveImageTracks()
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          const announced = watchAnnouncements()
+          await playingAt(42)
+          const video = await failTheSwitchedStream(user)
+          expectNoCaution(subtitlesChip())
+
+          loadFirstFrame(video)
+
+          await waitFor(() => expectCaution(subtitlesChip(), PGS_FAILED))
+          expect(await settledAnnouncements(announced)).toEqual([PGS_FAILED])
+        })
+
+        it('shouldKeepTheServersWordsWhenTheSwitchsAnswerIsLostAfterTheEarlierChoicesFirstFrame', async () => {
+          serveImageTracks()
+          const answered = deferred()
+          let switches = 0
+          server.use(
+            graphql.mutation('SwitchPlaybackSubtitleTrack', async () => {
+              switches += 1
+              await answered.promise
+              return HttpResponse.error()
+            }),
+          )
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          await playingAt(42)
+          await pickSubtitles(user, 'English · PGS')
+          await waitFor(() => expect(switches).toBe(1))
+          moveToAnotherStream(PLAYBACK_ID, failedSwitch)
+          const video = await attachedVideo(replacementStream(2).streamUrl)
+          loadMetadata(video)
+          loadFirstFrame(video)
+          await waitFor(() => expectCaution(subtitlesChip(), PGS_FAILED))
+          vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+
+          answered.resolve()
+
+          await act(async () => vi.advanceTimersByTimeAsync(1_000))
+          vi.useRealTimers()
+          expectCaution(subtitlesChip(), PGS_FAILED)
+        })
+
+        it('shouldShowNoSubtitlesCautionWhenTheViewerPicksTheImageTrackThatPlaysAgainBeforeTheFirstFrame', async () => {
+          serveImageTracks()
+          serveSubtitleTrackSwitch([
+            drawing(burningIn(4, replacementStream(1))),
+            drawing(burningIn(5, replacementStream(2))),
+          ])
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          await playingAt(42)
+          await drawnFrom(user, 'English · PGS', replacementStream(1))
+          await pickSubtitles(user, 'English · PGS 2')
+          await attachedVideo(replacementStream(2).streamUrl)
+          moveToAnotherStream(PLAYBACK_ID, failedSwitch, burningIn(4, replacementStream(3)))
+          const video = await attachedVideo(replacementStream(3).streamUrl)
+          loadMetadata(video)
+          await screen.findByRole('button', { name: 'Subtitles: English · PGS' })
+          await pickSubtitles(user, 'English · PGS')
+          const announced = watchAnnouncements()
+
+          loadFirstFrame(video)
+
+          expect(await settledAnnouncements(announced)).toEqual([])
+          expectNoCaution(subtitlesChip())
+        })
+
+        it('shouldShowTheServersWordsWhenTheViewerPicksTheSwitchedImageTrackAgainBeforeItsStreamShowsAFrame', async () => {
+          serveImageTracks()
+          serveSubtitleTrackSwitch([drawing(burningIn(4, replacementStream(1)))])
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          await playingAt(42)
+          await pickSubtitles(user, 'English · PGS')
+          loadMetadata(await attachedVideo(replacementStream(1).streamUrl))
+          await pickSubtitles(user, 'English · PGS')
+          moveToAnotherStream(PLAYBACK_ID, failedSwitch)
+          const video = await attachedVideo(replacementStream(2).streamUrl)
+          loadMetadata(video)
+
+          loadFirstFrame(video)
+
+          await waitFor(() => expectCaution(subtitlesChip(), PGS_FAILED))
+        })
+
+        it('shouldShowNoSubtitlesCautionWhenTheViewerPicksAgainBeforeTheFirstFrame', async () => {
+          serveImageTracks()
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          await playingAt(42)
+          const video = await failTheSwitchedStream(user)
+          offerHlsTracks({ subtitles: RENDITIONS })
+          await pickSubtitles(user, 'English')
+
+          loadFirstFrame(video)
+
+          await waitFor(() => expect(hls.subtitleTrack).toBe(0))
+          expectNoCaution(subtitlesChip())
+        })
+      })
+
+      it('shouldShowTheRefusalOfAnImageTrackTheViewerPicksAgainWhileItsSwitchIsOnItsWay', async () => {
+        serveImageTracks()
+        const answered = deferred()
+        const switches = serveSubtitleTrackSwitch(
+          [drawing(SESSION, [CAPACITY_REFUSAL_ERROR])],
+          answered.promise,
+        )
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        await pickSubtitles(user, 'English · PGS')
+        await waitFor(() => expect(switches).toHaveLength(1))
+
+        await pickSubtitles(user, 'English · PGS')
+        answered.resolve()
+
+        await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
+        expect(switches).toHaveLength(1)
+      })
+
+      it('shouldTakeDownTheSubtitlesCautionWhenTheViewerPicksTheImageTrackThatPlays', async () => {
+        serveImageTracks()
+        const switches = serveSubtitleTrackSwitch([
+          drawing(burningIn(4, replacementStream(1))),
+          drawing(burningIn(4, replacementStream(1)), [CAPACITY_REFUSAL_ERROR]),
+        ])
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        await drawnFrom(user, 'English · PGS', replacementStream(1))
+        await pickSubtitles(user, 'Off')
+        await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
+        await screen.findByRole('button', { name: 'Subtitles: English · PGS' })
+
+        await pickSubtitles(user, 'English · PGS')
+
+        expectNoCaution(subtitlesChip())
+        expect(switches).toHaveLength(2)
+      })
+
       it('shouldMarkTheImageTrackTheStreamSessionStillDrawsWhenTheServerRefusesAnExtractedTrack', async () => {
         serveImageTracks()
         serveSubtitleTrackSwitch([
@@ -12760,7 +15250,7 @@ describe('Player', () => {
 
         await pickSubtitles(user, 'Français')
 
-        await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+        await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
         expect(hls.loadSource).toHaveBeenCalledTimes(2)
         expect(
           await screen.findByRole('button', { name: 'Subtitles: English · PGS' }),
@@ -12804,7 +15294,7 @@ describe('Player', () => {
 
         await pickSubtitles(user, 'Off')
 
-        await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+        await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
         expect(hls.loadSource).toHaveBeenCalledTimes(2)
         expect(
           await screen.findByRole('button', { name: 'Subtitles: English · PGS' }),
@@ -12911,7 +15401,7 @@ describe('Player', () => {
 
         await pickSubtitles(user, 'English · PGS 2')
 
-        await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+        await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
         expect(creations.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([
           undefined,
           4,

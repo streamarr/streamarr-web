@@ -186,7 +186,10 @@ export const DecisionReason = {
   DolbyVisionRpuStartsSample: 'DOLBY_VISION_RPU_STARTS_SAMPLE',
   /** The closest entry does not declare the source's compatible base: SDR, PQ or HLG. */
   DynamicRangeNotDeclared: 'DYNAMIC_RANGE_NOT_DECLARED',
-  /** The encode of the format attempt before this one failed, so this one encodes in another codec family. */
+  /**
+   * The encode of the format attempt before this one failed, so this one encodes in another codec family or in another
+   * range and bit depth.
+   */
   EncodeFailed: 'ENCODE_FAILED',
   /** A forced image subtitle track, PGS, VobSub or DVB, is in the language of an audio track, and the subtitle mode is not OFF. */
   ForcedImageSubtitleInAudioLanguage: 'FORCED_IMAGE_SUBTITLE_IN_AUDIO_LANGUAGE',
@@ -814,6 +817,8 @@ export type OrderMediaBy = typeof OrderMediaBy[keyof typeof OrderMediaBy];
 export const OriginalDocumentFormat = {
   /** An ASS document, which an ASS or an SSA track has, served as text/x-ssa. */
   Ass: 'ASS',
+  /** A SUP document, which a PGS track has, served as application/octet-stream. */
+  Pgs: 'PGS',
   /** A SubRip document, served as application/x-subrip. */
   Subrip: 'SUBRIP'
 } as const;
@@ -840,6 +845,15 @@ export const PlaybackFormatChange = {
   DirectPlayFailed: 'DIRECT_PLAY_FAILED',
   /** A Dolby Vision copy failed, so the same copy without Dolby Vision plays on the source's PQ or HLG base. */
   DolbyVisionStripped: 'DOLBY_VISION_STRIPPED',
+  /**
+   * SDR plays, although the source's compatible base is PQ, HLG or none. The server sets it when a format
+   * attempt plays SDR of such a source after the client sent dynamicRange HDR with a fixed quality, or after
+   * an earlier format attempt of the playback session played PQ or HLG. The server sets it only while no
+   * other value is set, so in Original or a fixed quality a failed copy whose encode plays SDR stays
+   * COPY_FAILED. When a track switch's stream session set it and failed before its first media segment, that
+   * SDR never played, so it clears once the earlier track plays again, unless that plays SDR as well.
+   */
+  HdrNotKept: 'HDR_NOT_KEPT',
   /** Original could neither direct-play nor copy the source, so its first format attempt is an encode. */
   StartedWithEncode: 'STARTED_WITH_ENCODE',
   /**
