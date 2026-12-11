@@ -1013,6 +1013,22 @@ function playheadAt(video: HTMLVideoElement, seconds: number) {
   fireEvent(video, new Event('timeupdate'))
 }
 
+function serveOverrideStores(): SetLanguageOverrideInput[] {
+  const overrides: SetLanguageOverrideInput[] = []
+  server.use(
+    graphql.mutation<SetLanguageOverrideMutation, SetLanguageOverrideMutationVariables>(
+      'SetLanguageOverride',
+      ({ variables: { input } }) => {
+        overrides.push(input)
+        return HttpResponse.json({
+          data: { setLanguageOverride: { item: null, userErrors: [] } },
+        })
+      },
+    ),
+  )
+  return overrides
+}
+
 function offerHlsTracks({
   audio = [],
   audioTrack = -1,
@@ -7433,18 +7449,7 @@ describe('Player', () => {
         answer: commentaryEnded,
         answered: answered.promise,
       })
-      const overrides: SetLanguageOverrideInput[] = []
-      server.use(
-        graphql.mutation<SetLanguageOverrideMutation, SetLanguageOverrideMutationVariables>(
-          'SetLanguageOverride',
-          ({ variables: { input } }) => {
-            overrides.push(input)
-            return HttpResponse.json({
-              data: { setLanguageOverride: { item: null, userErrors: [] } },
-            })
-          },
-        ),
-      )
+      const overrides = serveOverrideStores()
       const { user } = await playHlsAt(599.5, {
         renditions: [
           { name: 'English', lang: 'en' },
@@ -7591,18 +7596,7 @@ describe('Player', () => {
 
     it('shouldStoreTheReplacementAudioTracksLanguageForThatEpisodeOnceTheServerMovesToIt', async () => {
       serveAudioTrackSwitch({ answer: movedToCommentary })
-      const overrides: SetLanguageOverrideInput[] = []
-      server.use(
-        graphql.mutation<SetLanguageOverrideMutation, SetLanguageOverrideMutationVariables>(
-          'SetLanguageOverride',
-          ({ variables: { input } }) => {
-            overrides.push(input)
-            return HttpResponse.json({
-              data: { setLanguageOverride: { item: null, userErrors: [] } },
-            })
-          },
-        ),
-      )
+      const overrides = serveOverrideStores()
       const { user } = await playHlsAt(30, {
         replacementAudioTracks: [{ ...COMMENTARY, language: 'de' }],
         mediaTitle: { kind: 'episode', id: 'e1' },
@@ -11334,18 +11328,7 @@ describe('Player', () => {
         // The switch to German is refused once the returned `answered` resolves, after the stream
         // that the status check found offers German again. Returns each language override stored.
         async function refuseGermanLateAfterTheStreamReturns() {
-          const overrides: SetLanguageOverrideInput[] = []
-          server.use(
-            graphql.mutation<SetLanguageOverrideMutation, SetLanguageOverrideMutationVariables>(
-              'SetLanguageOverride',
-              ({ variables: { input } }) => {
-                overrides.push(input)
-                return HttpResponse.json({
-                  data: { setLanguageOverride: { item: null, userErrors: [] } },
-                })
-              },
-            ),
-          )
+          const overrides = serveOverrideStores()
           const { answered, user } = await switchToGermanThenLoseTheStream({
             found: { ...replacementStream(2), replacementAudioTracks: [GERMAN] },
             answer: GERMAN_REFUSED,
@@ -11502,22 +11485,6 @@ describe('Player', () => {
           ['French', 'false'],
         ])
       })
-
-      function serveOverrideStores(): SetLanguageOverrideInput[] {
-        const overrides: SetLanguageOverrideInput[] = []
-        server.use(
-          graphql.mutation<SetLanguageOverrideMutation, SetLanguageOverrideMutationVariables>(
-            'SetLanguageOverride',
-            ({ variables: { input } }) => {
-              overrides.push(input)
-              return HttpResponse.json({
-                data: { setLanguageOverride: { item: null, userErrors: [] } },
-              })
-            },
-          ),
-        )
-        return overrides
-      }
 
       const movedToHls = () => ({
         playbackSession: readyPlaybackSession({
@@ -13220,22 +13187,6 @@ describe('Player', () => {
         }),
       )
       return switches
-    }
-
-    function serveOverrideStores(): SetLanguageOverrideInput[] {
-      const overrides: SetLanguageOverrideInput[] = []
-      server.use(
-        graphql.mutation<SetLanguageOverrideMutation, SetLanguageOverrideMutationVariables>(
-          'SetLanguageOverride',
-          ({ variables: { input } }) => {
-            overrides.push(input)
-            return HttpResponse.json({
-              data: { setLanguageOverride: { item: null, userErrors: [] } },
-            })
-          },
-        ),
-      )
-      return overrides
     }
 
     function playingOn(
