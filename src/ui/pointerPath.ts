@@ -42,7 +42,7 @@ const EXIT_EDGES: Record<Side, (exit: Point) => Point[]> = {
 
 /**
  * The path that a pointer takes after it leaves the box `from` at `exit`, toward the box `to`: the
- * smallest convex area that holds `to` and a short stretch of the edge that the pointer crossed.
+ * smallest convex area that holds `to`, the exit point and a short stretch of the crossed edge.
  * Undefined when `to` takes no space, because the pointer then has nothing to move onto.
  */
 export function pathOnto({
@@ -58,6 +58,7 @@ export function pathOnto({
     return undefined
   }
   const corners = [
+    exit,
     ...EXIT_EDGES[sideNearest(exit, from)](exit),
     { x: to.left, y: to.top },
     { x: to.right, y: to.top },
