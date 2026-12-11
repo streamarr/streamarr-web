@@ -65,6 +65,7 @@ const PQ_SESSION = {
       requestedChoice: 'AUTO',
       playbackChoice: 'AUTO',
       formatChange: null,
+      trackSwitchFailure: null,
       offeredChoices: ['ORIGINAL', 'AUTO', 'MEDIUM_480P', 'LOW_360P'],
       imageSubtitleTracks: [],
       decisions: [],
