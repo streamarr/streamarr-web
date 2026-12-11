@@ -655,6 +655,8 @@ export function Player({
   function chooseImageSubtitles(track: ImageSubtitleTrack) {
     pickAnySubtitles()
     if (subtitleChoice.kind === 'image' && subtitleChoice.track.position === track.position) {
+      // The image track that plays answers an earlier switch's failure; one on its way stays.
+      if (imageSwitchesUnderWay.current === 0) playbackRef.current?.withdrawSubtitleSwitches()
       return
     }
     const audioLanguage = playingAudio(streamTracks)?.language

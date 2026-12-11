@@ -15099,6 +15099,32 @@ describe('Player', () => {
           expect(await settledAnnouncements(announced)).toEqual([PGS_FAILED])
         })
 
+        it('shouldShowNoSubtitlesCautionWhenTheViewerPicksTheImageTrackThatPlaysAgainBeforeTheFirstFrame', async () => {
+          serveImageTracks()
+          serveSubtitleTrackSwitch([
+            drawing(burningIn(4, replacementStream(1))),
+            drawing(burningIn(5, replacementStream(2))),
+          ])
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          await playingAt(42)
+          await drawnFrom(user, 'English · PGS', replacementStream(1))
+          await pickSubtitles(user, 'English · PGS 2')
+          await attachedVideo(replacementStream(2).streamUrl)
+          moveToAnotherStream(PLAYBACK_ID, failedSwitch, burningIn(4, replacementStream(3)))
+          const video = await attachedVideo(replacementStream(3).streamUrl)
+          loadMetadata(video)
+          await screen.findByRole('button', { name: 'Subtitles: English · PGS' })
+          await pickSubtitles(user, 'English · PGS')
+          const announced = watchAnnouncements()
+
+          loadFirstFrame(video)
+
+          expect(await settledAnnouncements(announced)).toEqual([])
+          expectNoCaution(subtitlesChip())
+        })
+
         it('shouldShowNoSubtitlesCautionWhenTheViewerPicksAgainBeforeTheFirstFrame', async () => {
           serveImageTracks()
           const { user } = renderWithProviders(
@@ -15114,6 +15140,27 @@ describe('Player', () => {
           await waitFor(() => expect(hls.subtitleTrack).toBe(0))
           expectNoCaution(subtitlesChip())
         })
+      })
+
+      it('shouldShowTheRefusalOfAnImageTrackTheViewerPicksAgainWhileItsSwitchIsOnItsWay', async () => {
+        serveImageTracks()
+        const answered = deferred()
+        const switches = serveSubtitleTrackSwitch(
+          [drawing(SESSION, [CAPACITY_REFUSAL_ERROR])],
+          answered.promise,
+        )
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        await pickSubtitles(user, 'English · PGS')
+        await waitFor(() => expect(switches).toHaveLength(1))
+
+        await pickSubtitles(user, 'English · PGS')
+        answered.resolve()
+
+        await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
+        expect(switches).toHaveLength(1)
       })
 
       it('shouldTakeDownTheSubtitlesCautionWhenTheViewerPicksTheImageTrackThatPlays', async () => {
