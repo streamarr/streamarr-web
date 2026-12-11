@@ -9,6 +9,7 @@ import type {
   SetLanguageOverrideMutation,
   SetLanguageOverrideMutationVariables,
 } from '../graphql/generated/graphql'
+import { deferred } from '../test/deferred'
 import { server } from '../test/server'
 import { useLanguageSwitchReport } from './useLanguageSwitchReport'
 
@@ -40,21 +41,31 @@ describe('useLanguageSwitchReport', () => {
   it('shouldStoreAnAudioSwitchLastWhenPlaybackMovesToItAfterALaterPick', async () => {
     const inputs = serveOverrides()
     const report = reportForEpisode()
-    let moveToTheReplacement: (moved: boolean) => void = () => undefined
-    const replacementMoved = new Promise<boolean>((resolve) => {
-      moveToTheReplacement = resolve
-    })
+    const replacement = deferred()
 
-    report({ kind: 'audio', language: 'ja', moved: replacementMoved })
+    report({ kind: 'audio', language: 'ja', moved: replacement.promise.then(() => true) })
     report({ kind: 'audio', language: 'fr', moved: Promise.resolve(true) })
     await waitFor(() => expect(inputs).toEqual([{ itemId: 'e1', audioLanguage: 'FR' }]))
-    moveToTheReplacement(true)
+    replacement.resolve()
 
     await waitFor(() =>
       expect(inputs).toEqual([
         { itemId: 'e1', audioLanguage: 'FR' },
         { itemId: 'e1', audioLanguage: 'JA' },
       ]),
+    )
+  })
+
+  it('shouldStoreASubtitlePickWhileAnAudioSwitchIsStillOnItsWay', async () => {
+    const inputs = serveOverrides()
+    const report = reportForEpisode()
+    const unanswered = deferred()
+
+    report({ kind: 'audio', language: 'ja', moved: unanswered.promise.then(() => true) })
+    report({ kind: 'subtitles', language: 'en', forced: false })
+
+    await waitFor(() =>
+      expect(inputs).toEqual([{ itemId: 'e1', subtitleLanguage: 'EN', subtitleMode: 'ALWAYS' }]),
     )
   })
 })
