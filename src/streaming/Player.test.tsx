@@ -93,6 +93,7 @@ const HDR_NOT_PLAYED_EXPLANATION =
 const HDR_NOT_KEPT_EXPLANATION =
   "This video couldn't stay in HDR at this quality, so it's playing in SDR."
 const AUTO_HDR_NOT_KEPT_EXPLANATION = "This video couldn't stay in HDR, so it's playing in SDR."
+const AUDIO_SWITCH_LOST = "The server didn't answer, so the audio didn't change."
 const SDR_REFUSED_EXPLANATION =
   "This video couldn't play in SDR at this quality, so it's playing in HDR."
 const ORIGINAL_CHANGED_TO_AUTO: Partial<PlaybackChoices> = {
@@ -11559,6 +11560,232 @@ describe('Player', () => {
         expect(marksIn(menu)).toEqual([])
       })
 
+      describe('when the answer to the switch is lost', () => {
+        const SWITCH_UNAVAILABLE = 'The audio track could not be switched right now.'
+        const failedWith = (extensions: { code: string }) => () =>
+          HttpResponse.json({
+            data: { switchPlaybackAudioTrack: null },
+            errors: [
+              { message: SWITCH_UNAVAILABLE, path: ['switchPlaybackAudioTrack'], extensions },
+            ],
+          })
+
+        function loseTheSwitch(
+          lose: () => Response,
+          playbackSession: () => ReturnType<typeof readyPlaybackSession> = directPlayStill,
+        ) {
+          server.use(
+            graphql.mutation('SwitchPlaybackAudioTrack', lose),
+            graphql.query('PlaybackSession', () =>
+              HttpResponse.json({ data: { playbackSession: playbackSession() } }),
+            ),
+          )
+        }
+
+        it.each([
+          { lostTo: 'a network error', lose: () => HttpResponse.error(), shown: AUDIO_SWITCH_LOST },
+          {
+            lostTo: 'an UNAVAILABLE error',
+            lose: failedWith({ code: 'UNAVAILABLE' }),
+            shown: SWITCH_UNAVAILABLE,
+          },
+          {
+            lostTo: 'an INTERNAL error',
+            lose: failedWith({ code: 'INTERNAL' }),
+            shown: AUDIO_SWITCH_LOST,
+          },
+        ])(
+          'shouldKeepDirectPlayingAndShowACautionOnAudioWhenTheStatusShowsNoSwitch(lost to: $lostTo)',
+          async ({ lose, shown }) => {
+            serveDirectPlay({ audioTracks: TWO_TRACKS })
+            const statusAsked = deferred()
+            loseTheSwitch(lose, () => {
+              statusAsked.resolve()
+              return directPlayStill()
+            })
+            const { user } = renderWithProviders(
+              <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+            )
+            const video = await directPlayAt(42)
+            vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+
+            await chooseAudioTrack(user, { from: 'English', to: 'French' })
+
+            await statusAsked.promise
+            await act(async () => vi.advanceTimersByTimeAsync(1_000))
+            expect(notice()).toBeEmptyDOMElement()
+            await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS - 2_000))
+            expectNoCaution(audioChip())
+            await act(async () => vi.advanceTimersByTimeAsync(1_000))
+            vi.useRealTimers()
+            await waitFor(() => expectCaution(audioChip(), shown))
+            expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
+            expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+          },
+        )
+
+        it('shouldShowACautionOnAudioWhenTheStatusCannotBeRead', async () => {
+          serveDirectPlay({ audioTracks: TWO_TRACKS })
+          server.use(
+            graphql.mutation('SwitchPlaybackAudioTrack', () => HttpResponse.error()),
+            graphql.query('PlaybackSession', () => HttpResponse.error()),
+          )
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          const video = await directPlayAt(42)
+
+          await chooseAudioTrack(user, { from: 'English', to: 'French' })
+
+          await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
+          expect(notice()).toBeEmptyDOMElement()
+          expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
+        })
+
+        it('shouldShowACautionOnAudioAtTheFirstFrameWhenTheStatusNamesAStreamOnTheEarlierTrack', async () => {
+          serveDirectPlay({ audioTracks: TWO_TRACKS })
+          const earlierTrack = {
+            ...replacementStream(1),
+            replacementAudioTracks: [
+              { position: 1, name: 'French', language: 'fr', mediaEndSeconds: 7200 },
+            ],
+          }
+          loseTheSwitch(
+            () => HttpResponse.error(),
+            () => readyPlaybackSession({ id: 'playback-1', streamSession: earlierTrack }),
+          )
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          await directPlayAt(42)
+          await chooseAudioTrack(user, { from: 'English', to: 'French' })
+          const video = await attachedVideo(earlierTrack.streamUrl)
+          loadMetadata(video)
+          expectNoCaution(audioChip())
+
+          loadFirstFrame(video)
+
+          await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
+        })
+
+        it('shouldShowNoAudioCautionWhenTheViewerPicksAnotherTrackWhileTheStatusChecksTheSwitch', async () => {
+          serveDirectPlay({
+            audioTracks: [...TWO_TRACKS, { position: 2, language: 'ger', title: null }],
+          })
+          const statusAsked = deferred()
+          const statusAnswered = deferred()
+          server.use(
+            graphql.mutation('SwitchPlaybackAudioTrack', () => HttpResponse.error()),
+            graphql.query('PlaybackSession', async () => {
+              statusAsked.resolve()
+              await statusAnswered.promise
+              return HttpResponse.error()
+            }),
+          )
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          const video = await directPlayAt(42)
+          vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+          await chooseAudioTrack(user, { from: 'English', to: 'French' })
+          await statusAsked.promise
+          await chooseAudioTrack(user, { from: 'English', to: 'German' })
+
+          statusAnswered.resolve()
+
+          await act(async () => vi.advanceTimersByTimeAsync(1_000))
+          vi.useRealTimers()
+          expectNoCaution(audioChip())
+          expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
+        })
+
+        it('shouldTakeDownTheAudioCautionWhenAStreamPlaysTheChosenTrackAfterAll', async () => {
+          serveDirectPlay({ audioTracks: TWO_TRACKS })
+          let statusReads = 0
+          server.use(
+            graphql.mutation('SwitchPlaybackAudioTrack', () => HttpResponse.error()),
+            graphql.query('PlaybackSession', () => {
+              statusReads += 1
+              if (statusReads === 1) return HttpResponse.error()
+              return HttpResponse.json({
+                data: {
+                  playbackSession: readyPlaybackSession({
+                    id: 'playback-1',
+                    streamSession: replacementStream(1),
+                  }),
+                },
+              })
+            }),
+          )
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          const video = await directPlayAt(42)
+          await chooseAudioTrack(user, { from: 'English', to: 'French' })
+          await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
+
+          failTheSourceFile(video, 3)
+          await attachedVideo(replacementStream(1).streamUrl)
+          loadMetadata(video)
+          loadFirstFrame(video)
+
+          await waitFor(() => expectNoCaution(audioChip()))
+        })
+
+        it('shouldShowNoAudioCautionWhenThePageReturnsWhileTheStatusChecksTheSwitch', async () => {
+          serveDirectPlay({ audioTracks: TWO_TRACKS })
+          const statusAsked = deferred()
+          loseTheSwitch(
+            () => HttpResponse.error(),
+            () => {
+              statusAsked.resolve()
+              return directPlayStill()
+            },
+          )
+          let created = 0
+          server.use(
+            graphql.mutation('CreatePlaybackSession', () => {
+              created += 1
+            }),
+          )
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          await directPlayAt(42)
+          vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+          await chooseAudioTrack(user, { from: 'English', to: 'French' })
+          await statusAsked.promise
+
+          hideThePage({ persisted: true })
+          restoreThePage()
+
+          await waitFor(() => expect(created).toBe(2))
+          await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
+          vi.useRealTimers()
+          expectNoCaution(audioChip())
+        })
+
+        it('shouldShowNoAudioCautionWhenTheStatusShowsTheSwitch', async () => {
+          serveDirectPlay({ audioTracks: TWO_TRACKS })
+          loseTheSwitch(failedWith({ code: 'INTERNAL' }), () =>
+            readyPlaybackSession({ id: 'playback-1', streamSession: replacementStream(1) }),
+          )
+          const overrides = serveOverrideStores()
+          const { user } = renderEpisode()
+          const announced = watchAnnouncements()
+          await directPlayAt(0)
+
+          await chooseAudioTrack(user, { from: 'English', to: 'French' })
+
+          const video = await attachedVideo(replacementStream(1).streamUrl)
+          loadMetadata(video)
+          loadFirstFrame(video)
+          await waitFor(() => expect(overrides).toEqual([{ itemId: 'e1', audioLanguage: 'FR' }]))
+          expectNoCaution(audioChip())
+          expect(await settledAnnouncements(announced)).toEqual([])
+        })
+      })
+
       it('shouldKeepDirectPlayingWhenTheServerKeepsTheSameStreamSession', async () => {
         serveDirectPlay({ audioTracks: TWO_TRACKS })
         const switches = serveAudioTrackSwitch({
@@ -11721,6 +11948,7 @@ describe('Player', () => {
           audioTrack: 1,
         })
         expect(hls.audioTrack).toBe(1)
+        expectNoCaution(audioChip())
       })
 
       it('shouldShowThePlaybackFailureWhenTheSourceFileFailsAndTheServerRefusesTheSwitch', async () => {
@@ -11855,6 +12083,7 @@ describe('Player', () => {
           audioTrack: 1,
         })
         expect(hls.audioTrack).toBe(1)
+        expectNoCaution(audioChip())
       })
 
       it('shouldMoveToHlsWhenTheSourceFileFailsWhileAStallsStatusCheckAnswersALostSwitch', async () => {

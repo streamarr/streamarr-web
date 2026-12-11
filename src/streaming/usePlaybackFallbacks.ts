@@ -87,6 +87,8 @@ export interface PlaybackFallbacks {
    * unless the viewer has since picked the track that plays.
    */
   failAudioSwitch: (message: string) => void
+  /** Takes down the audio control's caution once a stream plays the track it was about. */
+  takeDownAudioCaution: () => void
   /** Hears the viewer pick any audio track, which takes down the audio control's caution. */
   pickAudio: (pick: AudioPick) => void
   /** Shows a text of the caller's own over the video, about what no control's caution covers. */
@@ -259,6 +261,11 @@ export function usePlaybackFallbacks(viewing: object): PlaybackFallbacks {
     [update],
   )
 
+  const takeDownAudioCaution = useCallback(
+    () => update((state) => withCautions(state, { ...state.cautions, audio: undefined })),
+    [update],
+  )
+
   const pickAudio = useCallback(
     ({ playing }: AudioPick) =>
       update((latest) => ({
@@ -275,6 +282,7 @@ export function usePlaybackFallbacks(viewing: object): PlaybackFallbacks {
     announcement: standingAnnouncement(current),
     followPlaybackSession,
     failAudioSwitch,
+    takeDownAudioCaution,
     pickAudio,
     showNotice,
   }
