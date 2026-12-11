@@ -7,10 +7,7 @@
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-regular);
   line-height: var(--line-height-prose);
-  color: var(--text-primary);
-}
-.healthy {
-  color: var(--color-alpha-60);
+  color: var(--text-secondary);
 }
 .healthy > svg {
   color: var(--semantic-success);

@@ -14,6 +14,14 @@ import type {
 } from '../../graphql/generated/graphql'
 import type { LibraryAdministration, ManagedLibrary } from './libraryModel'
 
+const STATUS_LABEL = {
+  HEALTHY: 'Healthy',
+  UNHEALTHY: 'Unhealthy',
+  SCANNING: 'Scanning',
+  REFRESHING: 'Refreshing',
+  STOPPING: 'Stopping',
+}
+
 const ADMIN = meFixture({ scope: 'profile', serverAdmin: true })
 // A ServerAdmin who browses with a selected Profile, so the ordinary views' live changes run too.
 const VIEWING_ADMIN = meFixture({
@@ -340,7 +348,7 @@ describe('library administration', () => {
     expect(screen.queryByText('This folder does not exist.')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Add library' }))
     const detail = await screen.findByRole('article', { name: 'Family settings' })
-    expect(detail).toHaveTextContent('SCANNING')
+    expect(detail).toHaveTextContent('Scanning')
     expect(submitted).toEqual({
       name: 'Family',
       filepath: '/media/family',
@@ -382,7 +390,7 @@ describe('library administration', () => {
     await user.click(screen.getByRole('button', { name: 'Add library' }))
 
     const detail = await screen.findByRole('article', { name: 'Family settings' })
-    expect(detail).toHaveTextContent('SCANNING')
+    expect(detail).toHaveTextContent('Scanning')
     expect(within(detail).getByRole('button', { name: 'Scan library' })).toBeDisabled()
     const inventory = screen.getByRole('navigation', { name: 'Libraries to manage' })
     expect(within(inventory).getAllByRole('button')).toHaveLength(2)
@@ -507,12 +515,12 @@ describe('library administration', () => {
     await user.click(within(detail).getByRole('button', { name: 'Scan library' }))
 
     await within(detail).findByText('Scan requested for Movies.')
-    expect(detail).toHaveTextContent('SCANNING')
+    expect(detail).toHaveTextContent('Scanning')
     const row = within(screen.getByRole('navigation', { name: 'Libraries to manage' })).getByRole(
       'button',
       { name: /Movies/ },
     )
-    expect(row).toHaveTextContent('SCANNING')
+    expect(row).toHaveTextContent('Scanning')
     expect(within(detail).getByRole('button', { name: 'Scan library' })).toBeDisabled()
     expect(submitted).toEqual({ input: { libraryId: 'movies' } })
     expect(state.inventoryRequests).toBe(requests)
@@ -521,7 +529,7 @@ describe('library administration', () => {
     state.socket.publish('LibraryStatusChanged', {
       data: { libraryStatusChanged: managed(MOVIES, { scanCompletedOn: '2026-10-15T12:05:00Z' }) },
     })
-    await waitFor(() => expect(detail).toHaveTextContent('HEALTHY'))
+    await waitFor(() => expect(detail).toHaveTextContent('Healthy'))
     expect(detail).not.toHaveTextContent('Scan requested for Movies.')
   })
 
@@ -541,7 +549,7 @@ describe('library administration', () => {
     state.socket.publish('LibraryStatusChanged', {
       data: { libraryStatusChanged: managed(MOVIES, { scanCompletedOn: '2026-10-15T12:05:00Z' }) },
     })
-    await waitFor(() => expect(detail).toHaveTextContent('HEALTHY'))
+    await waitFor(() => expect(detail).toHaveTextContent('Healthy'))
 
     state.socket.publish('LibraryStatusChanged', {
       data: {
@@ -553,7 +561,7 @@ describe('library administration', () => {
       },
     })
 
-    await waitFor(() => expect(detail).toHaveTextContent('SCANNING'))
+    await waitFor(() => expect(detail).toHaveTextContent('Scanning'))
     expect(detail).not.toHaveTextContent('Scan requested for Movies.')
   })
 
@@ -637,12 +645,12 @@ describe('library administration', () => {
       'A library scan is already in progress.',
     )
     expect(detail).not.toHaveTextContent('Scan requested')
-    await waitFor(() => expect(detail).toHaveTextContent('SCANNING'))
+    await waitFor(() => expect(detail).toHaveTextContent('Scanning'))
     expect(
       within(screen.getByRole('navigation', { name: 'Libraries to manage' })).getByRole('button', {
         name: /Movies/,
       }),
-    ).toHaveTextContent('SCANNING')
+    ).toHaveTextContent('Scanning')
     expect(within(detail).getByRole('button', { name: 'Scan library' })).toBeDisabled()
   })
 
@@ -674,7 +682,7 @@ describe('library administration', () => {
     expect(await within(detail).findByRole('alert')).toHaveTextContent(
       'A library scan is already in progress.',
     )
-    await waitFor(() => expect(detail).toHaveTextContent('SCANNING'))
+    await waitFor(() => expect(detail).toHaveTextContent('Scanning'))
   })
 
   it('shouldShowTheBusyRefusalInTheRemovalDialog', async () => {
@@ -708,7 +716,7 @@ describe('library administration', () => {
       'A library refresh is already in progress.',
     )
     const detail = screen.getByRole('article', { name: 'Movies settings' })
-    await waitFor(() => expect(detail).toHaveTextContent('REFRESHING'))
+    await waitFor(() => expect(detail).toHaveTextContent('Refreshing'))
     expect(state.libraries).toContain(MOVIES)
   })
 
@@ -734,19 +742,19 @@ describe('library administration', () => {
       state.socket.publish('LibraryStatusChanged', {
         data: { libraryStatusChanged: managed(MOVIES, { status: busy }) },
       })
-      await waitFor(() => expect(detail).toHaveTextContent(busy))
+      await waitFor(() => expect(detail).toHaveTextContent(STATUS_LABEL[busy]))
       state.socket.publish('LibraryStatusChanged', {
         data: {
           libraryStatusChanged: managed(MOVIES, { scanCompletedOn: '2026-10-15T12:05:00Z' }),
         },
       })
-      await waitFor(() => expect(detail).toHaveTextContent('HEALTHY'))
+      await waitFor(() => expect(detail).toHaveTextContent('Healthy'))
 
       answer.resolve()
 
       const scan = within(detail).getByRole('button', { name: 'Scan library' })
       await waitFor(() => expect(scan).toBeEnabled())
-      expect(detail).toHaveTextContent('HEALTHY')
+      expect(detail).toHaveTextContent('Healthy')
     },
   )
 
@@ -782,11 +790,11 @@ describe('library administration', () => {
 
       // The read after the response is still out, so only the response could have changed the status.
       await waitFor(() => expect(state.inventoryRequests).toBe(requests + 2))
-      expect(detail).toHaveTextContent('HEALTHY')
+      expect(detail).toHaveTextContent('Healthy')
       readAfterTheResponse.resolve()
       const scan = within(detail).getByRole('button', { name: 'Scan library' })
       await waitFor(() => expect(scan).toBeEnabled())
-      expect(detail).toHaveTextContent('HEALTHY')
+      expect(detail).toHaveTextContent('Healthy')
     },
   )
 
@@ -819,7 +827,7 @@ describe('library administration', () => {
       answer.resolve()
 
       await waitFor(() => expect(state.inventoryRequests).toBe(requests + 2))
-      await waitFor(() => expect(detail).toHaveTextContent(busy))
+      await waitFor(() => expect(detail).toHaveTextContent(STATUS_LABEL[busy]))
       expect(within(detail).getByRole('button', { name: 'Scan library' })).toBeDisabled()
     },
   )
@@ -865,7 +873,7 @@ describe('library administration', () => {
       reconnectReadHeld.resolve()
 
       await waitFor(() => expect(state.inventoryRequests).toBe(requests + 2))
-      await waitFor(() => expect(detail).toHaveTextContent(busy))
+      await waitFor(() => expect(detail).toHaveTextContent(STATUS_LABEL[busy]))
       expect(within(detail).getByRole('button', { name: 'Scan library' })).toBeDisabled()
     },
   )
@@ -919,7 +927,7 @@ describe('library administration', () => {
         data: { libraryStatusChanged: managed(MOVIES, { status: busy }) },
       })
 
-      await waitFor(() => expect(detail).toHaveTextContent(busy))
+      await waitFor(() => expect(detail).toHaveTextContent(STATUS_LABEL[busy]))
       expect(detail).not.toHaveTextContent('requested for Movies')
     },
   )
@@ -956,7 +964,7 @@ describe('library administration', () => {
       expect(await within(detail).findByRole('alert')).toHaveTextContent(
         'Nothing started. The library is unchanged. Try again.',
       )
-      expect(detail).toHaveTextContent('HEALTHY')
+      expect(detail).toHaveTextContent('Healthy')
       expect(within(detail).getByRole('button', { name: 'Scan library' })).toBeEnabled()
     },
   )
@@ -978,7 +986,7 @@ describe('library administration', () => {
     expect(await within(detail).findByRole('alert')).toHaveTextContent(
       "Couldn't confirm the operation",
     )
-    expect(detail).toHaveTextContent('HEALTHY')
+    expect(detail).toHaveTextContent('Healthy')
   })
 
   it('shouldSayThePermissionIsGoneWhenTheServerForbidsAScan', async () => {
@@ -1038,7 +1046,7 @@ describe('library administration', () => {
         }),
       },
     })
-    await waitFor(() => expect(detail).toHaveTextContent('SCANNING'))
+    await waitFor(() => expect(detail).toHaveTextContent('Scanning'))
     expect(within(detail).getByRole('button', { name: 'Scan library' })).toBeDisabled()
     expect(detail).toHaveTextContent('Maintenance is in progress. You can still view this library.')
     expect(detail).toHaveTextContent('Not completed yet')
@@ -1052,7 +1060,7 @@ describe('library administration', () => {
         }),
       },
     })
-    await waitFor(() => expect(detail).toHaveTextContent('HEALTHY'))
+    await waitFor(() => expect(detail).toHaveTextContent('Healthy'))
     expect(within(detail).getByRole('button', { name: 'Scan library' })).toBeEnabled()
     expect(detail).not.toHaveTextContent('Not completed yet')
     expect(state.inventoryRequests).toBe(requests)
@@ -1090,7 +1098,7 @@ describe('library administration', () => {
 
     const inventory = screen.getByRole('navigation', { name: 'Libraries to manage' })
     const added = await within(inventory).findByRole('button', { name: /Family/ })
-    expect(added).toHaveTextContent('SCANNING')
+    expect(added).toHaveTextContent('Scanning')
     expect(within(inventory).getAllByRole('button')).toHaveLength(3)
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Libraries3')
     expect(state.inventoryRequests).toBe(requests)
@@ -1169,12 +1177,12 @@ describe('library administration', () => {
         errors: [{ message: 'Library unavailable', path: [field] }],
       })
 
-      await waitFor(() => expect(detail).toHaveTextContent('REFRESHING'))
+      await waitFor(() => expect(detail).toHaveTextContent('Refreshing'))
       expect(state.inventoryRequests).toBe(requests + 1)
       state.socket.publish('LibraryStatusChanged', {
         data: { libraryStatusChanged: managed(MOVIES, { status: 'SCANNING' }) },
       })
-      await waitFor(() => expect(detail).toHaveTextContent('SCANNING'))
+      await waitFor(() => expect(detail).toHaveTextContent('Scanning'))
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     },
   )
@@ -1199,7 +1207,7 @@ describe('library administration', () => {
 
     await waitFor(() =>
       expect(screen.getByRole('article', { name: 'Movies settings' })).toHaveTextContent(
-        'REFRESHING',
+        'Refreshing',
       ),
     )
     expect(state.inventoryRequests).toBe(requests + 1)
@@ -1241,7 +1249,7 @@ describe('library administration', () => {
       graphql.query('AdminLibraries', () => HttpResponse.json({ data: { libraries: [MOVIES] } })),
     )
     await user.click(screen.getByRole('button', { name: 'Retry' }))
-    await waitFor(() => expect(detail).toHaveTextContent('HEALTHY'))
+    await waitFor(() => expect(detail).toHaveTextContent('Healthy'))
     expect(within(detail).getByRole('button', { name: 'Scan library' })).toBeEnabled()
   })
 
@@ -1328,7 +1336,7 @@ describe('library administration', () => {
     renderAppAt(SETTINGS)
 
     const detail = await screen.findByRole('article', { name: 'Movies settings' })
-    await waitFor(() => expect(detail).toHaveTextContent('SCANNING'))
+    await waitFor(() => expect(detail).toHaveTextContent('Scanning'))
     expect(state.inventoryRequests).toBe(2)
   })
 
@@ -1358,7 +1366,7 @@ describe('library administration', () => {
     renderAppAt(SETTINGS)
 
     const detail = await screen.findByRole('article', { name: 'Movies settings' })
-    await waitFor(() => expect(detail).toHaveTextContent('SCANNING'))
+    await waitFor(() => expect(detail).toHaveTextContent('Scanning'))
     expect(state.inventoryRequests).toBe(2)
   })
 
@@ -1372,7 +1380,7 @@ describe('library administration', () => {
 
     state.socket.closeAll(1001, 'Going away')
 
-    await waitFor(() => expect(detail).toHaveTextContent('REFRESHING'), {
+    await waitFor(() => expect(detail).toHaveTextContent('Refreshing'), {
       timeout: SOCKET_RECONNECT_DEADLINE_MS,
     })
     await waitFor(() => expect(state.socket.isLive('LibraryStatusChanged')).toBe(true))
@@ -1408,7 +1416,7 @@ describe('library administration', () => {
       ),
     )
     const detail = screen.getByRole('article', { name: 'Movies settings' })
-    await waitFor(() => expect(detail).toHaveTextContent('REFRESHING'))
+    await waitFor(() => expect(detail).toHaveTextContent('Refreshing'))
     expect(await screen.findByText('Metadata refresh requested for Movies.')).toHaveFocus()
     expect(submitted).toEqual({ input: { libraryId: 'movies', imageRefreshMode: 'FORCE_REFRESH' } })
     expect(state.inventoryRequests).toBe(requests)
@@ -1569,7 +1577,7 @@ describe('library administration', () => {
       document.dispatchEvent(new Event('visibilitychange'))
     })
 
-    await waitFor(() => expect(detail).toHaveTextContent('SCANNING'))
+    await waitFor(() => expect(detail).toHaveTextContent('Scanning'))
     expect(state.inventoryRequests).toBe(requests + 1)
   })
 
@@ -1599,8 +1607,8 @@ describe('library administration', () => {
 
         await user.click(within(detail).getByRole('button', { name: action }))
 
-        await waitFor(() => expect(detail).toHaveTextContent('STOPPING'))
-        expect(moviesRow()).toHaveTextContent('STOPPING')
+        await waitFor(() => expect(detail).toHaveTextContent('Stopping'))
+        expect(moviesRow()).toHaveTextContent('Stopping')
         expect(submitted).toEqual({ input: { libraryId: 'movies' } })
         expect(state.inventoryRequests).toBe(requests)
       },
@@ -1630,7 +1638,7 @@ describe('library administration', () => {
         await user.click(stop)
         answer.resolve()
 
-        await waitFor(() => expect(detail).toHaveTextContent('STOPPING'))
+        await waitFor(() => expect(detail).toHaveTextContent('Stopping'))
         expect(stopRequests).toBe(1)
       },
     )
@@ -1657,19 +1665,19 @@ describe('library administration', () => {
         state.socket.publish('LibraryStatusChanged', {
           data: { libraryStatusChanged: managed(MOVIES, { status: 'STOPPING' }) },
         })
-        await waitFor(() => expect(detail).toHaveTextContent('STOPPING'))
+        await waitFor(() => expect(detail).toHaveTextContent('Stopping'))
         state.socket.publish('LibraryStatusChanged', {
           data: { libraryStatusChanged: managed(MOVIES, { status: 'UNHEALTHY' }) },
         })
-        await waitFor(() => expect(detail).toHaveTextContent('UNHEALTHY'))
+        await waitFor(() => expect(detail).toHaveTextContent('Unhealthy'))
         const scan = within(detail).getByRole('button', { name: 'Scan library' })
         expect(scan).toBeDisabled()
 
         answer.resolve()
 
         await waitFor(() => expect(scan).toBeEnabled())
-        expect(detail.querySelector('[data-library-status]')).toHaveTextContent(/^UNHEALTHY$/)
-        expect(moviesRow()).toHaveTextContent('UNHEALTHY')
+        expect(detail.querySelector('[data-library-status]')).toHaveTextContent(/^Unhealthy$/)
+        expect(moviesRow()).toHaveTextContent('Unhealthy')
         expect(state.inventoryRequests).toBe(requests)
       },
     )
@@ -1730,7 +1738,7 @@ describe('library administration', () => {
       serve([managed(MOVIES, { status: 'STOPPING' }), SHOWS])
       renderAppAt(SETTINGS)
       const detail = await screen.findByRole('article', { name: 'Movies settings' })
-      expect(detail.querySelector('[data-library-status]')).toHaveTextContent('STOPPING')
+      expect(detail.querySelector('[data-library-status]')).toHaveTextContent('Stopping')
 
       for (const name of ['Scan library', 'Refresh metadata', 'Remove library'])
         expect(within(detail).getByRole('button', { name })).toBeDisabled()
@@ -1738,7 +1746,7 @@ describe('library administration', () => {
       expect(within(detail).getByRole('link', { name: 'View library' })).toBeInTheDocument()
     })
 
-    it('shouldShowStoppingVerbatimWithItsOwnIconInTheListAndThePanel', async () => {
+    it('shouldShowStoppingInSentenceCaseWithItsOwnIconInTheListAndThePanel', async () => {
       const statuses = ['HEALTHY', 'SCANNING', 'REFRESHING', 'UNHEALTHY', 'FUTURE_STATE']
       const others = statuses.map((status) =>
         managed(
@@ -1757,8 +1765,8 @@ describe('library administration', () => {
         ),
       )
 
-      expect(detail.querySelector('[data-library-status]')).toHaveTextContent(/^STOPPING$/)
-      expect(moviesRow().querySelector('[data-library-status]')).toHaveTextContent(/^STOPPING$/)
+      expect(detail.querySelector('[data-library-status]')).toHaveTextContent(/^Stopping$/)
+      expect(moviesRow().querySelector('[data-library-status]')).toHaveTextContent(/^Stopping$/)
       expect(statusGlyph(detail)).toBeTruthy()
       expect(statusGlyph(moviesRow())).toBe(statusGlyph(detail))
       expect(otherGlyphs).not.toContain(statusGlyph(detail))
@@ -1831,7 +1839,7 @@ describe('library administration', () => {
         await user.click(within(detail).getByRole('button', { name: action }))
 
         expect(await within(detail).findByRole('alert')).toHaveTextContent(message)
-        await waitFor(() => expect(detail).toHaveTextContent(carried))
+        await waitFor(() => expect(detail).toHaveTextContent(STATUS_LABEL[carried]))
         expect(within(detail).getByRole('button', { name: offered })).toBeEnabled()
       },
     )
@@ -1845,13 +1853,13 @@ describe('library administration', () => {
         const detail = await screen.findByRole('article', { name: 'Movies settings' })
         await waitFor(() => expect(state.socket.isLive('LibraryStatusChanged')).toBe(true))
         await user.click(within(detail).getByRole('button', { name: action }))
-        await waitFor(() => expect(detail).toHaveTextContent('STOPPING'))
+        await waitFor(() => expect(detail).toHaveTextContent('Stopping'))
         expect(detail).not.toHaveTextContent(stopped)
 
         state.socket.publish('LibraryStatusChanged', { data: { libraryStatusChanged: MOVIES } })
 
         expect(await within(detail).findByText(stopped)).toBeInTheDocument()
-        expect(detail).toHaveTextContent('HEALTHY')
+        expect(detail).toHaveTextContent('Healthy')
       },
     )
 
@@ -1863,7 +1871,7 @@ describe('library administration', () => {
       state.socket.publish('LibraryStatusChanged', {
         data: { libraryStatusChanged: managed(MOVIES, { status: 'STOPPING' }) },
       })
-      await waitFor(() => expect(detail).toHaveTextContent('STOPPING'))
+      await waitFor(() => expect(detail).toHaveTextContent('Stopping'))
 
       state.socket.publish('LibraryStatusChanged', { data: { libraryStatusChanged: MOVIES } })
 
@@ -1895,7 +1903,7 @@ describe('library administration', () => {
       state.socket.publish('LibraryStatusChanged', {
         data: { libraryStatusChanged: managed(MOVIES, { status: 'STOPPING' }) },
       })
-      await waitFor(() => expect(detail).toHaveTextContent('STOPPING'))
+      await waitFor(() => expect(detail).toHaveTextContent('Stopping'))
       const requests = state.inventoryRequests
       // The stop finished and another session started a new scan while the socket was closed.
       state.libraries = [managed(MOVIES, { status: 'SCANNING' }), SHOWS]
@@ -1905,7 +1913,7 @@ describe('library administration', () => {
       await waitFor(() => expect(state.inventoryRequests).toBe(requests + 1), {
         timeout: SOCKET_RECONNECT_DEADLINE_MS,
       })
-      await waitFor(() => expect(detail).toHaveTextContent('SCANNING'))
+      await waitFor(() => expect(detail).toHaveTextContent('Scanning'))
       expect(within(detail).getByRole('button', { name: 'Stop scan' })).toBeEnabled()
       expect(detail).not.toHaveTextContent(STOPS[0].stopped)
     })
@@ -1918,7 +1926,7 @@ describe('library administration', () => {
       state.socket.publish('LibraryStatusChanged', {
         data: { libraryStatusChanged: managed(MOVIES, { status: 'STOPPING' }) },
       })
-      await waitFor(() => expect(detail).toHaveTextContent('STOPPING'))
+      await waitFor(() => expect(detail).toHaveTextContent('Stopping'))
       state.socket.publish('LibraryStatusChanged', { data: { libraryStatusChanged: MOVIES } })
       await within(detail).findByText(STOPS[0].stopped)
 
@@ -1926,7 +1934,7 @@ describe('library administration', () => {
         data: { libraryStatusChanged: managed(MOVIES, { status: 'REFRESHING' }) },
       })
 
-      await waitFor(() => expect(detail).toHaveTextContent('REFRESHING'))
+      await waitFor(() => expect(detail).toHaveTextContent('Refreshing'))
       expect(detail).not.toHaveTextContent(STOPS[0].stopped)
     })
 
@@ -1938,7 +1946,7 @@ describe('library administration', () => {
 
       state.socket.publish('LibraryStatusChanged', { data: { libraryStatusChanged: MOVIES } })
 
-      await waitFor(() => expect(detail).toHaveTextContent('HEALTHY'))
+      await waitFor(() => expect(detail).toHaveTextContent('Healthy'))
       expect(detail).not.toHaveTextContent('stopped')
     })
 
@@ -1952,7 +1960,7 @@ describe('library administration', () => {
 
         await user.click(within(detail).getByRole('button', { name: action }))
 
-        await waitFor(() => expect(detail).toHaveTextContent('STOPPING'))
+        await waitFor(() => expect(detail).toHaveTextContent('Stopping'))
         await waitFor(() => expect(panelStatus(detail)).toHaveFocus())
       },
     )
@@ -1968,7 +1976,7 @@ describe('library administration', () => {
         data: { libraryStatusChanged: managed(MOVIES, { status: 'STOPPING' }) },
       })
 
-      await waitFor(() => expect(detail).toHaveTextContent('STOPPING'))
+      await waitFor(() => expect(detail).toHaveTextContent('Stopping'))
       await waitFor(() => expect(panelStatus(detail)).toHaveFocus())
     })
 
@@ -1984,7 +1992,7 @@ describe('library administration', () => {
         data: { libraryStatusChanged: managed(MOVIES, { status: 'STOPPING' }) },
       })
 
-      await waitFor(() => expect(detail).toHaveTextContent('STOPPING'))
+      await waitFor(() => expect(detail).toHaveTextContent('Stopping'))
       expect(view).toHaveFocus()
     })
 
@@ -2006,14 +2014,14 @@ describe('library administration', () => {
       state.socket.publish('LibraryStatusChanged', {
         data: { libraryStatusChanged: managed(MOVIES, { status: 'STOPPING' }) },
       })
-      await waitFor(() => expect(detail).toHaveTextContent('STOPPING'))
+      await waitFor(() => expect(detail).toHaveTextContent('Stopping'))
       expect(within(detail).queryByRole('button', { name: 'Stop scan' })).not.toBeInTheDocument()
       expect(within(detail).getByRole('button', { name: 'Scan library' })).toBeDisabled()
       state.socket.publish('LibraryStatusChanged', {
         data: { libraryStatusChanged: MOVIES },
       })
 
-      await waitFor(() => expect(detail).toHaveTextContent('HEALTHY'))
+      await waitFor(() => expect(detail).toHaveTextContent('Healthy'))
       expect(within(detail).getByRole('button', { name: 'Scan library' })).toBeEnabled()
     })
 
@@ -2026,7 +2034,7 @@ describe('library administration', () => {
         const state = serve([managed(MOVIES, { status: 'STOPPING' }), SHOWS])
         renderAppAt(SETTINGS)
         const detail = await screen.findByRole('article', { name: 'Movies settings' })
-        expect(detail).toHaveTextContent('STOPPING')
+        expect(detail).toHaveTextContent('Stopping')
         await waitFor(() => expect(state.socket.isLive('LibraryStatusChanged')).toBe(true))
         const requests = state.inventoryRequests
         state.libraries = [managed(MOVIES, { status: current }), SHOWS]
@@ -2036,12 +2044,12 @@ describe('library administration', () => {
         await waitFor(() => expect(state.inventoryRequests).toBe(requests + 1), {
           timeout: SOCKET_RECONNECT_DEADLINE_MS,
         })
-        await waitFor(() => expect(detail).toHaveTextContent(current))
+        await waitFor(() => expect(detail).toHaveTextContent(STATUS_LABEL[current]))
         await waitFor(() => expect(state.socket.isLive('LibraryStatusChanged')).toBe(true))
         state.socket.publish('LibraryStatusChanged', {
           data: { libraryStatusChanged: managed(MOVIES, { status: next }) },
         })
-        await waitFor(() => expect(detail).toHaveTextContent(next))
+        await waitFor(() => expect(detail).toHaveTextContent(STATUS_LABEL[next]))
       },
     )
   })
