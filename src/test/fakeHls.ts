@@ -25,6 +25,34 @@ export interface FakeHlsLevel {
   supplemental?: { videoCodec?: string }
 }
 
+/** An error as hls.js reports it, with the action its error controller chose for it. */
+export interface FakeHlsError {
+  type: string
+  details: string
+  fatal: boolean
+  errorAction?: { action: number; flags: number; resolved?: boolean }
+  context?: { type: string; id: number | null }
+  frag?: { type: string; level: number }
+  response?: { code?: number }
+}
+
+// hls.js hands its error controller what it reports; a fake error carries the part tests give.
+interface ErrorOut {
+  onErrorOut(event: string, data: FakeHlsError): void
+}
+
+// hls.js's NetworkErrorAction.SendAlternateToPenaltyBox, which stops playback when nothing resolves it.
+const SEND_ALTERNATE_TO_PENALTY_BOX = 2
+
+// As hls.js's own, it stops playback on an error whose action leaves it unresolved.
+class FakeErrorController {
+  onErrorOut(_event: string, data: FakeHlsError) {
+    if (data.errorAction?.action === SEND_ALTERNATE_TO_PENALTY_BOX && !data.errorAction.resolved) {
+      data.fatal = true
+    }
+  }
+}
+
 const listeners = new Map<string, Set<HlsListener>>()
 
 /** What every hls.js instance a test creates shares: its method spies, its settings, its track state and its forward buffers. */
@@ -38,7 +66,13 @@ export const hls = {
   off: vi.fn((event: string, listener: HlsListener) => {
     listeners.get(event)?.delete(listener)
   }),
-  emit: (event: string) => listeners.get(event)?.forEach((listener) => listener(event, {})),
+  emit: (event: string, data: object = {}) =>
+    listeners.get(event)?.forEach((listener) => listener(event, data)),
+  /** Reports `error` as hls.js does: its error controller handles it before any listener hears it. */
+  reportError: (error: FakeHlsError) => {
+    errorController?.onErrorOut(FakeHls.Events.ERROR, error)
+    hls.emit(FakeHls.Events.ERROR, error)
+  },
   supported: true,
   audioTracks: [] as FakeHlsTrack[],
   audioTrack: -1,
@@ -53,8 +87,12 @@ export const hls = {
   bandwidthEstimate: Number.NaN,
 }
 
+// The error controller of the latest hls.js instance, built from its settings.
+let errorController: ErrorOut | undefined
+
 export function resetFakeHls() {
   listeners.clear()
+  errorController = undefined
   hls.supported = true
   hls.audioTracks = []
   hls.audioTrack = -1
@@ -83,6 +121,7 @@ class FakeHls {
     AUDIO_TRACK_SWITCHING: 'hlsAudioTrackSwitching',
     SUBTITLE_TRACKS_UPDATED: 'hlsSubtitleTracksUpdated',
     SUBTITLE_TRACK_SWITCH: 'hlsSubtitleTrackSwitch',
+    SUBTITLE_FRAG_PROCESSED: 'hlsSubtitleFragProcessed',
   }
   static isSupported() {
     return hls.supported
@@ -91,6 +130,10 @@ class FakeHls {
   private readonly heard: [string, HlsListener][] = []
   constructor(config?: Partial<HlsConfig>) {
     hls.config = config
+    // The controller reads nothing of the instance it is built for, which this fake stands in for.
+    errorController = config?.errorController
+      ? new config.errorController(this as never)
+      : new FakeErrorController()
   }
   loadSource = hls.loadSource
   attachMedia = hls.attachMedia
@@ -146,4 +189,9 @@ class FakeHls {
 }
 
 /** Mock hls.js with it: `vi.mock('hls.js', async () => (await import(…)).hlsModule)`. */
-export const hlsModule = { default: FakeHls }
+export const hlsModule = {
+  default: FakeHls,
+  ErrorController: FakeErrorController,
+  LoaderContextType: { SUBTITLE_TRACK: 'subtitleTrack' },
+  PlaylistLevelType: { MAIN: 'main', SUBTITLE: 'subtitle' },
+}

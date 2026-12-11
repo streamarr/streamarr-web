@@ -393,6 +393,10 @@ function audioChip(): HTMLElement {
   return screen.getByRole('button', { name: /^Audio/ })
 }
 
+function subtitlesChip(): HTMLElement {
+  return screen.getByRole('button', { name: /^Subtitles/ })
+}
+
 // A control carries a caution while the symbol shows on it and its description is the message.
 function expectCaution(chip: HTMLElement, message: string) {
   expect(within(chip).queryByTestId('caution-badge')).toBeInTheDocument()
@@ -454,10 +458,6 @@ function watchAnnouncements(): string[] {
 async function settledAnnouncements(announced: string[]): Promise<string[]> {
   await act(async () => undefined)
   return announced
-}
-
-function notice(): HTMLElement {
-  return screen.getByTestId('playback-notice')
 }
 
 async function openQualityMenu(user: UserEvent): Promise<HTMLElement> {
@@ -6566,6 +6566,115 @@ describe('Player', () => {
         await waitFor(() => expect(shownRendition()).toBe('English Forced'))
         expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
       })
+
+      describe('when the chosen rendition cannot load', () => {
+        const DELIVERY_FAILED =
+          "The subtitle track you chose couldn't load, so its subtitles aren't showing."
+
+        // hls.js gives up on rendition `rendition` as it reports doing so: an error that stops
+        // playback, or a segment it could not read, after which it loads none of the rendition.
+        const GIVE_UPS = [
+          {
+            on: 'its playlist',
+            giveUp: (rendition: number) =>
+              hls.reportError({
+                type: 'networkError',
+                details: 'subtitleTrackLoadError',
+                fatal: false,
+                context: { type: 'subtitleTrack', id: rendition },
+                errorAction: { action: 2, flags: 1 },
+              }),
+          },
+          {
+            on: 'a segment',
+            giveUp: (rendition: number) =>
+              hls.reportError({
+                type: 'networkError',
+                details: 'fragLoadError',
+                fatal: false,
+                frag: { type: 'subtitle', level: rendition },
+                errorAction: { action: 2, flags: 0 },
+              }),
+          },
+          {
+            on: "a segment's text",
+            giveUp: (rendition: number) =>
+              hls.emit('hlsSubtitleFragProcessed', { success: false, frag: { level: rendition } }),
+          },
+        ]
+
+        function subtitleSegmentLoaded(rendition: number) {
+          act(() =>
+            hls.emit('hlsSubtitleFragProcessed', { success: true, frag: { level: rendition } }),
+          )
+        }
+
+        it.each(GIVE_UPS)(
+          'shouldCautionOnSubtitlesAndKeepThePickWhileHlsStopsLoadingTheRendition(gives up on: $on)',
+          async ({ giveUp }) => {
+            const { user } = await playEpisodeIn({ seasonMode: 'OFF' })
+            await pickTrack(user, /^Subtitles/, 'English')
+            const announced = watchAnnouncements()
+
+            act(() => giveUp(0))
+
+            await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+            expect(await settledAnnouncements(announced)).toEqual([DELIVERY_FAILED])
+            expect(shownRendition()).toBeUndefined()
+            expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
+            expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+            expect(hls.destroy).not.toHaveBeenCalled()
+            const menu = await openPicker(user, subtitlesChip())
+            expectCautionInHeading(menu, DELIVERY_FAILED)
+            expect(marksIn(menu)).toEqual([])
+          },
+        )
+
+        it('shouldLoadTheRenditionAgainAndTakeDownTheCautionWhenTheViewerPicksItAgain', async () => {
+          const { user } = await playEpisodeIn({ seasonMode: 'OFF' })
+          await pickTrack(user, /^Subtitles/, 'English')
+          act(() => GIVE_UPS[0]?.giveUp(0))
+          await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+
+          await pickTrack(user, /^Subtitles/, 'English')
+
+          expect(shownRendition()).toBe('English')
+          expectNoCaution(subtitlesChip())
+        })
+
+        it.each(GIVE_UPS)(
+          'shouldRaiseNoCautionWhenHlsGivesUpOnARenditionTheViewerNoLongerChose(gives up on: $on)',
+          async ({ giveUp }) => {
+            const { user } = await playEpisodeIn({ seasonMode: 'OFF' })
+            await pickTrack(user, /^Subtitles/, 'English')
+            await pickTrack(user, /^Subtitles/, 'French Forced')
+            const announced = watchAnnouncements()
+
+            act(() => giveUp(0))
+
+            expect(await settledAnnouncements(announced)).toEqual([])
+            expectNoCaution(subtitlesChip())
+            expect(shownRendition()).toBe('French Forced')
+          },
+        )
+
+        it('shouldTakeDownTheCautionOnceASegmentOfTheRenditionLoadsInAStreamSessionThatReplacesTheFailedOne', async () => {
+          const { user } = await playOriginalThatTheServerReplaces()
+          await pickTrack(user, /^Subtitles/, 'English')
+          act(() => GIVE_UPS[1]?.giveUp(0))
+          await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+
+          await replaceTheStreamSession()
+          await waitFor(() => expect(shownRendition()).toBe('English'))
+          subtitleSegmentLoaded(0)
+          expectCaution(subtitlesChip(), DELIVERY_FAILED)
+
+          subtitleSegmentLoaded(2)
+
+          expectNoCaution(subtitlesChip())
+          expect(screen.getByRole('button', { name: 'Subtitles: English' })).toBeInTheDocument()
+        })
+      })
     })
 
     describe('subtitle layer', () => {
@@ -6611,12 +6720,25 @@ describe('Player', () => {
         }
       }
 
+      // The original document that the server answers for `track` of `session`.
+      function originalDocument(session: string, track: number | string): string {
+        return `[Script Info]\nTitle: ${session} track ${track}\n`
+      }
+
       function drawing(session: string, track: number): LayerSubtitle {
         return {
-          documentUrl: originalUrl(session, track),
+          document: originalDocument(session, track),
           fontUrls: [fontUrl(session, 3), fontUrl(session, 4)],
         }
       }
+
+      beforeEach(() => {
+        server.use(
+          http.get('/api/stream/:session/subtitles/:track/original', ({ params }) =>
+            HttpResponse.text(originalDocument(String(params.session), String(params.track))),
+          ),
+        )
+      })
 
       // The subtitles the layer draws now: each drawing joins at its start and leaves at its stop.
       function fakeSubtitleLayer(): { layer: SubtitleLayer; drawn: LayerSubtitle[] } {
@@ -6761,6 +6883,7 @@ describe('Player', () => {
         const { layer, drawn } = fakeSubtitleLayer()
         const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
         await pickTrack(user, /^Subtitles/, 'Signs')
+        await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
 
         hls.subtitleTrack = 1
         act(() => hls.emit('hlsSubtitleTrackSwitch'))
@@ -6903,6 +7026,199 @@ describe('Player', () => {
 
         await waitFor(() => expect(shownRendition()).toBe('English'))
         expect(drawn).toEqual([])
+      })
+
+      describe('when the original document fails to load', () => {
+        const DELIVERY_FAILED =
+          "The subtitle track you chose couldn't load, so its subtitles aren't showing."
+
+        // Answers each read of an original document with the next of `answers`, then serves it.
+        function answerTheDocuments(...answers: (() => Response | Promise<Response>)[]): string[] {
+          const reads: string[] = []
+          server.use(
+            http.get('/api/stream/:session/subtitles/:track/original', ({ params }) => {
+              const { session, track } = params as { session: string; track: string }
+              reads.push(`${session}/${track}`)
+              const answer = answers.shift()
+              return answer ? answer() : HttpResponse.text(originalDocument(session, track))
+            }),
+          )
+          return reads
+        }
+
+        const notFound = () => new HttpResponse(null, { status: 404 })
+
+        it.each([
+          { failedBy: 'a 404', answer: notFound },
+          { failedBy: 'a network error', answer: () => HttpResponse.error() },
+        ])(
+          'shouldCautionOnSubtitlesAndKeepThePickWhenThePickedTracksDocumentFails(failed by: $failedBy)',
+          async ({ answer }) => {
+            const { layer, drawn } = fakeSubtitleLayer()
+            answerTheDocuments(answer)
+            const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+            const announced = watchAnnouncements()
+
+            await pickTrack(user, /^Subtitles/, 'Signs')
+
+            await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+            expect(await settledAnnouncements(announced)).toEqual([DELIVERY_FAILED])
+            expect(drawn).toEqual([])
+            expect(shownRendition()).toBeUndefined()
+            expect(screen.getByRole('button', { name: 'Subtitles: Signs' })).toBeInTheDocument()
+            expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+            expect(hls.loadSource).toHaveBeenCalledOnce()
+            const menu = await openPicker(user, subtitlesChip())
+            expectCautionInHeading(menu, DELIVERY_FAILED)
+            expect(marksIn(menu)).toEqual([])
+          },
+        )
+
+        it('shouldReadTheDocumentAgainWhenTheViewerPicksTheTrackAgain', async () => {
+          const { layer, drawn } = fakeSubtitleLayer()
+          const reads = answerTheDocuments(notFound)
+          const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+
+          await pickTrack(user, /^Subtitles/, 'Signs')
+
+          await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+          expectNoCaution(subtitlesChip())
+          expect(reads).toEqual(['sess-1/1', 'sess-1/1'])
+        })
+
+        // The track's document loaded, the viewer picked a rendition the layer does not draw, and
+        // then the track again, whose document `answer` answers.
+        async function pickAgainAfterItLoaded(answer: () => Response | Promise<Response>) {
+          const { layer, drawn } = fakeSubtitleLayer()
+          const reads = answerTheDocuments(
+            () => HttpResponse.text(originalDocument('sess-1', '1')),
+            answer,
+          )
+          const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+          await pickTrack(user, /^Subtitles/, 'English')
+          await waitFor(() => expect(drawn).toEqual([]))
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          return { user, drawn, reads }
+        }
+
+        it('shouldReadTheDocumentAgainWhenTheViewerPicksTheTrackAgainAfterItLoadedOnceAndThenFailed', async () => {
+          const { user, drawn, reads } = await pickAgainAfterItLoaded(notFound)
+          await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+
+          await pickTrack(user, /^Subtitles/, 'Signs')
+
+          await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+          expect(reads).toEqual(['sess-1/1', 'sess-1/1', 'sess-1/1'])
+          expectNoCaution(subtitlesChip())
+        })
+
+        it('shouldRaiseNoCautionWhenAReadAfterAnEarlierLoadFailsAfterTheViewerPicksTheTrackAgain', async () => {
+          const answered = deferred()
+          const { user, drawn, reads } = await pickAgainAfterItLoaded(async () => {
+            await answered.promise
+            return notFound()
+          })
+          await waitFor(() => expect(reads).toHaveLength(2))
+          const announced = watchAnnouncements()
+
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          await waitFor(() => expect(reads).toHaveLength(3))
+          answered.resolve()
+
+          await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+          expect(await settledAnnouncements(announced)).toEqual([])
+          expectNoCaution(subtitlesChip())
+        })
+
+        it('shouldReadTheDocumentOnceWhenTheViewerPicksTheDrawnTrackAgain', async () => {
+          const { layer, drawn } = fakeSubtitleLayer()
+          const reads = answerTheDocuments()
+          const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+
+          await pickTrack(user, /^Subtitles/, 'Signs')
+
+          expect(drawn).toEqual([drawing('sess-1', 1)])
+          expect(reads).toEqual(['sess-1/1'])
+        })
+
+        it.each([
+          { pickedAgain: 'Signs', drawnAfter: 1 },
+          { pickedAgain: 'Signs Forced', drawnAfter: 2 },
+        ])(
+          'shouldRaiseNoCautionWhenTheDocumentOfAnEarlierPickFailsAfterTheViewerPicksAgain(picked again: $pickedAgain)',
+          async ({ pickedAgain, drawnAfter }) => {
+            const { layer, drawn } = fakeSubtitleLayer()
+            const firstAnswered = deferred()
+            const secondAnswered = deferred()
+            const reads = answerTheDocuments(
+              async () => {
+                await firstAnswered.promise
+                return notFound()
+              },
+              async () => {
+                await secondAnswered.promise
+                return HttpResponse.text(originalDocument('sess-1', String(drawnAfter)))
+              },
+            )
+            const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+            await pickTrack(user, /^Subtitles/, 'Signs')
+            await waitFor(() => expect(reads).toHaveLength(1))
+            const announced = watchAnnouncements()
+
+            await pickTrack(user, /^Subtitles/, pickedAgain)
+            await waitFor(() => expect(reads).toHaveLength(2))
+            firstAnswered.resolve()
+
+            expect(await settledAnnouncements(announced)).toEqual([])
+            expectNoCaution(subtitlesChip())
+            secondAnswered.resolve()
+            await waitFor(() => expect(drawn).toEqual([drawing('sess-1', drawnAfter)]))
+          },
+        )
+
+        it('shouldTakeDownTheCautionOnceTheDocumentOfAStreamSessionThatReplacesTheFailedOneLoads', async () => {
+          const { layer, drawn } = fakeSubtitleLayer()
+          const replacement = replacementStream(1)
+          server.use(
+            http.get('/api/stream/:session/subtitles/:track/original', ({ params }) => {
+              const { session, track } = params as { session: string; track: string }
+              if (session === 'sess-1') return notFound()
+              return HttpResponse.text(originalDocument(session, track))
+            }),
+          )
+          const log = serveLayerSession(null)
+          serveOverrides({ seasonMode: 'OFF' })
+          replaceTheRefusedStream(ORIGINAL_CHANGED_TO_AUTO, {
+            ...replacement,
+            ...subtitlesOf(replacement.id),
+          })
+          const { user } = renderWithProviders(
+            <Player
+              playbackPlatform={withoutDecodingInfo}
+              mediaFileId="abcd"
+              mediaTitle={EPISODE}
+              subtitleLayer={layer}
+            />,
+          )
+          await showingVideo(SESSION.streamUrl)
+          offerLayerRenditions()
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+
+          refuseTheStreamsFormat()
+          await showingVideo(replacement.streamUrl)
+          offerLayerRenditions()
+
+          await waitFor(() => expect(drawn).toEqual([drawing(replacement.id, 1)]))
+          expectNoCaution(subtitlesChip())
+          expect(log).toEqual(['create'])
+        })
       })
 
       it('shouldShowTheRenditionOfAnAssTrackWhenThePlayerHasNoLayer', async () => {
@@ -7194,7 +7510,6 @@ describe('Player', () => {
         loadFirstFrame(video)
 
         await waitFor(() => expectCaution(audioChip(), COMMENTARY_FAILED))
-        expect(notice()).toBeEmptyDOMElement()
       })
 
       it('shouldShowNoAudioCautionWhenTheViewerPicksAnotherReplacementTrackBeforeTheFirstFrame', async () => {
@@ -11647,7 +11962,6 @@ describe('Player', () => {
         expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
         expect(hls.loadSource).not.toHaveBeenCalled()
         expectNoCaution(qualityChip())
-        expect(notice()).toBeEmptyDOMElement()
         const menu = await openPicker(user, audioChip())
         expectCautionInHeading(menu, SWITCH_REFUSAL)
         expect(marksIn(menu)).toEqual([])
@@ -11706,7 +12020,6 @@ describe('Player', () => {
 
             await statusAsked.promise
             await act(async () => vi.advanceTimersByTimeAsync(1_000))
-            expect(notice()).toBeEmptyDOMElement()
             await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS - 2_000))
             expectNoCaution(audioChip())
             await act(async () => vi.advanceTimersByTimeAsync(1_000))
@@ -11731,7 +12044,6 @@ describe('Player', () => {
           await chooseAudioTrack(user, { from: 'English', to: 'French' })
 
           await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
-          expect(notice()).toBeEmptyDOMElement()
           expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
         })
 
@@ -12796,6 +13108,10 @@ describe('Player', () => {
     ]
     const DELIVERY_FAILURE = 'The playback session could not be read.'
     const SWITCH_FAILURE = 'The subtitle track could not be switched right now.'
+    const SUBTITLE_SWITCH_LOST = "The server didn't answer, so the subtitles didn't change."
+    const FRENCH_FAILED = "Français couldn't start. Choose the subtitle track again."
+    const ANNOUNCEMENT_FAILED =
+      "The list of subtitle tracks couldn't update, so some may be missing."
     const FRENCH_OVERRIDE = { itemId: 'e1', subtitleLanguage: 'FR', subtitleMode: 'ALWAYS' }
     // A coded error carries a sentence for people, unlike an INTERNAL one (ADR 0026).
     const UNAVAILABLE = { code: 'UNAVAILABLE' }
@@ -12843,6 +13159,31 @@ describe('Player', () => {
 
     function announceTheExtraction(playbackSession = extractionOn(SESSION.id)) {
       return announce({ data: { playbackSubtitleExtractionFinished: playbackSession } })
+    }
+
+    // Holds each read of the playback session, which then finds the extraction, until the test
+    // answers it. The socket reads in place of an announcement that fails.
+    function holdTheReads(): ReturnType<typeof deferred>[] {
+      const reads: ReturnType<typeof deferred>[] = []
+      server.use(
+        graphql.query('PlaybackSubtitleExtraction', async () => {
+          const read = deferred()
+          reads.push(read)
+          await read.promise
+          return HttpResponse.json({ data: { playbackSession: extractionOn(SESSION.id) } })
+        }),
+      )
+      return reads
+    }
+
+    // An announcement that failed with a request error of the server's.
+    function failedAnnouncement(extensions: { code: string }) {
+      return {
+        data: { playbackSubtitleExtractionFinished: null },
+        errors: [
+          { message: DELIVERY_FAILURE, path: ['playbackSubtitleExtractionFinished'], extensions },
+        ],
+      }
     }
 
     function serveSubtitleMode(titleMode: SubtitleMode) {
@@ -13003,7 +13344,10 @@ describe('Player', () => {
         ),
       )
       recordTimelineReports()
-      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      holdTheReads()
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+      )
       const video = await nativeVideo(sourceFile.streamUrl)
       loadMetadata(video)
       loadFirstFrame(video)
@@ -13011,22 +13355,17 @@ describe('Player', () => {
         extractionOn(sourceFile.id, { kind: 'DirectPlayStreamSession', served: [2, 3] }),
       )
 
-      // Deliveries arrive in order, so the failure's notice shows after the delivery before it.
-      await announce({
-        data: { playbackSubtitleExtractionFinished: null },
-        errors: [
-          {
-            message: DELIVERY_FAILURE,
-            path: ['playbackSubtitleExtractionFinished'],
-            extensions: UNAVAILABLE,
-          },
-        ],
-      })
+      // Deliveries arrive in order, so the failure's caution shows after the delivery before it.
+      await announce(failedAnnouncement(UNAVAILABLE))
 
-      await waitFor(() => expect(notice()).toHaveTextContent(DELIVERY_FAILURE))
-      expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toHaveAttribute(
-        'aria-disabled',
-      )
+      await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILURE))
+      const menu = await subtitlesMenu(user)
+      expectCautionInHeading(menu, DELIVERY_FAILURE)
+      expect(
+        within(menu)
+          .getAllByRole('menuitemradio')
+          .map((item) => [item.textContent, item.ariaChecked]),
+      ).toEqual([['Off', 'true']])
     })
 
     it('shouldSwitchByItselfToTheTrackTheServerPrefersWhereTheViewerWatches', async () => {
@@ -13138,62 +13477,288 @@ describe('Player', () => {
       expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
     })
 
-    it('shouldKeepPlayingAndShowTheServersWordsWhenTheServerRefusesTheSwitch', async () => {
+    it('shouldKeepPlayingAndShowTheServersWordsInTheSubtitlesCautionWhenTheServerRefusesTheSwitch', async () => {
       serveSession()
       serveSubtitleMode('OFF')
       serveSubtitleTrackSwitch([playingOn(SESSION, [CAPACITY_REFUSAL_ERROR])])
       const { user } = renderEpisode()
+      const announced = watchAnnouncements()
       const video = await playingAt(42)
       await announceTheExtraction()
 
       await pickSubtitles(user, 'Français')
 
-      await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+      await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
+      expect(await settledAnnouncements(announced)).toEqual([CAPACITY_REFUSAL])
       expect(hls.loadSource).toHaveBeenCalledTimes(1)
       expect(video.currentTime).toBe(42)
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-      expect(await subtitleRows(user)).toEqual([
+      expectNoCaution(qualityChip())
+      expectNoCaution(audioChip())
+      const menu = await subtitlesMenu(user)
+      expectCautionInHeading(menu, CAPACITY_REFUSAL)
+      expect(marksIn(menu)).toEqual([])
+      expect(
+        within(menu)
+          .getAllByRole('menuitemradio')
+          .map((item) => [item.textContent, item.ariaChecked]),
+      ).toEqual([
         ['Off', 'true'],
         ['English', 'false'],
         ['Français', 'false'],
       ])
     })
 
-    it.each([
-      { extensions: UNAVAILABLE, shown: SWITCH_FAILURE },
-      { extensions: INTERNAL, shown: "Couldn't switch the track." },
-    ])(
-      'shouldKeepPlayingAndExplainWhenTheSwitchRequestFailsWithA $extensions.code Error',
-      async ({ extensions, shown }) => {
+    it('shouldTakeDownTheSubtitlesCautionOnceThePlaybackOfAnotherQualityPlaysTheRefusedTrack', async () => {
+      const listingFrench = {
+        ...SESSION,
+        id: 'sess-2',
+        streamUrl: choiceStreamUrl(2),
+        subtitleTracks: [
+          { position: 3, name: 'Français', language: 'fr', forced: false, originalDocument: null },
+        ],
+      }
+      const asked: (number | null | undefined)[] = []
+      server.use(
+        graphql.mutation('CreatePlaybackSession', ({ variables }) => {
+          const { subtitleTrackPosition } = (variables as { input: CreatePlaybackSessionInput })
+            .input
+          asked.push(subtitleTrackPosition)
+          const streamSession = asked.length === 1 ? SESSION : listingFrench
+          return HttpResponse.json({
+            data: {
+              createPlaybackSession: {
+                playbackSession: readyPlaybackSession({
+                  streamSession,
+                  offeredChoices: OFFERED_FOR_FULL_HD,
+                }),
+                userErrors: [],
+              },
+            },
+          })
+        }),
+        graphql.mutation('DestroyPlaybackSession', ({ variables }) =>
+          HttpResponse.json({
+            data: { destroyPlaybackSession: destroyedPlaybackSession(variables) },
+          }),
+        ),
+      )
+      recordTimelineReports()
+      serveSubtitleMode('OFF')
+      serveSubtitleTrackSwitch([playingOn(SESSION, [CAPACITY_REFUSAL_ERROR])])
+      serveOverrideStores()
+      const { user } = renderEpisode()
+      await playingAt(42)
+      await announceTheExtraction()
+      await pickSubtitles(user, 'Français')
+      await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
+
+      await pickQuality(user, '720p')
+      await showingVideo(listingFrench.streamUrl)
+
+      expect(asked).toEqual([undefined, 3])
+      await waitFor(() => expectNoCaution(subtitlesChip()))
+    })
+
+    it.each(['Off', 'English'])(
+      'shouldTakeDownTheSubtitlesCautionWhenTheViewerPicksAnyRow(picked: %s)',
+      async (row) => {
         serveSession()
         serveSubtitleMode('OFF')
+        serveSubtitleTrackSwitch([
+          playingOn(SESSION, [CAPACITY_REFUSAL_ERROR]),
+          playingOn(startingOn({ name: 'English', language: 'en' })),
+        ])
+        serveOverrideStores()
+        const { user } = renderEpisode()
+        await playingAt(42)
+        await announceTheExtraction()
+        await pickSubtitles(user, 'Français')
+        await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
+
+        await pickSubtitles(user, row)
+
+        expectNoCaution(subtitlesChip())
+      },
+    )
+
+    describe('when the answer to the switch is lost', () => {
+      const failedWith = (extensions: { code: string }) => () =>
+        HttpResponse.json({
+          data: { switchPlaybackSubtitleTrack: null },
+          errors: [{ message: SWITCH_FAILURE, path: ['switchPlaybackSubtitleTrack'], extensions }],
+        })
+
+      function loseTheSwitch(
+        lose: () => Response,
+        playbackSession: () => Response | Promise<Response> = () =>
+          HttpResponse.json({ data: { playbackSession: playingOn(SESSION).playbackSession } }),
+      ) {
         server.use(
-          graphql.mutation('SwitchPlaybackSubtitleTrack', () =>
-            HttpResponse.json({
-              data: { switchPlaybackSubtitleTrack: null },
-              errors: [
-                { message: SWITCH_FAILURE, path: ['switchPlaybackSubtitleTrack'], extensions },
-              ],
-            }),
-          ),
-          graphql.query('PlaybackSession', () =>
-            HttpResponse.json({
-              data: { playbackSession: readyPlaybackSession({ streamSession: SESSION }) },
-            }),
-          ),
+          graphql.mutation('SwitchPlaybackSubtitleTrack', lose),
+          graphql.query('PlaybackSession', playbackSession),
+        )
+      }
+
+      it.each([
+        {
+          lostTo: 'a network error',
+          lose: () => HttpResponse.error(),
+          shown: SUBTITLE_SWITCH_LOST,
+        },
+        { lostTo: 'an UNAVAILABLE error', lose: failedWith(UNAVAILABLE), shown: SWITCH_FAILURE },
+        { lostTo: 'an INTERNAL error', lose: failedWith(INTERNAL), shown: SUBTITLE_SWITCH_LOST },
+      ])(
+        'shouldKeepPlayingAndShowACautionOnSubtitlesWhenTheStatusShowsNoSwitch(lost to: $lostTo)',
+        async ({ lose, shown }) => {
+          serveSession()
+          serveSubtitleMode('OFF')
+          const statusAsked = deferred()
+          loseTheSwitch(lose, () => {
+            statusAsked.resolve()
+            return HttpResponse.json({
+              data: { playbackSession: playingOn(SESSION).playbackSession },
+            })
+          })
+          const { user } = renderEpisode()
+          const video = await playingAt(42)
+          await announceTheExtraction()
+          vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+
+          await pickSubtitles(user, 'Français')
+
+          await statusAsked.promise
+          await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS - 1_000))
+          expectNoCaution(subtitlesChip())
+          await act(async () => vi.advanceTimersByTimeAsync(1_000))
+          vi.useRealTimers()
+          await waitFor(() => expectCaution(subtitlesChip(), shown))
+          expect(hls.loadSource).toHaveBeenCalledTimes(1)
+          expect(video.paused).toBe(false)
+          expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        },
+      )
+
+      it('shouldShowACautionOnSubtitlesWhenTheStatusCannotBeRead', async () => {
+        serveSession()
+        serveSubtitleMode('OFF')
+        loseTheSwitch(
+          () => HttpResponse.error(),
+          () => HttpResponse.error(),
         )
         const { user } = renderEpisode()
-        const video = await playingAt(42)
+        await playingAt(42)
         await announceTheExtraction()
 
         await pickSubtitles(user, 'Français')
 
-        await waitFor(() => expect(notice()).toHaveTextContent(shown))
+        await waitFor(() => expectCaution(subtitlesChip(), SUBTITLE_SWITCH_LOST))
         expect(hls.loadSource).toHaveBeenCalledTimes(1)
-        expect(video.paused).toBe(false)
-        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-      },
-    )
+      })
+
+      it.each([
+        { told: 'no failure', trackSwitchFailure: null, shown: SUBTITLE_SWITCH_LOST },
+        {
+          told: 'the failed switch',
+          trackSwitchFailure: { track: 'SUBTITLE' as const, message: FRENCH_FAILED },
+          shown: FRENCH_FAILED,
+        },
+      ])(
+        'shouldShowACautionOnSubtitlesAtTheFirstFrameWhenTheStatusNamesAStreamOnTheEarlierChoice(status tells: $told)',
+        async ({ trackSwitchFailure, shown }) => {
+          serveSession()
+          serveSubtitleMode('OFF')
+          loseTheSwitch(
+            () => HttpResponse.error(),
+            () =>
+              HttpResponse.json({
+                data: {
+                  playbackSession: readyPlaybackSession({
+                    id: PLAYBACK_ID,
+                    streamSession: replacementStream(1),
+                    trackSwitchFailure,
+                  }),
+                },
+              }),
+          )
+          const { user } = renderEpisode()
+          await playingAt(42)
+          await announceTheExtraction()
+          await pickSubtitles(user, 'Français')
+          const video = await attachedVideo(replacementStream(1).streamUrl)
+          loadMetadata(video)
+          expectNoCaution(subtitlesChip())
+
+          loadFirstFrame(video)
+
+          await waitFor(() => expectCaution(subtitlesChip(), shown))
+        },
+      )
+
+      it('shouldShowNoSubtitlesCautionWhenTheStatusShowsTheSwitch', async () => {
+        serveSession()
+        serveSubtitleMode('OFF')
+        const switched = {
+          ...startingOn({ name: 'Français', language: 'fr' }),
+          subtitleTracks: [
+            { position: 2, name: 'English', language: 'en', forced: false, originalDocument: null },
+            {
+              position: 3,
+              name: 'Français',
+              language: 'fr',
+              forced: false,
+              originalDocument: null,
+            },
+          ],
+        }
+        loseTheSwitch(failedWith(INTERNAL), () =>
+          HttpResponse.json({ data: { playbackSession: playingOn(switched).playbackSession } }),
+        )
+        const { user } = renderEpisode()
+        const announced = watchAnnouncements()
+        await playingAt(42)
+        await announceTheExtraction()
+
+        await pickSubtitles(user, 'Français')
+
+        const video = await attachedVideo(switched.streamUrl)
+        loadMetadata(video)
+        loadFirstFrame(video)
+        offerHlsTracks({ subtitles: RENDITIONS })
+        await waitFor(() => expect(hls.subtitleTrack).toBe(1))
+        expectNoCaution(subtitlesChip())
+        expect(await settledAnnouncements(announced)).toEqual([])
+      })
+
+      it('shouldShowNoSubtitlesCautionWhenTheViewerPicksAgainWhileTheStatusChecksTheSwitch', async () => {
+        serveSession()
+        serveSubtitleMode('OFF')
+        const statusAsked = deferred()
+        const statusAnswered = deferred()
+        loseTheSwitch(
+          () => HttpResponse.error(),
+          async () => {
+            statusAsked.resolve()
+            await statusAnswered.promise
+            return HttpResponse.error()
+          },
+        )
+        serveOverrideStores()
+        const { user } = renderEpisode()
+        await playingAt(42)
+        await announceTheExtraction()
+        vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+        await pickSubtitles(user, 'Français')
+        await statusAsked.promise
+        await pickSubtitles(user, 'Off')
+
+        statusAnswered.resolve()
+
+        await act(async () => vi.advanceTimersByTimeAsync(1_000))
+        vi.useRealTimers()
+        expectNoCaution(subtitlesChip())
+      })
+    })
 
     it('shouldSwitchByItselfOnceWhenTheServerRefusesThatSwitch', async () => {
       serveSession()
@@ -13202,23 +13767,15 @@ describe('Player', () => {
         playingOn(SESSION, [CAPACITY_REFUSAL_ERROR]),
         playingOn(startingOn({ name: 'Français', language: 'fr' })),
       ])
+      holdTheReads()
       const { user } = renderEpisode()
       await playingAt(42)
       const preferringEnglish = extractionOn(SESSION.id, { tracks: preferring('English') })
       await announceTheExtraction(preferringEnglish)
-      await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+      await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
       await announceTheExtraction(preferringEnglish)
-      await announce({
-        data: { playbackSubtitleExtractionFinished: null },
-        errors: [
-          {
-            message: DELIVERY_FAILURE,
-            path: ['playbackSubtitleExtractionFinished'],
-            extensions: UNAVAILABLE,
-          },
-        ],
-      })
-      await waitFor(() => expect(notice()).toHaveTextContent(DELIVERY_FAILURE))
+      await announce(failedAnnouncement(UNAVAILABLE))
+      await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILURE))
 
       await pickSubtitles(user, 'Français')
 
@@ -13447,7 +14004,7 @@ describe('Player', () => {
       await pickSubtitles(user, 'Français')
 
       await attachedVideo(replacementStream(1).streamUrl)
-      expect(notice()).toHaveTextContent(CAPACITY_REFUSAL)
+      expectCaution(subtitlesChip(), CAPACITY_REFUSAL)
       loadMetadata(video)
       expect(video.currentTime).toBe(42)
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -13478,7 +14035,7 @@ describe('Player', () => {
 
       answered.resolve()
 
-      await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+      await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
     })
 
     it('shouldStoreThePickedTracksLanguageForThatEpisodeOnceWhenTheViewerPicksIt', async () => {
@@ -13495,7 +14052,7 @@ describe('Player', () => {
 
       await pickSubtitles(user, 'Français')
 
-      await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+      await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
       await waitFor(() => expect(overrides).toEqual([FRENCH_OVERRIDE]))
       await pickSubtitles(user, 'Français')
       await attachedVideo(replacementStream(1).streamUrl)
@@ -13550,7 +14107,7 @@ describe('Player', () => {
         }),
       )
       await pickSubtitles(user, 'French Forced')
-      await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+      await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
       await user.click(screen.getByRole('button', { name: 'Audio: English' }))
       await user.click(screen.getByRole('menuitemradio', { name: 'Français' }))
 
@@ -13590,7 +14147,7 @@ describe('Player', () => {
         }),
       )
       await pickSubtitles(user, 'English Forced')
-      await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+      await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
 
       await pickSubtitles(user, 'English Forced')
       await user.click(screen.getByRole('button', { name: 'Audio: English' }))
@@ -13699,36 +14256,45 @@ describe('Player', () => {
       expect(marksIn(await openQualityMenu(user))).toEqual(['Original: the message'])
     })
 
-    it('shouldKeepPlayingAndShowTheServersWordsWhenADeliveryFailsThenOfferWhatTheReadAfterItFinds', async () => {
+    it('shouldKeepPlayingAndShowTheServersWordsInTheSubtitlesCautionWhenAnAnnouncementFailsUntilTheReadInItsPlaceBringsTheTracks', async () => {
       serveSession()
-      let extracted = false
-      server.use(
-        graphql.query('PlaybackSubtitleExtraction', () =>
-          HttpResponse.json({
-            data: { playbackSession: extracted ? extractionOn(SESSION.id) : null },
-          }),
-        ),
+      const reads = holdTheReads()
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
       )
+      const announced = watchAnnouncements()
+      await playingAt(42)
+      await waitFor(() => expect(reads).toHaveLength(1))
+
+      await announce(failedAnnouncement(UNAVAILABLE))
+
+      await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILURE))
+      expect(await settledAnnouncements(announced)).toEqual([DELIVERY_FAILURE])
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(hls.loadSource).toHaveBeenCalledTimes(1)
+      // The read that began before the failure may lack the tracks that the failure was about.
+      reads[0]?.resolve()
+      const menu = await subtitlesMenu(user)
+      await waitFor(() => expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(3))
+      expectCautionInHeading(menu, DELIVERY_FAILURE)
+      await waitFor(() => expect(reads).toHaveLength(2))
+      reads[1]?.resolve()
+      await waitFor(() => expectNoCaution(subtitlesChip()))
+    })
+
+    it('shouldTakeDownTheAnnouncementsCautionWhenALaterAnnouncementBringsTheTracks', async () => {
+      serveSession()
+      holdTheReads()
       const { user } = renderWithProviders(
         <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
       )
       await playingAt(42)
-      extracted = true
+      await announce(failedAnnouncement(UNAVAILABLE))
+      await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILURE))
 
-      await announce({
-        data: { playbackSubtitleExtractionFinished: null },
-        errors: [
-          {
-            message: DELIVERY_FAILURE,
-            path: ['playbackSubtitleExtractionFinished'],
-            extensions: UNAVAILABLE,
-          },
-        ],
-      })
+      await announceTheExtraction()
 
-      await waitFor(() => expect(notice()).toHaveTextContent(DELIVERY_FAILURE))
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-      expect(hls.loadSource).toHaveBeenCalledTimes(1)
+      await waitFor(() => expectNoCaution(subtitlesChip()))
       expect(await subtitleRows(user)).toEqual([
         ['Off', 'true'],
         ['English', 'false'],
@@ -13736,7 +14302,7 @@ describe('Player', () => {
       ])
     })
 
-    it('shouldKeepPlayingAndShowTheServersWordsWhenTheReadFails', async () => {
+    it('shouldKeepPlayingAndShowTheServersWordsInTheSubtitlesCautionWhenTheReadFails', async () => {
       serveSession()
       server.use(
         graphql.query('PlaybackSubtitleExtraction', () =>
@@ -13751,53 +14317,45 @@ describe('Player', () => {
       renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
       await playingAt(42)
 
-      await waitFor(() => expect(notice()).toHaveTextContent(DELIVERY_FAILURE))
+      await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILURE))
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       expect(hls.loadSource).toHaveBeenCalledTimes(1)
     })
 
-    it('shouldKeepPlayingAndExplainWhenADeliveryFailsWithoutASentenceForPeople', async () => {
+    it('shouldKeepPlayingAndExplainInTheSubtitlesCautionWhenAnAnnouncementFailsWithoutASentenceForPeople', async () => {
       serveSession()
+      holdTheReads()
       renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
       await playingAt(42)
 
-      await announce({
-        data: { playbackSubtitleExtractionFinished: null },
-        errors: [
-          {
-            message: DELIVERY_FAILURE,
-            path: ['playbackSubtitleExtractionFinished'],
-            extensions: INTERNAL,
-          },
-        ],
-      })
+      await announce(failedAnnouncement(INTERNAL))
 
-      await waitFor(() => expect(notice()).toHaveTextContent("Couldn't check for new subtitles."))
-      expect(notice()).not.toHaveTextContent(DELIVERY_FAILURE)
+      await waitFor(() => expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED))
       expect(hls.loadSource).toHaveBeenCalledTimes(1)
     })
 
-    it('shouldOfferWhatTheReadFindsWhenTheNetworkReturns', async () => {
+    it('shouldExplainInTheSubtitlesCautionWhenTheReadFailsOnTheWayThenOfferWhatTheReadFindsWhenTheNetworkReturns', async () => {
       serveSession()
       const reads: boolean[] = []
       let extracted = false
       server.use(
         graphql.query('PlaybackSubtitleExtraction', () => {
           reads.push(extracted)
-          return HttpResponse.json({
-            data: { playbackSession: extracted ? extractionOn(SESSION.id) : null },
-          })
+          if (!extracted) return HttpResponse.error()
+          return HttpResponse.json({ data: { playbackSession: extractionOn(SESSION.id) } })
         }),
       )
       const { user } = renderWithProviders(
         <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
       )
       await playingAt(42)
-      await waitFor(() => expect(reads).toEqual([false]))
+      await waitFor(() => expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED))
+      expect(reads).toEqual([false])
       extracted = true
 
       window.dispatchEvent(new Event('online'))
 
+      await waitFor(() => expectNoCaution(subtitlesChip()))
       expect(await subtitleRows(user)).toEqual([
         ['Off', 'true'],
         ['English', 'false'],
@@ -14384,7 +14942,7 @@ describe('Player', () => {
 
         await pickSubtitles(user, 'English · PGS')
 
-        await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+        await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
         expect(hls.loadSource).toHaveBeenCalledTimes(1)
         expect(video.currentTime).toBe(42)
         expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -14416,6 +14974,266 @@ describe('Player', () => {
         expect(switches.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([4, 3])
       })
 
+      it('shouldRaiseNoSubtitlesCautionWhenTheServerRefusesAnEarlierPick', async () => {
+        serveImageTracks()
+        const answered = deferred()
+        const switches = serveSubtitleTrackSwitch(
+          [drawing(SESSION, [CAPACITY_REFUSAL_ERROR]), drawing(SESSION)],
+          answered.promise,
+        )
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        const announced = watchAnnouncements()
+        await playingAt(42)
+        await pickSubtitles(user, 'English · PGS')
+        await waitFor(() => expect(switches).toHaveLength(1))
+        await pickSubtitles(user, 'Off')
+
+        answered.resolve()
+
+        await waitFor(() => expect(switches).toHaveLength(2))
+        expectNoCaution(subtitlesChip())
+        expect(await settledAnnouncements(announced)).toEqual([])
+      })
+
+      it('shouldTakeDownTheSubtitlesCautionWhenAStreamPlaysTheChosenImageTrackAfterAll', async () => {
+        serveImageTracks()
+        let statusReads = 0
+        server.use(
+          graphql.mutation('SwitchPlaybackSubtitleTrack', () => HttpResponse.error()),
+          graphql.query('PlaybackSession', () => {
+            statusReads += 1
+            if (statusReads === 1) return HttpResponse.error()
+            return HttpResponse.json({
+              data: {
+                playbackSession: drawing(burningIn(4, replacementStream(1))).playbackSession,
+              },
+            })
+          }),
+        )
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        await pickSubtitles(user, 'English · PGS')
+        await waitFor(() => expectCaution(subtitlesChip(), SUBTITLE_SWITCH_LOST))
+
+        answerTheNextSegmentWith503({ fatal: true })
+        const video = await attachedVideo(replacementStream(1).streamUrl)
+        loadMetadata(video)
+        loadFirstFrame(video)
+
+        await waitFor(() => expectNoCaution(subtitlesChip()))
+        expect(screen.getByRole('button', { name: 'Subtitles: English · PGS' })).toBeInTheDocument()
+      })
+
+      it.each([
+        { shows: 'the image track that played', burnedIn: 4, shown: SUBTITLE_SWITCH_LOST },
+        { shows: 'no image track', burnedIn: null, shown: '' },
+        { shows: 'the forced image track', burnedIn: 7, shown: '' },
+      ])(
+        'shouldCautionOnSubtitlesOnlyWhenALostSwitchToOffLeavesAStreamThatDrawsTheImageTrack(status shows: $shows)',
+        async ({ burnedIn, shown }) => {
+          serveImageTracks()
+          serveSubtitleTrackSwitch([drawing(burningIn(4, replacementStream(1)))])
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          await playingAt(42)
+          await drawnFrom(user, 'English · PGS', replacementStream(1))
+          server.use(
+            graphql.mutation('SwitchPlaybackSubtitleTrack', () => HttpResponse.error()),
+            graphql.query('PlaybackSession', () =>
+              HttpResponse.json({
+                data: {
+                  playbackSession: drawing(burningIn(burnedIn, replacementStream(2)))
+                    .playbackSession,
+                },
+              }),
+            ),
+          )
+          vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+
+          await pickSubtitles(user, 'Off')
+
+          const video = await attachedVideo(replacementStream(2).streamUrl)
+          loadMetadata(video)
+          loadFirstFrame(video)
+          await act(async () => vi.advanceTimersByTimeAsync(1_000))
+          vi.useRealTimers()
+          expect(subtitlesChip()).toHaveAccessibleDescription(shown)
+        },
+      )
+
+      describe('when the stream that the switch started fails before its first segment', () => {
+        const PGS_FAILED = "English · PGS couldn't start. Choose the subtitle track again."
+        const failedSwitch = {
+          imageSubtitleTracks: IMAGE_TRACKS,
+          trackSwitchFailure: { track: 'SUBTITLE' as const, message: PGS_FAILED },
+        }
+
+        async function failTheSwitchedStream(user: UserEvent) {
+          serveSubtitleTrackSwitch([drawing(burningIn(4, replacementStream(1)))])
+          await pickSubtitles(user, 'English · PGS')
+          await attachedVideo(replacementStream(1).streamUrl)
+          moveToAnotherStream(PLAYBACK_ID, failedSwitch)
+          const video = await attachedVideo(replacementStream(2).streamUrl)
+          loadMetadata(video)
+          return video
+        }
+
+        it('shouldShowACautionOnSubtitlesWithTheServersWordsAtTheFirstFrameOfTheEarlierChoice', async () => {
+          serveImageTracks()
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          const announced = watchAnnouncements()
+          await playingAt(42)
+          const video = await failTheSwitchedStream(user)
+          expectNoCaution(subtitlesChip())
+
+          loadFirstFrame(video)
+
+          await waitFor(() => expectCaution(subtitlesChip(), PGS_FAILED))
+          expect(await settledAnnouncements(announced)).toEqual([PGS_FAILED])
+        })
+
+        it('shouldKeepTheServersWordsWhenTheSwitchsAnswerIsLostAfterTheEarlierChoicesFirstFrame', async () => {
+          serveImageTracks()
+          const answered = deferred()
+          let switches = 0
+          server.use(
+            graphql.mutation('SwitchPlaybackSubtitleTrack', async () => {
+              switches += 1
+              await answered.promise
+              return HttpResponse.error()
+            }),
+          )
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          await playingAt(42)
+          await pickSubtitles(user, 'English · PGS')
+          await waitFor(() => expect(switches).toBe(1))
+          moveToAnotherStream(PLAYBACK_ID, failedSwitch)
+          const video = await attachedVideo(replacementStream(2).streamUrl)
+          loadMetadata(video)
+          loadFirstFrame(video)
+          await waitFor(() => expectCaution(subtitlesChip(), PGS_FAILED))
+          vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+
+          answered.resolve()
+
+          await act(async () => vi.advanceTimersByTimeAsync(1_000))
+          vi.useRealTimers()
+          expectCaution(subtitlesChip(), PGS_FAILED)
+        })
+
+        it('shouldShowNoSubtitlesCautionWhenTheViewerPicksTheImageTrackThatPlaysAgainBeforeTheFirstFrame', async () => {
+          serveImageTracks()
+          serveSubtitleTrackSwitch([
+            drawing(burningIn(4, replacementStream(1))),
+            drawing(burningIn(5, replacementStream(2))),
+          ])
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          await playingAt(42)
+          await drawnFrom(user, 'English · PGS', replacementStream(1))
+          await pickSubtitles(user, 'English · PGS 2')
+          await attachedVideo(replacementStream(2).streamUrl)
+          moveToAnotherStream(PLAYBACK_ID, failedSwitch, burningIn(4, replacementStream(3)))
+          const video = await attachedVideo(replacementStream(3).streamUrl)
+          loadMetadata(video)
+          await screen.findByRole('button', { name: 'Subtitles: English · PGS' })
+          await pickSubtitles(user, 'English · PGS')
+          const announced = watchAnnouncements()
+
+          loadFirstFrame(video)
+
+          expect(await settledAnnouncements(announced)).toEqual([])
+          expectNoCaution(subtitlesChip())
+        })
+
+        it('shouldShowTheServersWordsWhenTheViewerPicksTheSwitchedImageTrackAgainBeforeItsStreamShowsAFrame', async () => {
+          serveImageTracks()
+          serveSubtitleTrackSwitch([drawing(burningIn(4, replacementStream(1)))])
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          await playingAt(42)
+          await pickSubtitles(user, 'English · PGS')
+          loadMetadata(await attachedVideo(replacementStream(1).streamUrl))
+          await pickSubtitles(user, 'English · PGS')
+          moveToAnotherStream(PLAYBACK_ID, failedSwitch)
+          const video = await attachedVideo(replacementStream(2).streamUrl)
+          loadMetadata(video)
+
+          loadFirstFrame(video)
+
+          await waitFor(() => expectCaution(subtitlesChip(), PGS_FAILED))
+        })
+
+        it('shouldShowNoSubtitlesCautionWhenTheViewerPicksAgainBeforeTheFirstFrame', async () => {
+          serveImageTracks()
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          await playingAt(42)
+          const video = await failTheSwitchedStream(user)
+          offerHlsTracks({ subtitles: RENDITIONS })
+          await pickSubtitles(user, 'English')
+
+          loadFirstFrame(video)
+
+          await waitFor(() => expect(hls.subtitleTrack).toBe(0))
+          expectNoCaution(subtitlesChip())
+        })
+      })
+
+      it('shouldShowTheRefusalOfAnImageTrackTheViewerPicksAgainWhileItsSwitchIsOnItsWay', async () => {
+        serveImageTracks()
+        const answered = deferred()
+        const switches = serveSubtitleTrackSwitch(
+          [drawing(SESSION, [CAPACITY_REFUSAL_ERROR])],
+          answered.promise,
+        )
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        await pickSubtitles(user, 'English · PGS')
+        await waitFor(() => expect(switches).toHaveLength(1))
+
+        await pickSubtitles(user, 'English · PGS')
+        answered.resolve()
+
+        await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
+        expect(switches).toHaveLength(1)
+      })
+
+      it('shouldTakeDownTheSubtitlesCautionWhenTheViewerPicksTheImageTrackThatPlays', async () => {
+        serveImageTracks()
+        const switches = serveSubtitleTrackSwitch([
+          drawing(burningIn(4, replacementStream(1))),
+          drawing(burningIn(4, replacementStream(1)), [CAPACITY_REFUSAL_ERROR]),
+        ])
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await playingAt(42)
+        await drawnFrom(user, 'English · PGS', replacementStream(1))
+        await pickSubtitles(user, 'Off')
+        await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
+        await screen.findByRole('button', { name: 'Subtitles: English · PGS' })
+
+        await pickSubtitles(user, 'English · PGS')
+
+        expectNoCaution(subtitlesChip())
+        expect(switches).toHaveLength(2)
+      })
+
       it('shouldMarkTheImageTrackTheStreamSessionStillDrawsWhenTheServerRefusesAnExtractedTrack', async () => {
         serveImageTracks()
         serveSubtitleTrackSwitch([
@@ -14432,7 +15250,7 @@ describe('Player', () => {
 
         await pickSubtitles(user, 'Français')
 
-        await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+        await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
         expect(hls.loadSource).toHaveBeenCalledTimes(2)
         expect(
           await screen.findByRole('button', { name: 'Subtitles: English · PGS' }),
@@ -14476,7 +15294,7 @@ describe('Player', () => {
 
         await pickSubtitles(user, 'Off')
 
-        await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+        await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
         expect(hls.loadSource).toHaveBeenCalledTimes(2)
         expect(
           await screen.findByRole('button', { name: 'Subtitles: English · PGS' }),
@@ -14583,7 +15401,7 @@ describe('Player', () => {
 
         await pickSubtitles(user, 'English · PGS 2')
 
-        await waitFor(() => expect(notice()).toHaveTextContent(CAPACITY_REFUSAL))
+        await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
         expect(creations.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([
           undefined,
           4,

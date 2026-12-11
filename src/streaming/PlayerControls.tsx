@@ -105,7 +105,10 @@ export function pickerOpens(
     case 'audio':
       return opensWith(audio.options.length, cautions.audio !== undefined)
     case 'subtitles':
-      return subtitles.options.length + extractedSubtitles.length + imageSubtitles.length > 0
+      return opensWith(
+        1 + subtitles.options.length + extractedSubtitles.length + imageSubtitles.length,
+        cautions.subtitles !== undefined,
+      )
     case 'menu':
       return true
   }
@@ -167,6 +170,7 @@ export function PlayerControls({
   onAudioPicked,
   onTrackChosen,
   subtitles,
+  subtitlesCaution,
   onChooseSubtitles,
   playbackDataShown,
   onTogglePlaybackData,
@@ -200,6 +204,8 @@ export function PlayerControls({
   onTrackChosen?: (chosen: ChosenTrack) => void
   /** The subtitles the Subtitles picker offers, and the one it marks; null marks Off. */
   subtitles: StreamTracks['subtitles']
+  /** The caution on the subtitles control, while the subtitles the viewer chose do not show. */
+  subtitlesCaution?: string
   /** Hears every subtitle pick, Off included, even of the marked row; the player turns it on. */
   onChooseSubtitles: (id: number | null) => void
   playbackDataShown: boolean
@@ -222,7 +228,7 @@ export function PlayerControls({
     audio,
     subtitles,
     qualities: quality.offered,
-    cautions: { quality: quality.caution, audio: audioCaution },
+    cautions: { quality: quality.caution, audio: audioCaution, subtitles: subtitlesCaution },
   }
   const markedImage = imageSubtitles.find((track) => track.position === markedImageSubtitles)
   const markedSubtitleRow = markedImage ? imageId(markedImage) : subtitles.selected
@@ -416,6 +422,7 @@ export function PlayerControls({
             options={subtitleRows(subtitles.options, extractedSubtitles, imageSubtitles)}
             selected={markedSubtitleRow}
             showsActiveTrack={markedSubtitleRow !== null}
+            caution={subtitlesCaution}
             choosable={pickerOpens('subtitles', {
               ...choices,
               extractedSubtitles,

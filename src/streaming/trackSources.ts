@@ -100,17 +100,28 @@ export function renditionOfFileAudioTrack(
   return rendition < renditions ? rendition : null
 }
 
+/** The tracks of an HLS stream, whose chosen subtitle rendition may fail to load. */
+export interface HlsTrackSource extends TrackSource {
+  /**
+   * Turns hls.js away from `rendition` while it is the chosen one, which the source still reads as
+   * chosen until another pick; returns whether it did. Choosing it again loads it again.
+   */
+  stopFailedSubtitles: (rendition: number) => boolean
+}
+
 // hls.js turns a rendition on by itself, by its DEFAULT attribute or by the element's text tracks,
 // so the source turns hls.js back to the rendition it was last asked for.
 export function hlsTrackSource(
   hls: HlsTracks,
   startingAudio: StartingAudioTrack | null = null,
-): TrackSource {
+): HlsTrackSource {
   let chosenSubtitles = HLS_SUBTITLES_OFF
+  let chosenSubtitlesFailed = false
   let audioToStartOn = startingAudio
   const keepChosenSubtitles = () => {
-    if (hls.subtitleTrack !== chosenSubtitles) {
-      hls.subtitleTrack = chosenSubtitles
+    const kept = chosenSubtitlesFailed ? HLS_SUBTITLES_OFF : chosenSubtitles
+    if (hls.subtitleTrack !== kept) {
+      hls.subtitleTrack = kept
     }
   }
   const startOnTheFileAudioTrack = () => {
@@ -135,7 +146,7 @@ export function hlsTrackSource(
           forced: track.forced === true,
           sdh: track.characteristics?.split(',').includes(SDH_CHARACTERISTIC) === true,
         })),
-        hls.subtitleTrack,
+        chosenSubtitlesFailed ? chosenSubtitles : hls.subtitleTrack,
       ),
     })),
     subscribe: (onChange) => {
@@ -156,7 +167,16 @@ export function hlsTrackSource(
     },
     selectSubtitles: (id) => {
       chosenSubtitles = id ?? HLS_SUBTITLES_OFF
+      chosenSubtitlesFailed = false
       keepChosenSubtitles()
+    },
+    stopFailedSubtitles: (rendition) => {
+      if (chosenSubtitlesFailed || rendition !== chosenSubtitles) {
+        return false
+      }
+      chosenSubtitlesFailed = true
+      keepChosenSubtitles()
+      return true
     },
   }
 }

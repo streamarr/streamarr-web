@@ -1,13 +1,19 @@
 import type Hls from 'hls.js'
-import type {
-  FragmentLoaderConstructor,
-  FragmentLoaderContext,
-  HlsConfig,
-  Loader,
-  LoaderCallbacks,
-  LoaderConfiguration,
-  LoaderStats,
-  VideoSelectionOption,
+import {
+  type ErrorData,
+  ErrorController,
+  type Events,
+  type FragmentLoaderConstructor,
+  type FragmentLoaderContext,
+  type HlsConfig,
+  type Loader,
+  type LoaderCallbacks,
+  type LoaderConfiguration,
+  LoaderContextType,
+  type LoaderStats,
+  type NetworkErrorAction,
+  PlaylistLevelType,
+  type VideoSelectionOption,
 } from 'hls.js'
 
 // A starting variant's first byte arrives once its first segment is stored whole, and the server
@@ -20,24 +26,63 @@ const STARTING_VARIANT_WAIT_MS = 20_000
 const FAILED_VARIANT_PENALTY_MS = 60_000
 // hls.js checks a loading segment's progress against the forward buffer as often.
 const FORWARD_BUFFER_CHECK_MS = 100
+// hls.js declares its error actions as a const enum, which isolated modules cannot read.
+const SEND_ALTERNATE_TO_PENALTY_BOX: NetworkErrorAction.SendAlternateToPenaltyBox = 2
 
 type ForwardBuffers = Pick<Hls, 'mainForwardBufferInfo' | 'audioForwardBufferInfo'>
 type LoadingPlayer = ForwardBuffers & Pick<Hls, 'ttfbEstimate'>
 
 /**
  * The hls.js settings the player plays with. `player` returns the hls.js instance they are given
- * to; it is read only while that instance loads segments. `videoPreference` names the ranges
- * hls.js may start on, which it keeps for as long as it plays.
+ * to; it is read only while that instance loads segments.
  */
-export function hlsPlaybackConfig(
-  player: () => LoadingPlayer,
-  videoPreference: VideoSelectionOption,
-): Partial<HlsConfig> {
+export function hlsPlaybackConfig({
+  player,
+  videoPreference,
+  onSubtitleRenditionFailed,
+}: {
+  player: () => LoadingPlayer
+  /** The ranges hls.js may start on, which it keeps for as long as it plays. */
+  videoPreference: VideoSelectionOption
+  /** Names a subtitle rendition that hls.js gave up loading, which leaves playback going. */
+  onSubtitleRenditionFailed: (rendition: number) => void
+}): Partial<HlsConfig> {
   return {
     fLoader: segmentLoaderWithinForwardBuffer(player),
     errorPenaltyExpireMs: FAILED_VARIANT_PENALTY_MS,
     videoPreference,
+    errorController: errorControllerSparingPlayback(onSubtitleRenditionFailed),
   }
+}
+
+// hls.js stops playback when it gives up on any rendition, but subtitles that cannot load leave
+// the video and audio playing.
+function errorControllerSparingPlayback(
+  onSubtitleRenditionFailed: (rendition: number) => void,
+): typeof ErrorController {
+  return class ErrorControllerSparingPlayback extends ErrorController {
+    override onErrorOut(event: Events.ERROR, data: ErrorData) {
+      const rendition = givenUpSubtitleRendition(data)
+      if (rendition === null) {
+        super.onErrorOut(event, data)
+        return
+      }
+      onSubtitleRenditionFailed(rendition)
+    }
+  }
+}
+
+function givenUpSubtitleRendition({ errorAction, context, frag }: ErrorData): number | null {
+  if (errorAction?.action !== SEND_ALTERNATE_TO_PENALTY_BOX || errorAction.resolved) {
+    return null
+  }
+  if (context?.type === LoaderContextType.SUBTITLE_TRACK) {
+    return context.id
+  }
+  if (frag?.type === PlaylistLevelType.SUBTITLE) {
+    return frag.level
+  }
+  return null
 }
 
 function segmentLoaderWithinForwardBuffer(player: () => LoadingPlayer): FragmentLoaderConstructor {

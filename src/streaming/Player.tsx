@@ -11,7 +11,6 @@ import { DetailBackButton } from '../media/DetailBack'
 import focusStyles from '../styles/focus.module.css'
 import { BufferingRing } from './BufferingRing'
 import { PlaybackData, type PlaybackDataScreen, type PlaybackDataStream } from './PlaybackData'
-import { PlaybackNotice } from './PlaybackNotice'
 import { declarePlaybackCapabilities, type PlaybackPlatform } from './playbackCapabilities'
 import styles from './Player.module.css'
 import {
@@ -323,7 +322,6 @@ export function Player({
   // The choice whose playback has shown a frame, which Retry no longer resumes where it was picked.
   const playedChoice = useRef<ChoiceRequest>(null)
   const {
-    notice,
     marks,
     cautions,
     announcement,
@@ -331,7 +329,13 @@ export function Player({
     failAudioSwitch,
     takeDownAudioCaution,
     pickAudio,
-    showNotice,
+    failSubtitleSwitch,
+    takeDownSubtitleSwitchCaution,
+    failSubtitleDelivery,
+    takeDownSubtitleDeliveryCaution,
+    failSubtitleAnnouncement,
+    takeDownSubtitleAnnouncementCaution,
+    pickSubtitles,
   } = usePlaybackFallbacks(choice.start)
   const [picker, setPicker] = useState<PickerKind | null>(null)
   // The screen as the browser reported it when the viewer opened playback data; null while closed.
@@ -385,9 +389,14 @@ export function Player({
   }, [pickedSubtitles])
   // The pick that the stream session plays, to which a refused switch returns the choice.
   const playedPick = useRef<PickedSubtitles>(null)
+  // The failed subtitle switch whose caution stands in this viewing, which a later playback session
+  // takes down once it plays the switch's track.
+  const failedSubtitleSwitch = useRef<{ start: PlaybackStart; trackPosition: number | null }>(null)
   const burnedInTrack = useRef<ImageSubtitleTrack>(undefined)
   const servedTracks = useRef<readonly ServedSubtitleTrack[]>(NO_SERVED_TRACKS)
   const imageSwitchesUnderWay = useRef(0)
+  // The image track that the latest subtitles pick asked a switch to.
+  const latestImageSwitch = useRef<number>(null)
   const subtitlesFor = (viewerChoice: SubtitleChoice) =>
     subtitleSelection({
       renditions: offeredTracks.subtitles.options,
@@ -399,6 +408,14 @@ export function Player({
   const subtitleChoice = subtitleChoiceFrom(pickedSubtitles, choice.start)
   const subtitles = subtitlesFor(subtitleChoice)
   const shownRendition = shownRenditionOf(offeredSubtitles, subtitles.shown)
+  const drawnDocument = drawnDocumentOf(offeredSubtitles, subtitles, streamTracks)
+  // The document that the layer last read, and the read of the drawn document that a pick asked for.
+  const loadedDocument = useRef<string>(null)
+  const [documentAttempt, setDocumentAttempt] = useState(0)
+  // The layer reads the document again whenever it starts drawing it, so an earlier load is past.
+  useEffect(() => {
+    loadedDocument.current = null
+  }, [drawnDocument])
   // Before paint: hls.js reports the switch at once, so the picker never marks the rendition it ends.
   useLayoutEffect(() => {
     tracks?.selectSubtitles(shownRendition)
@@ -408,7 +425,8 @@ export function Player({
     streamSessionId: sourcePhase.at === 'attached' ? sourcePhase.streamSessionId : null,
     choice: subtitleChoice,
     playback: playbackRef,
-    onNotice: showNotice,
+    onAnnouncementFailed: failSubtitleAnnouncement,
+    onTracksRead: takeDownSubtitleAnnouncementCaution,
   })
   const openPicker =
     picker !== null &&
@@ -496,9 +514,22 @@ export function Player({
         playedChoice.current = choice
         followOutput(qualities)
       },
-      onNotice: showNotice,
       onAudioSwitchFailed: failAudioSwitch,
       onFailedAudioSwitchPlays: takeDownAudioCaution,
+      onSubtitleSwitchFailed: ({ message, trackPosition }) => {
+        failedSubtitleSwitch.current = { start: choice.start, trackPosition }
+        failSubtitleSwitch(message)
+      },
+      onFailedSubtitleSwitchPlays: () => {
+        failedSubtitleSwitch.current = null
+        takeDownSubtitleSwitchCaution()
+      },
+      failedSubtitleSwitch: () => {
+        const failed = failedSubtitleSwitch.current
+        return failed?.start === choice.start ? failed : null
+      },
+      onSubtitleRenditionFailed: failSubtitleDelivery,
+      onSubtitleRenditionLoaded: takeDownSubtitleDeliveryCaution,
       followSubtitleExtraction: extracted.follow,
       onRefused:
         choice.rangeChange === 'asked'
@@ -515,9 +546,12 @@ export function Player({
     playbackPlatform,
     choice,
     followPlaybackSession,
-    showNotice,
     failAudioSwitch,
     takeDownAudioCaution,
+    failSubtitleSwitch,
+    takeDownSubtitleSwitchCaution,
+    failSubtitleDelivery,
+    takeDownSubtitleDeliveryCaution,
     extracted.follow,
     subtitleLayer,
   ])
@@ -558,6 +592,9 @@ export function Player({
     if (!picked) {
       return
     }
+    pickAnySubtitles()
+    latestImageSwitch.current = null
+    readTheDrawnDocumentAgainUnlessLoaded()
     const audioLanguage = playingAudio(streamTracks)?.language
     tracks?.selectSubtitles(shownRenditionOf(offeredSubtitles, subtitlesFor(picked).shown))
     playbackRef.current?.withdrawSubtitleSwitches()
@@ -573,9 +610,29 @@ export function Player({
     reportTrackChosen(chosenSubtitles(picked, audioLanguage))
   }
 
+  // Any subtitles pick answers the failed switch, so no later playback session takes its caution on.
+  function pickAnySubtitles() {
+    failedSubtitleSwitch.current = null
+    pickSubtitles()
+  }
+
+  // A pick reads the drawn document again after it failed, or while it is still loading, so a
+  // failure of the read before the pick is no longer the viewer's. A loaded document draws on.
+  function readTheDrawnDocumentAgainUnlessLoaded() {
+    if (drawnDocument === null || loadedDocument.current === drawnDocument) return
+    setDocumentAttempt((attempt) => attempt + 1)
+  }
+
+  function documentLoaded(documentUrl: string) {
+    loadedDocument.current = documentUrl
+    takeDownSubtitleDeliveryCaution()
+  }
+
   // The pick is the viewer's choice at once, so whichever stream session lists it shows it. As with
   // a rendition, a forced track picked again under other audio is stored again.
   function chooseExtractedSubtitles(track: ExtractedSubtitleTrack) {
+    pickAnySubtitles()
+    latestImageSwitch.current = null
     const { name, language, forced } = track
     const picked: PickedChoice = {
       kind: 'rendition',
@@ -600,13 +657,20 @@ export function Player({
   }
 
   function chooseImageSubtitles(track: ImageSubtitleTrack) {
+    pickAnySubtitles()
     if (subtitleChoice.kind === 'image' && subtitleChoice.track.position === track.position) {
+      // The image track that plays answers an earlier switch's failure. A repeat of the latest
+      // switch's pick keeps that switch, whose stream may still fail before its first frame.
+      if (latestImageSwitch.current !== track.position) {
+        playbackRef.current?.withdrawSubtitleSwitches()
+      }
       return
     }
     const audioLanguage = playingAudio(streamTracks)?.language
     const pick = { start: choice.start, choice: { kind: 'image', track } as const, audioLanguage }
     setPickedSubtitles(pick)
     replaceTheStreamSessionFor(pick, track.position)
+    latestImageSwitch.current = track.position
     const { language, forced } = track
     reportTrackChosen({ kind: 'subtitles', language: language ?? undefined, forced, audioLanguage })
   }
@@ -719,8 +783,11 @@ export function Player({
       <SubtitleLayerView
         videoRef={videoRef}
         layer={subtitleLayer}
-        documentUrl={drawnDocumentOf(offeredSubtitles, subtitles, streamTracks)}
+        documentUrl={drawnDocument}
         fonts={sessionSubtitles.fonts}
+        attempt={documentAttempt}
+        onDocumentLoaded={documentLoaded}
+        onDocumentFailed={failSubtitleDelivery}
       />
       {videoState.buffering && <BufferingRing />}
       {sourcePhase.at === 'failed' && (
@@ -735,7 +802,6 @@ export function Player({
         <div ref={backRef} className={`${styles.back} ${styles.chrome}`}>
           <DetailBackButton />
         </div>
-        <PlaybackNotice notice={notice} />
       </div>
       {/* Stays in the page while empty, so each caution's message is announced once, politely. */}
       <VisuallyHidden>
@@ -773,6 +839,7 @@ export function Player({
           options: offeredTracks.subtitles.options,
           selected: markedSubtitles(subtitles, offeredTracks, shownRendition),
         }}
+        subtitlesCaution={cautions.subtitles}
         onChooseSubtitles={chooseSubtitles}
         playbackDataShown={playbackDataScreen !== null}
         onTogglePlaybackData={togglePlaybackData}

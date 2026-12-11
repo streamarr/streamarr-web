@@ -138,9 +138,13 @@ describe('startPlayerPlayback', () => {
       dynamicRange,
       onSourcePhase,
       onOutputShown: vi.fn(),
-      onNotice: vi.fn(),
       onAudioSwitchFailed: vi.fn(),
       onFailedAudioSwitchPlays: vi.fn(),
+      onSubtitleSwitchFailed: vi.fn(),
+      onFailedSubtitleSwitchPlays: vi.fn(),
+      failedSubtitleSwitch: () => null,
+      onSubtitleRenditionFailed: vi.fn(),
+      onSubtitleRenditionLoaded: vi.fn(),
       followSubtitleExtraction: () => () => undefined,
     })
     return playback
@@ -253,9 +257,13 @@ describe('startPlayerPlayback', () => {
       dynamicRange: 'HDR',
       onSourcePhase,
       onOutputShown: vi.fn(),
-      onNotice: vi.fn(),
       onAudioSwitchFailed: vi.fn(),
       onFailedAudioSwitchPlays: vi.fn(),
+      onSubtitleSwitchFailed: vi.fn(),
+      onFailedSubtitleSwitchPlays: vi.fn(),
+      failedSubtitleSwitch: () => null,
+      onSubtitleRenditionFailed: vi.fn(),
+      onSubtitleRenditionLoaded: vi.fn(),
       followSubtitleExtraction: () => () => undefined,
     })
     await vi.waitFor(() => expect(onSourcePhase).toHaveBeenCalledWith({ at: 'ended' }))
