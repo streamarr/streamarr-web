@@ -7150,6 +7150,26 @@ describe('Player', () => {
       expect(hls.audioTrack).toBe(1)
     })
 
+    it('shouldShowACautionOnAudioWhenTheSwitchsAnswerIsLostAfterAnotherStreamWithoutTheTrackTookOver', async () => {
+      const lost = deferred()
+      server.use(
+        graphql.mutation('SwitchPlaybackAudioTrack', async () => {
+          await lost.promise
+          return HttpResponse.error()
+        }),
+      )
+      const { user } = await playHlsAt(30)
+      await pickAudio(user, 'Commentary')
+      const earlierTrack = { ...replacementStream(2), replacementAudioTracks: [COMMENTARY] }
+      moveToAnotherStream('playback-sess-1', {}, earlierTrack)
+      await showingVideo(earlierTrack.streamUrl)
+      expectNoCaution(audioChip())
+
+      lost.resolve()
+
+      await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
+    })
+
     describe('when the stream that the switch started fails before its first segment', () => {
       const COMMENTARY_FAILED = "Commentary couldn't start. Choose the audio track again."
       const earlierTrack = { ...replacementStream(2), replacementAudioTracks: [COMMENTARY] }
@@ -7175,6 +7195,27 @@ describe('Player', () => {
 
         await waitFor(() => expectCaution(audioChip(), COMMENTARY_FAILED))
         expect(notice()).toBeEmptyDOMElement()
+      })
+
+      it('shouldShowNoAudioCautionWhenTheViewerPicksAnotherReplacementTrackBeforeTheFirstFrame', async () => {
+        const { user } = await playHlsAt(30, { replacementAudioTracks: [COMMENTARY, DESCRIBED] })
+        serveAudioTrackSwitch({ answer: movedToCommentary })
+        await pickAudio(user, 'Commentary')
+        await attachedVideo(replacementStream(1).streamUrl)
+        const bothTracks = { ...earlierTrack, replacementAudioTracks: [COMMENTARY, DESCRIBED] }
+        moveToAnotherStream('playback-sess-1', failedSwitch, bothTracks)
+        const video = await attachedVideo(bothTracks.streamUrl)
+        loadMetadata(video)
+        const switches = serveAudioTrackSwitch({
+          answered: new Promise(() => {}),
+          answer: movedToCommentary,
+        })
+        await pickAudio(user, 'Described')
+        await waitFor(() => expect(switches).toHaveLength(1))
+
+        loadFirstFrame(video)
+
+        expectNoCaution(audioChip())
       })
 
       it('shouldShowNoAudioCautionWhenTheViewerPicksAnotherRenditionBeforeTheFirstFrame', async () => {

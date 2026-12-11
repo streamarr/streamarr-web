@@ -192,11 +192,11 @@ interface ReplacementRequest {
   audioTrackPosition: number | null
   send: (replaced: ReplacedStreamSession) => Promise<ReplacementAnswer>
   onRefused: (message: string) => void
-  onLost: (error: unknown) => void
+  onLost?: (error: unknown) => void
 }
 
-/** An audio switch whose answer was lost, and its caution's words if the server did not make it. */
-interface LostAudioSwitch {
+/** An audio switch that may have failed, and its caution's words if what plays lacks its track. */
+interface FailedAudioSwitch {
   position: number
   sent: number
   words: string
@@ -253,7 +253,7 @@ interface PlayerPlaybackOptions {
   onOutputShown: (qualities: QualityChoices) => void
   /** Shows the server's words about a subtitle switch or a failed switch request. */
   onNotice: (text: string) => void
-  /** Hears why the viewer's latest audio pick does not play, in the server's words if it sent some. */
+  /** Hears why the viewer's latest audio pick does not play, in the server's words if any. */
   onAudioSwitchFailed: (message: string) => void
   /** Hears that a stream plays the track of the failed audio switch after all. */
   onFailedAudioSwitchPlays: () => void
@@ -358,7 +358,7 @@ function startSessionPlayback({
   let sentAudioTrack: number | null = null
   let cautionedAudioTrack: number | null = null
   // A switch whose answer was lost, until a stream that plays shows whether the server made it.
-  let lostAudioSwitch: LostAudioSwitch | null = null
+  let lostAudioSwitch: FailedAudioSwitch | null = null
   let sessionId: string | null = null
   let playbackSessionId: string | null = null
   let stopFollowingSubtitleExtraction: (() => void) | undefined
@@ -852,6 +852,8 @@ function startSessionPlayback({
       return
     }
 
+    // A switch sent after this stream was found is not the one whose failure the stream names.
+    const namedFailure = audioSwitchFailureIn(playback)
     const qualities: QualityChoices = {
       offered: playback.offeredChoices,
       requested: playback.requestedChoice,
@@ -873,7 +875,7 @@ function startSessionPlayback({
         fileAudioTrackToKeep = null
         stopWaitingForTheFirstFrame()
         onOutputShown(qualities)
-        settleAudioAtFirstFrame()
+        settleAudioAtFirstFrame(namedFailure)
       },
       onFormatFailure: (reason) => {
         void reportFormatFailure(reason, generation)
@@ -1005,9 +1007,6 @@ function startSessionPlayback({
         if (isLatestAudioPick(audioTrackPosition, sent))
           failAudioSwitch(audioTrackPosition, message)
       },
-      onLost: (error) => {
-        lostWords = requestFailureMessage(error, AUDIO_SWITCH_LOST)
-      },
       send: async (replaced) => {
         sent = ++audioSwitchesSent
         sentAudioTrack = audioTrackPosition
@@ -1016,11 +1015,14 @@ function startSessionPlayback({
           audioTrackPosition,
           positionSeconds: resumePoint().position,
         })
+        if (answer.kind === 'lost')
+          lostWords = requestFailureMessage(answer.error, AUDIO_SWITCH_LOST)
         settleAudioTrackSwitch(answer, generation)
         return answer
       },
     })
-    if (lostWords !== undefined && outcome !== 'dropped') {
+    // A stream that took over while the answer was on its way also shows whether it was made.
+    if (lostWords !== undefined && !cancelled) {
       lostAudioSwitch = { position: audioTrackPosition, sent, words: lostWords }
       if (attachedStreamPlays()) settleLostAudioSwitch()
     }
@@ -1052,22 +1054,27 @@ function startSessionPlayback({
       failAudioSwitch(lost.position, lost.words)
   }
 
-  // A caution goes once a stream plays its track. A stream that the server started after a switch
-  // failed, or that a lost switch led to, then shows whether the switch was made.
-  function settleAudioAtFirstFrame() {
+  // The server names the switch sent last before the stream was found as failed (ADR 0106).
+  function audioSwitchFailureIn(playback: PlaybackSessionFieldsFragment): FailedAudioSwitch | null {
+    const failure = playback.trackSwitchFailure
+    if (failure?.track !== 'AUDIO' || sentAudioTrack === null) return null
+    return { position: sentAudioTrack, sent: audioSwitchesSent, words: failure.message }
+  }
+
+  // A caution goes once a stream plays its track. A stream that names a failed switch, or that a
+  // lost switch led to, then shows whether the switch was made.
+  function settleAudioAtFirstFrame(namedFailure: FailedAudioSwitch | null) {
     if (cautionedAudioTrack !== null && deliversAudioTrack(attachedPlayback, cautionedAudioTrack)) {
       cautionedAudioTrack = null
       onFailedAudioSwitchPlays()
     }
-    const failure = attachedPlayback?.trackSwitchFailure
-    if (failure?.track !== 'AUDIO') {
+    if (!namedFailure) {
       settleLostAudioSwitch()
       return
     }
-    // The server confirms that the switch sent last failed, in its own words (ADR 0106).
     lostAudioSwitch = null
-    if (sentAudioTrack !== null && sentAudioTrack === latestAudioPick)
-      failAudioSwitch(sentAudioTrack, failure.message)
+    if (isLatestAudioPick(namedFailure.position, namedFailure.sent))
+      failAudioSwitch(namedFailure.position, namedFailure.words)
   }
 
   // A switch that the server made, or may have made, starts its stream sessions on the track.
@@ -1164,7 +1171,7 @@ function startSessionPlayback({
         failAfterTheReplacement(pending)
         return 'kept'
       case 'lost':
-        request.onLost(answer.error)
+        request.onLost?.(answer.error)
         if (pending.formatFailure) {
           void reportFormatFailure(pending.formatFailure, generation)
           return 'refused'
