@@ -35,6 +35,7 @@ export function createTrackSwitchCaution<Track>({
   switched,
   streamPlays,
   delivers,
+  cautionedEarlier = null,
   onFailed,
   onFailedPlays,
 }: {
@@ -44,17 +45,20 @@ export function createTrackSwitchCaution<Track>({
   streamPlays: () => boolean
   /** Whether the attached stream plays the track. */
   delivers: (track: Track) => boolean
-  onFailed: (message: string) => void
+  /** A failed switch whose caution an earlier playback session raised and that still stands. */
+  cautionedEarlier?: { track: Track } | null
+  /** Cautions in the failed switch's words, about the track it asked for. */
+  onFailed: (failed: { track: Track; words: string }) => void
   onFailedPlays: () => void
 }): TrackSwitchCaution<Track> {
   let sent: TrackSwitch<Track> | null = null
-  let cautioned: TrackSwitch<Track> | null = null
+  let cautioned: { track: Track } | null = cautionedEarlier
   let lost: FailedTrackSwitch<Track> | null = null
 
   function fail(failed: FailedTrackSwitch<Track>) {
     if (!failed.isLatest()) return
     cautioned = failed
-    onFailed(failed.words)
+    onFailed({ track: failed.track, words: failed.words })
   }
 
   function settleLost() {

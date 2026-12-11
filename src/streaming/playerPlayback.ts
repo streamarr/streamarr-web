@@ -261,10 +261,15 @@ interface PlayerPlaybackOptions {
   onAudioSwitchFailed: (message: string) => void
   /** Hears that a stream plays the track of the failed audio switch after all. */
   onFailedAudioSwitchPlays: () => void
-  /** Hears why the subtitles of the latest subtitle switch do not show, in the server's words if any. */
-  onSubtitleSwitchFailed: (message: string) => void
+  /**
+   * Hears why the subtitles of the latest subtitle switch do not show, in the server's words if
+   * any, with the position of the track it asked for; null for none.
+   */
+  onSubtitleSwitchFailed: (failed: { message: string; trackPosition: number | null }) => void
   /** Hears that a stream plays the subtitles of the failed subtitle switch after all. */
   onFailedSubtitleSwitchPlays: () => void
+  /** The failed subtitle switch whose caution stands, as each playback session starts; or null. */
+  failedSubtitleSwitch: () => { trackPosition: number | null } | null
   /** Hears that the chosen subtitle rendition cannot load, which leaves playback going without it. */
   onSubtitleRenditionFailed: () => void
   /** Hears that a segment of the chosen subtitle rendition loaded. */
@@ -346,6 +351,7 @@ function startSessionPlayback({
   onFailedAudioSwitchPlays,
   onSubtitleSwitchFailed,
   onFailedSubtitleSwitchPlays,
+  failedSubtitleSwitch,
   onSubtitleRenditionFailed,
   onSubtitleRenditionLoaded,
   followSubtitleExtraction,
@@ -406,15 +412,19 @@ function startSessionPlayback({
     switched: 'AUDIO',
     streamPlays: attachedStreamPlays,
     delivers: (position) => deliversAudioTrack(attachedPlayback, position),
-    onFailed: onAudioSwitchFailed,
+    onFailed: ({ words }) => onAudioSwitchFailed(words),
     onFailedPlays: onFailedAudioSwitchPlays,
   })
-  // A subtitle switch asks for a track by its position, or for none.
+  // A subtitle switch asks for a track by its position, or for none. Its caution outlasts the
+  // playback session, and a stream of the next one that plays the track takes it down.
+  const cautionedSubtitleSwitch = failedSubtitleSwitch()
   const subtitleCaution = createTrackSwitchCaution<number | null>({
     switched: 'SUBTITLE',
     streamPlays: attachedStreamPlays,
     delivers: (position) => deliversSubtitles(attachedPlayback, position),
-    onFailed: onSubtitleSwitchFailed,
+    cautionedEarlier: cautionedSubtitleSwitch && { track: cautionedSubtitleSwitch.trackPosition },
+    onFailed: ({ track, words }) =>
+      onSubtitleSwitchFailed({ message: words, trackPosition: track }),
     onFailedPlays: onFailedSubtitleSwitchPlays,
   })
   let stall: Stall | undefined

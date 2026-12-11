@@ -389,6 +389,9 @@ export function Player({
   }, [pickedSubtitles])
   // The pick that the stream session plays, to which a refused switch returns the choice.
   const playedPick = useRef<PickedSubtitles>(null)
+  // The failed subtitle switch whose caution stands in this viewing, which a later playback session
+  // takes down once it plays the switch's track.
+  const failedSubtitleSwitch = useRef<{ start: PlaybackStart; trackPosition: number | null }>(null)
   const burnedInTrack = useRef<ImageSubtitleTrack>(undefined)
   const servedTracks = useRef<readonly ServedSubtitleTrack[]>(NO_SERVED_TRACKS)
   const imageSwitchesUnderWay = useRef(0)
@@ -511,8 +514,18 @@ export function Player({
       },
       onAudioSwitchFailed: failAudioSwitch,
       onFailedAudioSwitchPlays: takeDownAudioCaution,
-      onSubtitleSwitchFailed: failSubtitleSwitch,
-      onFailedSubtitleSwitchPlays: takeDownSubtitleSwitchCaution,
+      onSubtitleSwitchFailed: ({ message, trackPosition }) => {
+        failedSubtitleSwitch.current = { start: choice.start, trackPosition }
+        failSubtitleSwitch(message)
+      },
+      onFailedSubtitleSwitchPlays: () => {
+        failedSubtitleSwitch.current = null
+        takeDownSubtitleSwitchCaution()
+      },
+      failedSubtitleSwitch: () => {
+        const failed = failedSubtitleSwitch.current
+        return failed?.start === choice.start ? failed : null
+      },
       onSubtitleRenditionFailed: failSubtitleDelivery,
       onSubtitleRenditionLoaded: takeDownSubtitleDeliveryCaution,
       followSubtitleExtraction: extracted.follow,
@@ -577,7 +590,7 @@ export function Player({
     if (!picked) {
       return
     }
-    pickSubtitles()
+    pickAnySubtitles()
     readTheDrawnDocumentAgainUnlessLoaded()
     const audioLanguage = playingAudio(streamTracks)?.language
     tracks?.selectSubtitles(shownRenditionOf(offeredSubtitles, subtitlesFor(picked).shown))
@@ -592,6 +605,12 @@ export function Player({
       return
     }
     reportTrackChosen(chosenSubtitles(picked, audioLanguage))
+  }
+
+  // Any subtitles pick answers the failed switch, so no later playback session takes its caution on.
+  function pickAnySubtitles() {
+    failedSubtitleSwitch.current = null
+    pickSubtitles()
   }
 
   // A pick reads the drawn document again after it failed, or while it is still loading, so a
@@ -609,7 +628,7 @@ export function Player({
   // The pick is the viewer's choice at once, so whichever stream session lists it shows it. As with
   // a rendition, a forced track picked again under other audio is stored again.
   function chooseExtractedSubtitles(track: ExtractedSubtitleTrack) {
-    pickSubtitles()
+    pickAnySubtitles()
     const { name, language, forced } = track
     const picked: PickedChoice = {
       kind: 'rendition',
@@ -634,7 +653,7 @@ export function Player({
   }
 
   function chooseImageSubtitles(track: ImageSubtitleTrack) {
-    pickSubtitles()
+    pickAnySubtitles()
     if (subtitleChoice.kind === 'image' && subtitleChoice.track.position === track.position) {
       return
     }

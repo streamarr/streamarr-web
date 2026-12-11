@@ -13509,6 +13509,57 @@ describe('Player', () => {
       ])
     })
 
+    it('shouldTakeDownTheSubtitlesCautionOnceThePlaybackOfAnotherQualityPlaysTheRefusedTrack', async () => {
+      const listingFrench = {
+        ...SESSION,
+        id: 'sess-2',
+        streamUrl: choiceStreamUrl(2),
+        subtitleTracks: [
+          { position: 3, name: 'Français', language: 'fr', forced: false, originalDocument: null },
+        ],
+      }
+      const asked: (number | null | undefined)[] = []
+      server.use(
+        graphql.mutation('CreatePlaybackSession', ({ variables }) => {
+          const { subtitleTrackPosition } = (variables as { input: CreatePlaybackSessionInput })
+            .input
+          asked.push(subtitleTrackPosition)
+          const streamSession = asked.length === 1 ? SESSION : listingFrench
+          return HttpResponse.json({
+            data: {
+              createPlaybackSession: {
+                playbackSession: readyPlaybackSession({
+                  streamSession,
+                  offeredChoices: OFFERED_FOR_FULL_HD,
+                }),
+                userErrors: [],
+              },
+            },
+          })
+        }),
+        graphql.mutation('DestroyPlaybackSession', ({ variables }) =>
+          HttpResponse.json({
+            data: { destroyPlaybackSession: destroyedPlaybackSession(variables) },
+          }),
+        ),
+      )
+      recordTimelineReports()
+      serveSubtitleMode('OFF')
+      serveSubtitleTrackSwitch([playingOn(SESSION, [CAPACITY_REFUSAL_ERROR])])
+      serveOverrideStores()
+      const { user } = renderEpisode()
+      await playingAt(42)
+      await announceTheExtraction()
+      await pickSubtitles(user, 'Français')
+      await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
+
+      await pickQuality(user, '720p')
+      await showingVideo(listingFrench.streamUrl)
+
+      expect(asked).toEqual([undefined, 3])
+      await waitFor(() => expectNoCaution(subtitlesChip()))
+    })
+
     it.each(['Off', 'English'])(
       'shouldTakeDownTheSubtitlesCautionWhenTheViewerPicksAnyRow(picked: %s)',
       async (row) => {
