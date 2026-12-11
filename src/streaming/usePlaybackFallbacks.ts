@@ -46,12 +46,13 @@ export interface QualityCaution {
 
 /**
  * The cautions on the player's controls while what plays differs from what the viewer chose: on
- * the quality control after a format change or a refused range change, and on the audio control
- * after a refused switch.
+ * the quality control after a format change or a refused range change, and on the audio and
+ * subtitles controls after a failed switch.
  */
 export interface PlaybackCautions {
   quality?: QualityCaution
   audio?: string
+  subtitles?: string
 }
 
 /** A caution's message for assistive technology; each new serial is announced once. */
@@ -91,8 +92,22 @@ export interface PlaybackFallbacks {
   takeDownAudioCaution: () => void
   /** Hears the viewer pick any audio track, which takes down the audio control's caution. */
   pickAudio: (pick: AudioPick) => void
+  /** Cautions on the subtitles control, in the words given, that the viewer's latest switch failed. */
+  failSubtitleSwitch: (message: string) => void
+  /** Takes down the failed switch's caution once a stream plays the subtitles it was about. */
+  takeDownSubtitleSwitchCaution: () => void
+  /** Hears the viewer pick any subtitles, Off included, which takes down the subtitles caution. */
+  pickSubtitles: () => void
   /** Shows a text of the caller's own over the video, about what no control's caution covers. */
   showNotice: (text: string) => void
+}
+
+// What failed about the subtitles: each failure's caution stands until that failure is over.
+type SubtitlesFailure = 'switch'
+
+interface SubtitlesCaution {
+  failure: SubtitlesFailure
+  message: string
 }
 
 interface ViewingCautions {
@@ -101,10 +116,19 @@ interface ViewingCautions {
   cautions: PlaybackCautions
   announcement: CautionAnnouncement | null
   pickedAudioPlays: boolean
+  /** The subtitles failures that stand, the latest last, whose message the caution shows. */
+  subtitles: readonly SubtitlesCaution[]
 }
 
 function startViewing(viewing: object): ViewingCautions {
-  return { viewing, marks: new Map(), cautions: {}, announcement: null, pickedAudioPlays: false }
+  return {
+    viewing,
+    marks: new Map(),
+    cautions: {},
+    announcement: null,
+    pickedAudioPlays: false,
+    subtitles: [],
+  }
 }
 
 // Every change but the Dolby Vision copy and the lost HDR plays a converted version, including a
@@ -158,6 +182,7 @@ function withCautions(state: ViewingCautions, cautions: PlaybackCautions): Viewi
   const appeared = [
     [state.cautions.quality?.message, cautions.quality?.message],
     [state.cautions.audio, cautions.audio],
+    [state.cautions.subtitles, cautions.subtitles],
   ].findLast(([before, after]) => after !== undefined && after !== before)?.[1]
   if (!appeared) {
     return { ...state, cautions }
@@ -200,11 +225,41 @@ function afterAudioSwitchFailed(state: ViewingCautions, message: string): Viewin
   return withCautions(state, { ...state.cautions, audio: message })
 }
 
+// The subtitles control carries the caution of the failure that came last among those that stand.
+function withSubtitlesFailures(
+  state: ViewingCautions,
+  subtitles: readonly SubtitlesCaution[],
+): ViewingCautions {
+  return {
+    ...withCautions(state, { ...state.cautions, subtitles: subtitles.at(-1)?.message }),
+    subtitles,
+  }
+}
+
+function afterSubtitlesFailed(state: ViewingCautions, failed: SubtitlesCaution): ViewingCautions {
+  const others = state.subtitles.filter(({ failure }) => failure !== failed.failure)
+  return withSubtitlesFailures(state, [...others, failed])
+}
+
+// A failure that is over takes down only its own caution, and leaves the state as it was otherwise.
+function afterSubtitlesFailureOver(
+  state: ViewingCautions,
+  over: SubtitlesFailure,
+): ViewingCautions {
+  if (!state.subtitles.some(({ failure }) => failure === over)) {
+    return state
+  }
+  return withSubtitlesFailures(
+    state,
+    state.subtitles.filter(({ failure }) => failure !== over),
+  )
+}
+
 function standingAnnouncement({
   announcement,
   cautions,
 }: ViewingCautions): CautionAnnouncement | null {
-  const standing = [cautions.quality?.message, cautions.audio]
+  const standing = [cautions.quality?.message, cautions.audio, cautions.subtitles]
   return announcement && standing.includes(announcement.text) ? announcement : null
 }
 
@@ -275,6 +330,23 @@ export function usePlaybackFallbacks(viewing: object): PlaybackFallbacks {
     [update],
   )
 
+  const failSubtitleSwitch = useCallback(
+    (message: string) =>
+      update((state) => afterSubtitlesFailed(state, { failure: 'switch', message })),
+    [update],
+  )
+
+  const takeDownSubtitleSwitchCaution = useCallback(
+    () => update((state) => afterSubtitlesFailureOver(state, 'switch')),
+    [update],
+  )
+
+  const pickSubtitles = useCallback(
+    () =>
+      update((state) => (state.subtitles.length > 0 ? withSubtitlesFailures(state, []) : state)),
+    [update],
+  )
+
   return {
     notice,
     marks: current.marks,
@@ -284,6 +356,9 @@ export function usePlaybackFallbacks(viewing: object): PlaybackFallbacks {
     failAudioSwitch,
     takeDownAudioCaution,
     pickAudio,
+    failSubtitleSwitch,
+    takeDownSubtitleSwitchCaution,
+    pickSubtitles,
     showNotice,
   }
 }

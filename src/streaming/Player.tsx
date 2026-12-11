@@ -331,6 +331,9 @@ export function Player({
     failAudioSwitch,
     takeDownAudioCaution,
     pickAudio,
+    failSubtitleSwitch,
+    takeDownSubtitleSwitchCaution,
+    pickSubtitles,
     showNotice,
   } = usePlaybackFallbacks(choice.start)
   const [picker, setPicker] = useState<PickerKind | null>(null)
@@ -496,9 +499,10 @@ export function Player({
         playedChoice.current = choice
         followOutput(qualities)
       },
-      onNotice: showNotice,
       onAudioSwitchFailed: failAudioSwitch,
       onFailedAudioSwitchPlays: takeDownAudioCaution,
+      onSubtitleSwitchFailed: failSubtitleSwitch,
+      onFailedSubtitleSwitchPlays: takeDownSubtitleSwitchCaution,
       followSubtitleExtraction: extracted.follow,
       onRefused:
         choice.rangeChange === 'asked'
@@ -515,9 +519,10 @@ export function Player({
     playbackPlatform,
     choice,
     followPlaybackSession,
-    showNotice,
     failAudioSwitch,
     takeDownAudioCaution,
+    failSubtitleSwitch,
+    takeDownSubtitleSwitchCaution,
     extracted.follow,
     subtitleLayer,
   ])
@@ -558,6 +563,7 @@ export function Player({
     if (!picked) {
       return
     }
+    pickSubtitles()
     const audioLanguage = playingAudio(streamTracks)?.language
     tracks?.selectSubtitles(shownRenditionOf(offeredSubtitles, subtitlesFor(picked).shown))
     playbackRef.current?.withdrawSubtitleSwitches()
@@ -576,6 +582,7 @@ export function Player({
   // The pick is the viewer's choice at once, so whichever stream session lists it shows it. As with
   // a rendition, a forced track picked again under other audio is stored again.
   function chooseExtractedSubtitles(track: ExtractedSubtitleTrack) {
+    pickSubtitles()
     const { name, language, forced } = track
     const picked: PickedChoice = {
       kind: 'rendition',
@@ -600,6 +607,7 @@ export function Player({
   }
 
   function chooseImageSubtitles(track: ImageSubtitleTrack) {
+    pickSubtitles()
     if (subtitleChoice.kind === 'image' && subtitleChoice.track.position === track.position) {
       return
     }
@@ -773,6 +781,7 @@ export function Player({
           options: offeredTracks.subtitles.options,
           selected: markedSubtitles(subtitles, offeredTracks, shownRendition),
         }}
+        subtitlesCaution={cautions.subtitles}
         onChooseSubtitles={chooseSubtitles}
         playbackDataShown={playbackDataScreen !== null}
         onTogglePlaybackData={togglePlaybackData}
