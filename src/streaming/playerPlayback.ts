@@ -873,6 +873,7 @@ function startSessionPlayback({
 
     // A switch sent after this stream was found is not the one whose failure the stream names.
     const namedAudioFailure = audioCaution.failureNamedIn(playback)
+    const namedSubtitleFailure = subtitleCaution.failureNamedIn(playback)
     const qualities: QualityChoices = {
       offered: playback.offeredChoices,
       requested: playback.requestedChoice,
@@ -895,7 +896,7 @@ function startSessionPlayback({
         stopWaitingForTheFirstFrame()
         onOutputShown(qualities)
         audioCaution.settleAtFirstFrame(namedAudioFailure)
-        subtitleCaution.settleAtFirstFrame(null)
+        subtitleCaution.settleAtFirstFrame(namedSubtitleFailure)
       },
       onFormatFailure: (reason) => {
         void reportFormatFailure(reason, generation)

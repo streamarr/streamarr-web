@@ -12801,6 +12801,7 @@ describe('Player', () => {
     const DELIVERY_FAILURE = 'The playback session could not be read.'
     const SWITCH_FAILURE = 'The subtitle track could not be switched right now.'
     const SUBTITLE_SWITCH_LOST = "The server didn't answer, so the subtitles didn't change."
+    const FRENCH_FAILED = "Français couldn't start. Choose the subtitle track again."
     const FRENCH_OVERRIDE = { itemId: 'e1', subtitleLanguage: 'FR', subtitleMode: 'ALWAYS' }
     // A coded error carries a sentence for people, unlike an INTERNAL one (ADR 0026).
     const UNAVAILABLE = { code: 'UNAVAILABLE' }
@@ -13273,28 +13274,44 @@ describe('Player', () => {
         expect(hls.loadSource).toHaveBeenCalledTimes(1)
       })
 
-      it('shouldShowACautionOnSubtitlesAtTheFirstFrameWhenTheStatusNamesAStreamOnTheEarlierChoice', async () => {
-        serveSession()
-        serveSubtitleMode('OFF')
-        loseTheSwitch(
-          () => HttpResponse.error(),
-          () =>
-            HttpResponse.json({
-              data: { playbackSession: playingOn(replacementStream(1)).playbackSession },
-            }),
-        )
-        const { user } = renderEpisode()
-        await playingAt(42)
-        await announceTheExtraction()
-        await pickSubtitles(user, 'Français')
-        const video = await attachedVideo(replacementStream(1).streamUrl)
-        loadMetadata(video)
-        expectNoCaution(subtitlesChip())
+      it.each([
+        { told: 'no failure', trackSwitchFailure: null, shown: SUBTITLE_SWITCH_LOST },
+        {
+          told: 'the failed switch',
+          trackSwitchFailure: { track: 'SUBTITLE' as const, message: FRENCH_FAILED },
+          shown: FRENCH_FAILED,
+        },
+      ])(
+        'shouldShowACautionOnSubtitlesAtTheFirstFrameWhenTheStatusNamesAStreamOnTheEarlierChoice(status tells: $told)',
+        async ({ trackSwitchFailure, shown }) => {
+          serveSession()
+          serveSubtitleMode('OFF')
+          loseTheSwitch(
+            () => HttpResponse.error(),
+            () =>
+              HttpResponse.json({
+                data: {
+                  playbackSession: readyPlaybackSession({
+                    id: PLAYBACK_ID,
+                    streamSession: replacementStream(1),
+                    trackSwitchFailure,
+                  }),
+                },
+              }),
+          )
+          const { user } = renderEpisode()
+          await playingAt(42)
+          await announceTheExtraction()
+          await pickSubtitles(user, 'Français')
+          const video = await attachedVideo(replacementStream(1).streamUrl)
+          loadMetadata(video)
+          expectNoCaution(subtitlesChip())
 
-        loadFirstFrame(video)
+          loadFirstFrame(video)
 
-        await waitFor(() => expectCaution(subtitlesChip(), SUBTITLE_SWITCH_LOST))
-      })
+          await waitFor(() => expectCaution(subtitlesChip(), shown))
+        },
+      )
 
       it('shouldShowNoSubtitlesCautionWhenTheStatusShowsTheSwitch', async () => {
         serveSession()
@@ -14673,6 +14690,57 @@ describe('Player', () => {
           expect(subtitlesChip()).toHaveAccessibleDescription(shown)
         },
       )
+
+      describe('when the stream that the switch started fails before its first segment', () => {
+        const PGS_FAILED = "English · PGS couldn't start. Choose the subtitle track again."
+        const failedSwitch = {
+          imageSubtitleTracks: IMAGE_TRACKS,
+          trackSwitchFailure: { track: 'SUBTITLE' as const, message: PGS_FAILED },
+        }
+
+        async function failTheSwitchedStream(user: UserEvent) {
+          serveSubtitleTrackSwitch([drawing(burningIn(4, replacementStream(1)))])
+          await pickSubtitles(user, 'English · PGS')
+          await attachedVideo(replacementStream(1).streamUrl)
+          moveToAnotherStream(PLAYBACK_ID, failedSwitch)
+          const video = await attachedVideo(replacementStream(2).streamUrl)
+          loadMetadata(video)
+          return video
+        }
+
+        it('shouldShowACautionOnSubtitlesWithTheServersWordsAtTheFirstFrameOfTheEarlierChoice', async () => {
+          serveImageTracks()
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          const announced = watchAnnouncements()
+          await playingAt(42)
+          const video = await failTheSwitchedStream(user)
+          expectNoCaution(subtitlesChip())
+
+          loadFirstFrame(video)
+
+          await waitFor(() => expectCaution(subtitlesChip(), PGS_FAILED))
+          expect(await settledAnnouncements(announced)).toEqual([PGS_FAILED])
+          expect(notice()).toBeEmptyDOMElement()
+        })
+
+        it('shouldShowNoSubtitlesCautionWhenTheViewerPicksAgainBeforeTheFirstFrame', async () => {
+          serveImageTracks()
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          await playingAt(42)
+          const video = await failTheSwitchedStream(user)
+          offerHlsTracks({ subtitles: RENDITIONS })
+          await pickSubtitles(user, 'English')
+
+          loadFirstFrame(video)
+
+          await waitFor(() => expect(hls.subtitleTrack).toBe(0))
+          expectNoCaution(subtitlesChip())
+        })
+      })
 
       it('shouldTakeDownTheSubtitlesCautionWhenTheViewerPicksTheImageTrackThatPlays', async () => {
         serveImageTracks()
