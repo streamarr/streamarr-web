@@ -48,17 +48,19 @@ export function hlsVideoPreference(
   }
 }
 
-/** Whether the declaration lists an HDR range that the player can show over HLS. */
-export function declaresHdrForHls(declaration: ClientCapabilityDeclarationInput): boolean {
-  return declaredHlsRanges(declaration).size > 0
+/** Whether the declaration lists an HDR range that the player can show, over HLS or from a file. */
+export function declaresHdr(declaration: ClientCapabilityDeclarationInput): boolean {
+  return declaredRanges(declaration.video).size > 0
 }
 
 function declaredHlsRanges(declaration: ClientCapabilityDeclarationInput): Set<VideoRange> {
-  const ranges = declaration.video
-    .filter((entry) => entry.hls)
-    .flatMap((entry) => [
-      ...entry.compatibleBases.map((base) => BASE_RANGES.get(base)),
-      ...entry.dolbyVisionProfiles.map(({ profile }) => DOLBY_VISION_RANGES.get(profile)),
-    ])
+  return declaredRanges(declaration.video.filter((entry) => entry.hls))
+}
+
+function declaredRanges(entries: ClientCapabilityDeclarationInput['video']): Set<VideoRange> {
+  const ranges = entries.flatMap((entry) => [
+    ...entry.compatibleBases.map((base) => BASE_RANGES.get(base)),
+    ...entry.dolbyVisionProfiles.map(({ profile }) => DOLBY_VISION_RANGES.get(profile)),
+  ])
   return new Set(ranges.filter((range) => range !== undefined))
 }

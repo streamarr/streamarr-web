@@ -27,11 +27,7 @@ import { requestFailureMessage } from '../graphql/requestErrors'
 import { type UserErrorLike, userErrorMessage, userErrorMessageOr } from '../graphql/userErrors'
 import { discardWatchedState } from '../media/watchedState'
 import { hlsPlaybackConfig } from './hlsPlaybackConfig'
-import {
-  type DynamicRangeChoice,
-  declaresHdrForHls,
-  hlsVideoPreference,
-} from './hlsVideoPreference'
+import { type DynamicRangeChoice, declaresHdr, hlsVideoPreference } from './hlsVideoPreference'
 import { DECLARATION_REFUSAL_TYPENAMES } from './playbackCapabilities'
 import type { QualityChoices } from './qualityChoices'
 import type { SessionSubtitles } from './subtitleLayer'
@@ -871,7 +867,7 @@ function startSessionPlayback({
       qualities,
       videoRange: streamSession.videoRange,
       sourceRange: playback.decisions.at(-1)?.video.source.videoRange ?? null,
-      declaresHdr: declaresHdrForHls(declaration),
+      declaresHdr: declaresHdr(declaration),
       sourceContainer:
         streamSession.__typename === 'DirectPlayStreamSession'
           ? streamSession.sourceContainer
