@@ -460,10 +460,6 @@ async function settledAnnouncements(announced: string[]): Promise<string[]> {
   return announced
 }
 
-function notice(): HTMLElement {
-  return screen.getByTestId('playback-notice')
-}
-
 async function openQualityMenu(user: UserEvent): Promise<HTMLElement> {
   return openPicker(user, qualityChip())
 }
@@ -7359,7 +7355,6 @@ describe('Player', () => {
         loadFirstFrame(video)
 
         await waitFor(() => expectCaution(audioChip(), COMMENTARY_FAILED))
-        expect(notice()).toBeEmptyDOMElement()
       })
 
       it('shouldShowNoAudioCautionWhenTheViewerPicksAnotherReplacementTrackBeforeTheFirstFrame', async () => {
@@ -11812,7 +11807,6 @@ describe('Player', () => {
         expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
         expect(hls.loadSource).not.toHaveBeenCalled()
         expectNoCaution(qualityChip())
-        expect(notice()).toBeEmptyDOMElement()
         const menu = await openPicker(user, audioChip())
         expectCautionInHeading(menu, SWITCH_REFUSAL)
         expect(marksIn(menu)).toEqual([])
@@ -11871,7 +11865,6 @@ describe('Player', () => {
 
             await statusAsked.promise
             await act(async () => vi.advanceTimersByTimeAsync(1_000))
-            expect(notice()).toBeEmptyDOMElement()
             await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS - 2_000))
             expectNoCaution(audioChip())
             await act(async () => vi.advanceTimersByTimeAsync(1_000))
@@ -11896,7 +11889,6 @@ describe('Player', () => {
           await chooseAudioTrack(user, { from: 'English', to: 'French' })
 
           await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
-          expect(notice()).toBeEmptyDOMElement()
           expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
         })
 
@@ -13343,7 +13335,6 @@ describe('Player', () => {
 
       await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
       expect(await settledAnnouncements(announced)).toEqual([CAPACITY_REFUSAL])
-      expect(notice()).toBeEmptyDOMElement()
       expect(hls.loadSource).toHaveBeenCalledTimes(1)
       expect(video.currentTime).toBe(42)
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -13436,7 +13427,6 @@ describe('Player', () => {
           await act(async () => vi.advanceTimersByTimeAsync(1_000))
           vi.useRealTimers()
           await waitFor(() => expectCaution(subtitlesChip(), shown))
-          expect(notice()).toBeEmptyDOMElement()
           expect(hls.loadSource).toHaveBeenCalledTimes(1)
           expect(video.paused).toBe(false)
           expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -14074,7 +14064,6 @@ describe('Player', () => {
 
       await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILURE))
       expect(await settledAnnouncements(announced)).toEqual([DELIVERY_FAILURE])
-      expect(notice()).toBeEmptyDOMElement()
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       expect(hls.loadSource).toHaveBeenCalledTimes(1)
       // The read that began before the failure may lack the tracks that the failure was about.
@@ -14902,7 +14891,6 @@ describe('Player', () => {
 
           await waitFor(() => expectCaution(subtitlesChip(), PGS_FAILED))
           expect(await settledAnnouncements(announced)).toEqual([PGS_FAILED])
-          expect(notice()).toBeEmptyDOMElement()
         })
 
         it('shouldShowNoSubtitlesCautionWhenTheViewerPicksAgainBeforeTheFirstFrame', async () => {

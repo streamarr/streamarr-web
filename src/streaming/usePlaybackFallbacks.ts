@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { VideoQuality } from '../graphql/generated/graphql'
 import type { DynamicRangeChoice } from './hlsVideoPreference'
 import type { QualityChoices } from './qualityChoices'
 
-const NOTICE_DURATION_MS = 6_000
 const SUBTITLES_NOT_LOADED =
   "The subtitle track you chose couldn't load, so its subtitles aren't showing."
 
@@ -73,8 +72,6 @@ export interface AudioPick {
 }
 
 export interface PlaybackFallbacks {
-  /** The text over the video after the latest `showNotice`, until it disappears by itself. */
-  notice: { text: string; serial: number } | null
   marks: QualityMarks
   cautions: PlaybackCautions
   /** The message of the caution that appeared or changed last, while that caution stands. */
@@ -108,8 +105,6 @@ export interface PlaybackFallbacks {
   takeDownSubtitleAnnouncementCaution: () => void
   /** Hears the viewer pick any subtitles, Off included, which takes down the subtitles caution. */
   pickSubtitles: () => void
-  /** Shows a text of the caller's own over the video, about what no control's caution covers. */
-  showNotice: (text: string) => void
 }
 
 // What failed about the subtitles: each failure's caution stands until that failure is over.
@@ -281,19 +276,6 @@ function standingAnnouncement({
 export function usePlaybackFallbacks(viewing: object): PlaybackFallbacks {
   const [state, setState] = useState(() => startViewing(viewing))
   const current = state.viewing === viewing ? state : startViewing(viewing)
-  const [notice, setNotice] = useState<PlaybackFallbacks['notice']>(null)
-
-  const showNotice = useCallback((text: string) => {
-    setNotice((shown) => ({ text, serial: (shown?.serial ?? 0) + 1 }))
-  }, [])
-
-  useEffect(() => {
-    if (!notice) {
-      return undefined
-    }
-    const timer = setTimeout(() => setNotice(null), NOTICE_DURATION_MS)
-    return () => clearTimeout(timer)
-  }, [notice])
 
   const update = useCallback(
     (change: (state: ViewingCautions) => ViewingCautions) =>
@@ -303,7 +285,6 @@ export function usePlaybackFallbacks(viewing: object): PlaybackFallbacks {
 
   const followPlaybackSession = useCallback(
     (rangeKept?: DynamicRangeChoice) => {
-      setNotice(null)
       update((latest) => withCautions(latest, { ...latest.cautions, quality: undefined }))
       let shownHdr = false
       return (qualities: QualityChoices) => {
@@ -382,7 +363,6 @@ export function usePlaybackFallbacks(viewing: object): PlaybackFallbacks {
   )
 
   return {
-    notice,
     marks: current.marks,
     cautions: current.cautions,
     announcement: standingAnnouncement(current),
@@ -397,6 +377,5 @@ export function usePlaybackFallbacks(viewing: object): PlaybackFallbacks {
     failSubtitleAnnouncement,
     takeDownSubtitleAnnouncementCaution,
     pickSubtitles,
-    showNotice,
   }
 }

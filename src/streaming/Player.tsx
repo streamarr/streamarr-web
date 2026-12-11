@@ -11,7 +11,6 @@ import { DetailBackButton } from '../media/DetailBack'
 import focusStyles from '../styles/focus.module.css'
 import { BufferingRing } from './BufferingRing'
 import { PlaybackData, type PlaybackDataScreen, type PlaybackDataStream } from './PlaybackData'
-import { PlaybackNotice } from './PlaybackNotice'
 import { declarePlaybackCapabilities, type PlaybackPlatform } from './playbackCapabilities'
 import styles from './Player.module.css'
 import {
@@ -323,7 +322,6 @@ export function Player({
   // The choice whose playback has shown a frame, which Retry no longer resumes where it was picked.
   const playedChoice = useRef<ChoiceRequest>(null)
   const {
-    notice,
     marks,
     cautions,
     announcement,
@@ -767,7 +765,6 @@ export function Player({
         <div ref={backRef} className={`${styles.back} ${styles.chrome}`}>
           <DetailBackButton />
         </div>
-        <PlaybackNotice notice={notice} />
       </div>
       {/* Stays in the page while empty, so each caution's message is announced once, politely. */}
       <VisuallyHidden>
