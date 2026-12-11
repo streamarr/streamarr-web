@@ -29,8 +29,6 @@ const EXPLANATIONS: Record<Fallback, string> = {
   'auto-hdr-not-kept': "This video couldn't stay in HDR, so it's playing in SDR.",
 }
 
-const AUDIO_SWITCH_REFUSED = "The audio track you chose couldn't play, so the audio didn't change."
-
 // The range that went on after the server refused the other range the HDR toggle asked for.
 const RANGE_KEPT: Record<DynamicRangeChoice, string> = {
   HDR: "This video couldn't play in SDR at this quality, so it's playing in HDR.",
@@ -85,10 +83,12 @@ export interface PlaybackFallbacks {
    */
   followPlaybackSession: (rangeKept?: DynamicRangeChoice) => FollowPlayingChoices
   /**
-   * Cautions on the audio control that the server refused the viewer's audio switch, unless the
-   * viewer has since picked the track that plays.
+   * Cautions on the audio control, in the words given, that the viewer's audio switch failed,
+   * unless the viewer has since picked the track that plays.
    */
-  refuseAudioSwitch: () => void
+  failAudioSwitch: (message: string) => void
+  /** Takes down the audio control's caution once a stream plays the track it was about. */
+  takeDownAudioCaution: () => void
   /** Hears the viewer pick any audio track, which takes down the audio control's caution. */
   pickAudio: (pick: AudioPick) => void
   /** Shows a text of the caller's own over the video, about what no control's caution covers. */
@@ -193,11 +193,11 @@ function afterOutputShown(
 
 // The refusal answers a pick of another track. The server answers it after a while, so the viewer
 // may since have picked the track that plays, which leaves nothing to caution about.
-function afterAudioSwitchRefused(state: ViewingCautions): ViewingCautions {
+function afterAudioSwitchFailed(state: ViewingCautions, message: string): ViewingCautions {
   if (state.pickedAudioPlays) {
     return state
   }
-  return withCautions(state, { ...state.cautions, audio: AUDIO_SWITCH_REFUSED })
+  return withCautions(state, { ...state.cautions, audio: message })
 }
 
 function standingAnnouncement({
@@ -256,7 +256,15 @@ export function usePlaybackFallbacks(viewing: object): PlaybackFallbacks {
     [update],
   )
 
-  const refuseAudioSwitch = useCallback(() => update(afterAudioSwitchRefused), [update])
+  const failAudioSwitch = useCallback(
+    (message: string) => update((state) => afterAudioSwitchFailed(state, message)),
+    [update],
+  )
+
+  const takeDownAudioCaution = useCallback(
+    () => update((state) => withCautions(state, { ...state.cautions, audio: undefined })),
+    [update],
+  )
 
   const pickAudio = useCallback(
     ({ playing }: AudioPick) =>
@@ -273,7 +281,8 @@ export function usePlaybackFallbacks(viewing: object): PlaybackFallbacks {
     cautions: current.cautions,
     announcement: standingAnnouncement(current),
     followPlaybackSession,
-    refuseAudioSwitch,
+    failAudioSwitch,
+    takeDownAudioCaution,
     pickAudio,
     showNotice,
   }

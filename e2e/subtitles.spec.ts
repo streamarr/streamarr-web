@@ -36,6 +36,7 @@ function playerOperations({
           requestedChoice: 'AUTO',
           playbackChoice: 'AUTO',
           formatChange: null,
+          trackSwitchFailure: null,
           offeredChoices: ['ORIGINAL', 'AUTO', 'HIGH_720P'],
           imageSubtitleTracks: [],
           decisions: [],

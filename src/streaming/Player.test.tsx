@@ -93,7 +93,7 @@ const HDR_NOT_PLAYED_EXPLANATION =
 const HDR_NOT_KEPT_EXPLANATION =
   "This video couldn't stay in HDR at this quality, so it's playing in SDR."
 const AUTO_HDR_NOT_KEPT_EXPLANATION = "This video couldn't stay in HDR, so it's playing in SDR."
-const AUDIO_SWITCH_REFUSED = "The audio track you chose couldn't play, so the audio didn't change."
+const AUDIO_SWITCH_LOST = "The server didn't answer, so the audio didn't change."
 const SDR_REFUSED_EXPLANATION =
   "This video couldn't play in SDR at this quality, so it's playing in HDR."
 const ORIGINAL_CHANGED_TO_AUTO: Partial<PlaybackChoices> = {
@@ -337,7 +337,7 @@ function serveAudioTrackSwitch({
 // with `choices`.
 function moveToAnotherStream(
   id: string,
-  choices: Partial<PlaybackChoices> & { sourceRange?: VideoRange },
+  choices: Omit<Parameters<typeof readyPlaybackSession>[0], 'id' | 'streamSession'>,
   stream: Parameters<typeof readyPlaybackSession>[0]['streamSession'] = replacementStream(2),
 ) {
   server.use(
@@ -7091,7 +7091,7 @@ describe('Player', () => {
 
       await pickAudio(user, 'Commentary')
 
-      await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_REFUSED))
+      await waitFor(() => expectCaution(audioChip(), ENDED_REFUSAL))
       expect(switches).toHaveLength(1)
       expect(hls.loadSource).toHaveBeenCalledTimes(1)
       expect(hls.destroy).not.toHaveBeenCalled()
@@ -7103,7 +7103,7 @@ describe('Player', () => {
       const switches = serveAudioTrackSwitch({ answer: commentaryEnded })
       const { user } = await playHlsAt(599.5)
       await pickAudio(user, 'Commentary')
-      await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_REFUSED))
+      await waitFor(() => expectCaution(audioChip(), ENDED_REFUSAL))
 
       await pickAudio(user, 'English')
 
@@ -7150,12 +7150,105 @@ describe('Player', () => {
       expect(hls.audioTrack).toBe(1)
     })
 
+    it('shouldShowACautionOnAudioWhenTheSwitchsAnswerIsLostAfterAnotherStreamWithoutTheTrackTookOver', async () => {
+      const lost = deferred()
+      server.use(
+        graphql.mutation('SwitchPlaybackAudioTrack', async () => {
+          await lost.promise
+          return HttpResponse.error()
+        }),
+      )
+      const { user } = await playHlsAt(30)
+      await pickAudio(user, 'Commentary')
+      const earlierTrack = { ...replacementStream(2), replacementAudioTracks: [COMMENTARY] }
+      moveToAnotherStream('playback-sess-1', {}, earlierTrack)
+      await showingVideo(earlierTrack.streamUrl)
+      expectNoCaution(audioChip())
+
+      lost.resolve()
+
+      await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
+    })
+
+    describe('when the stream that the switch started fails before its first segment', () => {
+      const COMMENTARY_FAILED = "Commentary couldn't start. Choose the audio track again."
+      const earlierTrack = { ...replacementStream(2), replacementAudioTracks: [COMMENTARY] }
+      const failedSwitch = {
+        trackSwitchFailure: { track: 'AUDIO' as const, message: COMMENTARY_FAILED },
+      }
+
+      async function failTheSwitchedStream(user: UserEvent) {
+        serveAudioTrackSwitch({ answer: movedToCommentary })
+        await pickAudio(user, 'Commentary')
+        await attachedVideo(replacementStream(1).streamUrl)
+        moveToAnotherStream('playback-sess-1', failedSwitch, earlierTrack)
+        return attachedVideo(earlierTrack.streamUrl)
+      }
+
+      it('shouldShowACautionOnAudioWithTheServersWordsAtTheFirstFrameOfTheEarlierTrack', async () => {
+        const { user } = await playHlsAt(30)
+        const video = await failTheSwitchedStream(user)
+        loadMetadata(video)
+        expectNoCaution(audioChip())
+
+        loadFirstFrame(video)
+
+        await waitFor(() => expectCaution(audioChip(), COMMENTARY_FAILED))
+        expect(notice()).toBeEmptyDOMElement()
+      })
+
+      it('shouldShowNoAudioCautionWhenTheViewerPicksAnotherReplacementTrackBeforeTheFirstFrame', async () => {
+        const { user } = await playHlsAt(30, { replacementAudioTracks: [COMMENTARY, DESCRIBED] })
+        serveAudioTrackSwitch({ answer: movedToCommentary })
+        await pickAudio(user, 'Commentary')
+        await attachedVideo(replacementStream(1).streamUrl)
+        const bothTracks = { ...earlierTrack, replacementAudioTracks: [COMMENTARY, DESCRIBED] }
+        moveToAnotherStream('playback-sess-1', failedSwitch, bothTracks)
+        const video = await attachedVideo(bothTracks.streamUrl)
+        loadMetadata(video)
+        const switches = serveAudioTrackSwitch({
+          answered: new Promise(() => {}),
+          answer: movedToCommentary,
+        })
+        await pickAudio(user, 'Described')
+        await waitFor(() => expect(switches).toHaveLength(1))
+
+        loadFirstFrame(video)
+
+        expectNoCaution(audioChip())
+      })
+
+      it('shouldShowNoAudioCautionWhenTheViewerPicksAnotherRenditionBeforeTheFirstFrame', async () => {
+        const { user } = await playHlsAt(30, {
+          renditions: [
+            { name: 'English', lang: 'en' },
+            { name: 'Français', lang: 'fr' },
+          ],
+        })
+        const video = await failTheSwitchedStream(user)
+        loadMetadata(video)
+        offerHlsTracks({
+          audio: [
+            { name: 'English', lang: 'en' },
+            { name: 'Français', lang: 'fr' },
+          ],
+          audioTrack: 0,
+        })
+        await pickAudio(user, 'Français')
+
+        loadFirstFrame(video)
+
+        await waitFor(() => expect(hls.audioTrack).toBe(1))
+        expectNoCaution(audioChip())
+      })
+    })
+
     it('shouldClearTheAudioCautionWhenTheServerMovesToAReplacementAudioTrackAfterARefusal', async () => {
       const answers = [commentaryEnded, movedToCommentary]
       serveAudioTrackSwitch({ answer: () => (answers.shift() ?? movedToCommentary)() })
       const { user } = await playHlsAt(30)
       await pickAudio(user, 'Commentary')
-      await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_REFUSED))
+      await waitFor(() => expectCaution(audioChip(), ENDED_REFUSAL))
 
       await pickAudio(user, 'Commentary')
 
@@ -10784,13 +10877,14 @@ describe('Player', () => {
       })
 
       it('shouldKeepTheAudioTrackTheViewerChoseInTheFileWhenTheServerRefusesAReplacementAudioTrackBeforeTheFallbacksFirstFrame', async () => {
+        const GERMAN_ENDED = 'German has ended.'
         const german = { position: 2, name: 'German', language: 'de', mediaEndSeconds: 7200 }
         const { user, video } = await directPlayInWebKit(['en', 'fr', 'de'])
         replaceTheRefusedStream({}, { ...replacementStream(1), replacementAudioTracks: [german] })
         serveAudioTrackSwitch({
           answer: () => ({
             playbackSession: null,
-            userErrors: [{ __typename: 'AudioTrackEndedError', message: 'German has ended.' }],
+            userErrors: [{ __typename: 'AudioTrackEndedError', message: GERMAN_ENDED }],
           }),
         })
         await playFrenchInTheFile(user, video)
@@ -10799,7 +10893,7 @@ describe('Player', () => {
         offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
         await user.click(screen.getByRole('button', { name: 'Audio: French' }))
         await user.click(screen.getByRole('menuitemradio', { name: 'German' }))
-        await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_REFUSED))
+        await waitFor(() => expectCaution(audioChip(), GERMAN_ENDED))
         replaceTheRefusedStream({}, { ...replacementStream(2), replacementAudioTracks: [german] })
 
         refuseTheStreamsFormat()
@@ -10841,13 +10935,11 @@ describe('Player', () => {
 
       describe('when the status check finds another stream before the switch to German answers', () => {
         const GERMAN = { position: 2, name: 'German', language: 'de', mediaEndSeconds: 7200 }
+        const GERMAN_REFUSAL = 'German could not start. Try again in a moment.'
         const GERMAN_REFUSED = {
           playbackSession: null,
           userErrors: [
-            {
-              __typename: 'PlaybackStartupFailedError' as const,
-              message: 'German could not start. Try again in a moment.',
-            },
+            { __typename: 'PlaybackStartupFailedError' as const, message: GERMAN_REFUSAL },
           ],
         }
 
@@ -10912,7 +11004,7 @@ describe('Player', () => {
 
           answered.resolve()
 
-          await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_REFUSED))
+          await waitFor(() => expectCaution(audioChip(), GERMAN_REFUSAL))
         })
 
         const FRENCH_STORED = { itemId: 'e1', audioLanguage: 'FR' }
@@ -11160,7 +11252,7 @@ describe('Player', () => {
         const { user } = renderEpisode()
         await directPlayAt(0)
         await chooseAudioTrack(user, { from: 'English', to: 'French' })
-        await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_REFUSED))
+        await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
 
         await chooseAudioTrack(user, { from: 'English', to: 'French' })
 
@@ -11177,7 +11269,7 @@ describe('Player', () => {
         )
         await directPlayAt(0)
         await chooseAudioTrack(user, { from: 'English', to: 'French' })
-        await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_REFUSED))
+        await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
 
         await chooseAudioTrack(user, { from: 'English', to: 'French' })
 
@@ -11194,7 +11286,7 @@ describe('Player', () => {
         )
         await directPlayAt(0)
         await chooseAudioTrack(user, { from: 'English', to: 'French' })
-        await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_REFUSED))
+        await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
 
         await chooseAudioTrack(user, { from: 'English', to: 'English' })
 
@@ -11254,7 +11346,7 @@ describe('Player', () => {
 
         answered.resolve()
 
-        await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_REFUSED))
+        await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
       })
 
       it('shouldKeepTheAudioCautionWhenTheViewerPicksSubtitlesAfterARefusal', async () => {
@@ -11269,13 +11361,13 @@ describe('Player', () => {
         giveElementTracks(renderedVideo(), { text })
         await directPlayAt(0)
         await chooseAudioTrack(user, { from: 'English', to: 'French' })
-        await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_REFUSED))
+        await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
 
         await user.click(screen.getByRole('button', { name: 'Subtitles: Off' }))
         await user.click(screen.getByRole('menuitemradio', { name: 'English' }))
 
         expect(text.map((track) => track.mode)).toEqual(['showing'])
-        expectCaution(audioChip(), AUDIO_SWITCH_REFUSED)
+        expectCaution(audioChip(), SWITCH_REFUSAL)
       })
 
       it('shouldAnnounceTheAudioCautionOnceWhenTheServerRefusesTheSwitch', async () => {
@@ -11289,8 +11381,8 @@ describe('Player', () => {
 
         await chooseAudioTrack(user, { from: 'English', to: 'French' })
 
-        await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_REFUSED))
-        expect(await settledAnnouncements(announced)).toEqual([AUDIO_SWITCH_REFUSED])
+        await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
+        expect(await settledAnnouncements(announced)).toEqual([SWITCH_REFUSAL])
       })
 
       it('shouldOpenTheAudioPickerThatCarriesACautionWhenTheNextStreamOffersOneTrack', async () => {
@@ -11301,14 +11393,14 @@ describe('Player', () => {
         )
         const video = await directPlayAt(42)
         await chooseAudioTrack(user, { from: 'English', to: 'French' })
-        await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_REFUSED))
+        await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
         failTheSourceFile(video, 3)
         await attachedVideo(replacementStream(1).streamUrl)
         offerHlsTracks({ audio: [{ name: 'English' }], audioTrack: 0 })
 
         const menu = await openPicker(user, audioChip())
 
-        expectCautionInHeading(menu, AUDIO_SWITCH_REFUSED)
+        expectCautionInHeading(menu, SWITCH_REFUSAL)
       })
 
       // The server refused a switch during direct play, then the source failed and an HLS stream
@@ -11321,7 +11413,7 @@ describe('Player', () => {
         )
         const video = await directPlayAt(42)
         await chooseAudioTrack(user, { from: 'English', to: 'French' })
-        await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_REFUSED))
+        await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
         failTheSourceFile(video, 3)
         await attachedVideo(replacementStream(1).streamUrl)
         offerHlsTracks({ audio: tracks, audioTrack: 0 })
@@ -11334,15 +11426,15 @@ describe('Player', () => {
           { name: 'French' },
         ])
         await user.tab({ shift: true })
-        expect(messageTooltip(AUDIO_SWITCH_REFUSED)).toBeVisible()
+        expect(messageTooltip(SWITCH_REFUSAL)).toBeVisible()
 
         offerHlsTracks({
           audio: [{ name: 'English' }, { name: 'French' }, { name: 'German' }],
           audioTrack: 0,
         })
 
-        expect(headingCaution(AUDIO_SWITCH_REFUSED)).toHaveFocus()
-        expect(messageTooltip(AUDIO_SWITCH_REFUSED)).toBeVisible()
+        expect(headingCaution(SWITCH_REFUSAL)).toHaveFocus()
+        expect(messageTooltip(SWITCH_REFUSAL)).toBeVisible()
       })
 
       it('shouldKeepFocusOnTheCautionInTheHeadingWhenTheTrackFocusedBeforeItGoes', async () => {
@@ -11356,19 +11448,19 @@ describe('Player', () => {
 
         offerHlsTracks({ audio: [{ name: 'English' }], audioTrack: 0 })
 
-        expect(headingCaution(AUDIO_SWITCH_REFUSED)).toHaveFocus()
-        expect(messageTooltip(AUDIO_SWITCH_REFUSED)).toBeVisible()
+        expect(headingCaution(SWITCH_REFUSAL)).toHaveFocus()
+        expect(messageTooltip(SWITCH_REFUSAL)).toBeVisible()
       })
 
       // A tap shows the message without focusing the caution, as in Safari, so focus stays on French.
       it.each([
         {
           shownBy: 'hover',
-          showTheMessage: (user: UserEvent) => user.hover(headingCaution(AUDIO_SWITCH_REFUSED)),
+          showTheMessage: (user: UserEvent) => user.hover(headingCaution(SWITCH_REFUSAL)),
         },
         {
           shownBy: 'tap',
-          showTheMessage: () => tap(headingCaution(AUDIO_SWITCH_REFUSED)),
+          showTheMessage: () => tap(headingCaution(SWITCH_REFUSAL)),
         },
       ])(
         'shouldKeepShowingTheMessageWhenTheTrackThatHasFocusGoes(shown by: $shownBy)',
@@ -11380,12 +11472,12 @@ describe('Player', () => {
           await user.keyboard('{ArrowDown}')
           await showTheMessage(user)
           expect(within(menu).getByRole('menuitemradio', { name: 'French' })).toHaveFocus()
-          expect(messageTooltip(AUDIO_SWITCH_REFUSED)).toBeVisible()
+          expect(messageTooltip(SWITCH_REFUSAL)).toBeVisible()
 
           offerHlsTracks({ audio: [{ name: 'English' }], audioTrack: 0 })
 
           expect(within(menu).getByRole('menuitemradio', { name: 'English' })).toHaveFocus()
-          expect(messageTooltip(AUDIO_SWITCH_REFUSED)).toBeVisible()
+          expect(messageTooltip(SWITCH_REFUSAL)).toBeVisible()
         },
       )
 
@@ -11399,7 +11491,7 @@ describe('Player', () => {
         offerHlsTracks({ audio: [{ name: 'English' }], audioTrack: 0 })
 
         expect(within(menu).getByRole('menuitemradio', { name: 'English' })).toHaveFocus()
-        expectMessageOutOfSight(AUDIO_SWITCH_REFUSED)
+        expectMessageOutOfSight(SWITCH_REFUSAL)
       })
 
       it('shouldHideTheMessageUnderThePointerWhenTheViewerMovesFocusAfterTheFocusedTrackWent', async () => {
@@ -11409,15 +11501,15 @@ describe('Player', () => {
           { name: 'German' },
         ])
         await user.keyboard('{ArrowDown}{ArrowDown}')
-        await user.hover(headingCaution(AUDIO_SWITCH_REFUSED))
+        await user.hover(headingCaution(SWITCH_REFUSAL))
         offerHlsTracks({ audio: [{ name: 'English' }, { name: 'French' }], audioTrack: 0 })
         expect(within(menu).getByRole('menuitemradio', { name: 'English' })).toHaveFocus()
-        expect(messageTooltip(AUDIO_SWITCH_REFUSED)).toBeVisible()
+        expect(messageTooltip(SWITCH_REFUSAL)).toBeVisible()
 
         await user.keyboard('{ArrowDown}')
 
         expect(within(menu).getByRole('menuitemradio', { name: 'French' })).toHaveFocus()
-        expectMessageOutOfSight(AUDIO_SWITCH_REFUSED)
+        expectMessageOutOfSight(SWITCH_REFUSAL)
       })
 
       it('shouldOpenNoMenuWhenTheAudioChipCarriesACautionWhileTheNextStreamStarts', async () => {
@@ -11428,7 +11520,7 @@ describe('Player', () => {
         )
         const video = await directPlayAt(42)
         await chooseAudioTrack(user, { from: 'English', to: 'French' })
-        await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_REFUSED))
+        await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
         failTheSourceFile(video, 3)
         await attachedVideo(replacementStream(1).streamUrl)
 
@@ -11436,7 +11528,7 @@ describe('Player', () => {
 
         expect(screen.queryByRole('menu')).not.toBeInTheDocument()
         expect(audioChip()).toHaveAttribute('aria-disabled', 'true')
-        expectCaution(audioChip(), AUDIO_SWITCH_REFUSED)
+        expectCaution(audioChip(), SWITCH_REFUSAL)
       })
 
       it('shouldStoreOnlyTheTrackTheServerMovesToWhenTheViewerPicksAnotherBeforeItAnswers', async () => {
@@ -11550,18 +11642,257 @@ describe('Player', () => {
         await chooseAudioTrack(user, { from: 'English', to: 'French' })
 
         await waitFor(() =>
-          expectCaution(
-            screen.getByRole('button', { name: 'Audio: English' }),
-            AUDIO_SWITCH_REFUSED,
-          ),
+          expectCaution(screen.getByRole('button', { name: 'Audio: English' }), SWITCH_REFUSAL),
         )
         expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
         expect(hls.loadSource).not.toHaveBeenCalled()
         expectNoCaution(qualityChip())
-        expect(screen.queryByText(SWITCH_REFUSAL)).not.toBeInTheDocument()
+        expect(notice()).toBeEmptyDOMElement()
         const menu = await openPicker(user, audioChip())
-        expectCautionInHeading(menu, AUDIO_SWITCH_REFUSED)
+        expectCautionInHeading(menu, SWITCH_REFUSAL)
         expect(marksIn(menu)).toEqual([])
+      })
+
+      describe('when the answer to the switch is lost', () => {
+        const SWITCH_UNAVAILABLE = 'The audio track could not be switched right now.'
+        const failedWith = (extensions: { code: string }) => () =>
+          HttpResponse.json({
+            data: { switchPlaybackAudioTrack: null },
+            errors: [
+              { message: SWITCH_UNAVAILABLE, path: ['switchPlaybackAudioTrack'], extensions },
+            ],
+          })
+
+        function loseTheSwitch(
+          lose: () => Response,
+          playbackSession: () => ReturnType<typeof readyPlaybackSession> = directPlayStill,
+        ) {
+          server.use(
+            graphql.mutation('SwitchPlaybackAudioTrack', lose),
+            graphql.query('PlaybackSession', () =>
+              HttpResponse.json({ data: { playbackSession: playbackSession() } }),
+            ),
+          )
+        }
+
+        it.each([
+          { lostTo: 'a network error', lose: () => HttpResponse.error(), shown: AUDIO_SWITCH_LOST },
+          {
+            lostTo: 'an UNAVAILABLE error',
+            lose: failedWith({ code: 'UNAVAILABLE' }),
+            shown: SWITCH_UNAVAILABLE,
+          },
+          {
+            lostTo: 'an INTERNAL error',
+            lose: failedWith({ code: 'INTERNAL' }),
+            shown: AUDIO_SWITCH_LOST,
+          },
+        ])(
+          'shouldKeepDirectPlayingAndShowACautionOnAudioWhenTheStatusShowsNoSwitch(lost to: $lostTo)',
+          async ({ lose, shown }) => {
+            serveDirectPlay({ audioTracks: TWO_TRACKS })
+            const statusAsked = deferred()
+            loseTheSwitch(lose, () => {
+              statusAsked.resolve()
+              return directPlayStill()
+            })
+            const { user } = renderWithProviders(
+              <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+            )
+            const video = await directPlayAt(42)
+            vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+
+            await chooseAudioTrack(user, { from: 'English', to: 'French' })
+
+            await statusAsked.promise
+            await act(async () => vi.advanceTimersByTimeAsync(1_000))
+            expect(notice()).toBeEmptyDOMElement()
+            await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS - 2_000))
+            expectNoCaution(audioChip())
+            await act(async () => vi.advanceTimersByTimeAsync(1_000))
+            vi.useRealTimers()
+            await waitFor(() => expectCaution(audioChip(), shown))
+            expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
+            expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+          },
+        )
+
+        it('shouldShowACautionOnAudioWhenTheStatusCannotBeRead', async () => {
+          serveDirectPlay({ audioTracks: TWO_TRACKS })
+          server.use(
+            graphql.mutation('SwitchPlaybackAudioTrack', () => HttpResponse.error()),
+            graphql.query('PlaybackSession', () => HttpResponse.error()),
+          )
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          const video = await directPlayAt(42)
+
+          await chooseAudioTrack(user, { from: 'English', to: 'French' })
+
+          await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
+          expect(notice()).toBeEmptyDOMElement()
+          expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
+        })
+
+        const FRENCH_FAILED = "French couldn't start. Choose the audio track again."
+        it.each([
+          { told: 'no failure', trackSwitchFailure: null, shown: AUDIO_SWITCH_LOST },
+          {
+            told: 'the failed switch',
+            trackSwitchFailure: { track: 'AUDIO' as const, message: FRENCH_FAILED },
+            shown: FRENCH_FAILED,
+          },
+        ])(
+          'shouldShowACautionOnAudioAtTheFirstFrameWhenTheStatusNamesAStreamOnTheEarlierTrack(status tells: $told)',
+          async ({ trackSwitchFailure, shown }) => {
+            serveDirectPlay({ audioTracks: TWO_TRACKS })
+            const earlierTrack = {
+              ...replacementStream(1),
+              replacementAudioTracks: [
+                { position: 1, name: 'French', language: 'fr', mediaEndSeconds: 7200 },
+              ],
+            }
+            loseTheSwitch(
+              () => HttpResponse.error(),
+              () =>
+                readyPlaybackSession({
+                  id: 'playback-1',
+                  streamSession: earlierTrack,
+                  trackSwitchFailure,
+                }),
+            )
+            const { user } = renderWithProviders(
+              <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+            )
+            await directPlayAt(42)
+            await chooseAudioTrack(user, { from: 'English', to: 'French' })
+            const video = await attachedVideo(earlierTrack.streamUrl)
+            loadMetadata(video)
+            expectNoCaution(audioChip())
+
+            loadFirstFrame(video)
+
+            await waitFor(() => expectCaution(audioChip(), shown))
+          },
+        )
+
+        it('shouldShowNoAudioCautionWhenTheViewerPicksAnotherTrackWhileTheStatusChecksTheSwitch', async () => {
+          serveDirectPlay({
+            audioTracks: [...TWO_TRACKS, { position: 2, language: 'ger', title: null }],
+          })
+          const statusAsked = deferred()
+          const statusAnswered = deferred()
+          server.use(
+            graphql.mutation('SwitchPlaybackAudioTrack', () => HttpResponse.error()),
+            graphql.query('PlaybackSession', async () => {
+              statusAsked.resolve()
+              await statusAnswered.promise
+              return HttpResponse.error()
+            }),
+          )
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          const video = await directPlayAt(42)
+          vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+          await chooseAudioTrack(user, { from: 'English', to: 'French' })
+          await statusAsked.promise
+          await chooseAudioTrack(user, { from: 'English', to: 'German' })
+
+          statusAnswered.resolve()
+
+          await act(async () => vi.advanceTimersByTimeAsync(1_000))
+          vi.useRealTimers()
+          expectNoCaution(audioChip())
+          expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
+        })
+
+        it('shouldTakeDownTheAudioCautionWhenAStreamPlaysTheChosenTrackAfterAll', async () => {
+          serveDirectPlay({ audioTracks: TWO_TRACKS })
+          let statusReads = 0
+          server.use(
+            graphql.mutation('SwitchPlaybackAudioTrack', () => HttpResponse.error()),
+            graphql.query('PlaybackSession', () => {
+              statusReads += 1
+              if (statusReads === 1) return HttpResponse.error()
+              return HttpResponse.json({
+                data: {
+                  playbackSession: readyPlaybackSession({
+                    id: 'playback-1',
+                    streamSession: replacementStream(1),
+                  }),
+                },
+              })
+            }),
+          )
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          const video = await directPlayAt(42)
+          await chooseAudioTrack(user, { from: 'English', to: 'French' })
+          await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
+
+          failTheSourceFile(video, 3)
+          await attachedVideo(replacementStream(1).streamUrl)
+          loadMetadata(video)
+          loadFirstFrame(video)
+
+          await waitFor(() => expectNoCaution(audioChip()))
+        })
+
+        it('shouldShowNoAudioCautionWhenThePageReturnsWhileTheStatusChecksTheSwitch', async () => {
+          serveDirectPlay({ audioTracks: TWO_TRACKS })
+          const statusAsked = deferred()
+          loseTheSwitch(
+            () => HttpResponse.error(),
+            () => {
+              statusAsked.resolve()
+              return directPlayStill()
+            },
+          )
+          let created = 0
+          server.use(
+            graphql.mutation('CreatePlaybackSession', () => {
+              created += 1
+            }),
+          )
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          await directPlayAt(42)
+          vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+          await chooseAudioTrack(user, { from: 'English', to: 'French' })
+          await statusAsked.promise
+
+          hideThePage({ persisted: true })
+          restoreThePage()
+
+          await waitFor(() => expect(created).toBe(2))
+          await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
+          vi.useRealTimers()
+          expectNoCaution(audioChip())
+        })
+
+        it('shouldShowNoAudioCautionWhenTheStatusShowsTheSwitch', async () => {
+          serveDirectPlay({ audioTracks: TWO_TRACKS })
+          loseTheSwitch(failedWith({ code: 'INTERNAL' }), () =>
+            readyPlaybackSession({ id: 'playback-1', streamSession: replacementStream(1) }),
+          )
+          const overrides = serveOverrideStores()
+          const { user } = renderEpisode()
+          const announced = watchAnnouncements()
+          await directPlayAt(0)
+
+          await chooseAudioTrack(user, { from: 'English', to: 'French' })
+
+          const video = await attachedVideo(replacementStream(1).streamUrl)
+          loadMetadata(video)
+          loadFirstFrame(video)
+          await waitFor(() => expect(overrides).toEqual([{ itemId: 'e1', audioLanguage: 'FR' }]))
+          expectNoCaution(audioChip())
+          expect(await settledAnnouncements(announced)).toEqual([])
+        })
       })
 
       it('shouldKeepDirectPlayingWhenTheServerKeepsTheSameStreamSession', async () => {
@@ -11726,6 +12057,7 @@ describe('Player', () => {
           audioTrack: 1,
         })
         expect(hls.audioTrack).toBe(1)
+        expectNoCaution(audioChip())
       })
 
       it('shouldShowThePlaybackFailureWhenTheSourceFileFailsAndTheServerRefusesTheSwitch', async () => {
@@ -11860,6 +12192,7 @@ describe('Player', () => {
           audioTrack: 1,
         })
         expect(hls.audioTrack).toBe(1)
+        expectNoCaution(audioChip())
       })
 
       it('shouldMoveToHlsWhenTheSourceFileFailsWhileAStallsStatusCheckAnswersALostSwitch', async () => {
@@ -12124,7 +12457,7 @@ describe('Player', () => {
           recover(video)
           answered.resolve()
 
-          await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_REFUSED))
+          await waitFor(() => expectCaution(audioChip(), SWITCH_REFUSAL))
           expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
           expect(video.currentTime).toBe(43)
           expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -13074,7 +13407,7 @@ describe('Player', () => {
 
       await pickSubtitles(user, 'Off')
       answerTheAudioSwitch()
-      await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_REFUSED))
+      await waitFor(() => expectCaution(audioChip(), CAPACITY_REFUSAL))
       await pickSubtitles(user, 'English')
 
       await waitFor(() => expect(switches).toHaveLength(1))
