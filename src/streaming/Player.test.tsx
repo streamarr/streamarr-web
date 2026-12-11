@@ -5957,6 +5957,76 @@ describe('Player', () => {
       )
     })
 
+    const COMMENTARY_IN_JAPANESE = {
+      position: 2,
+      name: 'Commentary',
+      language: 'ja',
+      mediaEndSeconds: 600,
+    }
+    // The stream session that a switch to the commentary starts plays it as its default rendition.
+    const COMMENTARY_BESIDE_ENGLISH_AND_FRENCH = {
+      audio: [...FRENCH_BESIDE_ENGLISH.audio, { name: 'Commentary', lang: 'ja' }],
+      audioTrack: 2,
+    }
+
+    async function playBesideTheCommentary(switchAnswered?: Promise<void>) {
+      serveSession({ ...SESSION, replacementAudioTracks: [COMMENTARY_IN_JAPANESE] })
+      const inputs = serveOverrides()
+      const switches = serveAudioTrackSwitch({
+        answered: switchAnswered,
+        answer: () => ({
+          playbackSession: readyPlaybackSession({ streamSession: replacementStream(1) }),
+          userErrors: [],
+        }),
+      })
+      const rendered = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+      )
+      await attachedVideo()
+      offerHlsTracks(FRENCH_BESIDE_ENGLISH)
+      return { ...rendered, inputs, switches }
+    }
+
+    it('shouldStoreTheReplacementAudioTrackLastWhenTheViewerPicksARenditionBeforeTheServerMovesToIt', async () => {
+      const answered = deferred()
+      const { user, inputs, switches } = await playBesideTheCommentary(answered.promise)
+      await pickTrack(user, /^Audio/, 'Commentary')
+      await waitFor(() => expect(switches).toHaveLength(1))
+      await pickTrack(user, /^Audio/, 'Français')
+      expect(hls.audioTrack).toBe(1)
+
+      answered.resolve()
+      await attachedVideo(replacementStream(1).streamUrl)
+      offerHlsTracks(COMMENTARY_BESIDE_ENGLISH_AND_FRENCH)
+
+      expect(hls.audioTrack).toBe(2)
+      expect(screen.getByRole('button', { name: 'Audio: Commentary' })).toBeInTheDocument()
+      await waitFor(() =>
+        expect(inputs).toEqual([
+          { itemId: 'e1', audioLanguage: 'FR' },
+          { itemId: 'e1', audioLanguage: 'JA' },
+        ]),
+      )
+    })
+
+    it('shouldStoreARenditionPickedBeforeTheReplacementsFirstFrameAfterTheReplacementAudioTrack', async () => {
+      const { user, inputs } = await playBesideTheCommentary()
+      await pickTrack(user, /^Audio/, 'Commentary')
+      const video = await attachedVideo(replacementStream(1).streamUrl)
+      offerHlsTracks(COMMENTARY_BESIDE_ENGLISH_AND_FRENCH)
+
+      await pickTrack(user, /^Audio/, 'English')
+      loadFirstFrame(video)
+
+      expect(hls.audioTrack).toBe(0)
+      await waitFor(() =>
+        expect(inputs).toEqual([
+          { itemId: 'e1', audioLanguage: 'JA' },
+          { itemId: 'e1', audioLanguage: 'EN' },
+        ]),
+      )
+    })
+
     it('shouldKeepPlayingTheSwitchedTrackWhenTheServerCannotStoreIt', async () => {
       serveSession()
       serveOverrides()
