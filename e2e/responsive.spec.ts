@@ -80,7 +80,7 @@ test('pairing codes use the bundled bold Space Mono face', async ({ page }) => {
   await expect(digit).toHaveCSS('font-weight', '700')
   const loaded = await page.evaluate(async () => {
     const faces = await document.fonts.load('700 24px "Space Mono"', 'B7')
-    return faces.map((face) => face.status)
+    return faces.map(({ weight, status }) => ({ weight, status }))
   })
-  expect(loaded).toEqual(['loaded'])
+  expect(loaded).toEqual([{ weight: '700', status: 'loaded' }])
 })
