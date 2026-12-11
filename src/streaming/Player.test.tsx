@@ -11978,7 +11978,7 @@ describe('Player', () => {
           })
 
         function loseTheSwitch(
-          lose: () => Response,
+          lose: () => Response | Promise<Response>,
           playbackSession: () => ReturnType<typeof readyPlaybackSession> = directPlayStill,
         ) {
           server.use(
@@ -12005,24 +12005,34 @@ describe('Player', () => {
           'shouldKeepDirectPlayingAndShowACautionOnAudioWhenTheStatusShowsNoSwitch(lost to: $lostTo)',
           async ({ lose, shown }) => {
             serveDirectPlay({ audioTracks: TWO_TRACKS })
+            const sent = deferred()
+            const answered = deferred()
             const statusAsked = deferred()
-            loseTheSwitch(lose, () => {
-              statusAsked.resolve()
-              return directPlayStill()
-            })
+            loseTheSwitch(
+              async () => {
+                sent.resolve()
+                await answered.promise
+                return lose()
+              },
+              () => {
+                statusAsked.resolve()
+                return directPlayStill()
+              },
+            )
             const { user } = renderWithProviders(
               <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
             )
             const video = await directPlayAt(42)
-            vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
-
             await chooseAudioTrack(user, { from: 'English', to: 'French' })
+            await sent.promise
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+            answered.resolve()
 
             await statusAsked.promise
-            await act(async () => vi.advanceTimersByTimeAsync(1_000))
-            await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS - 2_000))
+            await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS - 1))
             expectNoCaution(audioChip())
-            await act(async () => vi.advanceTimersByTimeAsync(1_000))
+            await act(async () => vi.advanceTimersByTimeAsync(1))
             vi.useRealTimers()
             await waitFor(() => expectCaution(audioChip(), shown))
             expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
@@ -13590,7 +13600,7 @@ describe('Player', () => {
         })
 
       function loseTheSwitch(
-        lose: () => Response,
+        lose: () => Response | Promise<Response>,
         playbackSession: () => Response | Promise<Response> = () =>
           HttpResponse.json({ data: { playbackSession: playingOn(SESSION).playbackSession } }),
       ) {
@@ -13613,24 +13623,35 @@ describe('Player', () => {
         async ({ lose, shown }) => {
           serveSession()
           serveSubtitleMode('OFF')
+          const sent = deferred()
+          const answered = deferred()
           const statusAsked = deferred()
-          loseTheSwitch(lose, () => {
-            statusAsked.resolve()
-            return HttpResponse.json({
-              data: { playbackSession: playingOn(SESSION).playbackSession },
-            })
-          })
+          loseTheSwitch(
+            async () => {
+              sent.resolve()
+              await answered.promise
+              return lose()
+            },
+            () => {
+              statusAsked.resolve()
+              return HttpResponse.json({
+                data: { playbackSession: playingOn(SESSION).playbackSession },
+              })
+            },
+          )
           const { user } = renderEpisode()
           const video = await playingAt(42)
           await announceTheExtraction()
-          vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
-
           await pickSubtitles(user, 'Français')
+          await sent.promise
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+          answered.resolve()
 
           await statusAsked.promise
-          await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS - 1_000))
+          await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS - 1))
           expectNoCaution(subtitlesChip())
-          await act(async () => vi.advanceTimersByTimeAsync(1_000))
+          await act(async () => vi.advanceTimersByTimeAsync(1))
           vi.useRealTimers()
           await waitFor(() => expectCaution(subtitlesChip(), shown))
           expect(hls.loadSource).toHaveBeenCalledTimes(1)
