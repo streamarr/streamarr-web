@@ -1,4 +1,5 @@
 import {
+  type FocusEvent as ReactFocusEvent,
   Fragment,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -380,9 +381,10 @@ export function CaretPopover<Id>({
     }
   }
 
-  // No row has focus while the heading's caution has it, so no row that goes takes focus back.
-  function focusHeadingCaution() {
-    focusedRow.current = null
+  // The heading's caution counts as the line before the first row, so when it goes while it has
+  // focus, focus moves to the checked row or the first, as it does when a focused row goes.
+  function focusHeadingCaution({ currentTarget }: ReactFocusEvent<HTMLElement>) {
+    focusedRow.current = { row: currentTarget, index: 0 }
     explainFocused(HEADING)
   }
 

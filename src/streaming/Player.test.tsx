@@ -14524,6 +14524,32 @@ describe('Player', () => {
       expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED)
     })
 
+    it('shouldMoveFocusToTheCheckedRowWhenTheCautionGoesWhileFocusIsOnItsSymbolInTheHeading', async () => {
+      serveSession()
+      let extracted = false
+      server.use(
+        graphql.query('PlaybackSubtitleExtraction', () => {
+          if (!extracted) return HttpResponse.error()
+          return HttpResponse.json({ data: { playbackSession: extractionOn(SESSION.id) } })
+        }),
+      )
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+      )
+      await playingAt(42)
+      await waitFor(() => expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED))
+      await openPicker(user, subtitlesChip())
+      await user.tab({ shift: true })
+      expect(headingCaution(ANNOUNCEMENT_FAILED)).toHaveFocus()
+      extracted = true
+
+      window.dispatchEvent(new Event('online'))
+
+      await waitFor(() => expectNoCaution(subtitlesChip()))
+      const menu = screen.getByRole('menu', { name: 'Subtitles' })
+      expect(within(menu).getByRole('menuitemradio', { name: 'Off' })).toHaveFocus()
+    })
+
     it('shouldStopFollowingTheExtractionWhenThePlayerCloses', async () => {
       serveSession()
       const { unmount } = renderWithProviders(
