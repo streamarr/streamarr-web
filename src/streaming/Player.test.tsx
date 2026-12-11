@@ -6567,11 +6567,12 @@ describe('Player', () => {
         expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
       })
 
-      describe('when hls.js gives up loading the chosen rendition', () => {
+      describe('when the chosen rendition cannot load', () => {
         const DELIVERY_FAILED =
           "The subtitle track you chose couldn't load, so its subtitles aren't showing."
 
-        // hls.js gives up on rendition `rendition` as it reports doing so, before stopping playback.
+        // hls.js gives up on rendition `rendition` as it reports doing so: an error that stops
+        // playback, or a segment it could not read, after which it loads none of the rendition.
         const GIVE_UPS = [
           {
             on: 'its playlist',
@@ -6594,6 +6595,11 @@ describe('Player', () => {
                 frag: { type: 'subtitle', level: rendition },
                 errorAction: { action: 2, flags: 0 },
               }),
+          },
+          {
+            on: "a segment's text",
+            giveUp: (rendition: number) =>
+              hls.emit('hlsSubtitleFragProcessed', { success: false, frag: { level: rendition } }),
           },
         ]
 
@@ -6661,7 +6667,6 @@ describe('Player', () => {
           await replaceTheStreamSession()
           await waitFor(() => expect(shownRendition()).toBe('English'))
           subtitleSegmentLoaded(0)
-          act(() => hls.emit('hlsSubtitleFragProcessed', { success: false, frag: { level: 2 } }))
           expectCaution(subtitlesChip(), DELIVERY_FAILED)
 
           subtitleSegmentLoaded(2)

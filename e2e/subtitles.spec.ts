@@ -165,15 +165,18 @@ test('the rendition that the stream session starts with shows its cues, and the 
   await expect(page.getByRole('menuitemradio', { checked: true })).toHaveText('English')
 })
 
-// Answers the full English rendition's requests at `path` with a 404 until `served` is called, then
-// as the stream does; `refusals` counts the 404s.
-async function refuseTheEnglishRendition(page: Page, path: RegExp) {
+// Answers the full English rendition's requests at `path` with `refusal` until `served` is called,
+// then as the stream does; `refusals` counts the refused requests.
+async function refuseTheEnglishRendition(
+  page: Page,
+  { path, refusal }: { path: RegExp; refusal: { status: number; body?: string } },
+) {
   let refused = true
   let refusals = 0
   await page.route(path, (route) => {
     if (!refused) return route.fallback()
     refusals += 1
-    return route.fulfill({ status: 404 })
+    return route.fulfill(refusal)
   })
   return {
     refusals: () => refusals,
@@ -183,17 +186,32 @@ async function refuseTheEnglishRendition(page: Page, path: RegExp) {
   }
 }
 
-// hls.js retries a missing playlist twice and gives up on a missing segment at once.
-for (const { file, path, requests } of [
-  { file: 'playlist', path: /\/api\/stream\/e2e\/subtitles\/0\/stream\.m3u8/, requests: 3 },
-  { file: 'first segment', path: /\/api\/stream\/e2e\/subtitles\/0\/segment0\.vtt/, requests: 1 },
+const ENGLISH_PLAYLIST = /\/api\/stream\/e2e\/subtitles\/0\/stream\.m3u8/
+const ENGLISH_FIRST_SEGMENT = /\/api\/stream\/e2e\/subtitles\/0\/segment0\.vtt/
+
+// hls.js retries a missing playlist twice, gives up on a missing segment at once, and loads no
+// segment after one it cannot read.
+for (const { file, path, refusal, requests } of [
+  { file: 'playlist is missing', path: ENGLISH_PLAYLIST, refusal: { status: 404 }, requests: 3 },
+  {
+    file: 'first segment is missing',
+    path: ENGLISH_FIRST_SEGMENT,
+    refusal: { status: 404 },
+    requests: 1,
+  },
+  {
+    file: 'first segment is empty',
+    path: ENGLISH_FIRST_SEGMENT,
+    refusal: { status: 200, body: '' },
+    requests: 1,
+  },
 ]) {
-  test(`the Subtitles caution shows while playback goes on when the rendition's ${file} cannot load, and picking it again shows its cues`, async ({
+  test(`the Subtitles caution shows while playback goes on when the rendition's ${file}, and picking it again shows its cues`, async ({
     page,
     request,
   }) => {
     await openPlayer(page, request, { mode: 'OFF' })
-    const rendition = await refuseTheEnglishRendition(page, path)
+    const rendition = await refuseTheEnglishRendition(page, { path, refusal })
 
     await pick(page, /^Subtitles/, 'English')
 

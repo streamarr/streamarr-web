@@ -1884,18 +1884,25 @@ function attach(video: HTMLVideoElement, url: string, options: HlsSourceOptions)
   if (!Hls.isSupported()) {
     return attachNative(video, url, options)
   }
+  const failSubtitles = (rendition: number) => {
+    if (tracks.stopFailedSubtitles(rendition)) options.onSubtitlesFailed()
+  }
   const hls: Hls = new Hls(
     hlsPlaybackConfig({
       player: () => hls,
       videoPreference: options.videoPreference,
-      onSubtitleRenditionFailed: (rendition) => {
-        if (tracks.stopFailedSubtitles(rendition)) options.onSubtitlesFailed()
-      },
+      onSubtitleRenditionFailed: failSubtitles,
     }),
   )
   const tracks = hlsTrackSource(hls, options.startingAudio)
+  // hls.js loads no segment of a rendition after one whose text it cannot read.
   hls.on(Hls.Events.SUBTITLE_FRAG_PROCESSED, (_event, { success, frag }) => {
-    if (success && frag.level === hls.subtitleTrack) options.onSubtitlesLoaded()
+    if (frag.level !== hls.subtitleTrack) return
+    if (success) {
+      options.onSubtitlesLoaded()
+      return
+    }
+    failSubtitles(frag.level)
   })
   hls.on(Hls.Events.ERROR, (_event, data) => {
     if (
