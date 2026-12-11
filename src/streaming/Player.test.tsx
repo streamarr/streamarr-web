@@ -5786,6 +5786,43 @@ describe('Player', () => {
       )
     })
 
+    it('shouldStoreTheReplacementAudioTrackLastWhenTheViewerPicksARenditionBeforeTheServerMovesToIt', async () => {
+      const commentary = { position: 2, name: 'Commentary', language: 'ja', mediaEndSeconds: 600 }
+      serveSession({ ...SESSION, replacementAudioTracks: [commentary] })
+      const inputs = serveOverrides()
+      const answered = deferred()
+      const switches = serveAudioTrackSwitch({
+        answered: answered.promise,
+        answer: () => ({
+          playbackSession: readyPlaybackSession({ streamSession: replacementStream(1) }),
+          userErrors: [],
+        }),
+      })
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
+      )
+      await attachedVideo()
+      offerHlsTracks(FRENCH_BESIDE_ENGLISH)
+      await pickTrack(user, /^Audio/, 'Commentary')
+      await waitFor(() => expect(switches).toHaveLength(1))
+      await pickTrack(user, /^Audio/, 'Français')
+      expect(hls.audioTrack).toBe(1)
+
+      answered.resolve()
+      await attachedVideo(replacementStream(1).streamUrl)
+      // The replacement's stream session plays the picked track as its default rendition.
+      offerHlsTracks({ audio: [{ name: 'Commentary', lang: 'ja' }], audioTrack: 0 })
+
+      expect(hls.audioTrack).toBe(0)
+      expect(screen.getByRole('button', { name: 'Audio: Commentary' })).toBeInTheDocument()
+      await waitFor(() =>
+        expect(inputs).toEqual([
+          { itemId: 'e1', audioLanguage: 'FR' },
+          { itemId: 'e1', audioLanguage: 'JA' },
+        ]),
+      )
+    })
+
     it('shouldKeepPlayingTheSwitchedTrackWhenTheServerCannotStoreIt', async () => {
       serveSession()
       serveOverrides()

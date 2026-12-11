@@ -21,9 +21,9 @@ interface StoreRequest {
 }
 
 /**
- * Stores each audio or subtitle switch, in order, as the Profile's override for the playing title
- * (ADR 0096). Skips a forced rendition outside the audio's language, a track with no language in the
- * server's table, an audio switch playback never moved to, and one pending at a store reset.
+ * Stores each switch, in the order playback moves to it, as the Profile's override for the playing
+ * title (ADR 0096). Skips a forced rendition outside the audio's language, a track with no language
+ * in the server's table, an audio switch playback never moved to, and one pending at a store reset.
  */
 export function useLanguageSwitchReport(
   mediaTitle: PlayableMediaTitle | undefined,
@@ -36,14 +36,27 @@ export function useLanguageSwitchReport(
     }
     // Fenced from the pick until its store settles, even after the player closes.
     const fence = resetFence(client)
-    // The switch already plays; a failure to store it only means a resume starts from the wider
-    // levels, which is what playback did before the switch.
-    const queue = queueOf(client)
-    queue.last = queue.last
-      .then(() => storeSwitch({ client, mediaTitle, chosen, isCurrent: fence.isCurrent }))
+    void playbackMoved(chosen)
+      .then((moved) =>
+        moved ? queueStore({ client, mediaTitle, chosen, isCurrent: fence.isCurrent }) : undefined,
+      )
       .catch(() => undefined)
       .finally(fence.stop)
   }
+}
+
+// An audio switch queues once playback moved to its track: a replacement track's stream session
+// plays it, so it stores after a rendition picked while its switch was on its way.
+function playbackMoved(chosen: ChosenTrack): Promise<boolean> {
+  return chosen.kind === 'audio' ? chosen.moved : Promise.resolve(true)
+}
+
+// The switch already plays; a failure to store it only means a resume starts from the wider
+// levels, which is what playback did before the switch.
+function queueStore(request: StoreRequest): Promise<void> {
+  const queue = queueOf(request.client)
+  queue.last = queue.last.then(() => storeSwitch(request)).catch(() => undefined)
+  return queue.last
 }
 
 // One queue per client rather than per player, so a player opened again stores after the switches
@@ -86,10 +99,7 @@ function resetFence(client: ApolloClient): { isCurrent: () => boolean; stop: () 
 }
 
 async function storeSwitch(request: StoreRequest) {
-  const { client, mediaTitle, chosen, isCurrent } = request
-  if (chosen.kind === 'audio' && !(await chosen.moved)) {
-    return
-  }
+  const { client, mediaTitle, isCurrent } = request
   const change = await overrideChange(request)
   if (!change || !isCurrent()) {
     return
