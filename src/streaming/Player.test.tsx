@@ -14386,6 +14386,38 @@ describe('Player', () => {
       ])
     })
 
+    it('shouldKeepTheSubtitlesCautionWhenTheReadWhileTheNetworkReturnsFindsTheNextStreamPending', async () => {
+      serveSession()
+      const reads: string[] = []
+      server.use(
+        graphql.query('PlaybackSubtitleExtraction', () => {
+          reads.push(reads.length === 0 ? 'failed' : 'pending')
+          if (reads.length === 1) return HttpResponse.error()
+          return HttpResponse.json({
+            data: {
+              playbackSession: {
+                id: PLAYBACK_ID,
+                currentFormatAttempt: { __typename: 'PendingPlaybackFormatAttempt' },
+              },
+            },
+          })
+        }),
+      )
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      await playingAt(42)
+      await waitFor(() => expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED))
+
+      window.dispatchEvent(new Event('online'))
+
+      // Reads that overlap share one, so the network's return starts another read only once the
+      // pending read has ended, and the player has heard what it found.
+      await waitFor(() => {
+        window.dispatchEvent(new Event('online'))
+        expect(reads).toEqual(['failed', 'pending', 'pending'])
+      })
+      expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED)
+    })
+
     it('shouldStopFollowingTheExtractionWhenThePlayerCloses', async () => {
       serveSession()
       const { unmount } = renderWithProviders(

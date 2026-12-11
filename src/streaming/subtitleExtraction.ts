@@ -62,7 +62,8 @@ export function followSubtitleExtraction({
   let stopped = false
   let failures = 0
   // A request error of any kind, one on the way included, leaves the list as it was. A read that
-  // began before a failure may lack the tracks that the failed announcement was about.
+  // began before a failure may lack the tracks that the failed announcement was about, and a stream
+  // session that is not ready yet lists none.
   const hear = (
     playbackSession: SubtitleExtractionFieldsFragment | null | undefined,
     error: ErrorLike | undefined,
@@ -76,7 +77,8 @@ export function followSubtitleExtraction({
       onFailure(requestFailureMessage(error, ANNOUNCEMENT_FAILED))
       return
     }
-    if (failuresBefore === failures) onTracksRead()
+    const ready = playbackSession?.currentFormatAttempt.__typename === 'ReadyPlaybackFormatAttempt'
+    if (ready && failuresBefore === failures) onTracksRead()
   }
   const subscription = client
     .subscribe({
