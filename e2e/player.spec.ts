@@ -1148,8 +1148,8 @@ test('on a phone the message above the menu stays while the pointer moves onto i
 })
 
 // WCAG 2.2 asks a pointer target for 24px. A touch screen gives the caution the 44px of the mark.
-// Returns what a press lands on 1px inside each edge of a square that size, centred on the glyph:
-// the top, the right, the bottom and the left edge, in that order.
+// Returns what a press lands on a quarter pixel inside each edge of a square that size, centred on
+// the glyph, so a target half a pixel short misses: the top, right, bottom and left edge, in order.
 async function pressesAtTheEdgesOfTheCautionInTheHeading(
   page: Page,
   { request, size }: { request: APIRequestContext; size: number },
@@ -1161,7 +1161,7 @@ async function pressesAtTheEdgesOfTheCautionInTheHeading(
     .locator('svg')
     .boundingBox()) as Box
   const centre = { x: glyph.x + glyph.width / 2, y: glyph.y + glyph.height / 2 }
-  const reach = size / 2 - 1
+  const reach = size / 2 - 0.25
   const edges = [
     { x: centre.x, y: centre.y - reach },
     { x: centre.x + reach, y: centre.y },
