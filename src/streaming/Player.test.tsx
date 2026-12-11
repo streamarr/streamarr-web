@@ -11444,6 +11444,73 @@ describe('Player', () => {
           expect(await settledAnnouncements(announced)).toEqual([])
           expectNoCaution(audioChip())
         })
+
+        it('shouldShowACautionOnAudioWhenTheEarlierSwitchsAnswerIsLostAfterTheNextSwitchsAnswer', async () => {
+          const found = { ...replacementStream(2), replacementAudioTracks: [GERMAN] }
+          const overrides = serveOverrideStores()
+          const { user, video } = await directPlayInWebKit(['en', 'fr', 'de'], {
+            kind: 'episode',
+            id: 'e1',
+          })
+          replaceTheRefusedStream({}, { ...replacementStream(1), replacementAudioTracks: [GERMAN] })
+          const earlierLost = deferred()
+          let switches = 0
+          server.use(
+            graphql.mutation('SwitchPlaybackAudioTrack', async () => {
+              switches += 1
+              if (switches === 1) await earlierLost.promise
+              return HttpResponse.error()
+            }),
+          )
+          await playFrenchInTheFile(user, video)
+          failTheSourceFile(video, 3)
+          await attachedVideo(replacementStream(1).streamUrl)
+          offerHlsTracks({ audio: RENDITIONS, audioTrack: 0 })
+          server.use(
+            graphql.query('PlaybackSession', () =>
+              HttpResponse.json({
+                data: {
+                  playbackSession: readyPlaybackSession({ id: 'playback-1', streamSession: found }),
+                },
+              }),
+            ),
+          )
+          await pickGerman(user)
+          await waitFor(() => expect(switches).toBe(1))
+          answerTheNextSegmentWith503({ fatal: true })
+          const foundVideo = await attachedVideo(found.streamUrl)
+          offerHlsTracks({
+            audio: RENDITIONS,
+            audioTrack: 0,
+            subtitles: [{ name: 'English', lang: 'en' }],
+          })
+          let statusReads = 0
+          server.use(
+            graphql.query('PlaybackSession', () => {
+              statusReads += 1
+              return HttpResponse.error()
+            }),
+          )
+          await pickGerman(user)
+          // The status read fails, which ends the next switch's status check with its answer lost.
+          await waitFor(() => expect(statusReads).toBe(1))
+          earlierLost.resolve()
+          // The subtitles store once the earlier switch's answer settled, as picks store in order.
+          await user.click(screen.getByRole('button', { name: /^Subtitles/ }))
+          await user.click(screen.getByRole('menuitemradio', { name: 'English' }))
+          await waitFor(() =>
+            expect(overrides).toContainEqual({
+              itemId: 'e1',
+              subtitleLanguage: 'EN',
+              subtitleMode: 'ALWAYS',
+            }),
+          )
+          loadMetadata(foundVideo)
+
+          loadFirstFrame(foundVideo)
+
+          await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
+        })
       })
     })
 
