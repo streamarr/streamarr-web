@@ -12,6 +12,8 @@ const TOKEN = 'playback-token'
 const ORIGINAL_DOCUMENT = `/api/stream/e2e/subtitles/1/original?t=${TOKEN}`
 const FONT = `/api/stream/e2e/fonts/0?t=${TOKEN}`
 const SOURCE_FILE = `/api/stream/e2e/source.mp4?t=${TOKEN}`
+const DELIVERY_FAILED =
+  "The subtitle track you chose couldn't load, so its subtitles aren't showing."
 
 // A made-up sign: one magenta line in the session's font, centred on a quarter of the script's
 // width and height, with no outline or shadow. libass knows the variable font by its default
@@ -273,6 +275,10 @@ async function openPlayer(page: Page, request: APIRequestContext, streamSession:
     .toBe(true)
 }
 
+function subtitlesChip(page: Page) {
+  return page.getByRole('button', { name: /^Subtitles/ })
+}
+
 async function pickSigns(page: Page) {
   await page.getByRole('button', { name: /^Subtitles/ }).click()
   await page.getByRole('menuitemradio', { name: 'Signs', exact: true }).click()
@@ -367,6 +373,31 @@ test('the layer draws the line in its fallback font when the font of the stream 
 
   await fontRead
   await expect.poll(() => lineColourShare(page)).toBeGreaterThan(0.05)
+  await expect(subtitlesChip(page).getByTestId('caution-badge')).toHaveCount(0)
+})
+
+test('the Subtitles caution shows when the original document cannot be read, and picking the track again draws it', async ({
+  page,
+  request,
+}) => {
+  await openPlayer(page, request, HLS_SESSION)
+  let refused = false
+  await page.route('**/api/stream/e2e/subtitles/1/original*', (route) => {
+    if (refused) return route.fallback()
+    refused = true
+    return route.fulfill({ status: 404 })
+  })
+
+  await pickSigns(page)
+
+  await expect(subtitlesChip(page).getByTestId('caution-badge')).toBeVisible()
+  await expect(subtitlesChip(page)).toHaveAccessibleDescription(DELIVERY_FAILED)
+  expect(await lineColourShare(page)).toBe(0)
+
+  await pickSigns(page)
+
+  await expect.poll(() => lineColourShare(page)).toBeGreaterThan(0.05)
+  await expect(subtitlesChip(page).getByTestId('caution-badge')).toHaveCount(0)
 })
 
 test('the layer keeps the line in its place over the picture after the window resizes', async ({

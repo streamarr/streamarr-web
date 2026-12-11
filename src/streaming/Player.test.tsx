@@ -6923,6 +6923,153 @@ describe('Player', () => {
         expect(drawn).toEqual([])
       })
 
+      describe('when the original document fails to load', () => {
+        const DELIVERY_FAILED =
+          "The subtitle track you chose couldn't load, so its subtitles aren't showing."
+
+        // Answers each read of an original document with the next of `answers`, then serves it.
+        function answerTheDocuments(...answers: (() => Response | Promise<Response>)[]): string[] {
+          const reads: string[] = []
+          server.use(
+            http.get('/api/stream/:session/subtitles/:track/original', ({ params }) => {
+              const { session, track } = params as { session: string; track: string }
+              reads.push(`${session}/${track}`)
+              const answer = answers.shift()
+              return answer ? answer() : HttpResponse.text(originalDocument(session, track))
+            }),
+          )
+          return reads
+        }
+
+        const notFound = () => new HttpResponse(null, { status: 404 })
+
+        it.each([
+          { failedBy: 'a 404', answer: notFound },
+          { failedBy: 'a network error', answer: () => HttpResponse.error() },
+        ])(
+          'shouldCautionOnSubtitlesAndKeepThePickWhenThePickedTracksDocumentFails(failed by: $failedBy)',
+          async ({ answer }) => {
+            const { layer, drawn } = fakeSubtitleLayer()
+            answerTheDocuments(answer)
+            const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+            const announced = watchAnnouncements()
+
+            await pickTrack(user, /^Subtitles/, 'Signs')
+
+            await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+            expect(await settledAnnouncements(announced)).toEqual([DELIVERY_FAILED])
+            expect(drawn).toEqual([])
+            expect(shownRendition()).toBeUndefined()
+            expect(screen.getByRole('button', { name: 'Subtitles: Signs' })).toBeInTheDocument()
+            expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+            expect(hls.loadSource).toHaveBeenCalledOnce()
+            const menu = await openPicker(user, subtitlesChip())
+            expectCautionInHeading(menu, DELIVERY_FAILED)
+            expect(marksIn(menu)).toEqual([])
+          },
+        )
+
+        it('shouldReadTheDocumentAgainWhenTheViewerPicksTheTrackAgain', async () => {
+          const { layer, drawn } = fakeSubtitleLayer()
+          const reads = answerTheDocuments(notFound)
+          const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+
+          await pickTrack(user, /^Subtitles/, 'Signs')
+
+          await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+          expectNoCaution(subtitlesChip())
+          expect(reads).toEqual(['sess-1/1', 'sess-1/1'])
+        })
+
+        it('shouldReadTheDocumentOnceWhenTheViewerPicksTheDrawnTrackAgain', async () => {
+          const { layer, drawn } = fakeSubtitleLayer()
+          const reads = answerTheDocuments()
+          const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          await waitFor(() => expect(drawn).toEqual([drawing('sess-1', 1)]))
+
+          await pickTrack(user, /^Subtitles/, 'Signs')
+
+          expect(drawn).toEqual([drawing('sess-1', 1)])
+          expect(reads).toEqual(['sess-1/1'])
+        })
+
+        it.each([
+          { pickedAgain: 'Signs', drawnAfter: 1 },
+          { pickedAgain: 'Signs Forced', drawnAfter: 2 },
+        ])(
+          'shouldRaiseNoCautionWhenTheDocumentOfAnEarlierPickFailsAfterTheViewerPicksAgain(picked again: $pickedAgain)',
+          async ({ pickedAgain, drawnAfter }) => {
+            const { layer, drawn } = fakeSubtitleLayer()
+            const firstAnswered = deferred()
+            const secondAnswered = deferred()
+            const reads = answerTheDocuments(
+              async () => {
+                await firstAnswered.promise
+                return notFound()
+              },
+              async () => {
+                await secondAnswered.promise
+                return HttpResponse.text(originalDocument('sess-1', String(drawnAfter)))
+              },
+            )
+            const { user } = await playWithLayer({ seasonMode: 'OFF' }, layer)
+            await pickTrack(user, /^Subtitles/, 'Signs')
+            await waitFor(() => expect(reads).toHaveLength(1))
+            const announced = watchAnnouncements()
+
+            await pickTrack(user, /^Subtitles/, pickedAgain)
+            await waitFor(() => expect(reads).toHaveLength(2))
+            firstAnswered.resolve()
+
+            expect(await settledAnnouncements(announced)).toEqual([])
+            expectNoCaution(subtitlesChip())
+            secondAnswered.resolve()
+            await waitFor(() => expect(drawn).toEqual([drawing('sess-1', drawnAfter)]))
+          },
+        )
+
+        it('shouldTakeDownTheCautionOnceTheDocumentOfAStreamSessionThatReplacesTheFailedOneLoads', async () => {
+          const { layer, drawn } = fakeSubtitleLayer()
+          const replacement = replacementStream(1)
+          server.use(
+            http.get('/api/stream/:session/subtitles/:track/original', ({ params }) => {
+              const { session, track } = params as { session: string; track: string }
+              if (session === 'sess-1') return notFound()
+              return HttpResponse.text(originalDocument(session, track))
+            }),
+          )
+          const log = serveLayerSession(null)
+          serveOverrides({ seasonMode: 'OFF' })
+          replaceTheRefusedStream(ORIGINAL_CHANGED_TO_AUTO, {
+            ...replacement,
+            ...subtitlesOf(replacement.id),
+          })
+          const { user } = renderWithProviders(
+            <Player
+              playbackPlatform={withoutDecodingInfo}
+              mediaFileId="abcd"
+              mediaTitle={EPISODE}
+              subtitleLayer={layer}
+            />,
+          )
+          await showingVideo(SESSION.streamUrl)
+          offerLayerRenditions()
+          await pickTrack(user, /^Subtitles/, 'Signs')
+          await waitFor(() => expectCaution(subtitlesChip(), DELIVERY_FAILED))
+
+          refuseTheStreamsFormat()
+          await showingVideo(replacement.streamUrl)
+          offerLayerRenditions()
+
+          await waitFor(() => expect(drawn).toEqual([drawing(replacement.id, 1)]))
+          expectNoCaution(subtitlesChip())
+          expect(log).toEqual(['create'])
+        })
+      })
+
       it('shouldShowTheRenditionOfAnAssTrackWhenThePlayerHasNoLayer', async () => {
         const { user } = await playWithLayer({ seasonMode: 'OFF' })
 

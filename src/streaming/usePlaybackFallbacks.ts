@@ -4,6 +4,8 @@ import type { DynamicRangeChoice } from './hlsVideoPreference'
 import type { QualityChoices } from './qualityChoices'
 
 const NOTICE_DURATION_MS = 6_000
+const SUBTITLES_NOT_LOADED =
+  "The subtitle track you chose couldn't load, so its subtitles aren't showing."
 
 type Fallback =
   | 'changed-to-auto'
@@ -96,6 +98,10 @@ export interface PlaybackFallbacks {
   failSubtitleSwitch: (message: string) => void
   /** Takes down the failed switch's caution once a stream plays the subtitles it was about. */
   takeDownSubtitleSwitchCaution: () => void
+  /** Cautions on the subtitles control that the file of the chosen track failed to load. */
+  failSubtitleDelivery: () => void
+  /** Takes down the failed delivery's caution once a file of the chosen subtitles loads. */
+  takeDownSubtitleDeliveryCaution: () => void
   /** Cautions on the subtitles control, in the words given, that the list of tracks did not update. */
   failSubtitleAnnouncement: (message: string) => void
   /** Takes down the failed announcement's caution once an announcement or a read brings the tracks. */
@@ -107,7 +113,7 @@ export interface PlaybackFallbacks {
 }
 
 // What failed about the subtitles: each failure's caution stands until that failure is over.
-type SubtitlesFailure = 'switch' | 'announcement'
+type SubtitlesFailure = 'switch' | 'delivery' | 'announcement'
 
 interface SubtitlesCaution {
   failure: SubtitlesFailure
@@ -345,6 +351,19 @@ export function usePlaybackFallbacks(viewing: object): PlaybackFallbacks {
     [update],
   )
 
+  const failSubtitleDelivery = useCallback(
+    () =>
+      update((state) =>
+        afterSubtitlesFailed(state, { failure: 'delivery', message: SUBTITLES_NOT_LOADED }),
+      ),
+    [update],
+  )
+
+  const takeDownSubtitleDeliveryCaution = useCallback(
+    () => update((state) => afterSubtitlesFailureOver(state, 'delivery')),
+    [update],
+  )
+
   const failSubtitleAnnouncement = useCallback(
     (message: string) =>
       update((state) => afterSubtitlesFailed(state, { failure: 'announcement', message })),
@@ -373,6 +392,8 @@ export function usePlaybackFallbacks(viewing: object): PlaybackFallbacks {
     pickAudio,
     failSubtitleSwitch,
     takeDownSubtitleSwitchCaution,
+    failSubtitleDelivery,
+    takeDownSubtitleDeliveryCaution,
     failSubtitleAnnouncement,
     takeDownSubtitleAnnouncementCaution,
     pickSubtitles,

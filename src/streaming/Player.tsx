@@ -333,6 +333,8 @@ export function Player({
     pickAudio,
     failSubtitleSwitch,
     takeDownSubtitleSwitchCaution,
+    failSubtitleDelivery,
+    takeDownSubtitleDeliveryCaution,
     failSubtitleAnnouncement,
     takeDownSubtitleAnnouncementCaution,
     pickSubtitles,
@@ -403,6 +405,10 @@ export function Player({
   const subtitleChoice = subtitleChoiceFrom(pickedSubtitles, choice.start)
   const subtitles = subtitlesFor(subtitleChoice)
   const shownRendition = shownRenditionOf(offeredSubtitles, subtitles.shown)
+  const drawnDocument = drawnDocumentOf(offeredSubtitles, subtitles, streamTracks)
+  // The document that the layer last read, and the read of the drawn document that a pick asked for.
+  const loadedDocument = useRef<string>(null)
+  const [documentAttempt, setDocumentAttempt] = useState(0)
   // Before paint: hls.js reports the switch at once, so the picker never marks the rendition it ends.
   useLayoutEffect(() => {
     tracks?.selectSubtitles(shownRendition)
@@ -566,6 +572,7 @@ export function Player({
       return
     }
     pickSubtitles()
+    readTheDrawnDocumentAgainUnlessLoaded()
     const audioLanguage = playingAudio(streamTracks)?.language
     tracks?.selectSubtitles(shownRenditionOf(offeredSubtitles, subtitlesFor(picked).shown))
     playbackRef.current?.withdrawSubtitleSwitches()
@@ -579,6 +586,18 @@ export function Player({
       return
     }
     reportTrackChosen(chosenSubtitles(picked, audioLanguage))
+  }
+
+  // A pick reads the drawn document again after it failed, or while it is still loading, so a
+  // failure of the read before the pick is no longer the viewer's. A loaded document draws on.
+  function readTheDrawnDocumentAgainUnlessLoaded() {
+    if (drawnDocument === null || loadedDocument.current === drawnDocument) return
+    setDocumentAttempt((attempt) => attempt + 1)
+  }
+
+  function documentLoaded(documentUrl: string) {
+    loadedDocument.current = documentUrl
+    takeDownSubtitleDeliveryCaution()
   }
 
   // The pick is the viewer's choice at once, so whichever stream session lists it shows it. As with
@@ -729,8 +748,11 @@ export function Player({
       <SubtitleLayerView
         videoRef={videoRef}
         layer={subtitleLayer}
-        documentUrl={drawnDocumentOf(offeredSubtitles, subtitles, streamTracks)}
+        documentUrl={drawnDocument}
         fonts={sessionSubtitles.fonts}
+        attempt={documentAttempt}
+        onDocumentLoaded={documentLoaded}
+        onDocumentFailed={failSubtitleDelivery}
       />
       {videoState.buffering && <BufferingRing />}
       {sourcePhase.at === 'failed' && (
