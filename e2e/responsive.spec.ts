@@ -72,3 +72,15 @@ test('the pairing code fits a phone', async ({ page }) => {
   expect(last).not.toBeNull()
   expect(last!.x + last!.width).toBeLessThanOrEqual(PHONE.width)
 })
+
+test('pairing codes use the bundled bold Space Mono face', async ({ page }) => {
+  await navigateUnderServiceWorkerControl(page, '/link')
+  const digit = page.getByTestId('code-input-cell').first()
+  await expect(digit).toHaveCSS('font-family', /^"Space Mono",/)
+  await expect(digit).toHaveCSS('font-weight', '700')
+  const loaded = await page.evaluate(async () => {
+    const faces = await document.fonts.load('700 24px "Space Mono"', 'B7')
+    return faces.map((face) => face.status)
+  })
+  expect(loaded).toEqual(['loaded'])
+})

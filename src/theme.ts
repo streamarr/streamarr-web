@@ -64,7 +64,7 @@ export const theme = createTheme({
   },
   focusClassName: focusStyles.focusRing,
   fontFamily: "'Space Grotesk', var(--font-family-content)",
-  fontFamilyMonospace: "'JetBrains Mono', var(--font-family-system)",
+  fontFamilyMonospace: 'var(--font-family-system)',
   defaultRadius: 'md',
   radius: {
     xs: 'var(--radius-sm)',

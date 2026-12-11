@@ -7,30 +7,45 @@
   --color-brand-purple: #9254c0; /** Brand ramp end. Only appears inside gradient.brand. */
   --color-blue-deep: #12557a; /** Active blue. Selected nav items, active filter chips, selected rows on neutral screens. Aliased as selection.active. */
   --color-blue-sky: #5cc0e8; /** Active-track indicator bar in the player track menus. */
+  --color-blue-sky-deep: #1874a6; /** Sky darkened for light grounds: the active-track indicator and focus ring in the light appearance. Not blue.deep, which is the selection fill. */
   --color-gold-rating: #ffd60a; /** Rating star glyph. Matches the shipped StreamarrTheme.Semantic.rating. */
+  --color-gold-rating-deep: #a87900; /** Rating star glyph on light grounds. */
   --color-yellow-caution: #ffd60a; /** Caution yellow. Aliased as semantic.caution. It has gold.rating's value because that yellow measured best on the player's surfaces, and it keeps its own name because the meanings differ (principle 1.2). */
   --color-mint: #6fe0bf; /** Semantic success and the watched check on neutral screens (detail pages take ambient.accent, principle 2.5). Also the accent slot of the teal ambient reference palette — on neutral screens its use is semantic only (principle 1.2). */
   --color-mint-ink: #06231c; /** Ink text on mint fills (watched check glyph, success chips). */
+  --color-mint-deep: #0d7f62; /** Success and watched state on light grounds: mint darkened until white text on it meets AA. */
   --color-white: #ffffff;
   --color-alpha-10: rgba(255, 255, 255, 0.1); /** White 10% — hairline separators and dividers. */
   --color-alpha-12: rgba(255, 255, 255, 0.12); /** White 12% — strong panel fill (badges, metadata chips). */
-  --color-alpha-16: rgba(255, 255, 255, 0.16); /** White 16% — quaternary text and inactive indicator dots (pagination marks). */
+  --color-alpha-16: rgba(255, 255, 255, 0.16); /** White 16% — quaternary text, inactive indicator dots (pagination marks) and the outline of popovers, menus and dialogs. */
   --color-alpha-18: rgba(255, 255, 255, 0.18); /** White 18% — heaviest panel fill: button chips and prominent controls. */
   --color-alpha-32: rgba(255, 255, 255, 0.32); /** White 32% — tertiary text on web. */
   --color-alpha-34: rgba(255, 255, 255, 0.34); /** White 34% — tertiary text on tv (10-foot contrast floor). */
   --color-alpha-50: rgba(255, 255, 255, 0.5); /** White 50% — secondary text on web. */
-  --color-alpha-60: rgba(255, 255, 255, 0.6); /** White 60% — secondary text on tv. */
+  --color-alpha-60: rgba(255, 255, 255, 0.6); /** White 60% — secondary text on tv, and the light appearance's wash. */
   --color-alpha-92: rgba(255, 255, 255, 0.92); /** White 92% — primary text on both platforms. */
   --color-alpha-05: rgba(255, 255, 255, 0.05); /** White 5% — subtlest panel wash (README: panels .05–.12). */
   --color-alpha-07: rgba(255, 255, 255, 0.07); /** White 7% — standard panel fill. Dominant panel alpha in both mocks. */
+  --color-ink-10: rgba(12, 16, 22, 0.1); /** Ink 10% — light hairlines and the light heaviest panel fill. */
+  --color-ink-14: rgba(12, 16, 22, 0.14); /** Ink 14% — the light outline of popovers, menus and dialogs. */
+  --color-ink-18: rgba(12, 16, 22, 0.18); /** Ink 18% — light quaternary text and inactive marks. */
+  --color-ink-46: rgba(12, 16, 22, 0.46); /** Ink 46% — light tertiary text on web. */
+  --color-ink-48: rgba(12, 16, 22, 0.48); /** Ink 48% — light tertiary text on tv. */
+  --color-ink-60: rgba(12, 16, 22, 0.6); /** Ink 60% — light secondary text on web. */
+  --color-ink-64: rgba(12, 16, 22, 0.64); /** Ink 64% — light secondary text on tv. */
+  --color-ink-90: rgba(12, 16, 22, 0.9); /** Ink 90% — light primary text on both platforms. */
+  --color-ink-05: rgba(12, 16, 22, 0.05); /** Ink 5% — the light panel fill. */
+  --color-ink-07: rgba(12, 16, 22, 0.07); /** Ink 7% — the light strong panel fill (badges, chips). */
   --color-red-error: #ff4539; /** Error borders on invalid inputs. Matches the shipped StreamarrTheme.Semantic.error within one bit — production and mocks agree. */
+  --color-red-error-deep: #e5392d; /** Error state on light grounds: red.error darkened to hold 3:1 on a light panel. */
   --color-red-error-text: #e05c5c; /** Validation-failure text and failed-code borders (used at .65 alpha for borders). The web mock's #FF6B62 (3 uses) reads as drift from this value — flagged for normalization. */
+  --color-red-error-text-deep: #b42318; /** Error copy on light grounds, including on the DestructiveButton fill. */
   --color-ground: #0a0b0e; /** Neutral base for web screens. */
   --color-chrome: rgba(22, 24, 28, 0.78); /** Floating chrome on web — rgba(22,24,28,.78), the player control bar. */
   --gradient-brand-angle: 45; /** Degrees, CSS convention. The mark's angle — every render of gradient.brand uses it. */
   --gradient-wash-angle: 135; /** Degrees, CSS convention. Single-hue alpha washes (panel sheen) always run at this angle (principle 2.2). Scrims are excluded — they follow content geometry (principle 2.3). */
   --font-family-content: 'Space Grotesk', system-ui, sans-serif; /** The content voice (principle 9.1). Set once at the root and inherited — the mocks declare it a single time; everything not explicitly system voice is Space Grotesk. */
-  --font-family-system: 'JetBrains Mono', ui-monospace, monospace; /** The system voice (principle 9.2), reserved for pairing codes, PINs, timecodes, and numbers that align in columns or update in place. Labels are content voice, never this face. */
+  --font-family-system: 'Space Mono', ui-monospace, monospace; /** The system voice (principle 9.2), reserved for pairing codes, PINs, timecodes, and numbers that align in columns or update in place. Labels are content voice, never this face. */
   --font-weight-regular: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
@@ -73,18 +88,98 @@
   --text-secondary: var(--color-alpha-50);
   --text-tertiary: var(--color-alpha-32);
   --text-quaternary: var(--color-alpha-16); /** Quietest text tier and inactive marks. */
+  --text-on-selection: var(--color-white); /** Text and glyphs on a selection.active fill: selected rows, chips and navigation items, and the primary action on neutral screens (principle 10.3). */
   --surface-wash: var(--color-alpha-05); /** Subtlest panel wash — rendered as a single-hue ramp at gradient.washAngle. */
-  --surface-panel: var(--color-alpha-07); /** Standard panel fill. */
+  --surface-panel: var(--color-alpha-07); /** Standard panel fill: tiles, chips, inputs, disabled buttons and hovered rows. It stays visible on the ground, a wash, and raised and popover surfaces. */
   --surface-panel-strong: var(--color-alpha-12); /** Strong panel fill — badges, chips, metadata pills-that-are-not-pills. */
   --surface-panel-heavy: var(--color-alpha-18); /** Heaviest panel fill — button chips. */
   --surface-chrome: var(--color-chrome); /** Floating chrome for player controls and floating overlays. */
   --border-hairline: var(--color-alpha-10); /** Separator color. Width is platform-specific (borderWidth.hairline); hairlines stop a few px short of container edges (principle 4.1). */
+  --border-strong: var(--color-alpha-16); /** The outline of inputs, popovers, menus and dialogs. */
   --selection-active: var(--color-blue-deep); /** Selection on neutral screens (principle 2.5), and the primary action's fill there (principle 10.3). On ambient pages, selection uses the runtime ambient.selected slot, and the primary action, the season rail's selected row and watched checks use ambient.accent — see tokens/ambient/contract.json. Until a title's ambient colors arrive, or when it has none, ambient.accent falls back to selection.active (principle 2.5). */
-  --semantic-success: var(--color-mint); /** Success, and watched state on neutral screens; detail pages draw watched checks in ambient.accent (principle 2.5). The one sanctioned reuse of an ambient hue on neutral screens (principle 1.2) — reuse by meaning, not by mood. */
+  --semantic-success: var(--color-mint); /** Success, and watched state on neutral screens; detail pages draw watched checks in ambient.accent (principle 2.5). The one sanctioned reuse of an ambient hue on neutral screens (principle 1.2) — reuse by meaning, not by mood. In the light appearance, use this color for glyphs and fills. */
+  --semantic-success-ink: var(--color-mint-ink); /** Text and glyphs on a semantic.success fill. */
+  --semantic-rating: var(--color-gold-rating);
+  --semantic-caution: var(--color-yellow-caution); /** Playback continues but differs from what the viewer chose: the CautionBadge on a player control and the QualityMark in its picker. A glyph color only, never text or a fill. The triangle's shape carries the meaning, not the color. It reaches at least 3:1 on every player surface it sits on (mocks/PlaybackCaution.md). The player keeps the dark roles in both appearances (principle 1.4), so this role keeps the same value. */
+  --semantic-error: var(--color-red-error); /** Error state — input borders, failure badges. */
+  --semantic-error-text: var(--color-red-error-text); /** Error copy. */
+  --indicator-active-track: var(--color-blue-sky); /** Active-track indicator bar in player track/quality menus. */
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-color-scheme="system"] {
+    --color-ground: #f3f5f7;
+    --color-chrome: rgba(255, 255, 255, 0.78);
+    --text-primary: var(--color-ink-90);
+    --text-secondary: var(--color-ink-60);
+    --text-tertiary: var(--color-ink-46);
+    --text-quaternary: var(--color-ink-18);
+    --surface-wash: var(--color-alpha-60);
+    --surface-panel: var(--color-ink-05);
+    --surface-panel-strong: var(--color-ink-07);
+    --surface-panel-heavy: var(--color-ink-10);
+    --surface-chrome: var(--color-chrome);
+    --surface-raised: var(--color-white);
+    --surface-popover: var(--color-white);
+    --border-hairline: var(--color-ink-10);
+    --border-strong: var(--color-ink-14);
+    --semantic-success: var(--color-mint-deep);
+    --semantic-success-ink: var(--color-white);
+    --semantic-rating: var(--color-gold-rating-deep);
+    --semantic-error: var(--color-red-error-deep);
+    --semantic-error-text: var(--color-red-error-text-deep);
+    --indicator-active-track: var(--color-blue-sky-deep);
+    color-scheme: light;
+  }
+}
+
+[data-color-scheme="light"] {
+  --color-ground: #f3f5f7;
+  --color-chrome: rgba(255, 255, 255, 0.78);
+  --text-primary: var(--color-ink-90);
+  --text-secondary: var(--color-ink-60);
+  --text-tertiary: var(--color-ink-46);
+  --text-quaternary: var(--color-ink-18);
+  --surface-wash: var(--color-alpha-60);
+  --surface-panel: var(--color-ink-05);
+  --surface-panel-strong: var(--color-ink-07);
+  --surface-panel-heavy: var(--color-ink-10);
+  --surface-chrome: var(--color-chrome);
+  --surface-raised: var(--color-white);
+  --surface-popover: var(--color-white);
+  --border-hairline: var(--color-ink-10);
+  --border-strong: var(--color-ink-14);
+  --semantic-success: var(--color-mint-deep);
+  --semantic-success-ink: var(--color-white);
+  --semantic-rating: var(--color-gold-rating-deep);
+  --semantic-error: var(--color-red-error-deep);
+  --semantic-error-text: var(--color-red-error-text-deep);
+  --indicator-active-track: var(--color-blue-sky-deep);
+  color-scheme: light;
+}
+
+[data-color-scheme="dark"] {
+  --color-ground: #0a0b0e;
+  --color-chrome: rgba(22, 24, 28, 0.78);
+  --surface-raised: #15171c;
+  --surface-popover: #1b1e24;
+  --text-primary: var(--color-alpha-92);
+  --text-secondary: var(--color-alpha-50);
+  --text-tertiary: var(--color-alpha-32);
+  --text-quaternary: var(--color-alpha-16);
+  --surface-wash: var(--color-alpha-05);
+  --surface-panel: var(--color-alpha-07);
+  --surface-panel-strong: var(--color-alpha-12);
+  --surface-panel-heavy: var(--color-alpha-18);
+  --surface-chrome: var(--color-chrome);
+  --border-hairline: var(--color-alpha-10);
+  --border-strong: var(--color-alpha-16);
+  --semantic-success: var(--color-mint);
   --semantic-success-ink: var(--color-mint-ink);
   --semantic-rating: var(--color-gold-rating);
-  --semantic-caution: var(--color-yellow-caution); /** Playback continues but differs from what the viewer chose: the CautionBadge on a player control and the QualityMark in its picker. A glyph color only, never text or a fill. The triangle's shape carries the meaning, not the color. It reaches at least 3:1 on every player surface it sits on (mocks/PlaybackCaution.md). The player keeps the dark roles in both appearances (principle 1.4), so it has no light value. */
-  --semantic-error: var(--color-red-error); /** Error state — input borders, failure badges. */
-  --semantic-error-text: var(--color-red-error-text); /** Error copy on dark grounds. */
-  --indicator-active-track: var(--color-blue-sky); /** Active-track indicator bar in player track/quality menus. */
+  --semantic-error: var(--color-red-error);
+  --semantic-error-text: var(--color-red-error-text);
+  --indicator-active-track: var(--color-blue-sky);
+  color-scheme: dark;
 }
