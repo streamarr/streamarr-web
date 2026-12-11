@@ -14,7 +14,6 @@ const PINNED: Record<string, string> = {
   'FreeType-FTL.txt': '5a5ee54c5001bbad1cdc1a57cc3dd4c42199b2da09d39c7ee41fab002d02967f',
   'FriBidi-LGPL-2.1.txt': '32434afcc8666ba060e111d715bfdb6c2d5dd8a35fa4d3ab8ad67d8f850d2f2b',
   'HarfBuzz-MIT.txt': 'ba8f810f2455c2f08e2d56bb49b72f37fcf68f1f4fade38977cfd7372050ad64',
-  'JetBrainsMono-OFL.txt': '30f0c136e3c88e422d0791acd97238870f9054a9729bc34cf2ff0d4ed8cac4ad',
   'LiberationSans-OFL.txt': '93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b',
   'MIT.txt': 'b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5',
   'blurhash-MIT.txt': 'e2066f9b0007ff98f6ab4677b2e2016a5cb183fe9d43d02570b56f4cb6fa76f0',
@@ -22,6 +21,7 @@ const PINNED: Record<string, string> = {
   'react-remove-scroll-bar-MIT.txt':
     'a79aae0c0f21990d9d963bb3c5a79cdcea9a46f8523ba55c58d7fe776b6ebc84',
   'SpaceGrotesk-OFL.txt': 'c6dec685825f73b18c20926fddc65e8315642e12986f15db0699170940a09efc',
+  'SpaceMono-OFL.txt': '8e4ee42b2553e1e01504e61cb0d46d148cd8c9e5eacaa3622a7df2d4f2955b9f',
   'hls.js-embedded-notices.txt': '216611c65a5966fdd1ff3ec6b3d003af489af183ad847669081702c41aab2a6d',
   'jassub-MIT.txt': 'f300758600ecf59b736407f80f6dc8338a9879a062c6bcb16cc739d14814ec75',
   'jassub-libraries-COPYRIGHT.txt':

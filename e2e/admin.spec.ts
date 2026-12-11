@@ -179,14 +179,14 @@ test('first-run creation validates the server path and stays in settings', async
   await page.getByRole('button', { name: 'Add library', exact: true }).click()
   await expect(page).toHaveURL(`${SETTINGS}?library=new-library`)
   const detail = page.getByRole('article', { name: 'Family TV settings' })
-  await expect(detail).toContainText('SCANNING')
+  await expect(detail).toContainText('Scanning')
   await expect(detail.getByRole('button', { name: 'Scan library' })).toBeDisabled()
   await expect(
     page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Family TV' }),
   ).toBeVisible()
   state.libraries = state.libraries.map((library) => managed(library, { status: 'HEALTHY' }))
   await page.reload()
-  await expect(detail).toContainText('HEALTHY')
+  await expect(detail).toContainText('Healthy')
   await expect(detail.getByRole('button', { name: 'Scan library' })).toBeEnabled()
 })
 
@@ -217,7 +217,7 @@ test('settings never read the inventory again on a timer or on focus', async ({ 
   await page.clock.install()
   await page.goto(SETTINGS)
   const detail = page.getByRole('article', { name: 'Movies settings' })
-  await expect(detail).toContainText('HEALTHY')
+  await expect(detail).toContainText('Healthy')
   await expect(
     page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Movies' }),
   ).toBeVisible()
@@ -232,11 +232,11 @@ test('settings never read the inventory again on a timer or on focus', async ({ 
     document.dispatchEvent(new Event('visibilitychange'))
   })
   await page.clock.runFor(1_000)
-  await expect(detail.locator('[data-library-status]')).toHaveText('HEALTHY')
+  await expect(detail.locator('[data-library-status]')).toHaveText('Healthy')
   expect(reads()).toBe(initialReads)
 
   await page.reload()
-  await expect(detail.locator('[data-library-status]')).toHaveText('UNHEALTHY')
+  await expect(detail.locator('[data-library-status]')).toHaveText('Unhealthy')
   expect(reads()).toBeGreaterThan(initialReads)
 })
 
@@ -248,14 +248,14 @@ test('library status changes show live without reading the inventory again', asy
   await page.goto(SETTINGS)
   const detail = page.getByRole('article', { name: 'Movies settings' })
   const status = detail.locator('[data-library-status]')
-  await expect(status).toHaveText('HEALTHY')
+  await expect(status).toHaveText('Healthy')
   await expect.poll(() => state.socket.isLive('LibraryStatusChanged')).toBe(true)
   const reads = inventoryReads(state)
 
   state.socket.publish('LibraryStatusChanged', {
     data: { libraryStatusChanged: managed(movie, { status: 'SCANNING' }) },
   })
-  await expect(status).toHaveText('SCANNING')
+  await expect(status).toHaveText('Scanning')
   await expect(detail.getByRole('button', { name: 'Scan library' })).toBeDisabled()
 
   state.socket.publish('LibraryStatusChanged', {
@@ -266,7 +266,7 @@ test('library status changes show live without reading the inventory again', asy
       }),
     },
   })
-  await expect(status).toHaveText('HEALTHY')
+  await expect(status).toHaveText('Healthy')
   await expect(detail.getByRole('button', { name: 'Scan library' })).toBeEnabled()
   await expect(detail).toContainText('Oct 15, 2026')
   expect(inventoryReads(state)).toBe(reads)
@@ -279,13 +279,13 @@ test('stopping a scan shows STOPPING at once, then the restored status and that 
   await page.goto(SETTINGS)
   const detail = page.getByRole('article', { name: 'Movies settings' })
   const status = detail.locator('[data-library-status]')
-  await expect(status).toHaveText('SCANNING')
+  await expect(status).toHaveText('Scanning')
   await expect.poll(() => state.socket.isLive('LibraryStatusChanged')).toBe(true)
   const reads = inventoryReads(state)
 
   await detail.getByRole('button', { name: 'Stop scan' }).click()
 
-  await expect(status).toHaveText('STOPPING')
+  await expect(status).toHaveText('Stopping')
   await expect(detail.locator('output:has([data-library-status])')).toBeFocused()
   await expect(detail.getByRole('button', { name: 'Stop scan' })).toHaveCount(0)
   await expect(detail.getByRole('button', { name: 'Scan library' })).toBeDisabled()
@@ -298,7 +298,7 @@ test('stopping a scan shows STOPPING at once, then the restored status and that 
   })
   state.socket.publish('LibraryStatusChanged', { data: { libraryStatusChanged: movie } })
 
-  await expect(status).toHaveText('HEALTHY')
+  await expect(status).toHaveText('Healthy')
   await expect(
     detail.getByText(
       'Scan stopped. Details such as cast photos can still appear for titles the scan already processed.',
@@ -346,14 +346,14 @@ test('a server restart reconnects, subscribes again, and reads the inventory onc
   const status = page
     .getByRole('article', { name: 'Movies settings' })
     .locator('[data-library-status]')
-  await expect(status).toHaveText('HEALTHY')
+  await expect(status).toHaveText('Healthy')
   await expect.poll(() => state.socket.isLive('LibraryStatusChanged')).toBe(true)
   const reads = inventoryReads(state)
   state.libraries = [managed(movie, { status: 'REFRESHING' }), shows]
 
   await state.socket.closeAll(1001, 'Going away')
 
-  await expect(status).toHaveText('REFRESHING')
+  await expect(status).toHaveText('Refreshing')
   await expect.poll(() => state.socket.isLive('LibraryStatusChanged')).toBe(true)
   expect(state.socket.state.connections).toBe(2)
   expect(inventoryReads(state)).toBe(reads + 1)
@@ -365,7 +365,7 @@ test('returning to the page reads the inventory again once', async ({ page }) =>
   const status = page
     .getByRole('article', { name: 'Movies settings' })
     .locator('[data-library-status]')
-  await expect(status).toHaveText('HEALTHY')
+  await expect(status).toHaveText('Healthy')
   const reads = inventoryReads(state)
   state.libraries = [managed(movie, { status: 'UNHEALTHY' }), shows]
 
@@ -381,7 +381,7 @@ test('returning to the page reads the inventory again once', async ({ page }) =>
     document.dispatchEvent(new Event('visibilitychange'))
   })
 
-  await expect(status).toHaveText('UNHEALTHY')
+  await expect(status).toHaveText('Unhealthy')
   expect(inventoryReads(state)).toBe(reads + 1)
 })
 
@@ -430,7 +430,7 @@ test('refresh expands in place with aligned controls and acknowledges the starte
   ).length
   await editor.getByRole('button', { name: 'Refresh metadata' }).click()
   await expect(page.getByText('Metadata refresh requested for Movies.')).toBeFocused()
-  await expect(page.getByRole('article').locator('[data-library-status]')).toHaveText('REFRESHING')
+  await expect(page.getByRole('article').locator('[data-library-status]')).toHaveText('Refreshing')
   await expect(trigger).toBeDisabled()
   expect(state.calls.filter((call) => call.operationName === 'AdminLibraries')).toHaveLength(
     inventoryRequests,
@@ -470,7 +470,7 @@ test('a busy refusal shows its message and the status it carries', async ({ page
   await detail.getByRole('button', { name: 'Scan library' }).click()
 
   await expect(detail.getByRole('alert')).toHaveText('A library scan is already in progress.')
-  await expect(detail.locator('[data-library-status]')).toHaveText('SCANNING')
+  await expect(detail.locator('[data-library-status]')).toHaveText('Scanning')
   await expect(detail.getByRole('button', { name: 'Scan library' })).toBeDisabled()
 })
 
@@ -494,7 +494,7 @@ test('a scan the server could not start says that nothing started', async ({ pag
   await expect(detail.getByRole('alert')).toHaveText(
     'Nothing started. The library is unchanged. Try again.',
   )
-  await expect(detail.locator('[data-library-status]')).toHaveText('HEALTHY')
+  await expect(detail.locator('[data-library-status]')).toHaveText('Healthy')
   await expect(detail.getByRole('button', { name: 'Scan library' })).toBeEnabled()
 })
 

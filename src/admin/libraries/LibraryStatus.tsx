@@ -1,13 +1,10 @@
+import { enumLabel } from '../../identity/enumLabel'
 import type { ShownLibraryStatus } from './libraryModel'
 import { LIBRARY_STATUS_ICONS } from './libraryModel'
 import { Icon } from '../../ui/Icon'
 import styles from './LibraryStatus.module.css'
 
-/**
- * Known labels match the server's statuses verbatim; a future status, or one the server could not
- * resolve, gets a neutral fallback. Parents own announcements so only the selected detail status
- * is announced.
- */
+// Parents own announcements so only the selected detail status is announced.
 export function LibraryStatus({ status }: Readonly<{ status: ShownLibraryStatus }>) {
   const known = status !== null && Object.hasOwn(LIBRARY_STATUS_ICONS, status)
   const icon = known ? LIBRARY_STATUS_ICONS[status as keyof typeof LIBRARY_STATUS_ICONS] : 'alert'
@@ -17,7 +14,7 @@ export function LibraryStatus({ status }: Readonly<{ status: ShownLibraryStatus 
   return (
     <span data-library-status className={`${styles.status} ${tone}`}>
       <Icon name={icon} size={14} />
-      {known ? status : 'Status unavailable'}
+      {known ? enumLabel(status) : 'Status unavailable'}
     </span>
   )
 }

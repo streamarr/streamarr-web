@@ -54,7 +54,7 @@ test('the dev proxy carries the GraphQL socket and its cookie to the server', as
   const status = page
     .getByRole('article', { name: 'Movies settings' })
     .locator('[data-library-status]')
-  await expect(status).toHaveText('HEALTHY')
+  await expect(status).toHaveText('Healthy')
   await expect.poll(async () => (await socketReport()).live).toContain('LibraryStatusChanged')
 
   const upgrade = (await socketReport()).upgrades[earlierUpgrades]
@@ -75,5 +75,5 @@ test('the dev proxy carries the GraphQL socket and its cookie to the server', as
       },
     },
   })
-  await expect(status).toHaveText('SCANNING')
+  await expect(status).toHaveText('Scanning')
 })

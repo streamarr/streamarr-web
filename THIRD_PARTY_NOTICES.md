@@ -49,13 +49,13 @@ Self-hosted as `public/fonts/SpaceGrotesk.woff2` and declared under its own fami
 
 License: SIL Open Font License, Version 1.1. The complete text is served at `public/licenses/SpaceGrotesk-OFL.txt`.
 
-## JetBrains Mono (font)
+## Space Mono (font)
 
-Copyright 2020 The JetBrains Mono Project Authors (<https://github.com/JetBrains/JetBrainsMono>)
+Copyright 2016 The Space Mono Project Authors (<https://github.com/googlefonts/spacemono>)
 
-Self-hosted as the `public/fonts/JetBrainsMono-*.woff2` weights and declared under its own family name in `src/styles/fonts.css`; Streamarr claims no Reserved Font Name.
+Self-hosted as the `public/fonts/SpaceMono-*.woff2` weights and declared under its own family name in `src/styles/fonts.css`; Streamarr claims no Reserved Font Name.
 
-License: SIL Open Font License, Version 1.1. The complete text is served at `public/licenses/JetBrainsMono-OFL.txt`.
+License: SIL Open Font License, Version 1.1. The complete text is served at `public/licenses/SpaceMono-OFL.txt`.
 
 ## JASSUB (subtitle layer)
 
