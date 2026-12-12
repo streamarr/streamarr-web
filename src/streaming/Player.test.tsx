@@ -319,7 +319,7 @@ function serveAudioTrackSwitch({
   answer,
   answered = Promise.resolve(),
 }: {
-  answer: () => SwitchPlaybackAudioTrackMutation['switchPlaybackAudioTrack']
+  answer: () => SwitchPlaybackAudioTrackMutation['switchPlaybackAudioTrack'] | Response
   answered?: Promise<void>
 }): SwitchPlaybackAudioTrackInput[] {
   const switches: SwitchPlaybackAudioTrackInput[] = []
@@ -327,7 +327,9 @@ function serveAudioTrackSwitch({
     graphql.mutation('SwitchPlaybackAudioTrack', async ({ variables }) => {
       switches.push((variables as { input: SwitchPlaybackAudioTrackInput }).input)
       await answered
-      return HttpResponse.json({ data: { switchPlaybackAudioTrack: answer() } })
+      const switchPlaybackAudioTrack = answer()
+      if (switchPlaybackAudioTrack instanceof Response) return switchPlaybackAudioTrack
+      return HttpResponse.json({ data: { switchPlaybackAudioTrack } })
     }),
   )
   return switches
@@ -14976,7 +14978,8 @@ describe('Player', () => {
           return { reply, switches }
         }
 
-        async function deliverAudioReply(reply: ReturnType<typeof deferred>) {
+        async function deliverAudioReply(reply: ReturnType<typeof deferred>, lost = false) {
+          if (lost) return act(async () => reply.resolve())
           const delivered = answerDelivered('SwitchPlaybackAudioTrack')
           await act(async () => {
             reply.resolve()
@@ -15414,8 +15417,7 @@ describe('Player', () => {
               failure: path === 'failed' ? CAPACITY_REFUSAL : undefined,
             })
             const { playbackSession } = playing
-            const release = () =>
-              answer === 'lost' ? act(async () => reply.resolve()) : deliverAudioReply(reply)
+            const release = () => deliverAudioReply(reply, answer === 'lost')
             const pending = path === 'pending software'
             if (pending) {
               holdTheNextStreamPending(PLAYBACK_ID, {})
@@ -15473,7 +15475,7 @@ describe('Player', () => {
         it.each([
           ['ready', fallback, ['DE', 'EN']],
           ['pending', fallback, ['DE', 'EN']],
-          ['lost', fallback, ['DE', 'EN']],
+          ['empty payload', fallback, ['DE', 'EN']],
           ['wrong reason', [attempt, { ...ready, reasons: ['VIDEO_CODEC_UNKNOWN'] }], ['EN']],
           ['no reason', [attempt, ready], ['EN']],
           ['historical failure', [{ ...attempt, reasons: failure }, ready], ['EN']],
@@ -15488,7 +15490,7 @@ describe('Player', () => {
           'shouldSaveOnlyVerifiedAudioWhenSoftwareIsTheFirstReplacement(%s)',
           async (path, decisions, expected) => {
             const { reply, switches } = holdAudioSwitch(() => {
-              if (path === 'lost') return { playbackSession: null, userErrors: [] }
+              if (path === 'empty payload') return { playbackSession: null, userErrors: [] }
               if (path === 'refused') return refuseAudio(CAPACITY_REFUSAL)
               return playingWith({ stream: hardware, burnedIn: 8 })
             })
@@ -15546,8 +15548,6 @@ describe('Player', () => {
           failed = false,
           audio = [german, french],
         } = {}) {
-          const reply = deferred()
-          const switches: SwitchPlaybackAudioTrackInput[] = []
           const reading = deferred()
           const status = replyFirst && !beforeFrame && answer !== 'lost' ? deferred() : undefined
           const stream = replacementStream(1)
@@ -15557,17 +15557,14 @@ describe('Player', () => {
             failure: failed ? CAPACITY_REFUSAL : undefined,
             replacements: [copy],
           })
+          const { reply, switches } = holdAudioSwitch(() => {
+            if (answer === 'lost') return HttpResponse.error()
+            if (answer === 'refused') return refuseAudio(CAPACITY_REFUSAL)
+            return answer === 'unrelated'
+              ? playingWith({ stream: replacementStream(4) })
+              : replacement
+          })
           server.use(
-            graphql.mutation('SwitchPlaybackAudioTrack', async ({ variables }) => {
-              switches.push((variables as { input: SwitchPlaybackAudioTrackInput }).input)
-              await reply.promise
-              if (answer === 'lost') return HttpResponse.error()
-              const result =
-                answer === 'unrelated' ? playingWith({ stream: replacementStream(4) }) : replacement
-              const switchPlaybackAudioTrack =
-                answer === 'refused' ? refuseAudio(CAPACITY_REFUSAL) : result
-              return HttpResponse.json({ data: { switchPlaybackAudioTrack } })
-            }),
             graphql.query('PlaybackSession', async () => {
               reading.resolve()
               await status?.promise
