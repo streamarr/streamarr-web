@@ -233,6 +233,7 @@ interface PlaybackStatusCheck {
   generation: number
   fatal: boolean
   handingOver?: boolean
+  reading?: Promise<unknown>
   settled: Promise<void>
   attached?: { id: string; playback: PlaybackSessionFieldsFragment; plays: Promise<boolean> }
 }
@@ -1069,8 +1070,13 @@ function startSessionPlayback({
         ? send()
         : prior.ready.then(send)
     const ready = result
-      .then(() => (statusCheck?.handingOver ? statusCheck.settled : undefined))
-      .then(() => (generation === sourceGeneration ? undefined : firstFrameOfSource))
+      .then(async () => {
+        if (generation === sourceGeneration) return
+        const check = statusCheck
+        await check?.reading
+        if (check?.handingOver) await check.settled
+        await firstFrameOfSource
+      })
       .catch(() => undefined)
     replacementUnderWay = { ready, fileGeneration }
     return result
@@ -1642,7 +1648,9 @@ function startSessionPlayback({
     id: string
   }) {
     while (current() && !check.controller.signal.aborted) {
-      const playback = await readHandover(id, check.controller.signal)
+      const reading = readHandover(id, check.controller.signal)
+      check.reading = reading
+      const playback = await reading
       if (!current()) return
       if (playback === 'unavailable') {
         await waitForPlaybackStatus(check.controller.signal)
@@ -1661,6 +1669,7 @@ function startSessionPlayback({
         continue
       }
       const pending = replacementPendingFor(check.generation)
+      check.handingOver = true
       beginHandover()
       check.generation = sourceGeneration
       if (pending) pending.recovery = check

@@ -15456,9 +15456,12 @@ describe('Player', () => {
             ['held', 'idle'].map((status) => ({ answer, pick, status })),
           ),
         ])
+        const late = ['accepted', 'lost', 'ready reply'].flatMap((answer) =>
+          ['held', 'detached'].map((status) => ({ answer, status, pick: 'before' })),
+        )
         const recovery = { answer: 'pending reply', pick: 'recovered' }
         const failedReads = ['held', 'idle', 'detached'].map((status) => ({ ...recovery, status }))
-        it.each([...timings, ...failedReads])(
+        it.each([...timings, ...failedReads, ...late])(
           'shouldSendTheNextPickToSoftwareWhenHardwareAlreadyPlayedGerman($answer, $status, $pick)',
           async ({ answer, pick, status }) => {
             const fail = pick === 'recovered'
@@ -15483,7 +15486,9 @@ describe('Player', () => {
             const read = serveStatus({ ...software, hold, fail })
             if (status === 'held') answerTheNextSegmentWith503({ fatal: false })
             if (status !== 'idle') await read
-            await deliverAudioReply(reply)
+            await deliverAudioReply(reply, answer === 'lost')
+            if (answer === 'accepted' || answer === 'lost')
+              await expectAudioLanguages(overrides, ['DE'])
             if (pick === 'after') await pickAudio(user, english.name)
             expect(choices).toEqual([])
             if (fail) await read
@@ -15493,7 +15498,9 @@ describe('Player', () => {
               answerTheNextSegmentWith503({ fatal: false })
             }
             const reordered = { audio: [english, french, german], audioTrack: 2 }
-            loadFirstFrame(await attachAudio(nextStream.streamUrl, reordered))
+            await attachAudio(nextStream.streamUrl, reordered)
+            expect(choices).toEqual([])
+            loadFirstFrame(video)
             if (fail) await pickAudio(user, english.name)
             loadFirstFrame(await attachAudio(en.streamUrl, { audio, audioTrack: 2 }))
             expect(audioChip()).toHaveAccessibleName('Audio: English')
@@ -15677,19 +15684,26 @@ describe('Player', () => {
           },
         )
 
-        it('shouldSaveGermanOnceWhenTheReplyArrivesDuringAPendingStatusHandover', async () => {
-          const replacement = replacementPlayback()
-          const { reply, switches } = holdAudioSwitch(() => replacement)
-          const { overrides } = await chooseFromFrench(switches)
-          await pendingStatus(1)
-          await deliverAudioReply(reply)
-          void serveStatus(replacement)
-          const video = await attachAudio(nextStream.streamUrl, { audio: [german, french] })
-          expect(overrides).toEqual([])
-          loadFirstFrame(video)
-          await expectAudioLanguages(overrides, ['DE'])
-          expect(hls.loadSource).toHaveBeenCalledTimes(2)
-        })
+        it.each(['healthy', 'before', 'after'])(
+          'shouldSaveGermanOnceWhenStatusIsPending(read failure $0 reply)',
+          async (order) => {
+            const replacement = replacementPlayback()
+            const { reply, switches } = holdAudioSwitch(() => replacement)
+            const { overrides } = await chooseFromFrench(switches)
+            await pendingStatus(1)
+            const hold = deferred()
+            if (order !== 'healthy') await serveStatus({ ...replacement, hold, fail: true })
+            if (order !== 'before') await deliverAudioReply(reply)
+            await act(async () => hold.resolve())
+            if (order === 'before') await deliverAudioReply(reply)
+            void serveStatus(replacement)
+            const video = await attachAudio(nextStream.streamUrl, { audio: [german, french] })
+            expect(overrides).toEqual([])
+            loadFirstFrame(video)
+            await expectAudioLanguages(overrides, ['DE'])
+            expect(hls.loadSource).toHaveBeenCalledTimes(2)
+          },
+        )
 
         async function recoverWhileChoosingGerman({
           answer = 'accepted',
