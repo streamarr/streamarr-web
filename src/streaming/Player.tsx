@@ -1,4 +1,5 @@
 import { useApolloClient, useMutation } from '@apollo/client/react'
+import { useRouter } from '@tanstack/react-router'
 import { Alert, Button, VisuallyHidden } from '@mantine/core'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
@@ -9,6 +10,7 @@ import {
 import { languageOfTrack } from '../languages/languages'
 import { DetailBackButton } from '../media/DetailBack'
 import focusStyles from '../styles/focus.module.css'
+import { followPlaybackChanges } from './playbackChanges'
 import { BufferingRing } from './BufferingRing'
 import { PlaybackData, type PlaybackDataScreen, type PlaybackDataStream } from './PlaybackData'
 import { declarePlaybackCapabilities, type PlaybackPlatform } from './playbackCapabilities'
@@ -309,6 +311,7 @@ export function Player({
     fetchPolicy: 'no-cache',
   })
   const client = useApolloClient()
+  const { subscriptions } = useRouter().options.context
   const [reported, setReported] = useState<ReportedPhase | null>(null)
   const [choice, setChoice] = useState(() => startingChoice({ mediaFileId, startPositionSeconds }))
   // Another media title, or a new start position, starts in Auto from that start.
@@ -530,7 +533,15 @@ export function Player({
       },
       onSubtitleRenditionFailed: failSubtitleDelivery,
       onSubtitleRenditionLoaded: takeDownSubtitleDeliveryCaution,
-      followSubtitleExtraction: extracted.follow,
+      followChanges: (listener) =>
+        followPlaybackChanges({
+          ...listener,
+          client,
+          subscriptions,
+          window,
+          document,
+          followSubtitleExtraction: extracted.follow,
+        }),
       onRefused:
         choice.rangeChange === 'asked'
           ? (resumeFrom) => setChoice(rangeThatPlayed(choice, resumeFrom))
@@ -552,6 +563,7 @@ export function Player({
     takeDownSubtitleSwitchCaution,
     failSubtitleDelivery,
     takeDownSubtitleDeliveryCaution,
+    subscriptions,
     extracted.follow,
     subtitleLayer,
   ])

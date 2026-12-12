@@ -145,7 +145,7 @@ describe('startPlayerPlayback', () => {
       failedSubtitleSwitch: () => null,
       onSubtitleRenditionFailed: vi.fn(),
       onSubtitleRenditionLoaded: vi.fn(),
-      followSubtitleExtraction: () => () => undefined,
+      followChanges: () => () => undefined,
     })
     return playback
   }
@@ -264,7 +264,7 @@ describe('startPlayerPlayback', () => {
       failedSubtitleSwitch: () => null,
       onSubtitleRenditionFailed: vi.fn(),
       onSubtitleRenditionLoaded: vi.fn(),
-      followSubtitleExtraction: () => () => undefined,
+      followChanges: () => () => undefined,
     })
     await vi.waitFor(() => expect(onSourcePhase).toHaveBeenCalledWith({ at: 'ended' }))
 

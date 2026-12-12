@@ -77,6 +77,12 @@ export function serveGraphqlSocket() {
       for (const [id, { client }] of live(operationName))
         send(client, { type: 'next', id, payload })
     },
+    reject(operationName: string, error: PayloadError) {
+      for (const [id, { client }] of live(operationName)) {
+        operations.delete(id)
+        send(client, { type: 'error', id, payload: [error] })
+      }
+    },
     complete(operationName: string) {
       for (const [id, { client }] of live(operationName)) {
         operations.delete(id)
