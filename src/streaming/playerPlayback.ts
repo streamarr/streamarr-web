@@ -1089,8 +1089,8 @@ function startSessionPlayback({
   }
 
   function selectAudioPick(track?: AudioSelection) {
-    if (track === latestAudioPick) return
     latestAudioPick = track
+    if (track) return
     statusCheck?.reading?.forEach((resume) => resume())
     statusCheck?.reading?.clear()
   }
@@ -1138,11 +1138,11 @@ function startSessionPlayback({
     const outcome = await queueSwitch(async () => {
       if (track !== latestAudioPick || cancelled) return 'dropped'
       const failed = await localFailure
-      if (track !== latestAudioPick || cancelled) return 'dropped'
       if (failed && generation === sourceGeneration) await restoreConfirmedAudio(track)
-      if (failed) return 'dropped'
-      if (generation !== sourceGeneration) return switchAudioTrack(track, generation)
-      return switchRendition(track)
+      if (failed || cancelled) return 'dropped'
+      if (generation === sourceGeneration && track === latestAudioPick)
+        return switchRendition(track)
+      return switchAudioTrack(track, generation)
     })
     if (renditions?.pending.get(pick.name) === track) renditions.pending.delete(pick.name)
     return outcome === 'kept' || outcome === 'moved'
@@ -1210,7 +1210,7 @@ function startSessionPlayback({
     generation: number,
   ): Promise<ReplacementOutcome> {
     const read = statusCheck?.reading
-    if (read && track === latestAudioPick) await new Promise<void>((resume) => read.add(resume))
+    if (read && latestAudioPick) await new Promise<void>((resume) => read.add(resume))
     if (statusCheck?.handingOver) await statusCheck.settled
     if (generation !== sourceGeneration) await firstFrameOfSource
     if (track !== latestAudioPick || cancelled || !source) return 'dropped'
