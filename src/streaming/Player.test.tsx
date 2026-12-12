@@ -15356,7 +15356,14 @@ describe('Player', () => {
 
         function softwarePlayback(stream: StreamSessionFields, path: string) {
           const failure = path === 'failed' ? CAPACITY_REFUSAL : undefined
-          return playingWith({ stream, burnedIn: 8, failure })
+          const result = playingWith({ stream, burnedIn: 8, failure })
+          if (path === 'pending reply') {
+            result.playbackSession.currentFormatAttempt = {
+              __typename: 'PendingPlaybackFormatAttempt',
+              streamSessionId: stream.id,
+            }
+          }
+          return result
         }
 
         it.each<{ path: string; answer?: string; expected: string[] }>([
@@ -15367,13 +15374,16 @@ describe('Player', () => {
           { path: 'failed', expected: ['EN'] },
           { path: 'after frame', answer: 'refused', expected: ['EN'] },
           { path: 'after frame', answer: 'unrelated', expected: ['EN'] },
-          ...['accepted', 'lost'].flatMap((answer) => [
+          { path: 'wrong reason', answer: 'ready reply', expected: ['EN'] },
+          { path: 'wrong reason', answer: 'pending reply', expected: ['EN'] },
+          ...['accepted', 'lost', 'ready reply', 'pending reply'].flatMap((answer) => [
             { path: 'pending software', answer, expected: ['DE', 'EN'] },
             { path: 'before frame', answer, expected: ['DE', 'EN'] },
             { path: 'after frame', answer, expected: ['DE', 'EN'] },
             { path: 'different NAME', answer, expected: ['EN'] },
             { path: 'failed', answer, expected: ['EN'] },
             { path: 'hardware played German', answer, expected: ['DE', 'EN'] },
+            { path: 'hardware before frame', answer, expected: ['DE', 'EN'] },
             { path: 'hardware then another NAME', answer, expected: ['DE', 'EN'] },
             { path: 'hardware played another NAME', answer, expected: ['EN'] },
             { path: 'hardware lacked NAME', answer, expected: ['EN'] },
@@ -15397,10 +15407,18 @@ describe('Player', () => {
               audio: [hardwareTrack, french, english],
               failed: path === 'hardware named a failure',
             })
-            if (path.startsWith('hardware')) loadFirstFrame(video)
+            const played = path.startsWith('hardware')
+            if (played) loadFirstFrame(video)
             const software = replacementStream(2)
             const playing = softwarePlayback(software, path)
             const { playbackSession } = playing
+            if (answer?.endsWith('reply')) {
+              const reasons = path === 'wrong reason' ? [] : failure
+              playbackSession.decisions = [
+                playbackDecision({ streamSessionId: replacementStream(1).id }),
+                playbackDecision({ streamSessionId: software.id, reasons }),
+              ]
+            }
             const release = () => deliverAudioReply(reply, answer === 'lost')
             const pending = path === 'pending software'
             if (pending) {
@@ -15412,13 +15430,15 @@ describe('Player', () => {
             const audio =
               answer || path === 'reordered' ? [english, french, track] : [track, french, english]
             await attachAudio(software.streamUrl, { audio, audioTrack: audio.indexOf(track) })
-            if (path === 'before frame') await release()
+            const before = path.endsWith('before frame')
+            expect(overrides).toEqual([])
+            if (before) await release()
             if (path === 'refused French') {
               const { userErrors } = refuseAudio(CAPACITY_REFUSAL)
               serveAudioTrackSwitch({ answer: () => ({ ...playing, userErrors }) })
               await pickAudio(user, 'French')
             }
-            expect(overrides).toEqual([])
+            if (!played) expect(overrides).toEqual([])
             loadFirstFrame(video)
             if (path === 'cancelled') {
               unmount()
@@ -15426,12 +15446,13 @@ describe('Player', () => {
               expect(overrides).toEqual([])
               return
             }
-            if (answer && !pending && path !== 'before frame') await release()
+            if (answer && !pending && !before) await release()
             expect(hls.loadSource).toHaveBeenCalledTimes(3)
             expect(hls.loadSource).toHaveBeenLastCalledWith(software.streamUrl)
             if (path === 'refused French' || path === 'failed')
               await waitFor(() => expectCaution(audioChip(), CAPACITY_REFUSAL))
             expect(audioChip()).toHaveAccessibleName('Audio: Deutsch')
+            expect(subtitlesChip()).toHaveAccessibleName('Subtitles: Off')
             expect(video.currentTime).toBe(73.25)
             await returnToEnglish(user)
             await expectAudioLanguages(overrides, expected)
@@ -15457,6 +15478,9 @@ describe('Player', () => {
         it.each([
           ['ready', fallback, ['DE', 'EN']],
           ['pending', fallback, ['DE', 'EN']],
+          ['pending reply', fallback, ['DE', 'EN']],
+          ['ready reply', fallback, ['DE', 'EN']],
+          ['stale pending', fallback, ['EN']],
           ['empty payload', fallback, ['DE', 'EN']],
           ['network failure', fallback, ['DE', 'EN']],
           ['wrong reason', [attempt, { ...ready, reasons: ['VIDEO_CODEC_UNKNOWN'] }], ['EN']],
@@ -15475,6 +15499,8 @@ describe('Player', () => {
             const { reply, switches } = holdAudioSwitch(() => {
               if (path === 'empty payload') return { playbackSession: null, userErrors: [] }
               if (path === 'network failure') return HttpResponse.error()
+              if (path === 'stale pending') return softwarePlayback(SESSION, 'pending reply')
+              if (path.endsWith('reply')) return softwarePlayback(software, path)
               if (path === 'refused') return refuseAudio(CAPACITY_REFUSAL)
               return playingWith({ stream: hardware, burnedIn: 8 })
             })
@@ -15482,7 +15508,8 @@ describe('Player', () => {
             await pickAudio(user, 'Deutsch')
             await expectRenditionSwitch(switches, german.name)
             if (path === 'pending') await pendingStatus(1)
-            const { playbackSession } = softwarePlayback(software, path)
+            const state = path === 'failed' ? 'failed' : 'ready'
+            const { playbackSession } = softwarePlayback(software, state)
             if (path === 'different playback') playbackSession.id = 'other-playback'
             const status = { playbackSession: { ...playbackSession, decisions } }
             server.use(graphql.query('PlaybackSession', answerWith(status)))
@@ -15534,6 +15561,7 @@ describe('Player', () => {
           })
           const { reply, switches } = holdAudioSwitch(() => {
             if (answer === 'lost') return HttpResponse.error()
+            if (answer.endsWith('reply')) return softwarePlayback(replacementStream(2), answer)
             if (answer === 'refused') return refuseAudio(CAPACITY_REFUSAL)
             return answer === 'unrelated'
               ? playingWith({ stream: replacementStream(4) })
