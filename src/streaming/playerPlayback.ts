@@ -1382,11 +1382,20 @@ function startSessionPlayback({
     if (!attempt || attempt.__typename === 'FailedPlaybackFormatAttempt') return 'dropped'
     const id = 'streamSession' in attempt ? attempt.streamSession.id : attempt.streamSessionId
     if (id === initial.id || continuesHardware(initial.playback, initial.id, id)) return 'moved'
-    return continuesHardware(attachedPlayback, id, initial.id) ? 'moved' : 'dropped'
+    if (continuesHardware(answer.playback, id, initial.id)) return 'moved'
+    if (attachedPlayback === initial.playback) {
+      const history = initial.playback.decisions
+      if (history.some((decision) => decision.streamSessionId === id)) return 'dropped'
+      const last = history.at(-1)
+      if (last?.streamSessionId === initial.id && last.reasons.includes('HARDWARE_ENCODER_FAILED'))
+        return 'dropped'
+      await reconcilePlaybackStatus({ generation: sourceGeneration, fatal: false })
+    }
+    return !cancelled && continuesHardware(attachedPlayback, id, initial.id) ? 'moved' : 'dropped'
   }
 
   function continuesHardware(
-    playback: PlaybackSessionFieldsFragment | null,
+    playback: PlaybackSessionFieldsFragment | null | undefined,
     software: string,
     hardware: string,
   ) {
