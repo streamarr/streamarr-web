@@ -15332,6 +15332,108 @@ describe('Player', () => {
         }
         const described = { ...copy, position: 5, name: 'Japanese Described', language: 'ja' }
         const twoFiles = { burnedIn: null, replacements: [copy, described] }
+        const japanese = { name: 'Japanese', lang: 'ja' }
+        const inEnglish = { stream, from: SESSION.id, replacements: [described] }
+        const inJapanese = {
+          stream: nextStream,
+          from: stream.id,
+          audioSelection: chosenAudio({ position: 5, renditionName: japanese.name }),
+        }
+        async function playEnglishBeforeReply({ position = 3, lost = false } = {}) {
+          const file = { ...copy, position }
+          const viewer = await startOn({ ...noImage, replacements: [file, described] })
+          const first = playingWith({
+            ...inEnglish,
+            audioSelection: chosenAudio({ position, renditionName: english.name }),
+          })
+          const { switches, reply } = holdAudioSwitch(() => (lost ? networkFailure() : first))
+          await pickAudio(viewer.user, file.name)
+          await waitFor(() =>
+            expect(switches).toEqual([{ ...atPlayhead, selection: { position } }]),
+          )
+          await serveStatus({ ...first, start: true })
+          loadFirstFrame(
+            await attachAudio({ streamUrl: stream.streamUrl, audio: [english, german] }),
+          )
+          expect(viewer.overrides).toEqual([])
+          return { ...viewer, answer: () => deliverAudioReply(reply, lost) }
+        }
+        it.each(
+          [0, 3].flatMap((position) =>
+            ['first', 'late', 'lost'].map((order) => ({ position, order })),
+          ),
+        )(
+          'shouldStoreFileLanguagesInPlaybackOrderWhenStatusPlaysEnglishBeforeItsReply($position, $order)',
+          async ({ order, position }) => {
+            const { user, video, overrides, answer } = await playEnglishBeforeReply({
+              position,
+              lost: order === 'lost',
+            })
+            if (order === 'first') await answer()
+            await expectAudioLanguages(overrides, order === 'first' ? ['EN'] : [])
+            const second = playAfterSwitch(inJapanese)
+            playheadAt(video, 85)
+            await pickAudio(user, described.name)
+            const request = {
+              ...session,
+              streamSessionId: stream.id,
+              positionSeconds: 85,
+              selection: { position: 5 },
+            }
+            await waitFor(() => expect(second).toEqual([request]))
+            loadFirstFrame(
+              await attachAudio({ streamUrl: nextStream.streamUrl, audio: [japanese, french] }),
+            )
+            const languages = order === 'first' ? ['EN', 'JA'] : ['JA']
+            await expectAudioLanguages(overrides, languages)
+            if (order !== 'first') await answer()
+            await user.click(audioChip())
+            expect(audioChip()).toHaveAccessibleName('Audio: Japanese')
+            expect(overrides.map((o) => o.audioLanguage)).toEqual(languages)
+          },
+        )
+        it.each(['refused', 'cancelled'])(
+          'shouldStoreEnglishWhenTheLaterFileChoiceNeverPlays($0)',
+          async (outcome) => {
+            const { user, overrides, answer } = await playEnglishBeforeReply()
+            const next = serveAudioTrackSwitch({
+              answer: () => ({ playbackSession: null, userErrors: [CAPACITY_REFUSAL_ERROR] }),
+            })
+            const hold = deferred()
+            if (outcome === 'cancelled')
+              await serveStatus({ ...playingWith(inEnglish), hold, start: true })
+            await pickAudio(user, described.name)
+            if (outcome === 'cancelled') await pickAudio(user, english.name)
+            await act(async () => hold.resolve())
+            if (outcome === 'refused')
+              await waitFor(() => expectCaution(audioChip(), CAPACITY_REFUSAL))
+            await answer()
+            await expectAudioLanguages(overrides, ['EN'])
+            expect(next).toHaveLength(outcome === 'refused' ? 1 : 0)
+            expect(audioChip()).toHaveAccessibleName('Audio: English')
+          },
+        )
+        it('shouldStoreThePlayingFileWhenTheLaterReplacementFailsBeforeItsFrame', async () => {
+          const { user, overrides, answer } = await playEnglishBeforeReply()
+          playAfterSwitch(inJapanese)
+          await pickAudio(user, described.name)
+          await attachedVideo(nextStream.streamUrl)
+          const returned = replacementStream(3)
+          const playback = playingWith({
+            stream: returned,
+            failure: CAPACITY_REFUSAL,
+            audioSelection: encodedChoice,
+          })
+          await serveStatus({ ...playback, start: true })
+          loadFirstFrame(
+            await attachAudio({ streamUrl: returned.streamUrl, audio: [encoded, german] }),
+          )
+          await waitFor(() => expectCaution(audioChip(), CAPACITY_REFUSAL))
+          expect(overrides).toEqual([])
+          await answer()
+          await expectAudioLanguages(overrides, ['EN'])
+        })
+
         const refusedFile = { first: copy, earlier: 'both refused', languages: [] }
         it.each([
           { first: copy, last: described, earlier: 'refused', languages: ['JA'] },

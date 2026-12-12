@@ -382,6 +382,7 @@ function startSessionPlayback({
   } = { ready: Promise.resolve() }
   let subtitleSwitchGeneration = 0
   let latestAudioPick: AudioSelection | undefined
+  let lastPlayedFileGeneration = -1
   let stopWaitingForMovement: (() => void) | undefined
   const queuedAudio = new Set<AudioSelection>()
   let renditions:
@@ -1103,7 +1104,11 @@ function startSessionPlayback({
     queuedAudio.add(track)
     const outcome = await queueSwitch(() => switchAudioTrack(track, generation), generation)
     queuedAudio.delete(track)
-    return outcome === 'moved' && attachedPlayback?.trackSwitchFailure?.track !== 'AUDIO'
+    // Status can play two replacements before the first reply arrives. Only a file
+    // that actually played supersedes an earlier confirmation.
+    if (outcome !== 'moved' || generation < lastPlayedFileGeneration) return false
+    lastPlayedFileGeneration = generation
+    return true
   }
 
   async function reselectRendition(name: string, id: number, generation: number): Promise<boolean> {
