@@ -15430,11 +15430,20 @@ describe('Player', () => {
           from: stream.id,
           audioSelection: chosenAudio({ position: 5, renditionName: japanese.name }),
         }
-        async function playEnglishBeforeReply({ position = 3, lost = false } = {}) {
+        async function playEnglishBeforeReply({
+          position = 3,
+          lost = false,
+          subtitlesOff = false,
+        } = {}) {
           const file = { ...copy, position }
-          const viewer = await startOn({ ...noImage, replacements: [file, described] })
+          const viewer = await startOn({
+            ...noImage,
+            replacements: [file, described],
+            mode: subtitlesOff ? 'OFF' : 'FORCED',
+          })
           const first = playingWith({
             ...inEnglish,
+            burnedIn: subtitlesOff ? null : 7,
             audioSelection: chosenAudio({ position, renditionName: english.name }),
           })
           const { switches, reply } = holdAudioSwitch(() => (lost ? networkFailure() : first))
@@ -15487,16 +15496,20 @@ describe('Player', () => {
         it.each(germanResults.flatMap((result) => [false, true].map((lost) => ({ result, lost }))))(
           'shouldStoreTheLastPlayingAudioWhenARenditionFollowsARefusedFile($result, lost $lost)',
           async ({ result, lost }) => {
-            const { user, overrides, answer } = await playEnglishBeforeReply({ position: 0, lost })
+            const replacement = result === 'replacement'
+            const { user, overrides, answer } = await playEnglishBeforeReply({
+              position: 0,
+              lost,
+              subtitlesOff: !replacement,
+            })
             const refusal = { playbackSession: null, userErrors: [CAPACITY_REFUSAL_ERROR] }
             const japanesePick = serveAudioTrackSwitch({ answer: () => refusal })
             await pickAudio(user, described.name)
             await waitFor(() => expectCaution(audioChip(), CAPACITY_REFUSAL))
             const at = { ...atPlayhead, streamSessionId: stream.id }
-            const replacement = result === 'replacement'
             const selected = playingWith({
               stream: replacement ? nextStream : stream,
-              burnedIn: replacement ? 8 : 7,
+              burnedIn: replacement ? 8 : null,
               audioSelection: germanChoice,
             })
             const germanPick = serveAudioTrackSwitch({
