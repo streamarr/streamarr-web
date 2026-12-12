@@ -407,11 +407,11 @@ export function PlayerControls({
               if (!tracks) {
                 return
               }
-              // A rendition can play locally before the server accepts the switch.
+              // During rollback the refused row stays selected until the confirmed audio loads.
               const name = audio.options[id]?.renditionName
-              const pending =
-                name !== undefined &&
-                (id !== audio.selected || tracks.isConfirmedRendition?.(name) === false)
+              if (name && id === audio.selected && tracks.isConfirmedRendition?.(name) === false)
+                return
+              const pending = name !== undefined && id !== audio.selected
               const moved = tracks.selectAudio(id)
               onAudioPicked?.({ playing: !pending && tracks.read().audio.selected === id })
               if (id !== audio.selected) {
