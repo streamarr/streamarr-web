@@ -187,6 +187,36 @@ function watchForRestarts(page: Page) {
   return restarts
 }
 
+async function watchPlayingVideo(page: Page) {
+  const player = page.getByRole('region', { name: 'Player' })
+  const playback = await player.evaluateHandle((region) => {
+    const events: string[] = []
+    let playing: HTMLVideoElement | undefined
+    function observe({ target }: Event) {
+      if (!(target instanceof HTMLVideoElement) || target.paused) return
+      region.removeEventListener('timeupdate', observe, true)
+      playing = target
+      for (const type of ['pause', 'emptied', 'loadstart']) {
+        target.addEventListener(type, () => events.push(type))
+      }
+      const removals = new MutationObserver((changes) => {
+        if (changes.some(({ removedNodes }) => Array.from(removedNodes).includes(target))) {
+          events.push('video removed')
+        }
+      })
+      removals.observe(region, { childList: true, subtree: true })
+    }
+    region.addEventListener('timeupdate', observe, true)
+    return () => ({
+      position: playing?.currentTime ?? 0,
+      sameVideo: playing?.isConnected && region.contains(playing),
+      events,
+    })
+  })
+  await expect.poll(() => playback.evaluate((read) => read().position)).toBeGreaterThan(1)
+  return playback
+}
+
 test('changing the full WebVTT subtitle language keeps the same stream session without restarting the video', async ({
   page,
   request,
@@ -201,7 +231,7 @@ test('changing the full WebVTT subtitle language keeps the same stream session w
   if (await mute.isVisible()) await mute.click()
   const play = page.getByRole('button', { name: 'Play', exact: true })
   if (await play.isVisible()) await play.click()
-  await expect.poll(() => playhead(page)).toBeGreaterThan(1)
+  const playback = await watchPlayingVideo(page)
   const before = await playhead(page)
   const restarts = watchForRestarts(page)
 
@@ -211,6 +241,7 @@ test('changing the full WebVTT subtitle language keeps the same stream session w
   const after = await playhead(page)
   expect(after).toBeGreaterThanOrEqual(before)
   await expect.poll(() => playhead(page)).toBeGreaterThan(after)
+  expect(await playback.evaluate((read) => read())).toMatchObject({ sameVideo: true, events: [] })
   expect(restarts).toEqual([])
 })
 
