@@ -6,11 +6,11 @@ import {
   CODEC_FIXTURES,
   judgeChannelOrder,
   recordedChannelOrderResult,
-  SEVEN_ONE_PAGE,
+  CHANNEL_ORDER_PAGE,
   SEVEN_ONE_PAGE_PATH,
   SEVEN_ONE_STREAM_FILE,
   SEVEN_ONE_STREAM_PATH,
-  sevenOneMultivariant,
+  channelOrderMultivariant,
   writeSevenOneStream,
   type ChannelOrderCodec,
   type ChannelOrderMeasurement,
@@ -46,14 +46,14 @@ async function serveStream(
 ): Promise<void> {
   await page.route(
     (url) => url.pathname === SEVEN_ONE_PAGE_PATH,
-    (route) => route.fulfill({ contentType: 'text/html', body: SEVEN_ONE_PAGE }),
+    (route) => route.fulfill({ contentType: 'text/html', body: CHANNEL_ORDER_PAGE }),
   )
   await page.route(
     (url) => url.pathname === `${SEVEN_ONE_STREAM_PATH}/multivariant.m3u8`,
     (route) =>
       route.fulfill({
         contentType: 'application/vnd.apple.mpegurl',
-        body: sevenOneMultivariant(codecs),
+        body: channelOrderMultivariant(codecs),
       }),
   )
   await page.route(

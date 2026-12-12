@@ -82,14 +82,14 @@ export const SEVEN_ONE_STREAM_FILE =
   /^\/seven-one-channel-order\/stream\/(stream\.m3u8|init\.mp4|segment\d+\.m4s)$/
 
 /** The page, which Vite's dev server completes with e2e/sevenOneChannelOrderPage.ts. */
-export const SEVEN_ONE_PAGE = [
-  '<!doctype html><title>7.1 channel order</title>',
+export const CHANNEL_ORDER_PAGE = [
+  '<!doctype html><title>Audio channel order</title>',
   '<video></video><button>Start</button>',
   '<script type="module" src="/e2e/sevenOneChannelOrderPage.ts"></script>',
 ].join('')
 
 /** The multivariant playlist, whose CODECS attribute is `codecs`. */
-export function sevenOneMultivariant(codecs: string): string {
+export function channelOrderMultivariant(codecs: string): string {
   return [
     '#EXTM3U',
     `#EXT-X-STREAM-INF:BANDWIDTH=4000000,CODECS="${codecs}"`,
@@ -169,11 +169,14 @@ const MIN_TONE_SECONDS = 0.25
 const MAX_READING_GAP_SECONDS = 0.1
 
 /**
- * Judges whether the tones reached outputs 1 to 8 in turn, each at least 20 dB above every other
+ * Judges whether the tones reached the expected outputs in turn, each at least 20 dB above every other
  * output. A tone is a run of readings with one loudest output, identified by its arrival order, so
  * a graph that runs behind the element is judged the same as one that keeps up.
  */
-export function judgeChannelOrder(measurement: ChannelOrderMeasurement): ChannelOrderVerdict {
+export function judgeChannelOrder(
+  measurement: ChannelOrderMeasurement,
+  channels: 6 | 8 = 8,
+): ChannelOrderVerdict {
   if (measurement.playbackError) {
     return { result: 'did not play', tones: [], findings: [measurement.playbackError] }
   }
@@ -189,8 +192,10 @@ export function judgeChannelOrder(measurement: ChannelOrderMeasurement): Channel
   }
   const tones = heardTones(readings).map(heardTone)
   const outputs = tones.map(({ output }) => output)
-  if (outputs.join() !== SEVEN_ONE_CHANNELS.map((_, index) => index + 1).join()) {
-    const findings = [`The tones reached outputs ${outputs.join(', ')} in turn, not 1 to 8.`]
+  if (outputs.length !== channels || outputs.some((output, index) => output !== index + 1)) {
+    const findings = [
+      `The tones reached outputs ${outputs.join(', ')} in turn, not 1 to ${channels}.`,
+    ]
     return { result: 'failed', tones, findings }
   }
   const findings = tones.flatMap(narrowMargin)

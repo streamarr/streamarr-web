@@ -12,10 +12,10 @@ import {
   CODEC_FIXTURES,
   judgeChannelOrder,
   recordedChannelOrderResult,
-  SEVEN_ONE_PAGE,
+  CHANNEL_ORDER_PAGE,
   SEVEN_ONE_PAGE_PATH,
   SEVEN_ONE_STREAM_PATH,
-  sevenOneMultivariant,
+  channelOrderMultivariant,
   writeSevenOneStream,
   type ChannelOrderCodec,
   type ChannelOrderMeasurement,
@@ -27,7 +27,7 @@ const SCRIPT_TIMEOUT_MS = 60_000
 
 // The page and its streams share one origin, because a cross-origin element without CORS feeds
 // Web Audio silence. Each codec's stream sits in its own directory under the stream path.
-const answers = new Map<string, PageAnswer>([[SEVEN_ONE_PAGE_PATH, { html: SEVEN_ONE_PAGE }]])
+const answers = new Map<string, PageAnswer>([[SEVEN_ONE_PAGE_PATH, { html: CHANNEL_ORDER_PAGE }]])
 const streams = await mkdtemp(join(tmpdir(), 'seven-one-safari-'))
 for (const codec of CODECS) {
   const directory = join(streams, codec)
@@ -36,7 +36,7 @@ for (const codec of CODECS) {
   const served = `${SEVEN_ONE_STREAM_PATH}/${codec}`
   answers.set(`${served}/multivariant.m3u8`, {
     contentType: 'application/vnd.apple.mpegurl',
-    body: sevenOneMultivariant(CODEC_FIXTURES[codec].codecs),
+    body: channelOrderMultivariant(CODEC_FIXTURES[codec].codecs),
   })
   for (const file of await readdir(directory)) {
     answers.set(`${served}/${file}`, {
