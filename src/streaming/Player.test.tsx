@@ -15129,17 +15129,35 @@ describe('Player', () => {
           expect(hls.loadSource).toHaveBeenLastCalledWith(nextStream.streamUrl)
         })
 
-        it('shouldReportTheNextChoiceAtItsOwnPlayheadWhenTheEarlierSwitchKeptTheStream', async () => {
-          const { reply, switches } = holdAudioSwitch(() => playingWith())
-          const { user, video } = await startSwitch({ switches, track: commentary })
-          playheadAt(video, 91.75)
-          await pickAudio(user, encoded.name)
-          reply.resolve()
-          await waitFor(() => expect(switches).toHaveLength(2))
-          const next = { ...atPlayhead, audioRenditionName: encoded.name, positionSeconds: 91.75 }
-          expect(switches[1]).toEqual(next)
-          expect(hls.loadSource).toHaveBeenCalledTimes(1)
-        })
+        it.each(['idle', 'same', 'replacement'])(
+          'shouldReportTheNextChoiceAtItsOwnPlayheadWhenTheEarlierSwitchKeptTheStream($0)',
+          async (status) => {
+            const moved = status === 'replacement'
+            const target = moved ? stream : SESSION
+            const next = moved ? replacementPlayback() : playingWith()
+            const { reply, switches } = delayedSwitches([playingWith(), next])
+            const { user, video } = await startSwitch({ switches, track: commentary })
+            playheadAt(video, 91.75)
+            await pickAudio(user, moved ? 'Deutsch' : encoded.name)
+            const hold = deferred()
+            const start = status !== 'idle'
+            if (start) await serveStatus({ ...playingWith({ stream: target }), hold, start })
+            await deliverAudioReply(reply)
+            if (start) expect(switches).toHaveLength(1)
+            await act(async () => hold.resolve())
+            if (moved) {
+              await attachAudio(stream.streamUrl, { audio: [commentary, german] })
+              expect(switches).toHaveLength(1)
+              loadFirstFrame(video)
+              loadFirstFrame(await attachAudio(nextStream.streamUrl, { audio: [german] }))
+            }
+            const at = { ...atPlayhead, streamSessionId: target.id, positionSeconds: 91.75 }
+            const audioRenditionName = moved ? german.name : encoded.name
+            await waitFor(() => expect(switches[1]).toEqual({ ...at, audioRenditionName }))
+            expect(switches).toHaveLength(2)
+            expect(hls.loadSource).toHaveBeenCalledTimes(moved ? 3 : 1)
+          },
+        )
 
         it.each(['loading', 'delayed'] as const)(
           'shouldReportTheConfirmedPlayheadWhenTheRenditionFinishesSwitching($0)',
@@ -15310,8 +15328,9 @@ describe('Player', () => {
         type Status = ReturnType<typeof playingWith> & {
           hold?: ReturnType<typeof deferred>
           fail?: boolean
+          start?: boolean
         }
-        function serveStatus({ playbackSession, hold, fail }: Status) {
+        function serveStatus({ playbackSession, hold, fail, start }: Status) {
           const reading = deferred()
           server.use(
             graphql.query('PlaybackSession', async () => {
@@ -15321,6 +15340,7 @@ describe('Player', () => {
               return HttpResponse.json({ data: { playbackSession } })
             }),
           )
+          if (start) answerTheNextSegmentWith503({ fatal: false })
           return reading.promise
         }
 
@@ -15363,46 +15383,53 @@ describe('Player', () => {
         const software = playingWith({ stream: nextStream, burnedIn: 8, replacements: [copy] })
         software.playbackSession.decisions = history
         const file = { answer: 'proven', status: 'held', pick: 'file' }
-        it.each([...timings, ...failedReads, ...late, file])(
+        const orders = ['failed', 'failed pending', 'settled', 'settled pending']
+        const picks = ['before', 'file', 'loading']
+        const active = ['accepted', 'lost'].flatMap((answer) =>
+          orders.flatMap((status) => picks.map((pick) => ({ answer, status, pick }))),
+        )
+        it.each([...timings, ...failedReads, ...late, file, ...active])(
           'shouldSendTheNextPickToSoftwareWhenHardwareAlreadyPlayedGerman($answer, $status, $pick)',
           async ({ answer, pick, status }) => {
-            const fail = pick === 'recovered'
+            const fail = pick === 'recovered' || status.startsWith('failed')
+            const pending = status.endsWith('pending')
+            const settled = status.startsWith('settled')
             const audio = [german, french, english]
-            const germanPick = await recoverWhileChoosingGerman({ answer, audio })
-            const { user, video, overrides, reply, switches } = germanPick
+            const viewer = await recoverWhileChoosingGerman({ answer, audio })
+            const { user, video, overrides, reply, switches } = viewer
             playheadAt(video, 75.5)
-            const en = replacementStream(3)
-            const fr = replacementStream(4)
-            const choices: Switches = serveAudioTrackSwitch({
-              answer: () => {
-                const id = choices.at(-1)?.streamSessionId
-                if (id === nextStream.id) return playingWith({ stream: en, burnedIn: 7 })
-                return id === en.id ? playingWith({ stream: fr, burnedIn: null }) : software
-              },
-            })
-            if (pick === 'file') await pickAudio(user, copy.name)
-            if (pick === 'before') await pickAudio(user, english.name)
+            const [en, fr] = [replacementStream(3), replacementStream(4)]
+            function answerPick() {
+              const id = choices.at(-1)?.streamSessionId
+              if (id === nextStream.id) return playingWith({ stream: en, burnedIn: 7 })
+              return id === en.id ? playingWith({ stream: fr, burnedIn: null }) : software
+            }
+            const choices: Switches = serveAudioTrackSwitch({ answer: answerPick })
+            const row = pick === 'file' ? copy.name : english.name
+            if (settled) await deliverAudioReply(reply, answer === 'lost')
+            if (settled) await expectAudioLanguages(overrides, ['DE'])
+            if (pick === 'loading') hls.audioSwitch = 'loading'
+            if (!settled && picks.includes(pick)) await pickAudio(user, row)
             if (status === 'detached') await pendingStatus(2)
             const hold = deferred()
-            const read = serveStatus({ ...software, hold, fail })
-            if (status === 'held') answerTheNextSegmentWith503({ fatal: false })
+            const statusReply = pending ? replacementPlayback({ pending }) : software
+            const start = status !== 'idle' && status !== 'detached'
+            const read = serveStatus({ ...statusReply, hold, fail, start })
             if (status !== 'idle') await read
-            await deliverAudioReply(reply, answer === 'lost')
-            if (answer === 'accepted' || answer === 'lost')
-              await expectAudioLanguages(overrides, ['DE'])
-            if (pick === 'after') await pickAudio(user, english.name)
+            if (!settled) await deliverAudioReply(reply, answer === 'lost')
+            if (['accepted', 'lost'].includes(answer)) await expectAudioLanguages(overrides, ['DE'])
+            if (settled || pick === 'after') await pickAudio(user, row)
             expect(choices).toEqual([])
-            if (fail) await read
+            await read
+            void serveStatus(statusReply)
             await act(async () => hold.resolve())
-            if (fail) {
-              void serveStatus(software)
-              answerTheNextSegmentWith503({ fatal: false })
-            }
-            const reordered = { audio: [english, french, german], audioTrack: 2 }
-            await attachAudio(nextStream.streamUrl, reordered)
+            hls.audioSwitch = 'immediate'
+            if (pending) await waitFor(() => expect(hls.destroy).toHaveBeenCalledTimes(2))
+            void serveStatus(software)
+            await attachAudio(nextStream.streamUrl, { audio: [...audio].reverse(), audioTrack: 2 })
             expect(choices).toEqual([])
             loadFirstFrame(video)
-            if (fail) await pickAudio(user, english.name)
+            if (pick === 'recovered') await pickAudio(user, english.name)
             loadFirstFrame(await attachAudio(en.streamUrl, { audio, audioTrack: 2 }))
             expect(audioChip()).toHaveAccessibleName('Audio: English')
             expect(subtitlesChip()).toHaveAccessibleName('Subtitles: Off')
@@ -15422,22 +15449,28 @@ describe('Player', () => {
           },
         )
 
-        it('shouldDropTheQueuedFileWhenSoftwareStatusTimesOut', async () => {
-          const pick = await recoverWhileChoosingGerman({ answer: 'proven' })
-          playheadAt(pick.video, 75.5)
-          const choices = serveAudioTrackSwitch({ answer: () => software })
-          await pickAudio(pick.user, copy.name)
-          const reading = serveStatus({ ...software, fail: true })
-          vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
-          await deliverAudioReply(pick.reply)
-          await reading
-          await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
-          vi.useRealTimers()
-          expect(choices).toEqual([])
-          expect(hls.loadSource).toHaveBeenCalledTimes(2)
-          expect(await screen.findByRole('alert')).toHaveTextContent("Playback couldn't start")
-          await expectAudioLanguages(pick.overrides, ['DE'])
-        })
+        it.each(['proven', 'accepted'])(
+          'shouldDropTheQueuedFileWhenSoftwareStatusTimesOut($0)',
+          async (answer) => {
+            const pick = await recoverWhileChoosingGerman({ answer })
+            playheadAt(pick.video, 75.5)
+            const choices = serveAudioTrackSwitch({ answer: () => software })
+            await pickAudio(pick.user, copy.name)
+            const hold = deferred()
+            vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+            const start = answer === 'accepted'
+            const reading = serveStatus({ ...software, fail: true, hold, start })
+            await deliverAudioReply(pick.reply)
+            await reading
+            hold.resolve()
+            await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
+            vi.useRealTimers()
+            expect(choices).toEqual([])
+            expect(hls.loadSource).toHaveBeenCalledTimes(2)
+            expect(await screen.findByRole('alert')).toHaveTextContent("Playback couldn't start")
+            await expectAudioLanguages(pick.overrides, ['DE'])
+          },
+        )
 
         const pendingFrame = { path: 'pending software', frame: 'German', expected: ['EN'] }
         const confirmed = ['DE', 'EN']
@@ -15503,8 +15536,7 @@ describe('Player', () => {
               expect(hls.loadSource).toHaveBeenCalledTimes(2)
               return
             }
-            void serveStatus(playing)
-            if (!pending) answerTheNextSegmentWith503({ fatal: false })
+            void serveStatus({ ...playing, start: !pending })
             const audio =
               answer || path === 'reordered' ? [english, french, track] : [track, french, english]
             await attachAudio(nextStream.streamUrl, { audio, audioTrack: audio.indexOf(track) })
@@ -15652,8 +15684,8 @@ describe('Player', () => {
             moveToAnotherStream(PLAYBACK_ID, {}, nextStream)
             await attachedVideo(nextStream.streamUrl)
           }
-          const reading = serveStatus({ ...replacement, hold: status })
-          if (!replyFirst || status) answerTheNextSegmentWith503({ fatal: false })
+          const start = !replyFirst || !!status
+          const reading = serveStatus({ ...replacement, hold: status, start })
           if (status) await reading
           if (replyFirst) reply.resolve()
           const video = await attachedVideo(stream.streamUrl)
