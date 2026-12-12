@@ -15414,6 +15414,24 @@ describe('Player', () => {
           },
         )
 
+        it('shouldKeepPlayingWhenAFilePickIsCancelledDuringAStatusRead', async () => {
+          const { user, video, overrides } = await startOn(noImage)
+          const switches = playAfterSwitch(noImage)
+          const hold = deferred()
+          vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+          await serveStatus({ ...playingWith(noImage), hold, start: true })
+          await pickAudio(user, copy.name)
+          await pickAudio(user, 'French')
+          await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
+          vi.useRealTimers()
+          hold.resolve()
+          expect(hls.destroy).not.toHaveBeenCalled()
+          expect(video.paused).toBe(false)
+          expect({ switches, overrides }).toEqual({ switches: [], overrides: [] })
+          await pickAudio(user, english.name)
+          await expectRenditionSwitch(switches, english.name)
+          await expectAudioLanguages(overrides, ['EN'])
+        })
         it.each(['proven', 'accepted'])(
           'shouldDropTheQueuedFileWhenSoftwareStatusTimesOut($0)',
           async (answer) => {
