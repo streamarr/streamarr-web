@@ -908,10 +908,25 @@ function startSessionPlayback({
   }
 
   function hearChange(playback: PlaybackSessionFieldsFragment) {
-    if (replacedStreams.has(attemptStreamId(playback.currentFormatAttempt))) return
+    const attempt = playback.currentFormatAttempt
+    if (replacedStreams.has(attemptStreamId(attempt)) && !settlesFormatReport(attempt)) return
     // A refused switch never got a decision. Its delayed pending change predates the return.
     if (attachedPlayback && playback.decisions.length < attachedPlayback.decisions.length) return
     receivePlayback(playback)
+  }
+
+  function settlesFormatReport(attempt: PlaybackSessionFieldsFragment['currentFormatAttempt']) {
+    if (
+      !reportingFormat ||
+      preparing ||
+      !attachedStreamIn(attachedPlayback, attemptStreamId(attempt))
+    )
+      return false
+    if (attempt.__typename === 'FailedPlaybackFormatAttempt') return true
+    return (
+      attempt.__typename === 'ReadyPlaybackFormatAttempt' &&
+      typeof mediaEndOf(attempt.streamSession) === 'number'
+    )
   }
 
   function receivePlayback(playback: PlaybackSessionFieldsFragment | null | undefined) {
@@ -988,9 +1003,10 @@ function startSessionPlayback({
     const confirmed = name !== undefined && chosenAudio(playback)?.renditionName === name
     if (pending && confirmed) pending.lostRendition = 'confirmed'
     const end = mediaEndOf(stream)
-    if (confirmed || typeof end === 'number') changes++
     if (typeof end === 'number') playOnToTheRealEnd(end, check?.fatal ?? false)
-    if (typeof end === 'number' || (confirmed && !check?.fatal)) return stopStatusCheck()
+    const endSettlesCheck = typeof end === 'number' && (!pending || confirmed)
+    if (confirmed || endSettlesCheck) changes++
+    if (endSettlesCheck || (confirmed && !check?.fatal)) return stopStatusCheck()
     if (!check) return
     check.reading?.forEach((resume) => resume())
     check.reading = undefined
@@ -1603,10 +1619,12 @@ function startSessionPlayback({
       receivePlayback(answer.playback)
     if (answer.kind === 'refused') return audio ? 'dropped' : 'refused'
     await recovery.settled
+    if (cancelled) return 'dropped'
+    if (!audio) return 'moved'
     const initial = recovery.attached
-    if (cancelled || !initial) return 'dropped'
+    if (!initial) return 'dropped'
     if (!(await initial.plays) || cancelled) return 'dropped'
-    if (answer.kind === 'lost' || audio?.position !== undefined) return 'moved'
+    if (answer.kind === 'lost' || audio.position !== undefined) return 'moved'
     return recoveredRendition(initial, answer.playback)
   }
 
@@ -1849,9 +1867,11 @@ function startSessionPlayback({
       return Promise.resolve()
     if (statusCheck && statusCheck.generation !== generation) stopStatusCheck()
     if (statusCheck) statusCheck.fatal ||= fatal
-    if (statusCheck && (!lostSwitch || statusCheck.reading)) return statusCheck.settled
+    if (statusCheck && !lostSwitch) return statusCheck.settled
     const check = statusCheck ?? startStatusCheck(fatal)
-    check.reading = new Set()
+    check.reading ??= new Set()
+    // A read begun before the loss can still name the stream that the switch replaced.
+    if (lostSwitch) changes++
     const before = changes
     void readPlaybackSession(playbackSessionId, check.controller.signal).then(
       (playback) => {
