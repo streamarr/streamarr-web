@@ -15192,7 +15192,10 @@ describe('Player', () => {
           hls.supported = false
           serveImageTracks({ preferredImageTrack: 7 })
           const switches = playAfterSwitch()
-          const { user } = renderEpisode()
+          const overrides = serveOverrideStores()
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
           giveElementTracks(renderedVideo(), {
             audio: [
               { label: 'Stereo', language: 'en', enabled: true },
@@ -15203,6 +15206,7 @@ describe('Player', () => {
           loadMetadata(video)
           loadFirstFrame(video)
           await pickAudio(user, 'Localized description')
+          expect(overrides).toEqual([])
           expect(switches).toEqual([])
           expect(video).toHaveAttribute('src', STREAM_URL)
         })
