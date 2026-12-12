@@ -15663,6 +15663,14 @@ describe('Player', () => {
         expect(hls.loadSource).toHaveBeenCalledTimes(1)
       })
 
+      async function deliverTrackReply(reply: ReturnType<typeof deferred>, operation: string) {
+        const delivered = answerDelivered(operation)
+        await act(async () => {
+          reply.resolve()
+          await delivered
+        })
+      }
+
       describe('audio renditions and forced images', () => {
         const stream = replacementStream(1)
         const nextStream = replacementStream(2)
@@ -15743,13 +15751,6 @@ describe('Player', () => {
         async function deliverAudioReply(reply: ReturnType<typeof deferred>, lost = false) {
           if (lost) return act(async () => reply.resolve())
           return deliverTrackReply(reply, 'SwitchPlaybackAudioTrack')
-        }
-        async function deliverTrackReply(reply: ReturnType<typeof deferred>, operation: string) {
-          const delivered = answerDelivered(operation)
-          await act(async () => {
-            reply.resolve()
-            await delivered
-          })
         }
         function expectAudioLanguages(overrides: SetLanguageOverrideInput[], languages: string[]) {
           return waitFor(() => expect(overrides.map((o) => o.audioLanguage)).toEqual(languages))
@@ -18256,13 +18257,7 @@ describe('Player', () => {
           await playingAt(42)
           await pickSubtitles(user, 'English · PGS')
           await waitFor(() => expect(switches).toHaveLength(1))
-          const deliver = async () => {
-            const delivered = answerDelivered('SwitchPlaybackSubtitleTrack')
-            await act(async () => {
-              answer.resolve()
-              await delivered
-            })
-          }
+          const deliver = () => deliverTrackReply(answer, 'SwitchPlaybackSubtitleTrack')
           if (order === 'reply first') await deliver()
           for (const streamSessionId of [replacementStream(1).id, returned.id])
             await publishPlayback({
@@ -18452,13 +18447,7 @@ describe('Player', () => {
               [accepted, drawing(burningIn(5, next))],
               reply.promise,
             )
-            const deliver = async () => {
-              const delivered = answerDelivered('SwitchPlaybackSubtitleTrack')
-              await act(async () => {
-                reply.resolve()
-                await delivered
-              })
-            }
+            const deliver = () => deliverTrackReply(reply, 'SwitchPlaybackSubtitleTrack')
             const { user } = renderWithProviders(
               <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
             )
