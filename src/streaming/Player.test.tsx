@@ -15411,21 +15411,38 @@ describe('Player', () => {
           expect(switches).toEqual([])
           expect(video).toHaveAttribute('src', STREAM_URL)
         })
+        async function startNativeEpisode({
+          audio,
+          replacements,
+        }: {
+          audio: FakeAudioTrack[]
+          replacements: (typeof copy)[]
+        }) {
+          hls.supported = false
+          serveSubtitleMode('OFF')
+          serveSession({ ...SESSION, replacementAudioTracks: replacements })
+          const overrides = serveOverrideStores()
+          const { user } = renderEpisode()
+          const { audioTracks } = giveElementTracks(renderedVideo(), { audio })
+          const video = await nativeVideo()
+          loadMetadata(video)
+          loadFirstFrame(video)
+          playheadAt(video, atPlayhead.positionSeconds)
+          function replaceAudio(tracks: FakeAudioTrack[]) {
+            act(() => {
+              Object.assign(audioTracks, { length: 0 })
+              listTracks(audioTracks, tracks)
+            })
+          }
+          return { user, video, overrides, replaceAudio }
+        }
         it.each(['first', 'late', 'lost', 'unchanged'])(
           'shouldKeepTheLastPlayingLanguageWhenNativeHlsChangesAudioBeforeAFileReply($0)',
           async (order) => {
-            hls.supported = false
-            serveSubtitleMode('OFF')
-            serveSession({ ...SESSION, replacementAudioTracks: [copy] })
-            const overrides = serveOverrideStores()
-            const { user } = renderEpisode()
-            const { audioTracks } = giveElementTracks(renderedVideo(), {
+            const { user, video, overrides, replaceAudio } = await startNativeEpisode({
+              replacements: [copy],
               audio: [{ label: 'French', language: 'fr', enabled: true }],
             })
-            const video = await nativeVideo()
-            loadMetadata(video)
-            loadFirstFrame(video)
-            playheadAt(video, atPlayhead.positionSeconds)
             const result = playingWith({
               ...noImage,
               stream,
@@ -15445,10 +15462,7 @@ describe('Player', () => {
               { label: 'English', language: 'en', enabled: true },
               { label: 'Localized description', language: 'de', enabled: false },
             ]
-            act(() => {
-              Object.assign(audioTracks, { length: 0 })
-              listTracks(audioTracks, local)
-            })
+            replaceAudio(local)
             loadMetadata(video)
             loadFirstFrame(video)
             expect(audioChip()).toHaveAccessibleName('Audio: English')
