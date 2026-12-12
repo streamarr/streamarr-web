@@ -14923,11 +14923,8 @@ describe('Player', () => {
           const overrides = serveOverrideStores()
           const { user, unmount } = renderEpisode()
           const video = await playingAt(73.25)
-          offerHlsTracks({
-            audio: [english, french, encoded, commentary, german],
-            audioTrack: burnedIn === 7 ? 0 : 1,
-            subtitles: RENDITIONS,
-          })
+          const audio = [english, french, encoded, commentary, german]
+          offerHlsTracks({ audio, audioTrack: burnedIn === 7 ? 0 : 1, subtitles: RENDITIONS })
           return { user, video, overrides, unmount }
         }
         type Playlist = Parameters<typeof offerHlsTracks>[0]
@@ -15000,10 +14997,7 @@ describe('Player', () => {
         )
         it.each([
           { track: encoded, repeat: false },
-          { track: commentary, repeat: false },
-          { track: commentary, repeat: true },
-          { track: commentary, repeat: 'Deutsch' },
-          { track: commentary, repeat: copy.name },
+          ...[false, true, 'Deutsch', copy.name].map((repeat) => ({ track: commentary, repeat })),
         ])(
           'shouldKeepPlayingAndSaveOnceWhenTheForcedImageIsUnchanged($track.name, repeated $repeat)',
           async ({ track, repeat }) => {
@@ -15278,14 +15272,12 @@ describe('Player', () => {
         type Status = ReturnType<typeof playingWith> & Held
         function serveStatus({ playbackSession, hold, fail, start }: Status) {
           const reading = deferred()
-          server.use(
-            graphql.query('PlaybackSession', async () => {
-              reading.resolve()
-              await hold?.promise
-              if (fail) return networkFailure()
-              return HttpResponse.json({ data: { playbackSession } })
-            }),
-          )
+          const respond = async () => {
+            reading.resolve()
+            await hold?.promise
+            return fail ? networkFailure() : HttpResponse.json({ data: { playbackSession } })
+          }
+          server.use(graphql.query('PlaybackSession', respond))
           if (start) answerTheNextSegmentWith503({ fatal: false })
           return reading.promise
         }
@@ -15303,12 +15295,9 @@ describe('Player', () => {
           const { stream = nextStream, pending, failed } = options
           const failure = failed ? CAPACITY_REFUSAL : undefined
           const result = playingWith({ stream, burnedIn: 8, failure })
-          if (pending) {
-            result.playbackSession.currentFormatAttempt = {
-              __typename: 'PendingPlaybackFormatAttempt',
-              streamSessionId: stream.id,
-            }
-          }
+          if (!pending) return result
+          const __typename = 'PendingPlaybackFormatAttempt' as const
+          result.playbackSession.currentFormatAttempt = { __typename, streamSessionId: stream.id }
           return result
         }
         const timings = ['proven', 'pending reply'].flatMap((answer) => [
@@ -15595,24 +15584,19 @@ describe('Player', () => {
             await expectAudioLanguages(overrides, switched ? ['DE', 'EN', 'FR'] : ['DE', 'FR'])
           },
         )
+        const withGerman = (path: string) => [path, fallback, confirmed] as const
+        const onlyEnglish = (path: string) => [path, fallback, ['EN']] as const
         it.each([
-          ['ready', fallback, ['DE', 'EN']],
-          ['pending', fallback, ['DE', 'EN']],
-          ['pending reply', fallback, ['DE', 'EN']],
-          ['ready reply', fallback, ['DE', 'EN']],
-          ['stale pending', fallback, ['EN']],
-          ['empty payload', fallback, ['DE', 'EN']],
-          ['network failure', fallback, ['DE', 'EN']],
+          ...['ready', 'pending', 'pending reply', 'ready reply'].map(withGerman),
+          onlyEnglish('stale pending'),
+          ...['empty payload', 'network failure'].map(withGerman),
           ['wrong reason', [attempt, { ...ready, reasons: ['VIDEO_CODEC_UNKNOWN'] }], ['EN']],
           ['no reason', [attempt, ready], ['EN']],
           ['historical failure', [{ ...attempt, reasons: failure }, ready], ['EN']],
           ['unrelated', [other, continuation], ['EN']],
           ['wrong software', [attempt, { ...other, reasons: failure }], ['EN']],
           ['nonadjacent', [attempt, other, continuation], ['EN']],
-          ['different NAME', fallback, ['EN']],
-          ['failed', fallback, ['EN']],
-          ['refused', fallback, ['EN']],
-          ['different playback', fallback, ['EN']],
+          ...['different NAME', 'failed', 'refused', 'different playback'].map(onlyEnglish),
         ] as const)(
           'shouldSaveOnlyVerifiedAudioWhenSoftwareIsTheFirstReplacement(%s)',
           async (path, decisions, expected) => {
@@ -15792,9 +15776,8 @@ describe('Player', () => {
         ])(
           'shouldWarnAndKeepFrenchWhenAnAudioSwitchFails($row $failure repeated $repeat)',
           async ({ row, failure, repeat }) => {
-            const burnedIn = row === copy.name ? 7 : 8
-            const answer =
-              failure === 'refusal' ? refuseAudio : () => playingWith({ stream, burnedIn })
+            const recover = () => playingWith({ stream, burnedIn: row === copy.name ? 7 : 8 })
+            const answer = failure === 'refusal' ? refuseAudio : recover
             const { reply: first, switches } = holdAudioSwitch(answer)
             const { user, overrides } = await startOn(noImage)
             await pickAudio(user, row)
