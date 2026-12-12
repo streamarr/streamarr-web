@@ -1219,8 +1219,8 @@ function startSessionPlayback({
     track: AudioSelection,
     generation: number,
   ): Promise<ReplacementOutcome> {
-    const read = statusCheck?.reading
-    if (read && latestAudioPick) await new Promise<void>((resume) => read.add(resume))
+    const read = statusCheck && waitingForStatus(statusCheck) && statusCheck.reading
+    if (read) await new Promise<void>((resume) => read.add(resume))
     if (statusCheck?.handingOver) await statusCheck.settled
     if (generation !== sourceGeneration) await firstFrameOfSource
     if (track !== latestAudioPick || cancelled || !source) return 'dropped'
@@ -1782,10 +1782,11 @@ function startSessionPlayback({
   }
 
   function waitingForStatus(check: PlaybackStatusCheck) {
-    if (check.handingOver || check.reading?.size) return true
-    if (!check.reading || !latestAudioPick || pendingReplacement?.audio === latestAudioPick)
-      return false
-    return queuedFile === latestAudioPick || !!renditions?.pending.size
+    const pick = latestAudioPick
+    if (check.handingOver) return true
+    if (!check.reading || !pick || pendingReplacement?.audio === pick) return false
+    if ('audioTrackPosition' in pick) return queuedFile === pick
+    return renditions?.pending.get(pick.audioRenditionName) === pick
   }
 
   function readHandover(id: string, signal: AbortSignal) {

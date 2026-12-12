@@ -15002,13 +15002,26 @@ describe('Player', () => {
           { track: encoded, repeat: false },
           { track: commentary, repeat: false },
           { track: commentary, repeat: true },
+          { track: commentary, repeat: 'Deutsch' },
+          { track: commentary, repeat: copy.name },
         ])(
           'shouldKeepPlayingAndSaveOnceWhenTheForcedImageIsUnchanged($track.name, repeated $repeat)',
           async ({ track, repeat }) => {
             const { reply, switches } = holdAudioSwitch(playingWith)
             const { user, video, overrides } = await startSwitch({ switches, track })
+            const hold = deferred()
+            const cancel = typeof repeat === 'string'
+            if (cancel) {
+              usePlaybackClock()
+              hls.audioSwitch = 'delayed'
+              await pickAudio(user, repeat)
+            }
             if (repeat) await pickAudio(user, track.name)
+            if (cancel) await serveStatus({ ...playingWith(), hold, start: true })
             await deliverAudioReply(reply)
+            if (cancel) await passDeadline()
+            hold.resolve()
+            expect(hls.destroy).not.toHaveBeenCalled()
             await expectAudioLanguages(overrides, ['EN'])
             expect(switches).toHaveLength(1)
             expect(audioChip()).toHaveAccessibleName(`Audio: ${track.name}`)
@@ -15826,11 +15839,11 @@ describe('Player', () => {
           expect(screen.getByRole('button', { name: 'Subtitles: Français' })).toBeInTheDocument()
           expect(hls.loadSource).toHaveBeenCalledTimes(1)
         })
+        const germanPicks = ['loading', 'file', 'held', 'delayed', 'retry']
         it.each([
-          { row: 'Deutsch', intervening: 'loading' },
-          { row: 'Deutsch', intervening: 'file' },
-          { row: 'Deutsch', intervening: 'held' },
-          { row: 'Deutsch', intervening: 'delayed' },
+          ...germanPicks.map((intervening) => ({ row: 'Deutsch', intervening })),
+          { row: 'French', intervening: 'failed twice' },
+          { row: 'French', intervening: 'another load' },
           { row: 'French', intervening: 'file' },
           { row: english.name, intervening: 'none' },
         ])(
@@ -15842,31 +15855,41 @@ describe('Player', () => {
             const switches = playAfterSwitch(noImage)
             const { user, video, overrides } = await startOn(noImage)
             await pickSubtitles(user, 'Français')
-            const held = intervening === 'held' || intervening === 'delayed'
+            const held = ['held', 'delayed', 'retry'].includes(intervening)
+            const retry = ['retry', 'failed twice', 'another load'].includes(intervening)
             const hold = deferred()
             if (held) await serveStatus({ ...unchanged, start: true, hold })
             if (intervening === 'delayed') hls.audioSwitch = 'delayed'
-            if (row === 'Deutsch') await pickAudio(user, row)
+            if (retry) hls.audioSwitch = 'loading'
+            if (retry || row === 'Deutsch') await pickAudio(user, 'Deutsch')
             if (intervening === 'loading') hls.audioSwitch = 'loading'
             if (intervening !== 'none')
               await pickAudio(user, intervening === 'loading' ? english.name : copy.name)
             if (held) await deliverTrackReply(reply, 'SwitchPlaybackSubtitleTrack')
             if (intervening === 'delayed') act(() => hls.finishAudioSwitch(4))
-            await pickAudio(user, row)
+            if (retry) failAudioPlaylist(4)
+            if (intervening === 'another load') await pickAudio(user, english.name)
+            await pickAudio(user, retry ? 'Deutsch' : row)
+            if (retry) hls.audioSwitch = 'immediate'
+            if (retry && !held) failAudioFragment(4)
             expect(text.map((input) => input.subtitleTrackPosition)).toEqual([3])
             expect(switches).toEqual([])
             if (!held) await deliverTrackReply(reply, 'SwitchPlaybackSubtitleTrack')
             if (held) playheadAt(video, 75.5)
-            hold.resolve()
+            if (intervening === 'retry') {
+              await deliverTrackReply(hold, 'PlaybackSession')
+              expect(switches).toEqual([])
+              act(() => hls.finishAudioSwitch(4))
+            } else hold.resolve()
             expect(audioChip()).toHaveAccessibleName(`Audio: ${row}`)
             expect(subtitlesChip()).toHaveAccessibleName('Subtitles: Français')
             expect(hls.loadSource).toHaveBeenCalledTimes(1)
+            if (row === 'French') expect(overrides.some((o) => o.audioLanguage)).toBe(false)
             if (row === 'French') return expect(switches).toEqual([])
             const track = row === english.name ? english : german
             await expectRenditionSwitch(switches, track.name, held ? 75.5 : 73.25)
-            await waitFor(() =>
-              expect(overrides.at(-1)?.audioLanguage).toBe(track.lang.toUpperCase()),
-            )
+            const language = track.lang.toUpperCase()
+            await waitFor(() => expect(overrides.at(-1)?.audioLanguage).toBe(language))
             expect(overrides.filter((input) => input.audioLanguage)).toHaveLength(1)
             expect(switches).toHaveLength(1)
           },
