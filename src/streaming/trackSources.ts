@@ -133,7 +133,7 @@ function observeAudio(hls: HlsTracks) {
       }
     | undefined
   let failed: { id: number; previous: number } | undefined
-  const selected = () => pending?.previous ?? (failed?.id === hls.audioTrack ? -1 : hls.audioTrack)
+  const selected = () => pending?.previous ?? failed?.previous ?? hls.audioTrack
 
   function settle(moved: boolean) {
     if (!pending) return
@@ -149,10 +149,9 @@ function observeAudio(hls: HlsTracks) {
   }
 
   function select(id: number): Promise<boolean> {
-    const retry = failed?.id === id && hls.audioTrack === id ? failed : undefined
+    const previous = selected()
     // hls.js skips an already loaded VOD playlist while its index is still selected.
-    if (retry && retry.previous >= 0) hls.audioTrack = retry.previous
-    const previous = retry?.previous ?? selected()
+    if (failed?.id === id && hls.audioTrack === id && previous >= 0) hls.audioTrack = previous
     failed = undefined
     settle(false)
     const name = hls.audioTracks[id]?.attrs?.NAME

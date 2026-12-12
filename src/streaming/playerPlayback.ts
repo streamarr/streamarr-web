@@ -391,7 +391,7 @@ function startSessionPlayback({
   let subtitleSwitchGeneration = 0
   let latestAudioPick: AudioSelection | undefined
   let stopWaitingForMovement: (() => void) | undefined
-  let queuedFile: AudioSelection | undefined
+  const queuedAudio = new Set<AudioSelection>()
   let renditions:
     | {
         tracks: TrackSource
@@ -1109,9 +1109,9 @@ function startSessionPlayback({
     selectAudioPick(track)
     audioCaution.pick()
     if (!renditions && pending) return false
-    queuedFile = track
+    queuedAudio.add(track)
     const outcome = await queueSwitch(() => switchAudioTrack(track, generation), generation)
-    if (queuedFile === track) queuedFile = undefined
+    queuedAudio.delete(track)
     return outcome === 'moved' && attachedPlayback?.trackSwitchFailure?.track !== 'AUDIO'
   }
 
@@ -1132,6 +1132,7 @@ function startSessionPlayback({
     current.movement = pick.moved
     const track = { audioRenditionName: pick.name }
     current.pending.set(pick.name, track)
+    queuedAudio.add(track)
     selectAudioPick(track)
     audioCaution.pick()
     // Capture detachment when the local load settles, before a queued switch can replace
@@ -1154,6 +1155,7 @@ function startSessionPlayback({
         return switchRendition(track)
       return switchAudioTrack(track, generation)
     })
+    queuedAudio.delete(track)
     if (renditions?.pending.get(pick.name) === track) renditions.pending.delete(pick.name)
     return outcome === 'kept' || outcome === 'moved'
   }
@@ -1192,8 +1194,9 @@ function startSessionPlayback({
     if (!row) return 'dropped'
     if (selected !== null) current.confirmed ??= options[selected]?.renditionName
     const playing = selected === row.id || (await current.tracks.selectAudio(row.id))
-    if (!playing && generation === sourceGeneration) await restoreConfirmedAudio(track)
-    if (!playing || generation !== sourceGeneration || cancelled) return 'dropped'
+    if (generation !== sourceGeneration) return switchAudioTrack(track, generation)
+    if (!playing) await restoreConfirmedAudio(track)
+    if (!playing || cancelled) return 'dropped'
     current.pending.set(track.audioRenditionName, track)
     return switchAudioTrack(track, generation)
   }
@@ -1207,7 +1210,7 @@ function startSessionPlayback({
     const { tracks, confirmed } = current
     const { selected, options } = tracks.read().audio
     const restore = options.find((option) => option.renditionName === confirmed)
-    if (restore?.id === selected) return
+    if (restore?.id === selected) return void tracks.selectAudio(selected)
     current.restoring = true
     const restored = restore && (await tracks.selectAudio(restore.id))
     current.restoring = false
@@ -1785,8 +1788,7 @@ function startSessionPlayback({
     const pick = latestAudioPick
     if (check.handingOver) return true
     if (!check.reading || !pick || pendingReplacement?.audio === pick) return false
-    if ('audioTrackPosition' in pick) return queuedFile === pick
-    return renditions?.pending.get(pick.audioRenditionName) === pick
+    return queuedAudio.has(pick)
   }
 
   function readHandover(id: string, signal: AbortSignal) {

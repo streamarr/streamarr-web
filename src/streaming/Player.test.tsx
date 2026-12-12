@@ -14995,9 +14995,10 @@ describe('Player', () => {
             expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
           },
         )
+        const repeats = [false, true, 'Deutsch', copy.name, 'playlist', 'fragment']
         it.each([
           { track: encoded, repeat: false },
-          ...[false, true, 'Deutsch', copy.name].map((repeat) => ({ track: commentary, repeat })),
+          ...repeats.map((repeat) => ({ track: commentary, repeat })),
         ])(
           'shouldKeepPlayingAndSaveOnceWhenTheForcedImageIsUnchanged($track.name, repeated $repeat)',
           async ({ track, repeat }) => {
@@ -15007,10 +15008,14 @@ describe('Player', () => {
             const cancel = typeof repeat === 'string'
             if (cancel) {
               usePlaybackClock()
-              hls.audioSwitch = 'delayed'
-              await pickAudio(user, repeat)
+              hls.audioSwitch =
+                repeat === 'playlist' || repeat === 'fragment' ? 'loading' : 'delayed'
+              await pickAudio(user, repeat === copy.name ? repeat : 'Deutsch')
+              if (repeat === 'playlist') failAudioPlaylist(4)
+              if (repeat === 'fragment') failAudioFragment(4)
             }
             if (repeat) await pickAudio(user, track.name)
+            if (hls.audioSwitch === 'loading') act(() => hls.finishAudioSwitch(3))
             if (cancel) await serveStatus({ ...playingWith(), hold, start: true })
             await deliverAudioReply(reply)
             if (cancel) await passDeadline()
@@ -15318,6 +15323,8 @@ describe('Player', () => {
         const picks = ['before', 'file', 'loading']
         const fileReads = ['early', 'early pending', 'healthy', 'healthy pending']
         const active = ['accepted', 'lost'].flatMap((answer) => [
+          { answer, status: 'held', pick: 'original' },
+          { answer, status: 'during', pick: 'original' },
           ...orders.flatMap((status) => picks.map((pick) => ({ answer, status, pick }))),
           ...fileReads.map((status) => ({ answer, status, pick: 'file' })),
         ])
@@ -15329,7 +15336,8 @@ describe('Player', () => {
             const pending = status.endsWith('pending')
             const settled = status.startsWith('settled')
             const audio = [german, french, english]
-            const viewer = await recoverWhileChoosingGerman({ answer, audio })
+            const original = pick === 'original'
+            const viewer = await recoverWhileChoosingGerman({ answer, audio, original })
             const { user, video, overrides, reply, switches } = viewer
             playheadAt(video, 75.5)
             const [en, fr] = [replacementStream(3), replacementStream(4)]
@@ -15340,18 +15348,19 @@ describe('Player', () => {
             }
             const choices: Switches = serveAudioTrackSwitch({ answer: answerPick })
             const row = pick === 'file' ? copy.name : english.name
-            if (settled) await deliverAudioReply(reply, answer === 'lost')
+            if (original || pick === 'loading') hls.audioSwitch = 'loading'
+            if (settled || status === 'during') await deliverAudioReply(reply, answer === 'lost')
             if (settled) await expectAudioLanguages(overrides, ['DE'])
-            if (pick === 'loading') hls.audioSwitch = 'loading'
             if (!settled && picks.includes(pick)) await pickAudio(user, row)
             if (status === 'detached') await pendingStatus(2)
             const hold = deferred()
             const statusReply = pending ? replacementPlayback({ pending }) : software
             const start = status !== 'idle' && status !== 'detached'
+            if (status === 'during') await waitFor(() => expect(hls.audioTrack).toBe(2))
             const read = serveStatus({ ...statusReply, hold, fail, start })
             if (status !== 'idle') await read
             if (early) await act(async () => hold.resolve())
-            if (!settled) await deliverAudioReply(reply, answer === 'lost')
+            if (!settled && status !== 'during') await deliverAudioReply(reply, answer === 'lost')
             if (['accepted', 'lost'].includes(answer)) await expectAudioLanguages(overrides, ['DE'])
             if (settled || pick === 'after') await pickAudio(user, row)
             expect(choices).toEqual([])
@@ -15383,7 +15392,7 @@ describe('Player', () => {
             expect(hls.loadSource.mock.calls).toEqual(loads)
           },
         )
-        it.each(['cancel', 'playlist', 'fragment', 'reselect', 'delayed'])(
+        it.each(['cancel', 'playlist', 'fragment', 'reselect', 'delayed', 'return'])(
           'shouldKeepTheLastRenditionWhenAFilePickIsCancelledDuringAStatusRead($0)',
           async (timing) => {
             const cancel = timing !== 'reselect' && timing !== 'delayed'
@@ -15393,11 +15402,14 @@ describe('Player', () => {
             if (cancel) usePlaybackClock()
             await serveStatus({ ...playingWith(noImage), hold, start: true })
             if (timing === 'delayed') hls.audioSwitch = 'delayed'
-            if (!cancel) await pickAudio(user, 'Deutsch')
+            if (timing === 'return') hls.audioSwitch = 'loading'
+            if (!cancel || timing === 'return') await pickAudio(user, 'Deutsch')
             await pickAudio(user, copy.name)
             if (timing === 'delayed') act(() => hls.finishAudioSwitch(4))
-            if (cancel && timing !== 'cancel') hls.audioSwitch = 'loading'
-            await pickAudio(user, timing === 'cancel' ? 'French' : 'Deutsch')
+            if (timing === 'return') failAudioPlaylist(4)
+            const returning = timing === 'cancel' || timing === 'return'
+            if (cancel) hls.audioSwitch = returning ? 'immediate' : 'loading'
+            await pickAudio(user, returning ? 'French' : 'Deutsch')
             if (cancel) {
               hls.audioSwitch = 'immediate'
               if (timing === 'playlist') failAudioPlaylist(4)
@@ -15650,6 +15662,7 @@ describe('Player', () => {
         )
         async function recoverWhileChoosingGerman({
           answer = 'accepted',
+          original = false,
           beforeFrame = false,
           replyFirst = false,
           playsGerman = true,
@@ -15674,6 +15687,7 @@ describe('Player', () => {
             return result
           })
           const { user, overrides, unmount } = await startSwitch({ switches, ...noImage })
+          if (original) await pickAudio(user, english.name)
           if (answer === 'superseded') {
             moveToAnotherStream(PLAYBACK_ID, {}, nextStream)
             await attachedVideo(nextStream.streamUrl)
