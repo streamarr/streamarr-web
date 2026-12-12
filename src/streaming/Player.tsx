@@ -786,7 +786,7 @@ export function Player({
       className={`${styles.player} ${focusStyles.focusRing}`}
       data-idle={idle || undefined}
     >
-      <video ref={videoRef} className={styles.video} playsInline />
+      <video ref={videoRef} data-testid="player-video" className={styles.video} playsInline />
       <SubtitleLayerView
         videoRef={videoRef}
         layer={subtitleLayer}
