@@ -171,7 +171,8 @@ export interface SubtitleTrackSwitch {
  */
 export type ReplacementOutcome = 'moved' | 'kept' | 'refused' | 'dropped'
 
-type AudioSelection = { audioTrackPosition: number } | { audioRenditionName: string }
+type RenditionSelection = { audioRenditionName: string }
+type AudioSelection = { audioTrackPosition: number } | RenditionSelection
 
 // A switch that replaces the stream session, which the server has not answered yet, and the
 // failures of the source it replaces that wait for the answer. A stall that outlasted its limit
@@ -378,7 +379,14 @@ function startSessionPlayback({
   let subtitleSwitchGeneration = 0
   let latestAudioPick: AudioSelection | undefined
   let renditions:
-    { tracks: TrackSource; confirmed?: string; movement?: Promise<boolean> } | undefined
+    | {
+        tracks: TrackSource
+        confirmed?: string
+        movement?: Promise<boolean>
+        restoring?: boolean
+        playing?: RenditionSelection
+      }
+    | undefined
   let sessionId: string | null = null
   let playbackSessionId: string | null = null
   let stopFollowingSubtitleExtraction: (() => void) | undefined
@@ -967,6 +975,7 @@ function startSessionPlayback({
             replacementAudioTracks: streamSession.replacementAudioTracks,
             onChooseAudio,
             onChooseRendition: (pick) => confirmRendition(pick, generation),
+            onReselectRendition: (name, id) => reselectRendition(name, id, generation),
             isConfirmedRendition: (name) => !renditions?.confirmed || name === renditions.confirmed,
             viewerPosition,
           })
@@ -1092,17 +1101,29 @@ function startSessionPlayback({
     )
   }
 
+  async function reselectRendition(name: string, id: number, generation: number): Promise<boolean> {
+    if (generation !== sourceGeneration || cancelled || !renditions || renditions.restoring)
+      return false
+    // The playing rendition's switch can be queued or already on its way to the server.
+    if (renditions.playing?.audioRenditionName === name) latestAudioPick = renditions.playing
+    return renditions.tracks.selectAudio(id)
+  }
+
   async function confirmRendition(pick: RenditionPick, generation: number): Promise<boolean> {
     if (generation !== sourceGeneration || cancelled || !renditions) return false
-    renditions.confirmed ??= pick.previous
-    renditions.movement = pick.moved
+    const current = renditions
+    current.confirmed ??= pick.previous
+    current.movement = pick.moved
     const track = { audioRenditionName: pick.name }
     latestAudioPick = track
     audioCaution.pick()
     // Capture detachment when the local load settles, before a queued switch can replace
     // the source. A failed load must not be retried on the replacement.
     const local = pick.moved.then((moved) => {
-      if (moved) return 'played'
+      if (moved) {
+        current.playing = track
+        return 'played'
+      }
       return generation === sourceGeneration ? 'failed' : 'detached'
     })
     const outcome = await queueSwitch(async () => {
@@ -1126,9 +1147,7 @@ function startSessionPlayback({
 
   // A replacement may have reordered or omitted a queued rendition. Only its exact
   // playlist NAME can confirm that it is still offered.
-  async function switchRendition(track: {
-    audioRenditionName: string
-  }): Promise<ReplacementOutcome> {
+  async function switchRendition(track: RenditionSelection): Promise<ReplacementOutcome> {
     const current = renditions
     if (!current || !source) return 'dropped'
     const generation = sourceGeneration
@@ -1138,7 +1157,8 @@ function startSessionPlayback({
     if (selected !== null) current.confirmed ??= options[selected]?.renditionName
     const playing = selected === row.id || (await current.tracks.selectAudio(row.id))
     if (!playing && generation === sourceGeneration) await restoreConfirmedAudio(track)
-    if (!playing) return 'dropped'
+    if (!playing || generation !== sourceGeneration || cancelled) return 'dropped'
+    current.playing = track
     return switchAudioTrack(track, generation)
   }
 
@@ -1152,7 +1172,10 @@ function startSessionPlayback({
     const { selected, options } = tracks.read().audio
     const restore = options.find((option) => option.renditionName === confirmed)
     if (restore?.id === selected) return
-    if (restore && (await tracks.selectAudio(restore.id))) return
+    current.restoring = true
+    const restored = restore && (await tracks.selectAudio(restore.id))
+    current.restoring = false
+    if (restored) return
     if (!cancelled && source && current === renditions && track === latestAudioPick) failSource()
   }
 
@@ -1337,11 +1360,10 @@ function startSessionPlayback({
     await recovery.settled
     if (cancelled || recovery.generation !== sourceGeneration || !renditions || !source)
       return 'dropped'
-    if (answer.kind === 'kept') return 'moved'
-    if (answer.kind === 'started' && attachedStreamIn(answer.playback)) return 'moved'
-    if (answer.kind !== 'lost') return 'dropped'
+    if (answer.kind === 'refused') return 'dropped'
+    if (answer.kind === 'started' && !attachedStreamIn(answer.playback)) return 'dropped'
 
-    // With no answer, check what actually played before any later local pick.
+    // A stale request also returns the current stream. Check what played before any later pick.
     const current = renditions
     if (!(await replacementAudioPlays()) || current !== renditions) return 'dropped'
     const { selected, options } = current.tracks.read().audio
