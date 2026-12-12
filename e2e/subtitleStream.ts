@@ -4,21 +4,29 @@ import type { SubtitleMode } from '../src/graphql/generated/graphql'
 
 export const TOKEN = 'playback-token'
 
-// As the server writes a session with subtitle renditions, except that both audio renditions are
-// muxed into the one variant: a full English rendition, and a forced one in each audio language.
-export const MULTIVARIANT = [
+// Both audio renditions are muxed into the one variant.
+const RENDITIONS = [
   '#EXTM3U',
   '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="English",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES',
   '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Français",LANGUAGE="fr",DEFAULT=NO,AUTOSELECT=YES',
   `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",AUTOSELECT=NO,URI="subtitles/0/stream.m3u8?t=${TOKEN}"`,
   `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English Forced",LANGUAGE="en",FORCED=YES,AUTOSELECT=YES,URI="subtitles/1/stream.m3u8?t=${TOKEN}"`,
   `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="French Forced",LANGUAGE="fr",FORCED=YES,AUTOSELECT=YES,URI="subtitles/2/stream.m3u8?t=${TOKEN}"`,
+]
+const VARIANT = [
   '#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2",AUDIO="audio",SUBTITLES="subs"',
   `stream.m3u8?t=${TOKEN}`,
   '',
+]
+
+export const MULTIVARIANT = [...RENDITIONS, ...VARIANT].join('\n')
+export const WITH_FULL_FRENCH = [
+  ...RENDITIONS,
+  `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="French",LANGUAGE="fr",AUTOSELECT=NO,URI="subtitles/3/stream.m3u8?t=${TOKEN}"`,
+  ...VARIANT,
 ].join('\n')
 
-const CUES = ['Full English line', 'Forced English line', 'Forced French line']
+const CUES = ['Full English line', 'Forced English line', 'Forced French line', 'Full French line']
 
 export const PLAYBACK_ID = 'playback-1'
 

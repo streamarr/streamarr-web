@@ -5,11 +5,13 @@ import {
   firstFrameDecoded,
   operationName,
   pick,
+  playhead,
   routeMedia,
   shownCues,
   showingTracks,
   subtitleModes,
   TOKEN,
+  WITH_FULL_FRENCH,
 } from './subtitleStream'
 
 // The player turns subtitle renditions on by the title's subtitle mode and the playing audio, and
@@ -23,6 +25,7 @@ const DELIVERY_FAILED =
 interface PlayerStart {
   mode: SubtitleMode
   startingSubtitleRendition?: { name: string; language: string }
+  multivariant?: () => string
 }
 
 function playerOperations({
@@ -95,7 +98,7 @@ async function openPlayer(page: Page, request: APIRequestContext, start: PlayerS
     const data = operations[operationName(route.request())]
     return data ? route.fulfill({ json: { data } }) : route.continue()
   })
-  await routeMedia(page)
+  await routeMedia(page, start.multivariant)
   const modesRead = page.waitForResponse(
     (response) =>
       response.url().endsWith('/graphql') &&
@@ -163,6 +166,83 @@ test('the rendition that the stream session starts with shows its cues, and the 
   await expect.poll(() => shownCues(page)).toEqual(['Full English line'])
   await page.getByRole('button', { name: 'Subtitles: English' }).click()
   await expect(page.getByRole('menuitemradio', { checked: true })).toHaveText('English')
+})
+
+function watchForRestarts(page: Page) {
+  const restarts: string[] = []
+  const sessionChanges = new Set([
+    'CreatePlaybackSession',
+    'DestroyPlaybackSession',
+    'SwitchPlaybackSubtitleTrack',
+    'SwitchPlaybackAudioTrack',
+    'ReportPlaybackFormatFailure',
+  ])
+  page.on('request', (call) => {
+    const path = new URL(call.url()).pathname
+    if (path.endsWith('/multivariant.m3u8')) restarts.push('multivariant playlist')
+    if (path !== '/graphql') return
+    const name = operationName(call)
+    if (sessionChanges.has(name)) restarts.push(name)
+  })
+  return restarts
+}
+
+async function watchPlayingVideo(page: Page) {
+  const player = page.getByRole('region', { name: 'Player' })
+  const playback = await player.evaluateHandle((region) => {
+    const events: string[] = []
+    let playing: HTMLVideoElement | undefined
+    function observe({ target }: Event) {
+      if (!(target instanceof HTMLVideoElement) || target.paused) return
+      region.removeEventListener('timeupdate', observe, true)
+      playing = target
+      for (const type of ['pause', 'emptied', 'loadstart']) {
+        target.addEventListener(type, () => events.push(type))
+      }
+      const removals = new MutationObserver((changes) => {
+        if (changes.some(({ removedNodes }) => Array.from(removedNodes).includes(target))) {
+          events.push('video removed')
+        }
+      })
+      removals.observe(region, { childList: true, subtree: true })
+    }
+    region.addEventListener('timeupdate', observe, true)
+    return () => ({
+      position: playing?.currentTime ?? 0,
+      sameVideo: playing?.isConnected && region.contains(playing),
+      events,
+    })
+  })
+  await expect.poll(() => playback.evaluate((read) => read().position)).toBeGreaterThan(1)
+  return playback
+}
+
+test('changing the full WebVTT subtitle language keeps the same stream session without restarting the video', async ({
+  page,
+  request,
+}) => {
+  await openPlayer(page, request, {
+    mode: 'ALWAYS',
+    startingSubtitleRendition: { name: 'English', language: 'en' },
+    multivariant: () => WITH_FULL_FRENCH,
+  })
+  await expect.poll(() => shownCues(page)).toEqual(['Full English line'])
+  const mute = page.getByRole('button', { name: 'Mute', exact: true })
+  if (await mute.isVisible()) await mute.click()
+  const play = page.getByRole('button', { name: 'Play', exact: true })
+  if (await play.isVisible()) await play.click()
+  const playback = await watchPlayingVideo(page)
+  const before = await playhead(page)
+  const restarts = watchForRestarts(page)
+
+  await pick(page, /^Subtitles/, 'French')
+
+  await expect.poll(() => shownCues(page)).toEqual(['Full French line'])
+  const after = await playhead(page)
+  expect(after).toBeGreaterThanOrEqual(before)
+  await expect.poll(() => playhead(page)).toBeGreaterThan(after)
+  expect(await playback.evaluate((read) => read())).toMatchObject({ sameVideo: true, events: [] })
+  expect(restarts).toEqual([])
 })
 
 // Answers the full English rendition's requests at `path` with `refusal` until `served` is called,
