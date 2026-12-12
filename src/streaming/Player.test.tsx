@@ -15333,15 +15333,17 @@ describe('Player', () => {
           },
         )
 
-        function serveStatus(
-          { playbackSession }: ReturnType<typeof playingWith>,
-          hold?: ReturnType<typeof deferred>,
-        ) {
+        type Status = ReturnType<typeof playingWith> & {
+          hold?: ReturnType<typeof deferred>
+          fail?: boolean
+        }
+        function serveStatus({ playbackSession, hold, fail }: Status) {
           const reading = deferred()
           server.use(
             graphql.query('PlaybackSession', async () => {
               reading.resolve()
               await hold?.promise
+              if (fail) return networkFailure()
               return HttpResponse.json({ data: { playbackSession } })
             }),
           )
@@ -15374,6 +15376,69 @@ describe('Player', () => {
           }
           return result
         }
+
+        const timings = ['proven', 'pending reply'].flatMap((answer) => [
+          { answer, status: 'detached', pick: 'before' },
+          ...['before', 'after'].flatMap((pick) =>
+            ['held', 'idle'].map((status) => ({ answer, pick, status })),
+          ),
+        ])
+        const recovery = { answer: 'pending reply', pick: 'recovered' }
+        const failedReads = ['held', 'idle', 'detached'].map((status) => ({ ...recovery, status }))
+        it.each([...timings, ...failedReads])(
+          'shouldSendTheNextPickToSoftwareWhenHardwareAlreadyPlayedGerman($answer, $status, $pick)',
+          async ({ answer, pick, status }) => {
+            const fail = pick === 'recovered'
+            const audio = [german, french, english]
+            const germanPick = await recoverWhileChoosingGerman({ answer, audio })
+            const { user, video, overrides, reply, switches } = germanPick
+            playheadAt(video, 75.5)
+            const software = replacementPlayback()
+            software.playbackSession.decisions = history
+            const en = replacementStream(3)
+            const fr = replacementStream(4)
+            const choices: Switches = serveAudioTrackSwitch({
+              answer: () => {
+                const id = choices.at(-1)?.streamSessionId
+                if (id === nextStream.id) return playingWith({ stream: en, burnedIn: 7 })
+                return id === en.id ? playingWith({ stream: fr, burnedIn: null }) : software
+              },
+            })
+            if (pick === 'before') await pickAudio(user, english.name)
+            if (status === 'detached') await pendingStatus(2)
+            const hold = deferred()
+            const read = serveStatus({ ...software, hold, fail })
+            if (status === 'held') answerTheNextSegmentWith503({ fatal: false })
+            if (status !== 'idle') await read
+            await deliverAudioReply(reply)
+            if (pick === 'after') await pickAudio(user, english.name)
+            expect(choices).toEqual([])
+            if (fail) await read
+            await act(async () => hold.resolve())
+            if (fail) {
+              void serveStatus(software)
+              answerTheNextSegmentWith503({ fatal: false })
+            }
+            const reordered = { audio: [english, french, german], audioTrack: 2 }
+            loadFirstFrame(await attachAudio(nextStream.streamUrl, reordered))
+            if (fail) await pickAudio(user, english.name)
+            loadFirstFrame(await attachAudio(en.streamUrl, { audio, audioTrack: 2 }))
+            expect(audioChip()).toHaveAccessibleName('Audio: English')
+            expect(subtitlesChip()).toHaveAccessibleName('Subtitles: Off')
+            expect(video.currentTime).toBe(75.5)
+            await pickAudio(user, 'French')
+            loadFirstFrame(await attachAudio(fr.streamUrl, { audio, audioTrack: 1 }))
+            await expectAudioLanguages(overrides, ['DE', 'EN', 'FR'])
+            const at = { playbackSessionId: PLAYBACK_ID, positionSeconds: 75.5 }
+            expect([...switches, ...choices]).toEqual([
+              { ...atPlayhead, audioRenditionName: german.name },
+              { ...at, streamSessionId: nextStream.id, audioRenditionName: english.name },
+              { ...at, streamSessionId: en.id, audioRenditionName: french.name },
+            ])
+            const loads = [SESSION, stream, nextStream, en, fr].map((s) => [s.streamUrl])
+            expect(hls.loadSource.mock.calls).toEqual(loads)
+          },
+        )
 
         const pendingFrame = { path: 'pending software', frame: 'German', expected: ['EN'] }
         const confirmed = ['DE', 'EN']
@@ -15586,7 +15651,7 @@ describe('Player', () => {
             moveToAnotherStream(PLAYBACK_ID, {}, nextStream)
             await attachedVideo(nextStream.streamUrl)
           }
-          const reading = serveStatus(replacement, status)
+          const reading = serveStatus({ ...replacement, hold: status })
           if (!replyFirst || status) answerTheNextSegmentWith503({ fatal: false })
           if (status) await reading
           if (replyFirst) reply.resolve()
