@@ -316,6 +316,7 @@ export function replacementAudioTrackSource(
     replacementAudioTracks,
     onChooseAudio,
     onChooseRendition,
+    onReselectRendition,
     isConfirmedRendition,
     viewerPosition,
   }: {
@@ -323,6 +324,7 @@ export function replacementAudioTrackSource(
     /** Resolves whether playback moved to the track. */
     onChooseAudio: (position: number) => Promise<boolean>
     onChooseRendition: (pick: RenditionPick) => Promise<boolean>
+    onReselectRendition?: (name: string, id: number) => Promise<boolean>
     isConfirmedRendition?: TrackSource['isConfirmedRendition']
     /** Seconds from the start of the media, where a switch would start the new stream session. */
     viewerPosition: { read: () => number; subscribe: (onChange: () => void) => () => void }
@@ -334,6 +336,7 @@ export function replacementAudioTrackSource(
       replacementAudioTracks[id - options.length]
     if (replacement) return onChooseAudio(replacement.position)
     const name = options[id]?.renditionName
+    if (name && selected === id && onReselectRendition) return onReselectRendition(name, id)
     const moved = streamTracks.selectAudio(id)
     if (!name || selected === id) return moved
     return onChooseRendition({
