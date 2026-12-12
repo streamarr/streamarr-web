@@ -233,7 +233,7 @@ interface PlaybackStatusCheck {
   generation: number
   fatal: boolean
   handingOver?: boolean
-  reading?: Promise<unknown>
+  reading?: Set<() => void>
   settled: Promise<void>
   attached?: { id: string; playback: PlaybackSessionFieldsFragment; plays: Promise<boolean> }
 }
@@ -1072,9 +1072,7 @@ function startSessionPlayback({
     const ready = result
       .then(async () => {
         if (generation === sourceGeneration) return
-        const check = statusCheck
-        await check?.reading
-        if (check?.handingOver) await check.settled
+        if (statusCheck?.handingOver) await statusCheck.settled
         await firstFrameOfSource
       })
       .catch(() => undefined)
@@ -1095,21 +1093,10 @@ function startSessionPlayback({
     audioCaution.pick()
     const overHls = renditions !== undefined
     if (!overHls && pending) return false
-    const send = async (): Promise<ReplacementOutcome> => {
-      if (generation !== sourceGeneration && !offersReplacementAudio(position)) return 'dropped'
-      return switchAudioTrack(track, sourceGeneration)
-    }
+    const send = () => switchAudioTrack(track, generation)
     if ((await queueSwitch(send, generation)) !== 'moved') return false
-    if (overHls) return replacementAudioPlays()
+    if (overHls) return replacementAudioPlays(track)
     return attachedPlayback?.trackSwitchFailure?.track !== 'AUDIO'
-  }
-
-  function offersReplacementAudio(position: number) {
-    const stream = attachedStreamIn(attachedPlayback)
-    return (
-      stream?.__typename === 'HlsStreamSession' &&
-      stream.replacementAudioTracks.some((track) => track.position === position)
-    )
   }
 
   async function reselectRendition(name: string, id: number, generation: number): Promise<boolean> {
@@ -1133,32 +1120,30 @@ function startSessionPlayback({
     audioCaution.pick()
     // Capture detachment when the local load settles, before a queued switch can replace
     // the source. A failed load must not be retried on the replacement.
-    const local = pick.moved.then((moved) => {
-      if (moved) return 'played'
-      return generation === sourceGeneration ? 'failed' : 'detached'
-    })
+    const localFailure = pick.moved.then((moved) => !moved && generation === sourceGeneration)
     const outcome = await queueSwitch(async () => {
       if (track !== latestAudioPick || cancelled) return 'dropped'
-      const movement = await local
+      const failed = await localFailure
       if (track !== latestAudioPick || cancelled) return 'dropped'
-      if (movement === 'failed' && generation === sourceGeneration)
-        await restoreConfirmedAudio(track)
-      if (movement === 'failed') return 'dropped'
+      if (failed && generation === sourceGeneration) await restoreConfirmedAudio(track)
+      if (failed) return 'dropped'
+      if (generation !== sourceGeneration) return switchAudioTrack(track, generation)
       return switchRendition(track)
     })
     if (renditions?.pending.get(pick.name) === track) renditions.pending.delete(pick.name)
     return outcome === 'kept' || outcome === 'moved'
   }
 
-  async function replacementAudioPlays(track?: RenditionSelection) {
+  async function replacementAudioPlays(track: AudioSelection) {
     const frame = firstFrameOfSource
     await frame
     if (!attachedStreamPlays() || attachedPlayback?.trackSwitchFailure?.track === 'AUDIO')
       return false
-    if (!track) return true
     const current = renditions
     if (!current || frame !== firstFrameOfSource || attachedPlayback?.id !== playbackSessionId)
       return false
+    if ('audioTrackPosition' in track)
+      return deliversAudioTrack(attachedPlayback, track.audioTrackPosition)
     // A stale request also returns the current stream. Check what played before any later pick.
     const { selected, options } = current.tracks.read().audio
     if (selected !== null) current.confirmed ??= options[selected]?.renditionName
@@ -1203,7 +1188,18 @@ function startSessionPlayback({
     track: AudioSelection,
     generation: number,
   ): Promise<ReplacementOutcome> {
-    if (track !== latestAudioPick) return 'dropped'
+    const read = statusCheck?.reading
+    if (read) await new Promise<void>((resume) => read.add(resume))
+    if (statusCheck?.handingOver) await statusCheck.settled
+    if (generation !== sourceGeneration) await firstFrameOfSource
+    if (track !== latestAudioPick || cancelled || !source) return 'dropped'
+    if (generation !== sourceGeneration) {
+      if (attachedPlayback?.id !== playbackSessionId) return 'dropped'
+      if ('audioRenditionName' in track) return switchRendition(track)
+      if (!renditions || deliversAudioTrack(attachedPlayback, track.audioTrackPosition))
+        return 'dropped'
+      return switchAudioTrack(track, sourceGeneration)
+    }
     const outcome = await sendTrackSwitch(generation, {
       caution: audioCaution,
       trackSwitch: {
@@ -1627,13 +1623,14 @@ function startSessionPlayback({
     const current = () =>
       !cancelled && statusCheck === check && check.generation === sourceGeneration
     const deadline = setTimeout(() => check.controller.abort(), PLAYBACK_START_TIMEOUT_MS)
+    const needed = () => current() && (check.fatal || check.handingOver || check.reading?.size)
     try {
       await pollForReplacement({ check, current, id })
-      if (current() && check.controller.signal.aborted && (check.fatal || check.handingOver))
-        failSource()
+      if (check.controller.signal.aborted && needed()) failSource()
     } catch {
-      if (current() && (check.fatal || check.handingOver)) failSource()
+      if (needed()) failSource()
     } finally {
+      check.reading?.forEach((resume) => resume())
       clearTimeout(deadline)
       if (statusCheck === check) statusCheck = undefined
     }
@@ -1649,9 +1646,8 @@ function startSessionPlayback({
     id: string
   }) {
     while (current() && !check.controller.signal.aborted) {
-      const reading = readHandover(id, check.controller.signal)
-      check.reading = reading
-      const playback = await reading
+      check.reading ??= new Set()
+      const playback = await readHandover(id, check.controller.signal)
       if (!current()) return
       if (playback === 'unavailable') {
         await waitForPlaybackStatus(check.controller.signal)
@@ -1665,6 +1661,8 @@ function startSessionPlayback({
         return
       }
       if (attachedStream) {
+        check.reading.forEach((resume) => resume())
+        check.reading = undefined
         // The worker wakes HTTP waiters before publishing the logical replacement event.
         await waitForPlaybackStatus(check.controller.signal)
         continue
@@ -1759,8 +1757,9 @@ function startSessionPlayback({
   function readHandover(id: string, signal: AbortSignal) {
     return readPlaybackSession(id, signal).catch((error: unknown) => {
       const check = statusCheck
-      if (check?.controller.signal === signal && check.handingOver && !check.fatal)
-        return 'unavailable' as const
+      if (check?.controller.signal !== signal || check.fatal) throw error
+      const loading = renditions?.pending.size && pendingReplacement?.audio !== latestAudioPick
+      if (check.handingOver || check.reading?.size || loading) return 'unavailable' as const
       throw error
     })
   }
