@@ -15318,6 +15318,28 @@ describe('Player', () => {
         const failedReads = ['held', 'idle', 'detached'].map((status) => ({ ...recovery, status }))
         const software = playingWith({ stream: nextStream, burnedIn: 8, replacements: [copy] })
         software.playbackSession.decisions = history
+        it('shouldSendTheFilePickBeforeItsEndWhenEnglishIsStillLoadingOnSoftware', async () => {
+          const audio = [german, french, english]
+          const viewer = await recoverWhileChoosingGerman({ audio, original: true })
+          const { user, video, overrides, reply } = viewer
+          hls.audioSwitch = 'loading'
+          await deliverAudioReply(reply)
+          await waitFor(() => expect(hls.audioTrack).toBe(2))
+          await serveStatus({ ...software, start: true })
+          await attachAudio(nextStream.streamUrl, { audio: audio.reverse(), audioTrack: 2 })
+          loadFirstFrame(video)
+          await waitFor(() => expect(hls.audioTrack).toBe(0))
+          const final = replacementStream(3)
+          const choices = playAfterSwitch({ stream: final, from: nextStream.id })
+          playheadAt(video, 595)
+          await pickAudio(user, copy.name)
+          const at = { ...session, streamSessionId: nextStream.id, positionSeconds: 595 }
+          await waitFor(() => expect(choices).toEqual([{ ...at, audioTrackPosition: 3 }]))
+          await expectAudioLanguages(overrides, ['DE'])
+          loadFirstFrame(await attachAudio(final.streamUrl, { audio: [english] }))
+          await expectAudioLanguages(overrides, ['DE', 'EN'])
+          expect(choices).toHaveLength(1)
+        })
         const file = { answer: 'proven', status: 'held', pick: 'file' }
         const orders = ['failed', 'failed pending', 'settled', 'settled pending']
         const picks = ['before', 'file', 'loading']

@@ -1125,6 +1125,17 @@ function startSessionPlayback({
     return renditions.tracks.selectAudio(id)
   }
 
+  function waitForMovement(track: RenditionSelection, movement: Promise<boolean>) {
+    return new Promise<boolean>((resolve) => {
+      stopWaitingForMovement = () => resolve(false)
+      void movement.then((moved) => {
+        if (track !== latestAudioPick) return
+        stopWaitingForMovement = undefined
+        resolve(moved)
+      })
+    })
+  }
+
   async function confirmRendition(pick: RenditionPick, generation: number): Promise<boolean> {
     if (generation !== sourceGeneration || cancelled || !renditions) return false
     const current = renditions
@@ -1137,15 +1148,10 @@ function startSessionPlayback({
     audioCaution.pick()
     // Capture detachment when the local load settles, before a queued switch can replace
     // the source. A failed load must not be retried on the replacement.
-    const localFailure = new Promise<boolean>((resolve) => {
-      stopWaitingForMovement = () => resolve(false)
-      void pick.moved.then((moved) => {
-        if (track !== latestAudioPick) return
-        stopWaitingForMovement = undefined
-        const failed = !moved && generation === sourceGeneration
-        if (failed) selectAudioPick()
-        resolve(failed)
-      })
+    const localFailure = waitForMovement(track, pick.moved).then((moved) => {
+      const failed = !moved && track === latestAudioPick && generation === sourceGeneration
+      if (failed) selectAudioPick()
+      return failed
     })
     const outcome = await queueSwitch(async () => {
       const failed = await localFailure
@@ -1193,10 +1199,13 @@ function startSessionPlayback({
     const row = options.find((option) => option.renditionName === track.audioRenditionName)
     if (!row) return 'dropped'
     if (selected !== null) current.confirmed ??= options[selected]?.renditionName
-    const playing = selected === row.id || (await current.tracks.selectAudio(row.id))
-    if (generation !== sourceGeneration) return switchAudioTrack(track, generation)
-    if (!playing) await restoreConfirmedAudio(track)
-    if (!playing || cancelled) return 'dropped'
+    if (selected !== row.id) {
+      current.movement = current.tracks.selectAudio(row.id)
+      const playing = await waitForMovement(track, current.movement)
+      if (generation !== sourceGeneration) return switchAudioTrack(track, generation)
+      if (!playing) await restoreConfirmedAudio(track)
+      if (!playing || cancelled) return 'dropped'
+    }
     current.pending.set(track.audioRenditionName, track)
     return switchAudioTrack(track, generation)
   }
