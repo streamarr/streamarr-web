@@ -233,6 +233,7 @@ interface PlaybackStatusCheck {
   generation: number
   fatal: boolean
   settled: Promise<void>
+  attached?: { id: string; firstFrame: Promise<void> }
 }
 
 /** What the player asks of a new playback session; no start position starts at the beginning. */
@@ -1370,10 +1371,11 @@ function startSessionPlayback({
   ): Promise<ReplacementOutcome> {
     if (!recovery || !audio || !('audioRenditionName' in audio)) return 'dropped'
     await recovery.settled
-    if (cancelled || recovery.generation !== sourceGeneration || !renditions || !source)
-      return 'dropped'
+    const initial = recovery.attached
+    if (cancelled || !initial || initial.firstFrame !== firstFrameOfSource) return 'dropped'
     if (answer.kind === 'refused') return 'dropped'
-    if (answer.kind === 'started' && !attachedStreamIn(answer.playback)) return 'dropped'
+    if (answer.kind === 'started' && !attachedStreamIn(answer.playback, initial.id))
+      return 'dropped'
 
     return 'moved'
   }
@@ -1626,6 +1628,8 @@ function startSessionPlayback({
       if (check.controller.signal.aborted) break
       forgetKeptAudioForTheSwitchedStream(pending, resolved)
       adoptPlayback(resolved)
+      if (pending && sessionId && source)
+        check.attached = { id: sessionId, firstFrame: firstFrameOfSource }
       return
     }
   }
@@ -1645,10 +1649,13 @@ function startSessionPlayback({
   }
 
   // The stream this player has attached, when the playback session still names it.
-  function attachedStreamIn(playback: PlaybackSessionFieldsFragment | null | undefined) {
+  function attachedStreamIn(
+    playback: PlaybackSessionFieldsFragment | null | undefined,
+    id = sessionId,
+  ) {
     const attempt = playback?.currentFormatAttempt
     if (attempt?.__typename !== 'ReadyPlaybackFormatAttempt') return undefined
-    return attempt.streamSession.id === sessionId ? attempt.streamSession : undefined
+    return attempt.streamSession.id === id ? attempt.streamSession : undefined
   }
 
   function playOnToTheRealEnd(seconds: number, sourceFailed: boolean) {
