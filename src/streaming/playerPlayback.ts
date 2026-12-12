@@ -189,7 +189,7 @@ interface PendingReplacement {
 // A refusal carries the playback session only when the server replaced the stream session anyway.
 type ReplacementAnswer =
   | { kind: 'started'; playback: PlaybackSessionFieldsFragment }
-  | { kind: 'kept' }
+  | { kind: 'kept'; playback?: PlaybackSessionFieldsFragment }
   | { kind: 'refused'; message: string; playback?: PlaybackSessionFieldsFragment }
   | { kind: 'lost'; error: unknown }
 
@@ -233,7 +233,7 @@ interface PlaybackStatusCheck {
   generation: number
   fatal: boolean
   settled: Promise<void>
-  attached?: { id: string; hardwareId?: string; plays: Promise<boolean> }
+  attached?: { id: string; playback: PlaybackSessionFieldsFragment; plays: Promise<boolean> }
 }
 
 /** What the player asks of a new playback session; no start position starts at the beginning. */
@@ -1376,14 +1376,28 @@ function startSessionPlayback({
     await recovery.settled
     const initial = recovery.attached
     if (cancelled || !initial) return 'dropped'
-    if (answer.kind === 'kept' && initial.id !== sessionId) return 'dropped'
-    if (
-      answer.kind === 'started' &&
-      !attachedStreamIn(answer.playback, initial.id) &&
-      !(initial.hardwareId && attachedStreamIn(answer.playback, initial.hardwareId))
+    if (!(await initial.plays) || cancelled) return 'dropped'
+    if (answer.kind === 'lost') return 'moved'
+    const attempt = answer.playback?.currentFormatAttempt
+    if (!attempt || attempt.__typename === 'FailedPlaybackFormatAttempt') return 'dropped'
+    const id = 'streamSession' in attempt ? attempt.streamSession.id : attempt.streamSessionId
+    if (id === initial.id || continuesHardware(initial.playback, initial.id, id)) return 'moved'
+    return continuesHardware(attachedPlayback, id, initial.id) ? 'moved' : 'dropped'
+  }
+
+  function continuesHardware(
+    playback: PlaybackSessionFieldsFragment | null,
+    software: string,
+    hardware: string,
+  ) {
+    if (!playback || playback.id !== playbackSessionId || !attachedStreamIn(playback, software))
+      return false
+    const last = playback.decisions.at(-1)
+    return (
+      last?.streamSessionId === software &&
+      last.reasons.includes('HARDWARE_ENCODER_FAILED') &&
+      playback.decisions.at(-2)?.streamSessionId === hardware
     )
-      return 'dropped'
-    return (await initial.plays) && !cancelled ? 'moved' : 'dropped'
   }
 
   async function handOverTo(replacement: PlaybackSessionFieldsFragment) {
@@ -1484,7 +1498,9 @@ function startSessionPlayback({
           : (payload?.playbackSession ?? undefined)
       const refusal = payload?.userErrors[0]
       if (refusal) return { kind: 'refused', message: userErrorMessage(refusal), playback }
-      return playback ? { kind: 'started', playback } : { kind: 'kept' }
+      return playback
+        ? { kind: 'started', playback }
+        : { kind: 'kept', playback: payload?.playbackSession ?? undefined }
     } catch (error) {
       // A request error may follow a switch the server made, so the status still settles it.
       return { kind: 'lost', error }
@@ -1637,12 +1653,7 @@ function startSessionPlayback({
       const audio = pending?.audio
       if (!audio || !('audioRenditionName' in audio)) return
       if (!sessionId || !source || resolved?.id !== id) return
-      const last = resolved.decisions.at(-1)
-      const hardwareId =
-        last?.streamSessionId === sessionId && last.reasons.includes('HARDWARE_ENCODER_FAILED')
-          ? resolved.decisions.at(-2)?.streamSessionId
-          : undefined
-      check.attached = { id: sessionId, hardwareId, plays: replacementAudioPlays(audio) }
+      check.attached = { id: sessionId, playback: resolved, plays: replacementAudioPlays(audio) }
       return
     }
   }
