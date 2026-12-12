@@ -15368,36 +15368,45 @@ describe('Player', () => {
           },
         )
 
-        it.each([
-          { path: 'unchanged order', track: german, expected: ['DE', 'EN'] },
-          { path: 'reordered', track: german, expected: ['DE', 'EN'] },
-          { path: 'refused French', track: german, expected: ['DE', 'EN'] },
-          { path: 'different NAME', track: sameLabel, expected: ['EN'] },
-          { path: 'failed', track: german, expected: ['EN'] },
-          { path: 'pending software', answer: 'accepted', expected: ['DE', 'EN'] },
-          { path: 'pending software', answer: 'lost', expected: ['DE', 'EN'] },
-          { path: 'before frame', answer: 'accepted', expected: ['DE', 'EN'] },
-          { path: 'after frame', answer: 'accepted', expected: ['DE', 'EN'] },
-          { path: 'before frame', answer: 'lost', expected: ['DE', 'EN'] },
-          { path: 'after frame', answer: 'lost', expected: ['DE', 'EN'] },
+        it.each<{ path: string; answer?: string; expected: string[] }>([
+          { path: 'unchanged order', expected: ['DE', 'EN'] },
+          { path: 'reordered', expected: ['DE', 'EN'] },
+          { path: 'refused French', expected: ['DE', 'EN'] },
+          { path: 'different NAME', expected: ['EN'] },
+          { path: 'failed', expected: ['EN'] },
           { path: 'after frame', answer: 'refused', expected: ['EN'] },
           { path: 'after frame', answer: 'unrelated', expected: ['EN'] },
-          { path: 'different NAME', answer: 'accepted', track: sameLabel, expected: ['EN'] },
-          { path: 'different NAME', answer: 'lost', track: sameLabel, expected: ['EN'] },
-          { path: 'failed', answer: 'accepted', expected: ['EN'] },
-          { path: 'failed', answer: 'lost', expected: ['EN'] },
-          { path: 'later wait', answer: 'accepted', expected: ['EN'] },
+          ...['accepted', 'lost'].flatMap((answer) => [
+            { path: 'pending software', answer, expected: ['DE', 'EN'] },
+            { path: 'before frame', answer, expected: ['DE', 'EN'] },
+            { path: 'after frame', answer, expected: ['DE', 'EN'] },
+            { path: 'different NAME', answer, expected: ['EN'] },
+            { path: 'failed', answer, expected: ['EN'] },
+            { path: 'hardware played German', answer, expected: ['DE', 'EN'] },
+            { path: 'hardware then another NAME', answer, expected: ['DE', 'EN'] },
+            { path: 'hardware played another NAME', answer, expected: ['EN'] },
+            { path: 'hardware lacked NAME', answer, expected: ['EN'] },
+            { path: 'hardware named a failure', answer, expected: ['EN'] },
+          ]),
+          { path: 'hardware played German', answer: 'refused', expected: ['EN'] },
+          { path: 'hardware played German', answer: 'unrelated', expected: ['EN'] },
           { path: 'cancelled', answer: 'accepted', expected: [] },
         ])(
-          'shouldSaveTheRenditionThatPlaysWhenSoftwareContinuesBeforeTheFirstFrame($path, $answer)',
-          async ({ path, answer, track = german, expected }) => {
+          'shouldSaveTheRenditionThatPlaysWhenSoftwareContinues($path, $answer)',
+          async ({ path, answer, expected }) => {
+            const first = path === 'hardware played another NAME' ? sameLabel : german
+            const hardwareTrack = path === 'hardware lacked NAME' ? { ...first, attrs: {} } : first
+            const track = ['different NAME', 'hardware then another NAME'].includes(path)
+              ? sameLabel
+              : german
             const { user, video, overrides, reply, unmount } = await recoverWhileChoosingGerman({
               answer,
               replyFirst: !answer,
               beforeFrame: true,
-              audio: [german, french, english],
+              audio: [hardwareTrack, french, english],
+              failed: path === 'hardware named a failure',
             })
-            if (path === 'later wait') loadFirstFrame(video)
+            if (path.startsWith('hardware')) loadFirstFrame(video)
             const software = replacementStream(2)
             const playing = playingWith({
               stream: software,
@@ -15440,12 +15449,74 @@ describe('Player', () => {
               await waitFor(() => expectCaution(audioChip(), CAPACITY_REFUSAL))
             expect(audioChip()).toHaveAccessibleName('Audio: Deutsch')
             expect(video.currentTime).toBe(73.25)
-            const next = replacementStream(3)
-            playAfterSwitch({ stream: next })
-            await pickAudio(user, english.name)
-            await attachAudio(next.streamUrl, { audio: [english, german] })
-            loadFirstFrame(video)
+            await returnToEnglish(user)
             await expectAudioLanguages(overrides, expected)
+          },
+        )
+
+        async function returnToEnglish(user: UserEvent) {
+          const next = replacementStream(3)
+          playAfterSwitch({ stream: next })
+          await pickAudio(user, english.name)
+          loadFirstFrame(await attachAudio(next.streamUrl, { audio: [english, german] }))
+        }
+
+        const hardware = replacementStream(2)
+        const software = replacementStream(1)
+        const attempt = playbackDecision({ streamSessionId: hardware.id })
+        const ready = playbackDecision({ streamSessionId: software.id })
+        const failure: DecisionReason[] = ['HARDWARE_ENCODER_FAILED']
+        const continuation = { ...ready, reasons: failure }
+        const fallback = [attempt, continuation]
+        const other = playbackDecision({ streamSessionId: 'other' })
+
+        it.each([
+          ['ready', fallback, ['DE', 'EN']],
+          ['pending', fallback, ['DE', 'EN']],
+          ['lost', fallback, ['DE', 'EN']],
+          ['wrong reason', [attempt, { ...ready, reasons: ['VIDEO_CODEC_UNKNOWN'] }], ['EN']],
+          ['no reason', [attempt, ready], ['EN']],
+          ['historical failure', [{ ...attempt, reasons: failure }, ready], ['EN']],
+          ['unrelated', [other, continuation], ['EN']],
+          ['wrong software', [attempt, { ...other, reasons: failure }], ['EN']],
+          ['nonadjacent', [attempt, other, continuation], ['EN']],
+          ['different NAME', fallback, ['EN']],
+          ['failed', fallback, ['EN']],
+          ['refused', fallback, ['EN']],
+          ['different playback', fallback, ['EN']],
+        ] as const)(
+          'shouldSaveOnlyVerifiedAudioWhenSoftwareIsTheFirstReplacement(%s)',
+          async (path, decisions, expected) => {
+            const { reply, switches } = holdAudioSwitch(() => {
+              if (path === 'lost') return { playbackSession: null, userErrors: [] }
+              if (path === 'refused') return refuseAudio(CAPACITY_REFUSAL)
+              return playingWith({ stream: hardware, burnedIn: 8 })
+            })
+            const { user, overrides } = await startOn()
+            await pickAudio(user, 'Deutsch')
+            await expectRenditionSwitch(switches, german.name)
+            if (path === 'pending') {
+              holdTheNextStreamPending(PLAYBACK_ID, {})
+              answerTheNextSegmentWith503({ fatal: false })
+              await waitFor(() => expect(hls.destroy).toHaveBeenCalledTimes(1))
+            }
+            const { playbackSession } = playingWith({
+              stream: software,
+              burnedIn: 8,
+              failure: path === 'failed' ? CAPACITY_REFUSAL : undefined,
+            })
+            if (path === 'different playback') playbackSession.id = 'other-playback'
+            const status = { playbackSession: { ...playbackSession, decisions } }
+            server.use(graphql.query('PlaybackSession', answerWith(status)))
+            if (path !== 'pending') answerTheNextSegmentWith503({ fatal: false })
+            const audio = [english, path === 'different NAME' ? sameLabel : german]
+            loadFirstFrame(await attachAudio(software.streamUrl, { audio, audioTrack: 1 }))
+            expect(overrides).toEqual([])
+            await deliverAudioReply(reply)
+            expect(hls.loadSource).toHaveBeenCalledTimes(2)
+            expect(hls.loadSource).toHaveBeenLastCalledWith(software.streamUrl)
+            await returnToEnglish(user)
+            await expectAudioLanguages(overrides, [...expected])
           },
         )
 
@@ -15472,6 +15543,7 @@ describe('Player', () => {
           beforeFrame = false,
           replyFirst = false,
           playsGerman = true,
+          failed = false,
           audio = [german, french],
         } = {}) {
           const reply = deferred()
@@ -15482,6 +15554,7 @@ describe('Player', () => {
           const replacement = playingWith({
             stream,
             burnedIn: playsGerman ? 8 : null,
+            failure: failed ? CAPACITY_REFUSAL : undefined,
             replacements: [copy],
           })
           server.use(
@@ -15584,8 +15657,8 @@ describe('Player', () => {
               },
               stream,
             )
-            await showingVideo(stream.streamUrl)
-            offerHlsTracks({ audio: [german, french], audioTrack: 1 })
+            const audio = [german, french]
+            loadFirstFrame(await attachAudio(stream.streamUrl, { audio, audioTrack: 1 }))
             await deliverAudioReply(reply)
             expect(overrides).toEqual([])
             expect(audioChip()).toHaveAccessibleName('Audio: French')

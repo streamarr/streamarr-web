@@ -59,10 +59,13 @@ export function readyPlaybackSession({
 } & Partial<
   PlaybackChoices & ImageSubtitleTracks & TrackSwitchFailure
 >): PlaybackSessionFieldsFragment {
+  const streamSessionId = streamSession.id
   return readyOn({
     id,
     choices,
-    decisions: sourceRange ? [{ video: { source: { videoRange: sourceRange } } }] : [],
+    decisions: sourceRange
+      ? [{ streamSessionId, reasons: [], video: { source: { videoRange: sourceRange } } }]
+      : [],
     streamSession: {
       __typename: 'HlsStreamSession',
       videoRange: 'SDR',

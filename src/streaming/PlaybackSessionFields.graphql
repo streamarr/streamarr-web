@@ -19,6 +19,8 @@ fragment PlaybackSessionFields on PlaybackSession {
     hearingImpaired
   }
   decisions {
+    streamSessionId
+    reasons
     video {
       source {
         videoRange
