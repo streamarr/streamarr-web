@@ -15483,6 +15483,84 @@ describe('Player', () => {
             expect(overrides.map((o) => o.audioLanguage)).toEqual(languages)
           },
         )
+        const germanResults = ['replacement', 'kept', 'refused', 'load failure'] as const
+        it.each(germanResults.flatMap((result) => [false, true].map((lost) => ({ result, lost }))))(
+          'shouldStoreTheLastPlayingAudioWhenARenditionFollowsARefusedFile($result, lost $lost)',
+          async ({ result, lost }) => {
+            const { user, overrides, answer } = await playEnglishBeforeReply({ position: 0, lost })
+            const refusal = { playbackSession: null, userErrors: [CAPACITY_REFUSAL_ERROR] }
+            const japanesePick = serveAudioTrackSwitch({ answer: () => refusal })
+            await pickAudio(user, described.name)
+            await waitFor(() => expectCaution(audioChip(), CAPACITY_REFUSAL))
+            const at = { ...atPlayhead, streamSessionId: stream.id }
+            const replacement = result === 'replacement'
+            const selected = playingWith({
+              stream: replacement ? nextStream : stream,
+              burnedIn: replacement ? 8 : 7,
+              audioSelection: germanChoice,
+            })
+            const germanPick = serveAudioTrackSwitch({
+              answer: () => (result === 'refused' ? refusal : selected),
+            })
+            if (result === 'load failure') hls.audioSwitch = 'loading'
+            await pickAudio(user, 'Deutsch')
+            if (result === 'load failure') failAudioPlaylist(1)
+            if (replacement)
+              loadFirstFrame(
+                await attachAudio({ streamUrl: nextStream.streamUrl, audio: [german, english] }),
+              )
+            const played = replacement || result === 'kept'
+            const label = played ? 'Audio: Deutsch' : 'Audio: English'
+            await waitFor(() => expect(audioChip()).toHaveAccessibleName(label))
+            if (played) await expectAudioLanguages(overrides, ['DE'])
+            if (!played) expect(overrides).toEqual([])
+            await answer()
+            await user.click(audioChip())
+            expect(audioChip()).toHaveAccessibleName(label)
+            expect(japanesePick).toEqual([{ ...at, selection: { position: 5 } }])
+            const rendition = { ...at, selection: { renditionName: german.name } }
+            expect(germanPick).toEqual(result === 'load failure' ? [] : [rendition])
+            await expectAudioLanguages(overrides, played ? ['DE'] : ['EN'])
+          },
+        )
+
+        it.each(['first', 'late', 'lost'])(
+          'shouldStoreAudioInPlaybackOrderWhenGermanCancelsAQueuedFile($0)',
+          async (order) => {
+            const { user, overrides, answer } = await playEnglishBeforeReply({
+              lost: order === 'lost',
+            })
+            if (order === 'first') await answer()
+            await expectAudioLanguages(overrides, order === 'first' ? ['EN'] : [])
+            const hold = deferred()
+            const current = playingWith({
+              ...inEnglish,
+              audioSelection: chosenAudio({ position: 3, renditionName: english.name }),
+            })
+            await serveStatus({ ...current, hold, start: true })
+            const next = playAfterSwitch({
+              stream: nextStream,
+              from: stream.id,
+              burnedIn: 8,
+              audioSelection: germanChoice,
+            })
+            await pickAudio(user, described.name)
+            await pickAudio(user, 'Deutsch')
+            expect(next).toEqual([])
+            await act(async () => hold.resolve())
+            loadFirstFrame(
+              await attachAudio({ streamUrl: nextStream.streamUrl, audio: [german, english] }),
+            )
+            const languages = order === 'first' ? ['EN', 'DE'] : ['DE']
+            await expectAudioLanguages(overrides, languages)
+            if (order !== 'first') await answer()
+            await user.click(audioChip())
+            expect(audioChip()).toHaveAccessibleName('Audio: Deutsch')
+            const selection = { renditionName: german.name }
+            expect(next).toEqual([{ ...atPlayhead, streamSessionId: stream.id, selection }])
+            expect(overrides.map((o) => o.audioLanguage)).toEqual(languages)
+          },
+        )
         it.each(['refused', 'cancelled'])(
           'shouldStoreEnglishWhenTheLaterFileChoiceNeverPlays($0)',
           async (outcome) => {

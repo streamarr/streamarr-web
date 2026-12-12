@@ -382,7 +382,7 @@ function startSessionPlayback({
   } = { ready: Promise.resolve() }
   let subtitleSwitchGeneration = 0
   let latestAudioPick: AudioSelection | undefined
-  let lastPlayedFileGeneration = -1
+  let lastConfirmedAudioGeneration = -1
   let stopWaitingForMovement: (() => void) | undefined
   const queuedAudio = new Set<AudioSelection>()
   let renditions:
@@ -1090,6 +1090,19 @@ function startSessionPlayback({
     statusCheck?.reading?.clear()
   }
 
+  // Picks on one source run in order. After a handover, a later file or rendition
+  // can play before the previous source's reply arrives.
+  function confirmAudioPlayback(
+    track: AudioSelection,
+    generation: number,
+    outcome: ReplacementOutcome,
+  ) {
+    const played = outcome === 'moved' || (outcome === 'kept' && track.renditionName !== undefined)
+    if (!played || generation < lastConfirmedAudioGeneration) return false
+    lastConfirmedAudioGeneration = generation
+    return true
+  }
+
   async function chooseFileAudio(position: number, generation: number): Promise<boolean> {
     if (generation !== sourceGeneration || cancelled) return false
     const pending = replacementPendingFor(generation)?.audio
@@ -1105,11 +1118,7 @@ function startSessionPlayback({
     queuedAudio.add(track)
     const outcome = await queueSwitch(() => switchAudioTrack(track, generation), generation)
     queuedAudio.delete(track)
-    // Status can play two replacements before the first reply arrives. Only a file
-    // that actually played supersedes an earlier confirmation.
-    if (outcome !== 'moved' || generation < lastPlayedFileGeneration) return false
-    lastPlayedFileGeneration = generation
-    return true
+    return confirmAudioPlayback(track, generation, outcome)
   }
 
   async function reselectRendition(name: string, id: number, generation: number): Promise<boolean> {
@@ -1161,7 +1170,7 @@ function startSessionPlayback({
     })
     queuedAudio.delete(track)
     if (renditions?.pending.get(pick.name) === track) renditions.pending.delete(pick.name)
-    return outcome === 'kept' || outcome === 'moved'
+    return confirmAudioPlayback(track, generation, outcome)
   }
 
   function chosenAudio(playback: PlaybackSessionFieldsFragment | null | undefined) {
