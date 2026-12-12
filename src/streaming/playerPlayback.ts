@@ -1121,11 +1121,12 @@ function startSessionPlayback({
     return renditions.tracks.selectAudio(id)
   }
 
-  function waitForMovement(track: RenditionSelection, movement: Promise<boolean>) {
+  function waitForMovement(track: AudioSelection | undefined, movement: Promise<boolean>) {
     return new Promise<boolean>((resolve) => {
-      stopWaitingForMovement = () => resolve(false)
+      const stop = () => resolve(false)
+      stopWaitingForMovement = stop
       void movement.then((moved) => {
-        if (track !== latestAudioPick) return
+        if (stop !== stopWaitingForMovement || track !== latestAudioPick) return
         stopWaitingForMovement = undefined
         resolve(moved)
       })
@@ -1220,14 +1221,15 @@ function startSessionPlayback({
     const current = renditions
     if (track !== latestAudioPick || !current?.confirmed) return
     // A local switch can finish even after the file switch that superseded it was refused.
-    await current.movement
+    if (current.movement) await waitForMovement(track, current.movement)
     if (cancelled || !source || track !== latestAudioPick || current !== renditions) return
     const { tracks, confirmed } = current
     const { selected, options } = tracks.read().audio
     const restore = options.find((option) => option.renditionName === confirmed)
     if (restore?.id === selected) return void tracks.selectAudio(selected)
     current.restoring = true
-    const restored = restore && (await tracks.selectAudio(restore.id))
+    current.movement = restore && tracks.selectAudio(restore.id)
+    const restored = current.movement && (await waitForMovement(track, current.movement))
     current.restoring = false
     if (restored) return
     if (!cancelled && source && current === renditions && track === latestAudioPick) failSource()

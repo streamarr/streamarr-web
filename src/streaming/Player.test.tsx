@@ -15489,6 +15489,67 @@ describe('Player', () => {
           },
         )
 
+        it.each(['complete', 'loading'])(
+          'shouldSendTheFilePickBeforeItsEndWhenFrenchIsRestoring($0)',
+          async (timing) => {
+            const { reply, switches } = holdAudioSwitch(() => ({
+              playbackSession: null,
+              userErrors: [CAPACITY_REFUSAL_ERROR],
+            }))
+            const { user, video, overrides } = await startOn(noImage)
+            playheadAt(video, 594)
+            await pickAudio(user, 'Deutsch')
+            await expectRenditionSwitch(switches, german.name, 594)
+            hls.audioSwitch = 'loading'
+            await deliverAudioReply(reply)
+            await waitFor(() => expect(hls.audioTrack).toBe(1))
+            const next = holdAudioSwitch(() =>
+              playingWith({
+                stream,
+                from: SESSION.id,
+                audioSelection: chosenAudio({ position: 3 }),
+              }),
+            )
+            playheadAt(video, 595)
+            if (timing === 'complete') act(() => hls.finishAudioSwitch(1))
+            await pickAudio(user, copy.name)
+            const request = { ...session, positionSeconds: 595, selection: { position: 3 } }
+            await waitFor(() => expect(next.switches).toEqual([request]))
+            playheadAt(video, 602)
+            if (timing === 'loading') act(() => hls.finishAudioSwitch(1))
+            expect(overrides).toEqual([])
+            await deliverAudioReply(next.reply)
+            loadFirstFrame(await attachAudio({ streamUrl: stream.streamUrl, audio: [english] }))
+            await expectAudioLanguages(overrides, ['EN'])
+            expect(audioChip()).toHaveAccessibleName('Audio: English')
+            expect(next.switches).toEqual([request])
+          },
+        )
+        it('shouldReleaseTheFileRetryWhenRollbackStillWaitsForGerman', async () => {
+          const { user, video, overrides } = await startOn(twoFiles)
+          hls.audioSwitch = 'loading'
+          await pickAudio(user, 'Deutsch')
+          const refusal = holdAudioSwitch(() => ({
+            playbackSession: null,
+            userErrors: [CAPACITY_REFUSAL_ERROR],
+          }))
+          await pickAudio(user, described.name)
+          await waitFor(() => expect(refusal.switches).toHaveLength(1))
+          await deliverAudioReply(refusal.reply)
+          await waitFor(() => expectCaution(audioChip(), CAPACITY_REFUSAL))
+          const next = playAfterSwitch({
+            stream,
+            from: SESSION.id,
+            audioSelection: chosenAudio({ position: 3 }),
+          })
+          playheadAt(video, 595)
+          await pickAudio(user, copy.name)
+          const request = { ...session, positionSeconds: 595, selection: { position: 3 } }
+          await waitFor(() => expect(next).toEqual([request]))
+          loadFirstFrame(await attachAudio({ streamUrl: stream.streamUrl, audio: [english] }))
+          await expectAudioLanguages(overrides, ['EN'])
+        })
+
         const refusedFile = { first: copy, earlier: 'both refused', languages: [] }
         it.each([
           { first: copy, last: described, earlier: 'refused', languages: ['JA'] },
