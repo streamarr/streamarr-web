@@ -16,6 +16,25 @@ export interface PlaybackListener {
 
 type PageEvents = Pick<Parameters<typeof installRevalidation>[0], 'window' | 'document'>
 
+export function isPlaybackUpdate(
+  session: PlaybackSessionFieldsFragment | null | undefined,
+  id: string | null,
+): session is PlaybackSessionFieldsFragment {
+  if (!session || session.id !== id || !Array.isArray(session.decisions)) return false
+  const attempt = session.currentFormatAttempt
+  if (attempt?.__typename === 'PendingPlaybackFormatAttempt')
+    return typeof attempt.streamSessionId === 'string'
+  if (attempt?.__typename === 'FailedPlaybackFormatAttempt')
+    return typeof attempt.streamSessionId === 'string' && !!attempt.error
+  if (attempt?.__typename !== 'ReadyPlaybackFormatAttempt') return false
+  const stream = attempt.streamSession
+  return (
+    typeof stream?.id === 'string' &&
+    typeof stream.streamUrl === 'string' &&
+    (stream.__typename === 'HlsStreamSession' || stream.__typename === 'DirectPlayStreamSession')
+  )
+}
+
 export function followPlaybackChanges({
   client,
   subscriptions,
@@ -51,7 +70,7 @@ export function followPlaybackChanges({
           return
         }
         const session = data?.playbackSessionChanged
-        if (session?.id === playbackSessionId) return onChange(session)
+        if (isPlaybackUpdate(session, playbackSessionId)) return onChange(session)
         subscriptions.reportMissedChangesOnceSubscribed()
       },
       error: onClosed,

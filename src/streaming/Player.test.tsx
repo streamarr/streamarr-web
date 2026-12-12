@@ -1665,6 +1665,102 @@ describe('Player', () => {
     expect(hls.loadSource).toHaveBeenCalledExactlyOnceWith(streamSession.streamUrl)
   })
 
+  it.each([
+    { status: 'ready', skipped: 'refused' },
+    { status: 'pending', skipped: 'refused' },
+    { status: 'pending', skipped: 'started' },
+  ])(
+    'shouldProtectTheReturnFromLateChangesForTheSkippedAttempt($status after $skipped)',
+    async ({ status, skipped }) => {
+      serveSession()
+      readCreatedSession = false
+      const earlier = replacementStream(1)
+      const returned = replacementStream(2)
+      const first = playbackDecision({ streamSessionId: SESSION.id })
+      const history = [first]
+      if (skipped === 'started') history.push(playbackDecision({ streamSessionId: earlier.id }))
+      const pending = (streamSessionId: string) => ({
+        ...pendingSession,
+        decisions: history,
+        currentFormatAttempt: { ...pendingSession.currentFormatAttempt, streamSessionId },
+      })
+      const current = readyPlaybackSession({ id: ready.id, streamSession: returned })
+      current.decisions = [...history, playbackDecision({ streamSessionId: returned.id })]
+      const playbackSession = status === 'pending' ? pending(returned.id) : current
+      server.use(graphql.query('PlaybackSession', answerWith({ playbackSession })))
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      await waitFor(() => expect(hls.destroy).toHaveBeenCalledOnce())
+      await publishPlayback({ ...pending(earlier.id), decisions: [first] })
+      if (skipped === 'started')
+        await publishPlayback({
+          ...readyPlaybackSession({ id: ready.id, streamSession: earlier }),
+          decisions: history,
+        })
+      await publishPlayback(pending(returned.id))
+      await publishPlayback(current)
+      expect(hls.loadSource.mock.calls).toEqual([[STREAM_URL], [returned.streamUrl]])
+      expect(hls.destroy).toHaveBeenCalledOnce()
+    },
+  )
+
+  it.each(['registration', 'failed segment'])(
+    'shouldAcceptAReadyAnswerAfterThePendingChangeArrives(%s)',
+    async (reason) => {
+      serveSession()
+      readCreatedSession = reason !== 'registration'
+      const streamSession = replacementStream(1)
+      const held = deferred()
+      const reads = vi.fn(async (): Promise<Response> => {
+        await held.promise
+        const playbackSession = readyPlaybackSession({ id: ready.id, streamSession })
+        return HttpResponse.json({ data: { playbackSession } })
+      })
+      server.use(graphql.query('PlaybackSession', reads))
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      await attachedVideo()
+      if (reason === 'failed segment') answerTheNextSegmentWith503({ fatal: true })
+      await waitFor(() => expect(reads).toHaveBeenCalledOnce())
+      await publishPlayback({
+        ...pendingSession,
+        currentFormatAttempt: {
+          ...pendingSession.currentFormatAttempt,
+          streamSessionId: streamSession.id,
+        },
+      })
+      const delivered = answerDelivered('PlaybackSession')
+      await act(async () => {
+        held.resolve()
+        await delivered
+      })
+      expect(hls.loadSource.mock.calls).toEqual([[STREAM_URL], [streamSession.streamUrl]])
+    },
+  )
+
+  it('shouldUseTheFinalReadyAnswerWhenTheRegistrationReadFinishesWithTheSamePendingAttempt', async () => {
+    servePendingSession()
+    const registration = deferred()
+    const final = deferred()
+    const reads = vi.fn(async (): Promise<Response> => {
+      const first = reads.mock.calls.length === 1
+      await (first ? registration : final).promise
+      return HttpResponse.json({ data: { playbackSession: first ? pendingSession : ready } })
+    })
+    server.use(graphql.query('PlaybackSession', reads))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+    await act(async () => vi.advanceTimersByTimeAsync(29_000))
+    expect(reads).toHaveBeenCalledTimes(2)
+    for (const read of [registration, final]) {
+      const delivered = answerDelivered('PlaybackSession')
+      await act(async () => {
+        read.resolve()
+        await delivered
+      })
+    }
+    expect(hls.loadSource).toHaveBeenCalledExactlyOnceWith(STREAM_URL)
+    expect(reads).toHaveBeenCalledTimes(2)
+  })
+
   it('shouldRecoverReadinessMissedAfterTheRegistrationReadInsideTheOriginalDeadline', async () => {
     servePendingSession()
     const reads = vi.fn()
@@ -1723,6 +1819,32 @@ describe('Player', () => {
       expect(hls.loadSource).not.toHaveBeenCalled()
     },
   )
+
+  it.each([
+    { id: 'another-playback' },
+    { currentFormatAttempt: null },
+    { id: ready.id, currentFormatAttempt: { __typename: 'ReadyPlaybackFormatAttempt' } },
+    { id: ready.id, currentFormatAttempt: { __typename: 'PendingPlaybackFormatAttempt' } },
+  ])('shouldReadOnceForAnUnusableChangeAfterAnUnrelatedRegistrationAnswer(%#)', async (change) => {
+    serveSession()
+    readCreatedSession = false
+    const streamSession = replacementStream(2)
+    const reads = vi.fn((): Response => {
+      const playbackSession =
+        reads.mock.calls.length === 1
+          ? readyPlaybackSession({ id: 'foreign', streamSession: replacementStream(1) })
+          : readyPlaybackSession({ id: ready.id, streamSession })
+      return HttpResponse.json({ data: { playbackSession } })
+    })
+    server.use(graphql.query('PlaybackSession', reads))
+    renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+    await waitFor(() => expect(reads).toHaveBeenCalledOnce())
+    await publishPlayback({ ...ready, ...change })
+    await attachedVideo(streamSession.streamUrl)
+    expect(reads).toHaveBeenCalledTimes(2)
+    expect(hls.loadSource.mock.calls).toEqual([[STREAM_URL], [streamSession.streamUrl]])
+    expect(graphqlSocket.isLive(sessionChanged)).toBe(true)
+  })
 
   it('shouldKeepWaitingAfterAnEventAndItsRecoveryReadHaveFieldErrors', async () => {
     servePendingSession()
@@ -1912,6 +2034,41 @@ describe('Player', () => {
       expect(hls.destroy).toHaveBeenCalledOnce()
       expect(hls.loadSource).toHaveBeenCalledOnce()
       expect(failures).toEqual([])
+    },
+  )
+
+  it.each(['replacement', 'old stream', 'offline'])(
+    'shouldFollowTheReplacementWhenTheFormatReportIsLostAndTheReadFindsThe$0',
+    async (found) => {
+      serveSession()
+      const report = vi.fn(networkFailure)
+      server.use(graphql.mutation('ReportPlaybackFormatFailure', report))
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      const video = await attachedVideo()
+      loadMetadata(video)
+      loadFirstFrame(video)
+      const streamSession = replacementStream(1)
+      const next = readyPlaybackSession({ id: ready.id, streamSession })
+      const reads = vi.fn(() => {
+        if (found === 'offline') return networkFailure()
+        return HttpResponse.json({
+          data: { playbackSession: found === 'replacement' ? next : ready },
+        })
+      })
+      server.use(graphql.query('PlaybackSession', reads))
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      refuseTheStreamsFormat()
+      await act(async () => vi.advanceTimersByTimeAsync(12_000))
+      expect(reads).toHaveBeenCalledOnce()
+      expect(hls.loadSource).toHaveBeenCalledTimes(found === 'replacement' ? 2 : 1)
+      await publishPlayback(next)
+      loadMetadata(video)
+      loadFirstFrame(video)
+      await act(async () => vi.advanceTimersByTimeAsync(30_000))
+      expect(hls.loadSource.mock.calls).toEqual([[STREAM_URL], [streamSession.streamUrl]])
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(report).toHaveBeenCalledOnce()
+      expect(reads).toHaveBeenCalledOnce()
     },
   )
 
@@ -2203,6 +2360,66 @@ describe('Player', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     },
   )
+
+  it.each([
+    { code: 503, fatal: true, pending: true },
+    { code: 503, fatal: false, pending: true },
+    { code: 503, fatal: true, pending: false },
+    { code: 404, fatal: true, pending: false },
+  ])(
+    'shouldRecoverAMissedReadyReplacementBeforeTheEarlierSegmentDeadline($code, fatal=$fatal, pending=$pending)',
+    async ({ code, fatal, pending }) => {
+      serveSession()
+      const streamSession = replacementStream(2)
+      const next = readyPlaybackSession({ id: ready.id, streamSession })
+      const reads = vi.fn((): Response =>
+        HttpResponse.json({
+          data: { playbackSession: reads.mock.calls.length === 1 ? ready : next },
+        }),
+      )
+      server.use(graphql.query('PlaybackSession', reads))
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      const video = await attachedVideo()
+      loadMetadata(video)
+      loadFirstFrame(video)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const onError = hls.on.mock.calls.findLast(([event]) => event === 'hlsError')?.[1]
+      act(() => onError?.('hlsError', { fatal, type: 'networkError', response: { code } }))
+      await act(async () => vi.advanceTimersByTimeAsync(7_000))
+      if (pending)
+        await publishPlayback({
+          ...pendingSession,
+          currentFormatAttempt: {
+            ...pendingSession.currentFormatAttempt,
+            streamSessionId: streamSession.id,
+          },
+        })
+      await act(async () => vi.advanceTimersByTimeAsync(20_000))
+      expect(reads).toHaveBeenCalledOnce()
+      await act(async () => vi.advanceTimersByTimeAsync(2_999))
+      expect(hls.loadSource).toHaveBeenLastCalledWith(streamSession.streamUrl)
+      loadMetadata(video)
+      loadFirstFrame(video)
+      await act(async () => vi.advanceTimersByTimeAsync(15_000))
+      expect(reads).toHaveBeenCalledTimes(2)
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    },
+  )
+
+  it('shouldReconcileOnceWhenAFatalSegmentErrorOverlapsTheStartupDeadline', async () => {
+    serveSession()
+    const reads = vi.fn((): Response => HttpResponse.json({ data: { playbackSession: ready } }))
+    server.use(graphql.query('PlaybackSession', reads))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+    await act(async () => vi.advanceTimersByTimeAsync(100))
+    answerTheNextSegmentWith503({ fatal: true })
+    await act(async () => vi.advanceTimersByTimeAsync(29_899))
+    expect(reads).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await act(async () => vi.advanceTimersByTimeAsync(1))
+    expect(screen.getByRole('alert')).toHaveTextContent('Playback is taking too long')
+  })
 
   it.each(['native unsupported', 'network becomes fatal', 'network remains recoverable'])(
     'shouldBoundStatusReconciliationWithoutSpendingAFormatAttempt(%s)',
@@ -2555,6 +2772,7 @@ describe('Player', () => {
       await attachedVideo()
       const onError = hls.on.mock.calls.find(([event]) => event === 'hlsError')?.[1]
       assert(onError)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 
       act(() =>
         onError('hlsError', {
@@ -2565,6 +2783,12 @@ describe('Player', () => {
         }),
       )
 
+      if (kind === 'transport') {
+        await act(async () => vi.advanceTimersByTimeAsync(29_999))
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        await act(async () => vi.advanceTimersByTimeAsync(1))
+      }
+      vi.useRealTimers()
       const message = {
         closed: 'This playback session has ended.',
         transport: "Playback couldn't start.",
@@ -15642,6 +15866,26 @@ describe('Player', () => {
             expect(hls.loadSource).toHaveBeenCalledOnce()
           },
         )
+        it('shouldReadAgainForALostSwitchAfterTheFailedSegmentReadFinished', async () => {
+          const { user, overrides } = await startOn()
+          const switches = serveAudioTrackSwitch({ answer: networkFailure })
+          const reads = vi.fn((): Response => {
+            const audioSelection = reads.mock.calls.length === 1 ? englishChoice : germanChoice
+            const { playbackSession } = playingWith({ audioSelection })
+            return HttpResponse.json({ data: { playbackSession } })
+          })
+          server.use(graphql.query('PlaybackSession', reads))
+          const delivered = answerDelivered('PlaybackSession')
+          answerTheNextSegmentWith503({ fatal: false })
+          await act(() => delivered)
+          expect(reads).toHaveBeenCalledOnce()
+          await pickAudio(user, 'Deutsch')
+          await expectRenditionSwitch(switches, german.name)
+          await expectAudioLanguages(overrides, ['DE'])
+          expect(reads).toHaveBeenCalledTimes(2)
+          expect(hls.loadSource).toHaveBeenCalledOnce()
+        })
+
         it('shouldReadOnceAfterALostReplyThenSaveOnlyWhenTheNamedTrackIsConfirmed', async () => {
           const { reply, switches } = holdAudioSwitch(networkFailure)
           const { overrides, unmount } = await startSwitch({ switches })
@@ -16963,8 +17207,20 @@ describe('Player', () => {
             if (path === 'different playback') playbackSession.id = 'other-playback'
             const status = { playbackSession: { ...playbackSession, decisions } }
             server.use(graphql.query('PlaybackSession', answerWith(status)))
+            const foreign = path === 'different playback' && answerDelivered('PlaybackSession')
             if (path === 'pending') await publishPlayback(status.playbackSession)
             if (path !== 'pending') answerTheNextSegmentWith503({ fatal: false })
+            if (foreign) {
+              await act(() => foreign)
+              expect(hls.destroy).not.toHaveBeenCalled()
+              expect(hls.loadSource).toHaveBeenCalledExactlyOnceWith(STREAM_URL)
+              // Only the foreign playback named a continuation. Ours must prove it independently.
+              await publishPlayback({
+                ...playbackSession,
+                id: PLAYBACK_ID,
+                decisions: [attempt, ready],
+              })
+            }
             const audio = [english, path === 'different NAME' ? sameLabel : german]
             loadFirstFrame(await attachAudio({ streamUrl: stream.streamUrl, audio, audioTrack: 1 }))
             expect(overrides).toEqual([])
@@ -17811,6 +18067,64 @@ describe('Player', () => {
           [replacementStream(2).id, null],
         ])
       })
+
+      it.each(['reply first', 'push first', 'new pick'])(
+        'shouldKeepTheSubtitlePickerInSyncAfterARefusedImageSwitchReturnsToOff($0)',
+        async (order) => {
+          serveImageTracks({ firstStream: { ...SESSION, transcodeMode: 'VIDEO_TRANSCODE' } })
+          const returned = { ...replacementStream(2), transcodeMode: 'VIDEO_TRANSCODE' as const }
+          const next = replacementStream(3)
+          const played = drawing(returned).playbackSession
+          played.decisions = [SESSION, returned].map(({ id }) =>
+            playbackDecision({ streamSessionId: id }),
+          )
+          const answer = deferred()
+          const switches = serveSubtitleTrackSwitch(
+            [
+              { playbackSession: null, userErrors: [CAPACITY_REFUSAL_ERROR] },
+              drawing(burningIn(5, next)),
+            ],
+            answer.promise,
+          )
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+          )
+          await playingAt(42)
+          await pickSubtitles(user, 'English · PGS')
+          await waitFor(() => expect(switches).toHaveLength(1))
+          const deliver = async () => {
+            const delivered = answerDelivered('SwitchPlaybackSubtitleTrack')
+            await act(async () => {
+              answer.resolve()
+              await delivered
+            })
+          }
+          if (order === 'reply first') await deliver()
+          for (const streamSessionId of [replacementStream(1).id, returned.id])
+            await publishPlayback({
+              ...played,
+              decisions: played.decisions.slice(0, 1),
+              currentFormatAttempt: { ...pendingSession.currentFormatAttempt, streamSessionId },
+            })
+          await publishPlayback(played)
+          await showingVideo(returned.streamUrl)
+          if (order === 'new pick') await pickSubtitles(user, 'English · PGS 2')
+          if (order !== 'reply first') await deliver()
+          if (order === 'new pick') {
+            await showingVideo(next.streamUrl)
+            expectNoCaution(subtitlesChip())
+            expect(await subtitleRows(user)).toContainEqual(['English · PGS 2', 'true'])
+            expect(switches.map(({ subtitleTrackPosition }) => subtitleTrackPosition)).toEqual([
+              4, 5,
+            ])
+            return
+          }
+          await waitFor(() => expectCaution(subtitlesChip(), CAPACITY_REFUSAL))
+          expect(await subtitleRows(user)).toEqual([['Off', 'true'], ...IMAGE_ROWS])
+          expect(switches).toHaveLength(1)
+          expect(hls.loadSource.mock.calls).toEqual([[STREAM_URL], [returned.streamUrl]])
+        },
+      )
 
       it('shouldKeepPlayingAndShowTheServersWordsWhenTheServerRefusesTheImageTrack', async () => {
         serveImageTracks()

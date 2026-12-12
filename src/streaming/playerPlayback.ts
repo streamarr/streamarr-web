@@ -30,7 +30,7 @@ import { discardWatchedState } from '../media/watchedState'
 import { hlsPlaybackConfig } from './hlsPlaybackConfig'
 import { type DynamicRangeChoice, declaresHdr, hlsVideoPreference } from './hlsVideoPreference'
 import { DECLARATION_REFUSAL_TYPENAMES } from './playbackCapabilities'
-import type { PlaybackListener } from './playbackChanges'
+import { isPlaybackUpdate, type PlaybackListener } from './playbackChanges'
 import type { QualityChoices } from './qualityChoices'
 import type { SessionSubtitles } from './subtitleLayer'
 import type { ImageSubtitleTrack, StartingRendition } from './subtitleSelection'
@@ -233,6 +233,7 @@ interface PlaybackStatusCheck {
   controller: AbortController
   generation: number
   fatal: boolean
+  reconciled?: boolean
   handingOver?: boolean
   handover?: { from: string; pending?: PendingReplacement }
   reading?: Set<() => void>
@@ -767,20 +768,17 @@ function startSessionPlayback({
       failStalledStream()
       return
     }
+    if (status.playback === undefined) return startStallLimit(expireUnconfirmedStall)
     const attachedStream = attachedStreamIn(status.playback)
-    if (attachedStream) {
-      const seconds = mediaEndOf(attachedStream)
-      if (typeof seconds === 'number') learnRealEnd(seconds)
-      if (!endedAtRealEnd) failStalledStream()
-      return
-    }
-    if (status.playback === null || status.playback?.id === id)
-      return receivePlayback(status.playback)
-    // An answer for another playback cannot replace this one. Bound the remaining wait locally.
-    startStallLimit(() => {
-      stall = undefined
-      if (stallStillLasts()) failStalledStream()
-    })
+    if (!attachedStream) return receivePlayback(status.playback)
+    const seconds = mediaEndOf(attachedStream)
+    if (typeof seconds === 'number') learnRealEnd(seconds)
+    if (!endedAtRealEnd) failStalledStream()
+  }
+
+  function expireUnconfirmedStall() {
+    stall = undefined
+    if (stallStillLasts()) failStalledStream()
   }
 
   // The media element can resume, pause or seek before it fires the event that stops the limit.
@@ -809,13 +807,20 @@ function startSessionPlayback({
     endPlayback()
     detachSource()
     stopWaitingForTheFirstFrame()
-    onSourcePhase({ at: 'failed', message: 'Playback is taking too long to start. Try again.' })
+    const message =
+      reportingFormat && !preparing
+        ? PLAYBACK_FAILURE_MESSAGE
+        : 'Playback is taking too long to start. Try again.'
+    onSourcePhase({ at: 'failed', message })
     requestCleanup()
   }
   // The subscribe frame is not a registration receipt. Reserve the last second of the
   // original deadline for one read if the readiness change never reached us.
   function checkMissingReadiness() {
-    if (preparing) void revalidatePlayback().catch(() => {})
+    if (statusCheck?.reconciled) return
+    if (!preparing && !reportingFormat && !statusCheck?.fatal) return
+    if (statusCheck) statusCheck.reconciled = true
+    void revalidatePlayback().catch(() => {})
   }
 
   let startupDeadline = createStartupDeadline(expireStartup, checkMissingReadiness)
@@ -879,7 +884,7 @@ function startSessionPlayback({
     try {
       const signal = AbortSignal.any([statusCancellation.signal, controller.signal])
       const playback = await readPlaybackSession(playbackSessionId, signal)
-      if (signal.aborted || before !== changes) return
+      if (signal.aborted || (before !== changes && !confirmsPreparation(playback))) return
       if (reportingFormat && playback) return hearChange(playback)
       receivePlayback(playback)
     } finally {
@@ -899,29 +904,30 @@ function startSessionPlayback({
   }
 
   function hearChange(playback: PlaybackSessionFieldsFragment) {
-    const attempt = playback.currentFormatAttempt
-    const id = attemptStreamId(attempt)
-    if (replacedStreams.has(id)) return
-    if (
-      attempt.__typename === 'PendingPlaybackFormatAttempt' &&
-      (id === sessionId || id === preparing)
-    )
-      return
+    if (replacedStreams.has(attemptStreamId(playback.currentFormatAttempt))) return
+    // A refused switch never got a decision. Its delayed pending change predates the return.
+    if (attachedPlayback && playback.decisions.length < attachedPlayback.decisions.length) return
     receivePlayback(playback)
   }
 
   function receivePlayback(playback: PlaybackSessionFieldsFragment | null | undefined) {
-    if (cancelled || playback === undefined) return
+    if (cancelled) return
+    if (playback === null) return closePlayback()
+    if (!isPlaybackUpdate(playback, playbackSessionId)) return
     const stream = attachedStreamIn(playback)
     if (stream) {
       hearAttachedStream(playback, stream)
       return
     }
-    if (!playback) return closePlayback()
     const attempt = playback.currentFormatAttempt
     if (attempt.__typename === 'FailedPlaybackFormatAttempt') return failAttempt(playback)
     const id = attemptStreamId(attempt)
-    if (preparing && id !== preparing) replacedStreams.add(preparing)
+    if (
+      attempt.__typename === 'PendingPlaybackFormatAttempt' &&
+      (id === sessionId || id === preparing)
+    )
+      return
+    rememberReplacedStreams(playback, id)
     changes++
     if (source && sessionId) startReplacement(sessionId)
     if (attempt.__typename === 'PendingPlaybackFormatAttempt') {
@@ -943,6 +949,14 @@ function startSessionPlayback({
       }
     }
     if (check === statusCheck) stopStatusCheck()
+  }
+
+  // Pending attempts can share a history. Only a decision or a ready return supersedes one.
+  function rememberReplacedStreams(playback: PlaybackSessionFieldsFragment, id: string) {
+    for (const decision of playback.decisions) replacedStreams.add(decision.streamSessionId)
+    if (preparing && playback.currentFormatAttempt.__typename === 'ReadyPlaybackFormatAttempt')
+      replacedStreams.add(preparing)
+    replacedStreams.delete(id)
   }
 
   function failAttempt(playback: PlaybackSessionFieldsFragment) {
@@ -1016,9 +1030,6 @@ function startSessionPlayback({
     // The same stream attached again keeps the real end a status check named for it.
     const sameStream = attempt.streamSession.id === sessionId
     sessionId = attempt.streamSession.id
-    // Revalidation can skip whole attempts whose changes are still on the way.
-    for (const decision of playback.decisions) replacedStreams.add(decision.streamSessionId)
-    replacedStreams.delete(sessionId)
     attachedPlayback = playback
     realEnd = mediaEndOf(attempt.streamSession) ?? (sameStream ? realEnd : null)
     endedAtRealEnd = false
@@ -1181,7 +1192,8 @@ function startSessionPlayback({
       }
       receivePlayback(payload.playbackSession)
     } catch {
-      if (!cancelled && changes === before) showFailure(PLAYBACK_FAILURE_MESSAGE)
+      // A lost reply can follow adoption. Keep listening until the original handover deadline.
+      if (!cancelled && changes === before) await revalidatePlayback().catch(() => {})
     }
   }
 
@@ -1585,7 +1597,7 @@ function startSessionPlayback({
     if (!recovery) return 'dropped'
     if (recovery === statusCheck && answer.kind !== 'lost' && confirmsPreparation(answer.playback))
       receivePlayback(answer.playback)
-    if (answer.kind === 'refused') return 'dropped'
+    if (answer.kind === 'refused') return audio ? 'dropped' : 'refused'
     await recovery.settled
     const initial = recovery.attached
     if (cancelled || !initial) return 'dropped'
@@ -1689,7 +1701,11 @@ function startSessionPlayback({
   async function recoverLostReplacement(pending: PendingReplacement) {
     if (pending.lostRendition === 'confirmed') return failAfterTheReplacement(pending)
     pendingReplacement = pending
-    await reconcilePlaybackStatus({ generation: pending.generation, fatal: pending.failed })
+    await reconcilePlaybackStatus({
+      generation: pending.generation,
+      fatal: pending.failed,
+      lostSwitch: true,
+    })
     if (pendingReplacement !== pending) return
     pendingReplacement = null
     if (cancelled || pending.generation !== sourceGeneration) return
@@ -1732,7 +1748,7 @@ function startSessionPlayback({
       const payload = await send(AbortSignal.any([statusCancellation.signal, deadline.signal]))
       // The server keeps a session that already plays the chosen track, or that moved on.
       const snapshot = payload?.playbackSession ?? undefined
-      const kept = snapshot?.id === playbackSessionId && attachedStreamIn(snapshot)
+      const kept = isPlaybackUpdate(snapshot, playbackSessionId) && attachedStreamIn(snapshot)
       const playback = kept ? undefined : snapshot
       const refusal = payload?.userErrors[0]
       if (refusal) return { kind: 'refused', message: userErrorMessage(refusal), playback }
@@ -1787,7 +1803,10 @@ function startSessionPlayback({
     detachSource()
     sessionId = null
     startupDeadline.end()
-    startupDeadline = createStartupDeadline(expireStartup, checkMissingReadiness)
+    startupDeadline = createStartupDeadline(
+      expireStartup,
+      statusCheck ? undefined : checkMissingReadiness,
+    )
     onSourcePhase({ at: 'starting' })
   }
 
@@ -1810,9 +1829,11 @@ function startSessionPlayback({
   function reconcilePlaybackStatus({
     generation,
     fatal,
+    lostSwitch = false,
   }: {
     generation: number
     fatal: boolean
+    lostSwitch?: boolean
   }): Promise<void> {
     if (
       cancelled ||
@@ -1822,17 +1843,17 @@ function startSessionPlayback({
       endedAtRealEnd
     )
       return Promise.resolve()
-    if (statusCheck?.generation === generation) {
+    if (statusCheck && statusCheck.generation !== generation) stopStatusCheck()
+    if (statusCheck) {
       statusCheck.fatal ||= fatal
-      return statusCheck.settled
+      if (!lostSwitch || statusCheck.reading) return statusCheck.settled
     }
-    stopStatusCheck()
-    const check = startStatusCheck(fatal)
+    const check = statusCheck ?? startStatusCheck(fatal)
     check.reading = new Set()
     const before = changes
     void readPlaybackSession(playbackSessionId, check.controller.signal).then(
       (playback) => {
-        if (statusCheck !== check || changes !== before) return
+        if (statusCheck !== check || (changes !== before && !confirmsPreparation(playback))) return
         receivePlayback(playback)
       },
       () => {
@@ -1851,14 +1872,14 @@ function startSessionPlayback({
       controller,
       fatal,
       settled: new Promise<void>((resolve) => {
-        const deadline = setTimeout(() => {
+        const deadline = createStartupDeadline(() => {
           if (check.fatal || waitingForStatus(check)) failSource()
           stopStatusCheck()
-        }, PLAYBACK_START_TIMEOUT_MS)
+        }, checkMissingReadiness)
         controller.signal.addEventListener(
           'abort',
           () => {
-            clearTimeout(deadline)
+            deadline.end()
             check.reading?.forEach((resume) => resume())
             resolve()
           },
@@ -1928,7 +1949,8 @@ function startSessionPlayback({
       // abort, so a read that never answers would hold every later deadline open.
       context: { fetchOptions: { signal }, queryDeduplication: false },
     })
-    return result.data?.playbackSession
+    const playback = result.data?.playbackSession
+    return playback === null || isPlaybackUpdate(playback, id) ? playback : undefined
   }
 
   function showFailure(message: string) {
