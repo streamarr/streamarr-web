@@ -6178,15 +6178,18 @@ describe('Player', () => {
         return hls.subtitleTracks[hls.subtitleTrack]?.name
       }
 
-      async function playEpisodeIn(modes: SubtitleModes) {
-        serveSession()
+      async function playEpisodeIn(
+        modes: SubtitleModes,
+        streamSession: StreamSessionFields = SESSION,
+      ) {
+        serveSession(streamSession)
         const inputs = serveOverrides(modes)
         const rendered = renderWithProviders(
           <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
         )
-        await attachedVideo()
+        const video = await attachedVideo()
         offerRenditions()
-        return { ...rendered, inputs }
+        return { ...rendered, inputs, video }
       }
 
       it.each<{ title: typeof EPISODE | typeof MOVIE; modes: SubtitleModes }>([
@@ -6235,6 +6238,94 @@ describe('Player', () => {
 
         await waitFor(() => expect(shownRendition()).toBe('French Forced'))
         expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
+      })
+
+      describe('when the chosen audio needs a new stream session', () => {
+        const streamSession = {
+          ...SESSION,
+          replacementAudioTracks: [
+            COMMENTARY_IN_JAPANESE,
+            { position: 3, name: 'French commentary', language: 'fr', mediaEndSeconds: 600 },
+          ],
+        }
+        const playingEnglish = readyPlaybackSession({ streamSession })
+        const kept = () => ({ playbackSession: playingEnglish, userErrors: [] })
+
+        async function playWithForcedEnglish() {
+          const { user, video } = await playEpisodeIn({ titleMode: 'FORCED' }, streamSession)
+          loadMetadata(video)
+          loadFirstFrame(video)
+          await waitFor(() => expect(shownRendition()).toBe('English Forced'))
+          return user
+        }
+
+        it('shouldKeepTheForcedRenditionWhenTheServerRefusesTheAudioSwitch', async () => {
+          serveAudioTrackSwitch({
+            answer: () => ({
+              playbackSession: playingEnglish,
+              userErrors: [
+                { __typename: 'TranscodeCapacityUnavailableError', message: CAPACITY_REFUSAL },
+              ],
+            }),
+          })
+          const user = await playWithForcedEnglish()
+
+          await pickTrack(user, /^Audio/, 'French commentary')
+
+          await waitFor(() => expectCaution(audioChip(), CAPACITY_REFUSAL))
+          expect(shownRendition()).toBe('English Forced')
+        })
+
+        it('shouldKeepTheForcedRenditionWhenTheServerKeepsTheStreamSession', async () => {
+          serveAudioTrackSwitch({ answer: kept })
+          const user = await playWithForcedEnglish()
+          const delivered = answerDelivered('SwitchPlaybackAudioTrack')
+
+          await pickTrack(user, /^Audio/, 'French commentary')
+          await act(() => delivered)
+
+          expect(shownRendition()).toBe('English Forced')
+        })
+
+        it('shouldKeepTheForcedRenditionWhenTheAudioSwitchTimesOutAndTheStatusShowsNoChange', async () => {
+          server.use(
+            graphql.mutation('SwitchPlaybackAudioTrack', () => new Promise(() => undefined)),
+            graphql.query('PlaybackSession', () =>
+              HttpResponse.json({ data: { playbackSession: playingEnglish } }),
+            ),
+          )
+          const user = await playWithForcedEnglish()
+          const statusRead = answerDelivered('PlaybackSession')
+          vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+
+          await pickTrack(user, /^Audio/, 'French commentary')
+          expect(shownRendition()).toBe('English Forced')
+          await act(() => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
+          await statusRead
+          await act(() => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
+          vi.useRealTimers()
+
+          await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
+          expect(shownRendition()).toBe('English Forced')
+        })
+
+        it('shouldKeepTheForcedRenditionWhenPlaybackIgnoresAnotherAudioPickDuringASwitch', async () => {
+          const answered = deferred()
+          const switches = serveAudioTrackSwitch({ answer: kept, answered: answered.promise })
+          const user = await playWithForcedEnglish()
+          await pickTrack(user, /^Audio/, 'Commentary')
+          await waitFor(() => expect(switches).toHaveLength(1))
+          const delivered = answerDelivered('SwitchPlaybackAudioTrack')
+
+          await pickTrack(user, /^Audio/, 'French commentary')
+          expect(shownRendition()).toBe('English Forced')
+          answered.resolve()
+          await act(() => delivered)
+
+          expect(switches.map((input) => input.audioTrackPosition)).toEqual([
+            COMMENTARY_IN_JAPANESE.position,
+          ])
+        })
       })
 
       it('shouldKeepTheFullSubtitleTheViewerPickedOnAcrossAnAudioSwitch', async () => {
