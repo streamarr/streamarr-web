@@ -6178,10 +6178,10 @@ describe('Player', () => {
         return hls.subtitleTracks[hls.subtitleTrack]?.name
       }
 
-      async function playEpisodeIn(
-        modes: SubtitleModes,
-        streamSession: StreamSessionFields = SESSION,
-      ) {
+      async function playEpisodeIn({
+        streamSession = SESSION,
+        ...modes
+      }: SubtitleModes & { streamSession?: StreamSessionFields }) {
         serveSession(streamSession)
         const inputs = serveOverrides(modes)
         const rendered = renderWithProviders(
@@ -6252,7 +6252,7 @@ describe('Player', () => {
         const kept = () => ({ playbackSession: playingEnglish, userErrors: [] })
 
         async function playWithForcedEnglish() {
-          const { user, video } = await playEpisodeIn({ titleMode: 'FORCED' }, streamSession)
+          const { user, video } = await playEpisodeIn({ titleMode: 'FORCED', streamSession })
           loadMetadata(video)
           loadFirstFrame(video)
           await waitFor(() => expect(shownRendition()).toBe('English Forced'))

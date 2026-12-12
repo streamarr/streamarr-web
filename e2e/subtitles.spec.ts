@@ -187,7 +187,7 @@ function watchForRestarts(page: Page) {
   return restarts
 }
 
-test('changing the full WebVTT subtitle language keeps the session and the video playing', async ({
+test('changing the full WebVTT subtitle language keeps the same stream session without restarting the video', async ({
   page,
   request,
 }) => {
@@ -197,10 +197,10 @@ test('changing the full WebVTT subtitle language keeps the session and the video
     multivariant: () => WITH_FULL_FRENCH,
   })
   await expect.poll(() => shownCues(page)).toEqual(['Full English line'])
-  await page.locator('video').evaluate((video: HTMLVideoElement) => {
-    video.muted = true
-    return video.play()
-  })
+  const mute = page.getByRole('button', { name: 'Mute', exact: true })
+  if (await mute.isVisible()) await mute.click()
+  const play = page.getByRole('button', { name: 'Play', exact: true })
+  if (await play.isVisible()) await play.click()
   await expect.poll(() => playhead(page)).toBeGreaterThan(1)
   const before = await playhead(page)
   const restarts = watchForRestarts(page)
