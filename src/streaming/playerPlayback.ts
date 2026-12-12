@@ -1707,23 +1707,20 @@ function startSessionPlayback({
     id: string
   }) {
     const { signal } = check.controller
-    let playback: Awaited<ReturnType<typeof readHandover>>
+    let playback: PlaybackSessionFieldsFragment | null | undefined
     for (;;) {
       if (!current() || signal.aborted) return
       check.reading ??= new Set()
-      playback = await readHandover(id, signal)
+      const status = await readHandover(id, signal)
       if (!current()) return
-      if (playback === 'unavailable') {
+      const next = replacementAfterStatus(check, status)
+      if (next === 'settled') return
+      if (next === 'waiting') {
         await waitForPlaybackStatus(signal)
         continue
       }
-      const attachedStream = attachedStreamIn(playback)
-      if (!attachedStream) break
-      if (settleAttachedStreamCheck(check, playback, attachedStream)) return
-      check.reading.forEach((resume) => resume())
-      check.reading = undefined
-      // The worker wakes HTTP waiters before publishing the logical replacement event.
-      await waitForPlaybackStatus(signal)
+      playback = next
+      break
     }
     const pending = replacementPendingFor(check.generation)
     check.handingOver = true
@@ -1742,6 +1739,20 @@ function startSessionPlayback({
       playback: resolved,
       plays: replacementAudioPlays(audio, from),
     }
+  }
+
+  function replacementAfterStatus(
+    check: PlaybackStatusCheck,
+    playback: Awaited<ReturnType<typeof readHandover>>,
+  ) {
+    if (playback === 'unavailable') return 'waiting'
+    const stream = attachedStreamIn(playback)
+    if (!stream) return playback
+    if (settleAttachedStreamCheck(check, playback, stream)) return 'settled'
+    check.reading?.forEach((resume) => resume())
+    check.reading = undefined
+    // The worker wakes HTTP waiters before publishing the logical replacement event.
+    return 'waiting'
   }
 
   function settleAttachedStreamCheck(
