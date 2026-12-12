@@ -233,7 +233,7 @@ interface PlaybackStatusCheck {
   generation: number
   fatal: boolean
   settled: Promise<void>
-  attached?: { id: string; firstFrame: Promise<void> }
+  attached?: { id: string; hardwareId?: string; plays: Promise<boolean> }
 }
 
 /** What the player asks of a new playback session; no start position starts at the beginning. */
@@ -1149,7 +1149,8 @@ function startSessionPlayback({
       return false
     if (!track) return true
     const current = renditions
-    if (!current || frame !== firstFrameOfSource) return false
+    if (!current || frame !== firstFrameOfSource || attachedPlayback?.id !== playbackSessionId)
+      return false
     // A stale request also returns the current stream. Check what played before any later pick.
     const { selected, options } = current.tracks.read().audio
     if (selected !== null) current.confirmed ??= options[selected]?.renditionName
@@ -1246,10 +1247,9 @@ function startSessionPlayback({
         return answer
       },
     })
-    const replacement = outcome === 'moved' && audio && 'audioRenditionName' in audio ? audio : null
-    if (replacement && (await replacementAudioPlays(replacement))) return 'moved'
+    if (outcome === 'moved' && audio && 'audioRenditionName' in audio) return 'moved'
     if (lost !== undefined) caution.lose({ ...trackSwitch, words: lost })
-    return replacement ? 'dropped' : outcome
+    return outcome
   }
 
   // Whether the attached stream showed its first frame and goes on, so it tells what plays.
@@ -1339,7 +1339,10 @@ function startSessionPlayback({
     switch (answer.kind) {
       case 'started':
         await handOverTo(answer.playback)
-        return playsAnotherStreamThan(replacedStreamSessionId) ? 'moved' : 'kept'
+        if (!playsAnotherStreamThan(replacedStreamSessionId)) return 'kept'
+        if (pending.audio && 'audioRenditionName' in pending.audio)
+          return (await replacementAudioPlays(pending.audio)) ? 'moved' : 'dropped'
+        return 'moved'
       case 'refused':
         // A replaced stream session that encodes ends first, so the server starts another.
         if (answer.playback) {
@@ -1366,18 +1369,21 @@ function startSessionPlayback({
   // Status can attach the stream before the mutation answers. Only that handover can
   // settle this switch. Never attach the late answer a second time.
   async function recoveredRendition(
-    { audio, recovery }: PendingReplacement,
+    { recovery }: PendingReplacement,
     answer: ReplacementAnswer,
   ): Promise<ReplacementOutcome> {
-    if (!recovery || !audio || !('audioRenditionName' in audio)) return 'dropped'
+    if (!recovery || answer.kind === 'refused') return 'dropped'
     await recovery.settled
     const initial = recovery.attached
-    if (cancelled || !initial || initial.firstFrame !== firstFrameOfSource) return 'dropped'
-    if (answer.kind === 'refused') return 'dropped'
-    if (answer.kind === 'started' && !attachedStreamIn(answer.playback, initial.id))
+    if (cancelled || !initial) return 'dropped'
+    if (answer.kind === 'kept' && initial.id !== sessionId) return 'dropped'
+    if (
+      answer.kind === 'started' &&
+      !attachedStreamIn(answer.playback, initial.id) &&
+      !(initial.hardwareId && attachedStreamIn(answer.playback, initial.hardwareId))
+    )
       return 'dropped'
-
-    return 'moved'
+    return (await initial.plays) && !cancelled ? 'moved' : 'dropped'
   }
 
   async function handOverTo(replacement: PlaybackSessionFieldsFragment) {
@@ -1628,8 +1634,15 @@ function startSessionPlayback({
       if (check.controller.signal.aborted) break
       forgetKeptAudioForTheSwitchedStream(pending, resolved)
       adoptPlayback(resolved)
-      if (pending && sessionId && source)
-        check.attached = { id: sessionId, firstFrame: firstFrameOfSource }
+      const audio = pending?.audio
+      if (!audio || !('audioRenditionName' in audio)) return
+      if (!sessionId || !source || resolved?.id !== id) return
+      const last = resolved.decisions.at(-1)
+      const hardwareId =
+        last?.streamSessionId === sessionId && last.reasons.includes('HARDWARE_ENCODER_FAILED')
+          ? resolved.decisions.at(-2)?.streamSessionId
+          : undefined
+      check.attached = { id: sessionId, hardwareId, plays: replacementAudioPlays(audio) }
       return
     }
   }
