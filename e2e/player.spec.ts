@@ -8,6 +8,7 @@ import {
   type Request,
 } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
+import { basename } from 'node:path'
 import type { SwitchPlaybackAudioTrackInput } from '../src/graphql/generated/graphql'
 import { selectedProfileState } from '../src/test/selectedProfileStateFixture'
 import { contrast, paintedMark, paintedPixels } from './contrast'
@@ -1879,7 +1880,7 @@ test('the pickers switch the audio and subtitles the stream declares', async ({
   page,
   request,
 }) => {
-  await openPlayer(page, request, {
+  await routePlayer(page, request, {
     multivariant: MULTIVARIANT_WITH_TRACKS,
     operations: {
       SwitchPlaybackAudioTrack: {
@@ -1887,21 +1888,48 @@ test('the pickers switch the audio and subtitles the stream declares', async ({
       },
     },
   })
+  let answerFrench!: () => void
+  const ready = new Promise<void>((resolve) => (answerFrench = resolve))
+  const fixture = (name: string) =>
+    fileURLToPath(new URL(`fixtures/renditions/${name}`, import.meta.url))
+  await page.route(/\/(stream|audio-en|audio-fr)\.m3u8/, async (route) => {
+    const url = route.request().url()
+    if (url.includes('audio-fr')) await ready
+    const path = fixture(url.includes('stream.m3u8') ? 'video.m3u8' : 'audio.m3u8')
+    return route.fulfill({ contentType: 'application/vnd.apple.mpegurl', path })
+  })
+  await page.route(/\/(video|audio)-(init\.mp4|segment0\.m4s)/, async (route) => {
+    const path = fixture(basename(new URL(route.request().url()).pathname))
+    return route.fulfill({ contentType: 'video/mp4', path })
+  })
+  const switches: unknown[] = []
+  page.on('request', (call) => {
+    if (call.url().endsWith('/graphql') && operationName(call) === 'SwitchPlaybackAudioTrack')
+      switches.push(call.postDataJSON())
+  })
+  await page.goto(PLAYER_PATH)
+  const position = () =>
+    page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime)
+  await expect.poll(position).toBeGreaterThan(0)
+  await pause(page)
+  const pausedAt = await position()
 
   await page.getByRole('button', { name: 'Audio: English' }).click()
   const audio = page.getByRole('menu', { name: 'Audio' })
   await expect(audio.getByRole('menuitemradio')).toHaveText(['English', 'Français', 'German'])
   const frenchRequested = page.waitForRequest(/\/audio-fr\.m3u8/)
-  const switched = page.waitForRequest((call) => operationName(call) === 'SwitchPlaybackAudioTrack')
   await audio.getByRole('menuitemradio', { name: 'Français' }).click()
   await frenchRequested
-  expect((await switched).postDataJSON()).toMatchObject({
+  expect(switches).toEqual([])
+  answerFrench()
+  await expect.poll(() => switches).toHaveLength(1)
+  expect(switches[0]).toMatchObject({
     variables: {
       input: {
         playbackSessionId: 'playback-1',
         streamSessionId: 'sess-1',
         audioRenditionName: 'Français',
-        positionSeconds: 0,
+        positionSeconds: pausedAt,
       },
     },
   })

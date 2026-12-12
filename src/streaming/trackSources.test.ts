@@ -18,6 +18,7 @@ import {
 const HLS_TRACK_EVENTS = [
   Hls.Events.AUDIO_TRACKS_UPDATED,
   Hls.Events.AUDIO_TRACK_SWITCHING,
+  Hls.Events.AUDIO_TRACK_SWITCHED,
   Hls.Events.SUBTITLE_TRACKS_UPDATED,
   Hls.Events.SUBTITLE_TRACK_SWITCH,
 ]
@@ -656,7 +657,8 @@ describe('replacementAudioTrackSource', () => {
       ],
     })
     const onChooseRendition = vi.fn(async () => true)
-    const source = replacementAudioTrackSource(hlsTrackSource(hls), {
+    const renditions = hlsTrackSource(hls)
+    const source = replacementAudioTrackSource(renditions, {
       replacementAudioTracks: [],
       onChooseAudio: async () => false,
       onChooseRendition,
@@ -665,9 +667,13 @@ describe('replacementAudioTrackSource', () => {
 
     await source.selectAudio(1)
     expect(onChooseRendition).not.toHaveBeenCalled()
-    await source.selectAudio(2)
+    const selected = source.selectAudio(2)
+    renditions.audioSwitched(2, 'fr')
+    await selected
 
-    expect(onChooseRendition).toHaveBeenCalledExactlyOnceWith('fr', expect.any(Function))
+    expect(onChooseRendition).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ name: 'fr' }),
+    )
   })
 
   it('shouldTellItsSubscribersWhenTheViewerPositionReachesAReplacementAudioTracksMediaEnd', () => {
