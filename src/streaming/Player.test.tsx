@@ -15434,6 +15434,61 @@ describe('Player', () => {
           await expectAudioLanguages(overrides, ['EN'])
         })
 
+        it.each(['retained', 'cleared', 'lost', 'refused', 'different NAME', 'default'])(
+          'shouldRespectTheExplicitCommentaryChoiceAfterGermanFailed($0)',
+          async (marker) => {
+            const { user, overrides } = await startOn()
+            const failure = 'Still playing English'
+            const recovery = {
+              stream: nextStream,
+              failure,
+              audioSelection: { ...englishChoice, chosenByViewer: false },
+            }
+            const first = playAfterSwitch({ stream, audioSelection: germanChoice, burnedIn: 8 })
+            await pickAudio(user, 'Deutsch')
+            await expectRenditionSwitch(first, german.name)
+            await attachedVideo(stream.streamUrl)
+            await serveStatus({ ...playingWith(recovery), start: true })
+            loadFirstFrame(
+              await attachAudio({
+                streamUrl: nextStream.streamUrl,
+                audio: [english, commentary, german],
+              }),
+            )
+            await waitFor(() => expectCaution(audioChip(), failure))
+            expect(overrides).toEqual([])
+            const audioSelection =
+              marker === 'different NAME'
+                ? englishChoice
+                : { ...commentaryChoice, chosenByViewer: marker !== 'default' }
+            const kept = playingWith({
+              stream: nextStream,
+              failure: marker === 'cleared' ? undefined : failure,
+              audioSelection,
+            })
+            const lost = marker === 'lost'
+            if (lost) void serveStatus(kept)
+            const { reply, switches } = holdAudioSwitch(() => {
+              if (lost) return networkFailure()
+              return marker === 'refused' ? { ...kept, userErrors: [CAPACITY_REFUSAL_ERROR] } : kept
+            })
+            await pickAudio(user, commentary.name)
+            const selection = { renditionName: commentary.name }
+            await waitFor(() =>
+              expect(switches).toEqual([
+                { ...atPlayhead, streamSessionId: nextStream.id, selection },
+              ]),
+            )
+            await deliverAudioReply(reply, lost)
+            const confirmed = lost || marker === 'retained' || marker === 'cleared'
+            expect(hls.audioTrack).toBe(confirmed ? 1 : 0)
+            expect(audioChip()).toHaveAccessibleName(
+              confirmed ? 'Audio: English Commentary' : 'Audio: English',
+            )
+            await expectAudioLanguages(overrides, confirmed ? ['EN'] : [])
+          },
+        )
+
         const refusedFile = { first: copy, earlier: 'both refused', languages: [] }
         it.each([
           { first: copy, last: described, earlier: 'refused', languages: ['JA'] },
