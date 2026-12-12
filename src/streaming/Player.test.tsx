@@ -15466,6 +15466,7 @@ describe('Player', () => {
           lost = false,
           replyFirst = false,
           playsGerman = true,
+          audio = [german, french],
         } = {}) {
           const reply = deferred()
           const asked = deferred()
@@ -15489,10 +15490,19 @@ describe('Player', () => {
           else answerTheNextSegmentWith503({ fatal: false })
           const video = await attachedVideo(stream.streamUrl)
           loadMetadata(video)
-          offerHlsTracks({ audio: [german, french], audioTrack: playsGerman ? 0 : 1 })
+          offerHlsTracks({ audio, audioTrack: playsGerman ? 0 : 1 })
           expect(overrides).toEqual([])
           loadFirstFrame(video)
-          return { reply, video, user, overrides, replacement }
+          function queueRefusedPick(row: string) {
+            serveAudioTrackSwitch({
+              answer: () => ({
+                ...replacement,
+                userErrors: refuseAudio(CAPACITY_REFUSAL).userErrors,
+              }),
+            })
+            return pickAudio(user, row)
+          }
+          return { reply, video, overrides, queueRefusedPick }
         }
 
         it.each([
@@ -15505,21 +15515,11 @@ describe('Player', () => {
         ])(
           'shouldSaveGermanOnceWhenTheRecoveredStreamPlaysIt($answer, $first first)',
           async ({ answer, first }) => {
-            const { reply, user, video, overrides, replacement } = await recoverWhileChoosingGerman(
-              {
-                lost: answer === 'lost',
-                replyFirst: first === 'reply',
-              },
-            )
-            if (first === 'queued French') {
-              serveAudioTrackSwitch({
-                answer: () => ({
-                  ...replacement,
-                  userErrors: refuseAudio(CAPACITY_REFUSAL).userErrors,
-                }),
-              })
-              await pickAudio(user, 'French')
-            }
+            const { reply, video, overrides, queueRefusedPick } = await recoverWhileChoosingGerman({
+              lost: answer === 'lost',
+              replyFirst: first === 'reply',
+            })
+            if (first === 'queued French') await queueRefusedPick('French')
 
             if (first !== 'reply') reply.resolve()
 
