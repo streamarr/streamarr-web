@@ -1073,12 +1073,10 @@ function startSessionPlayback({
     // A status update may already have replaced a file while its request still waits.
     const prior = replacementUnderWay
     const generation = sourceGeneration
-    const result =
-      fileGeneration !== undefined &&
-      prior.fileGeneration !== undefined &&
-      fileGeneration !== prior.fileGeneration
-        ? send()
-        : prior.ready.then(send)
+    const priorFile = prior.fileGeneration
+    const transferred =
+      fileGeneration !== undefined && priorFile !== undefined && fileGeneration !== priorFile
+    const result = transferred ? send() : prior.ready.then(send)
     const ready = result
       .then(async () => {
         if (generation === sourceGeneration) return
@@ -1234,13 +1232,9 @@ function startSessionPlayback({
           ...track,
           positionSeconds: resumePoint().position,
         })
-        if (
-          'playback' in answer &&
-          answer.playback &&
-          answer.playback.id !== replaced.playbackSessionId
-        ) {
+        const playback = 'playback' in answer && answer.playback
+        if (playback && playback.id !== replaced.playbackSessionId)
           return { kind: 'refused', message: AUDIO_SWITCH_LOST }
-        }
         settleAudioTrackSwitch(answer, generation)
         return answer
       },
@@ -1538,16 +1532,12 @@ function startSessionPlayback({
     try {
       const payload = await send(AbortSignal.any([statusCancellation.signal, deadline.signal]))
       // The server keeps a session that already plays the chosen track, or that moved on.
-      const playback =
-        payload?.playbackSession?.id === playbackSessionId &&
-        attachedStreamIn(payload.playbackSession)
-          ? undefined
-          : (payload?.playbackSession ?? undefined)
+      const snapshot = payload?.playbackSession ?? undefined
+      const kept = snapshot?.id === playbackSessionId && attachedStreamIn(snapshot)
+      const playback = kept ? undefined : snapshot
       const refusal = payload?.userErrors[0]
       if (refusal) return { kind: 'refused', message: userErrorMessage(refusal), playback }
-      return playback
-        ? { kind: 'started', playback }
-        : { kind: 'kept', playback: payload?.playbackSession ?? undefined }
+      return playback ? { kind: 'started', playback } : { kind: 'kept', playback: snapshot }
     } catch (error) {
       // A request error may follow a switch the server made, so the status still settles it.
       return { kind: 'lost', error }

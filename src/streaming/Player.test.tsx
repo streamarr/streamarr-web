@@ -15150,15 +15150,18 @@ describe('Player', () => {
           },
         )
 
-        it.each(['playlist failure', 'timeout'])(
+        it.each(['playlist failure', 'timeout', 'ignored', 'unchanged'])(
           'shouldKeepThePlayingLanguageWhenTheRenditionDoesNotLoad($0)',
           async (reason) => {
-            const switches = playAfterSwitch()
+            const loads = reason === 'playlist failure' || reason === 'timeout'
+            const switches = playAfterSwitch(loads ? undefined : { stream, burnedIn: 8 })
             const { user, overrides } = await startOn()
-            hls.audioSwitch = 'loading'
+            if (loads) hls.audioSwitch = 'loading'
             if (reason === 'timeout')
               vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
-            await pickAudio(user, 'Deutsch')
+            if (reason === 'ignored') hls.audioSwitch = 'delayed'
+            await pickAudio(user, reason === 'unchanged' ? english.name : 'Deutsch')
+            if (!loads) expect(audioChip()).toHaveAccessibleName('Audio: English')
             hls.audioSwitch = 'immediate'
             if (reason === 'playlist failure') failAudioPlaylist(4)
             if (reason === 'timeout') {
@@ -16062,24 +16065,6 @@ describe('Player', () => {
             if (!failed) return expectNoCaution(audioChip())
             await waitFor(() => expectCaution(audioChip(), 'Still playing English'))
             expect(overrides).toEqual([])
-          },
-        )
-
-        it.each(['Deutsch', 'English'])(
-          'shouldKeepTheForcedImageWhenAudioDoesNotMove($0)',
-          async (row) => {
-            const switches = playAfterSwitch({ stream, burnedIn: 8 })
-            const { user } = await startOn()
-            if (row === 'Deutsch')
-              Object.defineProperty(hls, 'audioTrack', { get: () => 0, set: () => undefined })
-            try {
-              await pickAudio(user, row)
-              expect(audioChip()).toHaveAccessibleName('Audio: English')
-              expect(switches).toEqual([])
-              expect(hls.loadSource).toHaveBeenCalledTimes(1)
-            } finally {
-              Object.defineProperty(hls, 'audioTrack', { value: 0, writable: true })
-            }
           },
         )
       })
