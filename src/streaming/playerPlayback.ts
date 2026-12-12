@@ -991,7 +991,7 @@ function startSessionPlayback({
     const { sourceStats } = source
     onSourcePhase({
       at: 'attached',
-      tracks: source.tracks,
+      tracks: tracksForViewer(source.tracks, generation),
       qualities,
       videoRange: streamSession.videoRange,
       sourceRange: playback.decisions.at(-1)?.video.source.videoRange ?? null,
@@ -1090,17 +1090,19 @@ function startSessionPlayback({
     statusCheck?.reading?.clear()
   }
 
-  // Picks on one source run in order. After a handover, a later file or rendition
-  // can play before the previous source's reply arrives.
-  function confirmAudioPlayback(
-    track: AudioSelection,
-    generation: number,
-    outcome: ReplacementOutcome,
-  ) {
-    const played = outcome === 'moved' || (outcome === 'kept' && track.renditionName !== undefined)
-    if (!played || generation < lastConfirmedAudioGeneration) return false
-    lastConfirmedAudioGeneration = generation
-    return true
+  // A local pick can play before the previous source's reply arrives. Only viewer
+  // choices count here, so startup and rollback use the underlying tracks directly.
+  function tracksForViewer(tracks: TrackSource, generation: number): TrackSource {
+    return {
+      ...tracks,
+      selectAudio: async (id) => {
+        if (cancelled || generation !== sourceGeneration) return false
+        const played = await tracks.selectAudio(id)
+        if (!played || cancelled || generation < lastConfirmedAudioGeneration) return false
+        lastConfirmedAudioGeneration = generation
+        return true
+      },
+    }
   }
 
   async function chooseFileAudio(position: number, generation: number): Promise<boolean> {
@@ -1118,7 +1120,7 @@ function startSessionPlayback({
     queuedAudio.add(track)
     const outcome = await queueSwitch(() => switchAudioTrack(track, generation), generation)
     queuedAudio.delete(track)
-    return confirmAudioPlayback(track, generation, outcome)
+    return outcome === 'moved'
   }
 
   async function reselectRendition(name: string, id: number, generation: number): Promise<boolean> {
@@ -1170,7 +1172,7 @@ function startSessionPlayback({
     })
     queuedAudio.delete(track)
     if (renditions?.pending.get(pick.name) === track) renditions.pending.delete(pick.name)
-    return confirmAudioPlayback(track, generation, outcome)
+    return outcome === 'kept' || outcome === 'moved'
   }
 
   function chosenAudio(playback: PlaybackSessionFieldsFragment | null | undefined) {

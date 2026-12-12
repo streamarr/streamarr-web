@@ -15411,6 +15411,62 @@ describe('Player', () => {
           expect(switches).toEqual([])
           expect(video).toHaveAttribute('src', STREAM_URL)
         })
+        it.each(['first', 'late', 'lost', 'unchanged'])(
+          'shouldKeepTheLastPlayingLanguageWhenNativeHlsChangesAudioBeforeAFileReply($0)',
+          async (order) => {
+            hls.supported = false
+            serveSubtitleMode('OFF')
+            serveSession({ ...SESSION, replacementAudioTracks: [copy] })
+            const overrides = serveOverrideStores()
+            const { user } = renderEpisode()
+            const { audioTracks } = giveElementTracks(renderedVideo(), {
+              audio: [{ label: 'French', language: 'fr', enabled: true }],
+            })
+            const video = await nativeVideo()
+            loadMetadata(video)
+            loadFirstFrame(video)
+            playheadAt(video, atPlayhead.positionSeconds)
+            const result = playingWith({
+              ...noImage,
+              stream,
+              audioSelection: chosenAudio({ position: copy.position, renditionName: english.name }),
+            })
+            const lost = order === 'lost'
+            const { reply, switches } = holdAudioSwitch(() => (lost ? networkFailure() : result))
+            await pickAudio(user, copy.name)
+            const request = { ...atPlayhead, selection: { position: 3 } }
+            await waitFor(() => expect(switches).toEqual([request]))
+            void serveStatus(result)
+            Object.defineProperty(video, 'error', { configurable: true, value: { code: 4 } })
+            fireEvent(video, new Event('error'))
+            await nativeVideo(stream.streamUrl)
+            Object.defineProperty(video, 'error', { configurable: true, value: null })
+            const local = [
+              { label: 'English', language: 'en', enabled: true },
+              { label: 'Localized description', language: 'de', enabled: false },
+            ]
+            act(() => {
+              Object.assign(audioTracks, { length: 0 })
+              listTracks(audioTracks, local)
+            })
+            loadMetadata(video)
+            loadFirstFrame(video)
+            expect(audioChip()).toHaveAccessibleName('Audio: English')
+            if (order === 'first') await deliverAudioReply(reply)
+            const changed = order !== 'unchanged'
+            const label = changed ? 'Localized description' : 'English'
+            await pickAudio(user, label)
+            const languages = order === 'first' ? ['EN', 'DE'] : ['DE']
+            if (changed) await expectAudioLanguages(overrides, languages)
+            if (order !== 'first') await deliverAudioReply(reply, lost)
+            await user.click(audioChip())
+            expect(switches).toEqual([request])
+            expect(audioChip()).toHaveAccessibleName(`Audio: ${label}`)
+            expect(local.map((track) => track.enabled)).toEqual([!changed, changed])
+            await expectAudioLanguages(overrides, changed ? languages : ['EN'])
+          },
+        )
+
         function refuseAudio(message = CAPACITY_REFUSAL) {
           const userErrors = [
             {
