@@ -1234,12 +1234,12 @@ function subtitleModesAnswer(
 }
 
 describe('Player', () => {
-  const switchDecisions = (...ids: string[]) =>
-    ids.map((streamSessionId) => playbackDecision({ streamSessionId }))
+  const switchDecisions = ({ from, to }: { from: string; to: string }) =>
+    [from, to].map((streamSessionId) => playbackDecision({ streamSessionId }))
   function fileSwitch({ id, from, to }: { id: string; from: string; to: number }) {
     const streamSession = replacementStream(to)
     const playbackSession = readyPlaybackSession({ id, streamSession })
-    playbackSession.decisions = switchDecisions(from, streamSession.id)
+    playbackSession.decisions = switchDecisions({ from, to: streamSession.id })
     return { playbackSession, userErrors: [] }
   }
   const movedToCommentary = () => fileSwitch({ id: 'playback-sess-1', from: SESSION.id, to: 1 })
@@ -14897,7 +14897,7 @@ describe('Player', () => {
           failure?: string
         }
         function playingWith(options: PlaybackOptions = {}) {
-          const { stream = SESSION, burnedIn = 7, failure } = options
+          const { stream = SESSION, burnedIn = 7, failure, from } = options
           const replacements = options.replacements ?? (stream.id === SESSION.id ? [copy] : [])
           const playbackSession = readyPlaybackSession({
             id: PLAYBACK_ID,
@@ -14911,7 +14911,7 @@ describe('Player', () => {
               replacementAudioTracks: replacements,
             },
           })
-          if (options.from) playbackSession.decisions = switchDecisions(options.from, stream.id)
+          if (from) playbackSession.decisions = switchDecisions({ from, to: stream.id })
           return { playbackSession, userErrors: [] }
         }
         type StartOptions = PlaybackOptions & { mode?: SubtitleMode }
@@ -15536,7 +15536,7 @@ describe('Player', () => {
         }
         const continuation = { ...ready, reasons: failure }
         const fallback = [attempt, continuation]
-        const [initial, other] = switchDecisions(SESSION.id, 'other')
+        const [initial, other] = switchDecisions({ from: SESSION.id, to: 'other' })
         const paths = [
           { path: 'same choice', decisions: [initial, history[1]] },
           { path: 'file', decisions: [initial, attempt], english: true },
