@@ -38,7 +38,7 @@ import {
   playbackPlatformFixture,
   smoothUpToFullHd,
 } from '../test/playbackCapabilities'
-import { answerDelivered, networkFailure } from '../test/graphqlResponses'
+import { answerDelivered, answerWith, networkFailure } from '../test/graphqlResponses'
 import {
   languagePreferenceFixture,
   profileLanguagesFixture,
@@ -14937,12 +14937,9 @@ describe('Player', () => {
           replacements?: (typeof copy)[]
         } = {}) {
           serveSubtitleMode(mode)
+          const createPlaybackSession = playingWith({ burnedIn, replacements })
           server.use(
-            graphql.mutation('CreatePlaybackSession', () =>
-              HttpResponse.json({
-                data: { createPlaybackSession: playingWith({ burnedIn, replacements }) },
-              }),
-            ),
+            graphql.mutation('CreatePlaybackSession', answerWith({ createPlaybackSession })),
           )
           recordTimelineReports()
           const overrides = serveOverrideStores()
@@ -15181,16 +15178,10 @@ describe('Player', () => {
         it('shouldRecoverTheNewStreamFromPlaybackStatusWhenTheRenditionAnswerIsLost', async () => {
           const { user } = await startOn()
           const replacement = replacementStream(1)
+          const { playbackSession } = playingWith({ stream: replacement, burnedIn: 8 })
           server.use(
             graphql.mutation('SwitchPlaybackAudioTrack', () => HttpResponse.error()),
-            graphql.query('PlaybackSession', () =>
-              HttpResponse.json({
-                data: {
-                  playbackSession: playingWith({ stream: replacement, burnedIn: 8 })
-                    .playbackSession,
-                },
-              }),
-            ),
+            graphql.query('PlaybackSession', answerWith({ playbackSession })),
           )
 
           await pickAudio(user, 'Deutsch')
@@ -15432,11 +15423,8 @@ describe('Player', () => {
           await waitFor(() => expect(hls.destroy).toHaveBeenCalledTimes(1))
 
           await deliverAudioReply(reply)
-          server.use(
-            graphql.query('PlaybackSession', () =>
-              HttpResponse.json({ data: { playbackSession: replacement.playbackSession } }),
-            ),
-          )
+          const { playbackSession } = replacement
+          server.use(graphql.query('PlaybackSession', answerWith({ playbackSession })))
           const video = await attachedVideo(stream.streamUrl)
           loadMetadata(video)
           offerHlsTracks({ audio: [german, french], audioTrack: 0 })
@@ -15892,8 +15880,9 @@ describe('Player', () => {
         it('shouldKeepTheConfirmedTrackWhenTheMutationReturnsNoPayloadAndStatusFails', async () => {
           const { user, overrides } = await startOn()
           server.use(
-            graphql.mutation('SwitchPlaybackAudioTrack', () =>
-              HttpResponse.json({ data: { switchPlaybackAudioTrack: null } }),
+            graphql.mutation(
+              'SwitchPlaybackAudioTrack',
+              answerWith({ switchPlaybackAudioTrack: null }),
             ),
             graphql.query('PlaybackSession', () => HttpResponse.error()),
           )
@@ -16136,9 +16125,7 @@ describe('Player', () => {
                       data: { switchPlaybackAudioTrack: { playbackSession, userErrors: [] } },
                     }),
               ),
-              graphql.query('PlaybackSession', () =>
-                HttpResponse.json({ data: { playbackSession } }),
-              ),
+              graphql.query('PlaybackSession', answerWith({ playbackSession })),
             )
 
             await pickAudio(user, 'Deutsch')
