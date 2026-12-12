@@ -15476,6 +15476,7 @@ describe('Player', () => {
           ['ready', fallback, ['DE', 'EN']],
           ['pending', fallback, ['DE', 'EN']],
           ['empty payload', fallback, ['DE', 'EN']],
+          ['network failure', fallback, ['DE', 'EN']],
           ['wrong reason', [attempt, { ...ready, reasons: ['VIDEO_CODEC_UNKNOWN'] }], ['EN']],
           ['no reason', [attempt, ready], ['EN']],
           ['historical failure', [{ ...attempt, reasons: failure }, ready], ['EN']],
@@ -15491,6 +15492,7 @@ describe('Player', () => {
           async (path, decisions, expected) => {
             const { reply, switches } = holdAudioSwitch(() => {
               if (path === 'empty payload') return { playbackSession: null, userErrors: [] }
+              if (path === 'network failure') return HttpResponse.error()
               if (path === 'refused') return refuseAudio(CAPACITY_REFUSAL)
               return playingWith({ stream: hardware, burnedIn: 8 })
             })
@@ -15514,7 +15516,8 @@ describe('Player', () => {
             const audio = [english, path === 'different NAME' ? sameLabel : german]
             loadFirstFrame(await attachAudio(software.streamUrl, { audio, audioTrack: 1 }))
             expect(overrides).toEqual([])
-            await deliverAudioReply(reply)
+            await deliverAudioReply(reply, path === 'network failure')
+            if (expected[0] === 'DE') await expectAudioLanguages(overrides, ['DE'])
             expect(hls.loadSource).toHaveBeenCalledTimes(2)
             expect(hls.loadSource).toHaveBeenLastCalledWith(software.streamUrl)
             await returnToEnglish(user)
