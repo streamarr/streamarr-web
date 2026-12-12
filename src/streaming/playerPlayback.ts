@@ -1314,6 +1314,7 @@ function startSessionPlayback({
       generation !== sourceGeneration ||
       reportingFormat ||
       replacementPendingFor(generation) ||
+      !source ||
       !playbackSessionId ||
       !sessionId
     )
