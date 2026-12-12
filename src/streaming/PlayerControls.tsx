@@ -408,8 +408,10 @@ export function PlayerControls({
                 return
               }
               // A rendition can play locally before the server accepts the switch.
+              const name = audio.options[id]?.renditionName
               const pending =
-                id !== audio.selected && audio.options[id]?.renditionName !== undefined
+                name !== undefined &&
+                (id !== audio.selected || tracks.isConfirmedRendition?.(name) === false)
               const moved = tracks.selectAudio(id)
               onAudioPicked?.({ playing: !pending && tracks.read().audio.selected === id })
               if (id !== audio.selected) {

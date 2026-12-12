@@ -41,6 +41,8 @@ export interface TrackSource {
   subscribe: (onChange: () => void) => () => void
   /** Resolves whether the stream moved to that audio track; false when it plays it already. */
   selectAudio: (id: number) => Promise<boolean>
+  /** A locally playing rendition can still be awaiting the server's decision. */
+  isConfirmedRendition?: (name: string) => boolean
   /** Null turns subtitles off. */
   selectSubtitles: (id: number | null) => void
 }
@@ -140,9 +142,7 @@ function observeAudio(hls: HlsTracks) {
 
   function fail(id: number) {
     if (pending?.id !== id) return
-    const { previous } = pending
     settle(false)
-    if (previous >= 0 && previous !== hls.audioTrack) hls.audioTrack = previous
   }
 
   function select(id: number): Promise<boolean> {
@@ -316,12 +316,14 @@ export function replacementAudioTrackSource(
     replacementAudioTracks,
     onChooseAudio,
     onChooseRendition,
+    isConfirmedRendition,
     viewerPosition,
   }: {
     replacementAudioTracks: readonly ReplacementAudioTrack[]
     /** Resolves whether playback moved to the track. */
     onChooseAudio: (position: number) => Promise<boolean>
     onChooseRendition: (pick: RenditionPick) => Promise<boolean>
+    isConfirmedRendition?: TrackSource['isConfirmedRendition']
     /** Seconds from the start of the media, where a switch would start the new stream session. */
     viewerPosition: { read: () => number; subscribe: (onChange: () => void) => () => void }
   },
@@ -342,6 +344,7 @@ export function replacementAudioTrackSource(
   }
 
   return {
+    isConfirmedRendition,
     read: unchangedUntilDifferent(() => {
       const tracks = streamTracks.read()
       const renditions = tracks.audio.options
