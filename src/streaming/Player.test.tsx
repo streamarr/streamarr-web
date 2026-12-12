@@ -15034,15 +15034,25 @@ describe('Player', () => {
           },
         )
 
-        it('shouldKeepPlayingTheChosenRenditionWhenTheServerReturnsTheSameStreamSession', async () => {
-          const { reply, switches } = holdAudioSwitch(() => playingWith())
-          const { video } = await startSwitch({ switches, track: encoded })
-          await deliverAudioReply(reply)
-          expect(audioChip()).toHaveAccessibleName('Audio: English · TrueHD 7.1')
-          expect(hls.loadSource).toHaveBeenCalledTimes(1)
-          expect(video.currentTime).toBe(73.25)
-          expect(video.paused).toBe(false)
-        })
+        it.each([
+          { track: encoded, repeat: false },
+          { track: commentary, repeat: false },
+          { track: commentary, repeat: true },
+        ])(
+          'shouldKeepPlayingAndSaveOnceWhenTheForcedImageIsUnchanged($track.name, repeated $repeat)',
+          async ({ track, repeat }) => {
+            const { reply, switches } = holdAudioSwitch(() => playingWith())
+            const { user, video, overrides } = await startSwitch({ switches, track })
+            if (repeat) await pickAudio(user, track.name)
+            await deliverAudioReply(reply)
+            await expectAudioLanguages(overrides, ['EN'])
+            expect(switches).toHaveLength(1)
+            expect(audioChip()).toHaveAccessibleName(`Audio: ${track.name}`)
+            expect(hls.loadSource).toHaveBeenCalledTimes(1)
+            expect(video.currentTime).toBe(73.25)
+            expect(video.paused).toBe(false)
+          },
+        )
 
         it('shouldUseTheFilePositionWhenTheViewerChoosesTheCopyBesideItsRendition', async () => {
           const switches = playAfterSwitch({ stream })
@@ -15052,35 +15062,26 @@ describe('Player', () => {
           expect(switches).toEqual([{ ...atPlayhead, audioTrackPosition: 3 }])
         })
 
-        it('shouldKeepTheStreamWhenAnotherRenditionLeavesTheForcedImageUnchanged', async () => {
-          const switches = playAfterSwitch()
-          await startSwitch({ switches, track: commentary })
-          await screen.findByRole('button', { name: 'Audio: English Commentary' })
-          expect(hls.loadSource).toHaveBeenCalledTimes(1)
-        })
-
-        it('shouldKeepTheChosenImageWhenSwitchingToAudioWithAnotherForcedImage', async () => {
-          const switches = playAfterSwitch()
-          serveSubtitleTrackSwitch([playingWith()])
-          const { user } = await startOn()
-          await pickSubtitles(user, 'English Forced · PGS')
-          await screen.findByRole('button', { name: 'Subtitles: English Forced · PGS' })
-          await pickAudio(user, 'Deutsch')
-          await expectRenditionSwitch(switches, german.name)
-          expect(await screen.findByRole('button', { name: 'Audio: Deutsch' })).toBeInTheDocument()
-          expect(subtitlesChip()).toHaveAccessibleName('Subtitles: English Forced · PGS')
-          expect(hls.loadSource).toHaveBeenCalledTimes(1)
-        })
-
-        it('shouldKeepTheStreamWithoutAForcedImageWhenTheModeIsOff', async () => {
-          const switches = playAfterSwitch(noImage)
-          const { user } = await startOn({ burnedIn: null, mode: 'OFF' })
-          await pickAudio(user, english.name)
-          await expectRenditionSwitch(switches, english.name)
-          expect(await screen.findByRole('button', { name: 'Audio: English' })).toBeInTheDocument()
-          expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
-          expect(hls.loadSource).toHaveBeenCalledTimes(1)
-        })
+        it.each([
+          { subtitles: 'English Forced · PGS', track: german, label: 'Deutsch', options: {} },
+          { subtitles: 'Off', track: english, label: 'English', options: noImage },
+        ])(
+          'shouldKeepExplicitSubtitlesWhenSwitchingToAudioWithAnotherForcedImage($subtitles)',
+          async ({ subtitles, track, label, options }) => {
+            const off = subtitles === 'Off'
+            const switches = playAfterSwitch(options)
+            if (!off) serveSubtitleTrackSwitch([playingWith()])
+            const { user } = await startOn({ ...options, mode: off ? 'OFF' : 'FORCED' })
+            if (!off) await pickSubtitles(user, subtitles)
+            const name = `Subtitles: ${subtitles}`
+            await screen.findByRole('button', { name })
+            await pickAudio(user, label)
+            await expectRenditionSwitch(switches, track.name)
+            await screen.findByRole('button', { name: `Audio: ${label}` })
+            expect(subtitlesChip()).toHaveAccessibleName(name)
+            expect(hls.loadSource).toHaveBeenCalledTimes(1)
+          },
+        )
 
         it('shouldKeepAnExplicitTextTrackWhenTheNewAudioWouldOtherwiseBurnInAnImage', async () => {
           const selected = deferred()
@@ -15179,18 +15180,30 @@ describe('Player', () => {
           },
         )
 
-        it('shouldKeepThePlayingLanguageWhenTheAlternateAudioPlaylistFails', async () => {
-          const switches = playAfterSwitch()
-          const { user, overrides } = await startOn()
-          hls.audioSwitch = 'loading'
-          await pickAudio(user, 'Deutsch')
-          hls.audioSwitch = 'immediate'
-          failAudioPlaylist(4)
-          expect(switches).toEqual([])
-          expect(overrides).toEqual([])
-          expect(await screen.findByRole('button', { name: 'Audio: English' })).toBeInTheDocument()
-          expect(hls.loadSource).toHaveBeenCalledTimes(1)
-        })
+        it.each(['playlist failure', 'timeout'])(
+          'shouldKeepThePlayingLanguageWhenTheRenditionDoesNotLoad($0)',
+          async (reason) => {
+            const switches = playAfterSwitch()
+            const { user, overrides } = await startOn()
+            hls.audioSwitch = 'loading'
+            if (reason === 'timeout')
+              vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+            await pickAudio(user, 'Deutsch')
+            hls.audioSwitch = 'immediate'
+            if (reason === 'playlist failure') failAudioPlaylist(4)
+            if (reason === 'timeout') {
+              await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
+              vi.useRealTimers()
+            }
+            expect(switches).toEqual([])
+            expect(overrides).toEqual([])
+            expect(
+              await screen.findByRole('button', { name: 'Audio: English' }),
+            ).toBeInTheDocument()
+            expect(hls.audioTrack).toBe(0)
+            expect(hls.loadSource).toHaveBeenCalledTimes(1)
+          },
+        )
 
         it('shouldNeverSendAnElementLabelAsAPlaylistNameWhenHlsIsNative', async () => {
           hls.supported = false
@@ -15628,59 +15641,37 @@ describe('Player', () => {
           },
         )
 
-        it.each(['refused', 'unrelated', 'superseded', 'failed before the first frame'])(
-          'shouldKeepTheEarlierLanguageWhenStatusRestoresFrenchBeforeALateAudioReply($0)',
-          async (answer) => {
-            const failed = answer === 'failed before the first frame'
-            const { reply, overrides } = await recoverWhileChoosingGerman({
-              answer,
-              playsGerman: false,
-              failed,
-            })
-            await deliverAudioReply(reply)
-            expect(overrides).toEqual([])
-            expect(audioChip()).toHaveAccessibleName('Audio: French')
-            expect(hls.loadSource).toHaveBeenCalledTimes(answer === 'superseded' ? 3 : 2)
-            if (failed || answer === 'refused') expectCaution(audioChip(), CAPACITY_REFUSAL)
-          },
-        )
-
         it.each([
-          { playing: french, label: 'French', queued: false, replyFirst: false },
-          { playing: french, label: 'French', queued: true, replyFirst: false },
-          { playing: sameLabel, label: 'Deutsch', queued: false, replyFirst: false },
-          { playing: french, label: 'French', queued: true, replyFirst: true },
-          { playing: sameLabel, label: 'Deutsch', queued: true, replyFirst: true },
+          { answer: 'refused', caution: CAPACITY_REFUSAL },
+          { answer: 'unrelated' },
+          { answer: 'superseded' },
+          { answer: 'failed before the first frame', caution: CAPACITY_REFUSAL },
+          { answer: 'lost', caution: AUDIO_SWITCH_LOST },
+          { answer: 'lost', caution: AUDIO_SWITCH_LOST, replyFirst: true },
+          { answer: 'accepted', playing: french },
+          { answer: 'accepted', playing: sameLabel },
+          { answer: 'accepted', playing: french, queued: true },
+          { answer: 'accepted', playing: french, queued: true, replyFirst: true },
+          { answer: 'accepted', playing: sameLabel, queued: true, replyFirst: true },
         ])(
-          'shouldKeepThePlayingTrackWhenTheStaleGermanSwitchReturnsTheCurrentStream($label, queued English $queued, reply first $replyFirst)',
-          async ({ playing, label, queued, replyFirst }) => {
+          'shouldKeepThePlayingTrackWhenGermanIsUnconfirmed($answer, $playing.name, queued English $queued, reply first $replyFirst)',
+          async ({ answer, playing, queued, replyFirst, caution }) => {
             const { reply, video, overrides, queueRefusedPick } = await recoverWhileChoosingGerman({
+              answer,
               replyFirst,
               playsGerman: false,
-              audio: [german, playing, english],
+              failed: answer === 'failed before the first frame',
+              audio: playing && [german, playing, english],
             })
             if (queued) await queueRefusedPick('English')
-            if (!replyFirst) await deliverAudioReply(reply)
-            if (queued) await waitFor(() => expectCaution(audioChip(), CAPACITY_REFUSAL))
+            if (!replyFirst) await deliverAudioReply(reply, answer === 'lost')
+            const warning = queued ? CAPACITY_REFUSAL : caution
+            if (warning) await waitFor(() => expectCaution(audioChip(), warning))
+            const label = playing === sameLabel ? 'Deutsch' : 'French'
             expect(video.currentTime).toBe(73.25)
             expect(audioChip()).toHaveAccessibleName(`Audio: ${label}`)
             expect(overrides).toEqual([])
-            expect(hls.loadSource).toHaveBeenCalledTimes(2)
-          },
-        )
-
-        it.each(['frame', 'loss'])(
-          'shouldKeepFrenchWhenALostReplyLeavesAnotherRenditionPlaying($0 first)',
-          async (first) => {
-            const { reply, overrides } = await recoverWhileChoosingGerman({
-              answer: 'lost',
-              replyFirst: first === 'loss',
-              playsGerman: false,
-            })
-            if (first === 'frame') reply.resolve()
-            await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
-            expect(overrides).toEqual([])
-            expect(audioChip()).toHaveAccessibleName('Audio: French')
+            expect(hls.loadSource).toHaveBeenCalledTimes(answer === 'superseded' ? 3 : 2)
           },
         )
 
@@ -15849,16 +15840,6 @@ describe('Player', () => {
           },
         )
 
-        it('shouldReportAndStoreOnlyOnceWhenTheViewerRepeatsAPendingRendition', async () => {
-          const { reply: first, switches } = holdAudioSwitch(() => playingWith())
-          const { user, overrides } = await startSwitch({ switches, track: commentary })
-          await pickAudio(user, commentary.name)
-          first.resolve()
-          await expectAudioLanguages(overrides, ['EN'])
-          expect(switches).toHaveLength(1)
-          expect(hls.loadSource).toHaveBeenCalledTimes(1)
-        })
-
         it.each([copy, english])(
           'shouldReturnToTheLastAcceptedRenditionWhenTwoChoicesAreRefused($name then Deutsch)',
           async (track) => {
@@ -15903,21 +15884,6 @@ describe('Player', () => {
           await pickAudio(user, 'Deutsch')
           await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
           expect(screen.getByRole('button', { name: 'Audio: English' })).toBeInTheDocument()
-          expect(overrides).toEqual([])
-        })
-
-        it('shouldKeepTheEarlierPreferenceWhenTheRenditionNeverFinishesLoading', async () => {
-          const { user, overrides } = await startOn()
-          const switches = playAfterSwitch()
-          hls.audioSwitch = 'loading'
-          vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
-          await pickAudio(user, 'Deutsch')
-          hls.audioSwitch = 'immediate'
-          await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
-          vi.useRealTimers()
-          expect(screen.getByRole('button', { name: 'Audio: English' })).toBeInTheDocument()
-          expect(hls.audioTrack).toBe(0)
-          expect(switches).toEqual([])
           expect(overrides).toEqual([])
         })
 
@@ -16070,13 +16036,10 @@ describe('Player', () => {
           async (source) => {
             const { user, overrides } = await startOn()
             const recovery = playingWith({ stream, failure: 'Still playing English' })
-            const { playbackSession } = recovery
             const result = answerWith({ switchPlaybackAudioTrack: recovery })
             const answer = source === 'status' ? networkFailure : result
-            server.use(
-              graphql.mutation('SwitchPlaybackAudioTrack', answer),
-              graphql.query('PlaybackSession', answerWith({ playbackSession })),
-            )
+            server.use(graphql.mutation('SwitchPlaybackAudioTrack', answer))
+            void serveStatus(recovery)
             await pickAudio(user, 'Deutsch')
             await showingVideo(stream.streamUrl)
             await waitFor(() => expectCaution(audioChip(), 'Still playing English'))
