@@ -1142,12 +1142,13 @@ function startSessionPlayback({
   }
 
   async function replacementAudioPlays(track?: RenditionSelection) {
-    const current = renditions
-    await firstFrameOfSource
+    const frame = firstFrameOfSource
+    await frame
     if (!attachedStreamPlays() || attachedPlayback?.trackSwitchFailure?.track === 'AUDIO')
       return false
     if (!track) return true
-    if (!current || current !== renditions) return false
+    const current = renditions
+    if (!current || frame !== firstFrameOfSource) return false
     // A stale request also returns the current stream. Check what played before any later pick.
     const { selected, options } = current.tracks.read().audio
     if (selected !== null) current.confirmed ??= options[selected]?.renditionName

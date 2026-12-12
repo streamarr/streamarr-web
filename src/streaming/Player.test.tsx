@@ -15413,6 +15413,59 @@ describe('Player', () => {
           },
         )
 
+        it.each([
+          { path: 'unchanged order', track: german, expected: ['DE', 'EN'] },
+          { path: 'reordered', track: german, expected: ['DE', 'EN'] },
+          { path: 'refused French', track: german, expected: ['DE', 'EN'] },
+          { path: 'different NAME', track: sameLabel, expected: ['EN'] },
+          { path: 'failed', track: german, expected: ['EN'] },
+        ])(
+          'shouldSaveTheRenditionThatPlaysWhenSoftwareContinuesBeforeTheFirstFrame($path)',
+          async ({ path, track, expected }) => {
+            const hardware = replacementStream(1)
+            const switches = serveAudioTrackSwitch({
+              answer: () => playingWith({ stream: hardware, burnedIn: 8 }),
+            })
+            const { user, overrides } = await chooseGermanFromFrench(switches)
+            const video = await attachedVideo(hardware.streamUrl)
+            loadMetadata(video)
+            offerHlsTracks({ audio: [german, french, english], audioTrack: 0 })
+            const software = replacementStream(2)
+            const playing = playingWith({ stream: software, burnedIn: 8 })
+            const playbackSession = {
+              ...playing.playbackSession,
+              trackSwitchFailure:
+                path === 'failed' ? { track: 'AUDIO', message: CAPACITY_REFUSAL } : null,
+            }
+            server.use(graphql.query('PlaybackSession', answerWith({ playbackSession })))
+            answerTheNextSegmentWith503({ fatal: false })
+            await attachedVideo(software.streamUrl)
+            loadMetadata(video)
+            const audio = path === 'reordered' ? [english, french, track] : [track, french, english]
+            offerHlsTracks({ audio, audioTrack: audio.indexOf(track) })
+            if (path === 'refused French') {
+              const { userErrors } = refuseAudio(CAPACITY_REFUSAL)
+              serveAudioTrackSwitch({ answer: () => ({ ...playing, userErrors }) })
+              await pickAudio(user, 'French')
+            }
+            expect(overrides).toEqual([])
+            loadFirstFrame(video)
+            if (path === 'refused French' || path === 'failed')
+              await waitFor(() => expectCaution(audioChip(), CAPACITY_REFUSAL))
+            expect(audioChip()).toHaveAccessibleName('Audio: Deutsch')
+            expect(video.currentTime).toBe(73.25)
+
+            const next = replacementStream(3)
+            serveAudioTrackSwitch({ answer: () => playingWith({ stream: next }) })
+            await pickAudio(user, english.name)
+            await attachedVideo(next.streamUrl)
+            loadMetadata(video)
+            offerHlsTracks({ audio: [english, german], audioTrack: 0 })
+            loadFirstFrame(video)
+            await expectAudioLanguages(overrides, expected)
+          },
+        )
+
         it('shouldSaveGermanOnceWhenTheReplyArrivesDuringAPendingStatusHandover', async () => {
           const stream = replacementStream(2)
           const replacement = playingWith({ stream, burnedIn: 8 })
@@ -16078,8 +16131,10 @@ describe('Player', () => {
                 positionSeconds: timing ? 87.5 : 84.5,
               }),
             )
-            await showingVideo(replacementStream(2).streamUrl)
+            await attachedVideo(replacementStream(2).streamUrl)
+            loadMetadata(video)
             offerHlsTracks({ audio: [german, english], audioTrack: 1 })
+            loadFirstFrame(video)
             expect(screen.getByRole('button', { name: 'Audio: English' })).toBeInTheDocument()
             await expectAudioLanguages(overrides, ['DE', 'EN'])
           },
