@@ -15550,6 +15550,89 @@ describe('Player', () => {
           await expectAudioLanguages(overrides, ['EN'])
         })
 
+        async function pauseBeforeGermanPlays() {
+          const switches = playAfterSwitch({
+            stream,
+            burnedIn: 8,
+            audioSelection: germanChoice,
+            replacements: [described],
+          })
+          const viewer = await startOn()
+          pressPause(viewer.video)
+          await pickAudio(viewer.user, 'Deutsch')
+          await attachAudio({ streamUrl: stream.streamUrl, audio: [german, english] })
+          expect(viewer.video.paused).toBe(true)
+          await expectRenditionSwitch(switches, german.name)
+          return viewer
+        }
+        it.each(['frame', 'expired', 'cancelled'])(
+          'shouldBoundTheWaitForAPausedReplacementWhenMetadataArrives($0)',
+          async (outcome) => {
+            usePlaybackClock()
+            const { user, video, overrides, unmount } = await pauseBeforeGermanPlays()
+            const next = playAfterSwitch(inJapanese)
+            await pickAudio(user, described.name)
+            expect(next).toEqual([])
+            if (outcome === 'cancelled') unmount()
+            if (outcome === 'frame') {
+              loadFirstFrame(video)
+              vi.useRealTimers()
+            }
+            if (outcome !== 'frame') await passDeadline()
+            if (outcome === 'cancelled') {
+              expect({ next, overrides }).toEqual({ next: [], overrides: [] })
+              return
+            }
+            const request = {
+              ...atPlayhead,
+              streamSessionId: stream.id,
+              selection: { position: 5 },
+            }
+            await waitFor(() => expect(next).toEqual([request]))
+            await attachAudio({ streamUrl: nextStream.streamUrl, audio: [japanese] })
+            const languages = outcome === 'frame' ? ['DE'] : []
+            await expectAudioLanguages(overrides, languages)
+            loadFirstFrame(video)
+            await expectAudioLanguages(overrides, [...languages, 'JA'])
+            expect(video.paused).toBe(true)
+          },
+        )
+        it('shouldKeepThePausedStreamWithoutSavingGermanWhenItsFirstFrameIsLate', async () => {
+          usePlaybackClock()
+          const { user, video, overrides } = await pauseBeforeGermanPlays()
+          await passDeadline()
+          expect(hls.destroy).toHaveBeenCalledTimes(1)
+          loadFirstFrame(video)
+          expect(video.paused).toBe(true)
+          playAfterSwitch({ stream, audioSelection: englishChoice })
+          await pickAudio(user, english.name)
+          await expectAudioLanguages(overrides, ['EN'])
+          expect(hls.loadSource).toHaveBeenCalledTimes(2)
+        })
+        it('shouldGiveTheNewSourceItsOwnDeadlineWhenItTakesOverBeforeThePausedFrame', async () => {
+          usePlaybackClock()
+          const { user, video, overrides } = await pauseBeforeGermanPlays()
+          const current = replacementStream(3)
+          const next = playAfterSwitch({ ...inJapanese, from: current.id })
+          await pickAudio(user, described.name)
+          await act(async () => vi.advanceTimersByTimeAsync(20_000))
+          const newSource = playingWith({
+            stream: current,
+            audioSelection: englishChoice,
+            replacements: [described],
+          })
+          await serveStatus({ ...newSource, start: true })
+          await attachAudio({ streamUrl: current.streamUrl, audio: [english] })
+          await act(async () => vi.advanceTimersByTimeAsync(15_000))
+          expect({ next, overrides }).toEqual({ next: [], overrides: [] })
+          loadFirstFrame(video)
+          vi.useRealTimers()
+          const request = { ...atPlayhead, streamSessionId: current.id, selection: { position: 5 } }
+          await waitFor(() => expect(next).toEqual([request]))
+          loadFirstFrame(await attachAudio({ streamUrl: nextStream.streamUrl, audio: [japanese] }))
+          await expectAudioLanguages(overrides, ['JA'])
+        })
+
         const refusedFile = { first: copy, earlier: 'both refused', languages: [] }
         it.each([
           { first: copy, last: described, earlier: 'refused', languages: ['JA'] },
