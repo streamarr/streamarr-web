@@ -600,7 +600,7 @@ export function Player({
     playbackRef.current?.withdrawSubtitleSwitches()
     const pick = { start: choice.start, choice: picked, audioLanguage }
     setPickedSubtitles(pick)
-    playWithoutAnImageTrack(pick)
+    playWithoutAnImageTrack(pick, id)
     if (
       repeatsChoice(subtitleChoice, id, subtitles) &&
       !forcedUnderOtherAudio(picked, pickedSubtitles, { start: choice.start, audioLanguage })
@@ -678,18 +678,21 @@ export function Player({
   // The stream session plays a rendition or Off itself, unless it draws an image track or a switch
   // to one is on its way: only a new stream session stops drawing it. Off asks the server whenever
   // the file holds an image track, since the server may burn in its forced one.
-  function playWithoutAnImageTrack(pick: PickedSubtitles) {
+  function playWithoutAnImageTrack(pick: PickedSubtitles, id: number | null) {
     const drawsAnImageTrack =
       subtitleChoice.kind === 'image' ||
       playedPick.current?.choice.kind === 'image' ||
       burnedInTrack.current !== undefined ||
       imageSwitchesUnderWay.current > 0
     const mayBurnInAForcedTrack = pick.choice.kind === 'off' && imageTracks.length > 0
-    // A later audio change must not put a forced image over the viewer's text rendition.
+    // The subtitle layer can offer a text track before the audio playlist arrives.
     const position = servedTrackPosition(pick.choice, servedTracks.current)
+    const layerPick = offeredSubtitles.some(
+      ({ option, showing }) => option.id === id && showing.by === 'layer',
+    )
     const keepTextOnAudioChange =
       position !== null &&
-      streamTracks.audio.options.length > 1 &&
+      (streamTracks.audio.options.length > 1 || layerPick) &&
       imageTracks.some((track) => track.forced)
     if (!drawsAnImageTrack && !mayBurnInAForcedTrack && !keepTextOnAudioChange) {
       playedPick.current = pick

@@ -6022,7 +6022,7 @@ describe('Player', () => {
       return { ...rendered, inputs, switches }
     }
 
-    it('shouldStoreTheReplacementAudioTrackLastWhenTheViewerPicksARenditionBeforeTheServerMovesToIt', async () => {
+    it('shouldStoreTheFinalAudioWhenThePlayerReappliesARenditionAfterTheReplacementFrame', async () => {
       const answered = deferred()
       const { user, inputs, switches } = await playBesideTheCommentary(answered.promise)
       await pickTrack(user, /^Audio/, 'Commentary')
@@ -6031,15 +6031,18 @@ describe('Player', () => {
       expect(hls.audioTrack).toBe(1)
 
       answered.resolve()
-      await attachedVideo(replacementStream(1).streamUrl)
+      const video = await attachedVideo(replacementStream(1).streamUrl)
       offerHlsTracks(COMMENTARY_BESIDE_ENGLISH_AND_FRENCH)
 
       expect(hls.audioTrack).toBe(2)
       expect(screen.getByRole('button', { name: 'Audio: Commentary' })).toBeInTheDocument()
+      loadFirstFrame(video)
+
+      await screen.findByRole('button', { name: 'Audio: Français' })
       await waitFor(() =>
         expect(inputs).toEqual([
-          { itemId: 'e1', audioLanguage: 'FR' },
           { itemId: 'e1', audioLanguage: 'JA' },
+          { itemId: 'e1', audioLanguage: 'FR' },
         ]),
       )
     })
@@ -7731,7 +7734,7 @@ describe('Player', () => {
       expect(hls.loadSource).toHaveBeenCalledTimes(1)
     })
 
-    it('shouldStoreTheReplacementAudioTracksLanguageForThatEpisodeOnceTheServerMovesToIt', async () => {
+    it('shouldStoreTheReplacementAudioTracksLanguageWhenTheFirstFramePlays', async () => {
       serveAudioTrackSwitch({ answer: movedToCommentary })
       const overrides = serveOverrideStores()
       const { user } = await playHlsAt(30, {
@@ -7741,7 +7744,10 @@ describe('Player', () => {
 
       await pickAudio(user, 'Commentary')
 
-      await attachedVideo(replacementStream(1).streamUrl)
+      const video = await attachedVideo(replacementStream(1).streamUrl)
+      loadMetadata(video)
+      expect(overrides).toEqual([])
+      loadFirstFrame(video)
       await waitFor(() => expect(overrides).toEqual([{ itemId: 'e1', audioLanguage: 'DE' }]))
     })
 
@@ -11511,7 +11517,7 @@ describe('Player', () => {
           const { answered, user, overrides } = await refuseGermanLateAfterTheStreamReturns()
           serveAudioTrackSwitch({ answer: startedOnGerman })
           await pickGerman(user)
-          await attachedVideo(replacementStream(3).streamUrl)
+          await showingVideo(replacementStream(3).streamUrl)
           const announced = watchAnnouncements()
 
           answered.resolve()
@@ -11535,7 +11541,7 @@ describe('Player', () => {
           await waitFor(() => expect(switches).toHaveLength(1))
           await pickGerman(user)
           startedNext.resolve()
-          await attachedVideo(replacementStream(3).streamUrl)
+          await showingVideo(replacementStream(3).streamUrl)
           const announced = watchAnnouncements()
 
           answered.resolve()
@@ -15247,14 +15253,7 @@ describe('Player', () => {
           await pickAudio(user, 'Deutsch')
 
           hls.audioSwitch = 'immediate'
-          act(() =>
-            hls.reportError({
-              type: 'networkError',
-              details: 'audioTrackLoadError',
-              fatal: false,
-              context: { type: 'audioTrack', id: 4 },
-            }),
-          )
+          failAudioPlaylist(4)
 
           expect(switches).toEqual([])
           expect(overrides).toEqual([])
@@ -15292,6 +15291,133 @@ describe('Player', () => {
           }
         }
 
+        it.each(['playing', 'loading', 'kept'])(
+          'shouldRestoreFrenchWhenAFileChoiceFollowingGermanDoesNotReplaceTheStream($0)',
+          async (timing) => {
+            const first = deferred()
+            const refused = refuseAudio(CAPACITY_REFUSAL)
+            const answers =
+              timing === 'kept' ? [refused, playingWith({ burnedIn: null })] : [refused, refused]
+            const switches = delayedSwitches({ answers, answered: first.promise })
+            const { user, overrides } = await startOn({ burnedIn: null })
+            if (timing === 'loading') hls.audioSwitch = 'loading'
+            await pickAudio(user, 'Deutsch')
+            if (timing !== 'loading') await expectRenditionSwitch(switches, german.name)
+            await pickAudio(user, copy.name)
+
+            hls.audioSwitch = 'immediate'
+            if (timing === 'loading') act(() => hls.finishAudioSwitch(4))
+            first.resolve()
+
+            expect(await screen.findByRole('button', { name: 'Audio: French' })).toBeInTheDocument()
+            if (timing !== 'kept') expectCaution(audioChip(), CAPACITY_REFUSAL)
+            expect(switches.at(-1)?.audioTrackPosition).toBe(3)
+            expect(hls.audioTrack).toBe(1)
+            expect(overrides).toEqual([])
+          },
+        )
+
+        it('shouldSurfacePlaybackFailureWhenAFragmentFailsDuringRenditionRollback', async () => {
+          const first = deferred()
+          const switches = serveAudioTrackSwitch({
+            answered: first.promise,
+            answer: () => refuseAudio(CAPACITY_REFUSAL),
+          })
+          const { user, overrides } = await startOn({ burnedIn: null })
+          await pickAudio(user, 'Deutsch')
+          await expectRenditionSwitch(switches, german.name)
+          hls.audioSwitch = 'loading'
+          first.resolve()
+          await waitFor(() => expect(hls.audioTrack).toBe(1))
+
+          act(() =>
+            hls.reportError({
+              type: 'networkError',
+              details: 'fragLoadError',
+              fatal: false,
+              frag: { type: 'audio', level: 1 },
+            }),
+          )
+
+          expect(hls.audioTrack).not.toBe(4)
+          expect(await screen.findByRole('alert')).toHaveTextContent("Playback couldn't start")
+          expect(switches).toHaveLength(1)
+          expect(overrides).toEqual([])
+        })
+
+        it.each([
+          { row: 'Deutsch', failure: 'refusal', repeat: true },
+          { row: 'Deutsch', failure: 'recovery', repeat: true },
+          { row: 'Deutsch', failure: 'recovery', repeat: false },
+          { row: copy.name, failure: 'recovery', repeat: false },
+        ])(
+          'shouldWarnAndKeepFrenchWhenAnAudioSwitchFails($row $failure repeated $repeat)',
+          async ({ row, failure, repeat }) => {
+            const first = deferred()
+            const stream = replacementStream(1)
+            const switches = serveAudioTrackSwitch({
+              answered: first.promise,
+              answer: () =>
+                failure === 'refusal'
+                  ? refuseAudio(CAPACITY_REFUSAL)
+                  : playingWith({ stream, burnedIn: row === copy.name ? 7 : 8 }),
+            })
+            const { user, overrides } = await startOn({ burnedIn: null })
+            await pickAudio(user, row)
+            await waitFor(() => expect(switches).toHaveLength(1))
+            if (repeat) await pickAudio(user, row)
+            first.resolve()
+            if (failure === 'recovery') {
+              await attachedVideo(stream.streamUrl)
+              expect(overrides).toEqual([])
+              moveToAnotherStream(PLAYBACK_ID, {
+                trackSwitchFailure: { track: 'AUDIO', message: CAPACITY_REFUSAL },
+              })
+              await showingVideo(replacementStream(2).streamUrl)
+              offerHlsTracks({ audio: [german, french], audioTrack: 1 })
+            }
+
+            await waitFor(() => expectCaution(audioChip(), CAPACITY_REFUSAL))
+            expect(screen.getByRole('button', { name: 'Audio: French' })).toBeInTheDocument()
+            expect(switches).toHaveLength(1)
+            expect(overrides).toEqual([])
+          },
+        )
+
+        it('shouldKeepTheExplicitTextWhenTheViewerPicksAssBeforeTheAudioPlaylistArrives', async () => {
+          const url = '/api/stream/sess-1/subtitles/3/original'
+          const stream = {
+            ...SESSION,
+            subtitleTracks: [
+              { ...TEXT_TRACKS[1], originalDocument: { format: 'ASS' as const, url } },
+            ],
+          }
+          serveImageTracks({ firstStream: stream })
+          const subtitles = serveSubtitleTrackSwitch([drawing(stream)])
+          const switches = serveAudioTrackSwitch({ answer: () => drawing(stream) })
+          const { layer, drawn } = fakeSubtitleLayer()
+          server.use(http.get(url, () => HttpResponse.text('French dialogue')))
+          const { user } = renderWithProviders(
+            <Player
+              playbackPlatform={withoutDecodingInfo}
+              mediaFileId="abcd"
+              subtitleLayer={layer}
+            />,
+          )
+          await playingAt(73.25)
+          await pickSubtitles(user, 'Français')
+          await waitFor(() => expect(drawn).toHaveLength(1))
+          offerHlsTracks({ audio: [french, english], audioTrack: 0, subtitles: RENDITIONS })
+
+          await pickAudio(user, english.name)
+
+          await expectRenditionSwitch(switches, english.name)
+          expect(subtitles.map((input) => input.subtitleTrackPosition)).toEqual([3])
+          expect(drawn).toHaveLength(1)
+          expect(screen.getByRole('button', { name: 'Subtitles: Français' })).toBeInTheDocument()
+          expect(hls.loadSource).toHaveBeenCalledTimes(1)
+        })
+
         it('shouldReportAndStoreOnlyOnceWhenTheViewerRepeatsAPendingRendition', async () => {
           const first = deferred()
           const switches = serveAudioTrackSwitch({
@@ -15326,23 +15452,6 @@ describe('Player', () => {
           await waitFor(() => expectCaution(audioChip(), 'Cannot switch'))
           expect(switches).toHaveLength(2)
           expect(screen.getByRole('button', { name: 'Audio: French' })).toBeInTheDocument()
-          expect(overrides).toEqual([])
-        })
-
-        it('shouldKeepTheEarlierPreferenceWhenTheNewStreamFailsBeforeItsFirstFrame', async () => {
-          const { user, overrides } = await startOn()
-          const stream = replacementStream(1)
-          serveAudioTrackSwitch({ answer: () => playingWith({ stream, burnedIn: 8 }) })
-          await pickAudio(user, 'Deutsch')
-          await attachedVideo(stream.streamUrl)
-          expect(overrides).toEqual([])
-
-          moveToAnotherStream(PLAYBACK_ID, {
-            trackSwitchFailure: { track: 'AUDIO', message: 'The switch failed' },
-          })
-          await showingVideo(replacementStream(2).streamUrl)
-
-          await waitFor(() => expectCaution(audioChip(), 'The switch failed'))
           expect(overrides).toEqual([])
         })
 
@@ -15517,14 +15626,33 @@ describe('Player', () => {
           ])
         })
 
+        function failAudioPlaylist(id: number) {
+          act(() =>
+            hls.reportError({
+              type: 'networkError',
+              details: 'audioTrackLoadError',
+              fatal: false,
+              context: { type: 'audioTrack', id },
+            }),
+          )
+        }
+
         it.each([
           { pick: english.name, available: true, selector: { audioRenditionName: english.name } },
+          {
+            pick: english.name,
+            available: true,
+            timing: 'loading',
+            selector: { audioRenditionName: english.name },
+          },
+          { pick: english.name, available: true, timing: 'failed' },
+          { pick: english.name, available: true, timing: 'failed on replacement' },
           { pick: english.name, available: false },
           { pick: copy.name, available: true, selector: { audioTrackPosition: copy.position } },
           { pick: copy.name, available: false },
         ])(
-          'shouldRevalidateTheLatestAudioPickWhenARenditionReplacesTheStream($pick available $available)',
-          async ({ pick, available, selector }) => {
+          'shouldRevalidateTheLatestAudioPickWhenARenditionReplacesTheStream($pick available $available $timing)',
+          async ({ pick, available, selector, timing }) => {
             const first = deferred()
             const stream = replacementStream(1)
             const answers = [
@@ -15535,7 +15663,9 @@ describe('Player', () => {
             const { user, overrides } = await startOn()
             await pickAudio(user, 'Deutsch')
             await expectRenditionSwitch(switches, german.name)
+            if (timing) hls.audioSwitch = 'loading'
             await pickAudio(user, pick)
+            if (timing === 'failed') failAudioPlaylist(0)
             first.resolve()
             const video = await attachedVideo(stream.streamUrl)
             loadMetadata(video)
@@ -15551,22 +15681,39 @@ describe('Player', () => {
             loadFirstFrame(video)
 
             await waitFor(() => expect(overrides[0]?.audioLanguage).toBe('DE'))
-            if (!available) {
+            if (timing === 'failed on replacement') {
+              await waitFor(() => expect(hls.audioTrack).toBe(3))
+              hls.audioSwitch = 'immediate'
+              failAudioPlaylist(3)
+              await waitFor(() => expect(hls.audioTrack).toBe(0))
+              expect(overrides.map((input) => input.audioLanguage)).toEqual(['DE'])
+            }
+            if (!selector) {
               expect(switches).toHaveLength(1)
               expect(hls.loadSource).toHaveBeenCalledTimes(2)
               expect(screen.getByRole('button', { name: 'Audio: Deutsch' })).toBeInTheDocument()
               return
+            }
+            if (timing === 'loading') {
+              await waitFor(() => expect(hls.audioTrack).toBe(3))
+              expect(switches).toHaveLength(1)
+              playheadAt(video, 87.5)
+              act(() => hls.finishAudioSwitch(3))
             }
             await waitFor(() =>
               expect(switches[1]).toEqual({
                 playbackSessionId: PLAYBACK_ID,
                 streamSessionId: stream.id,
                 ...selector,
-                positionSeconds: 84.5,
+                positionSeconds: timing ? 87.5 : 84.5,
               }),
             )
             await showingVideo(replacementStream(2).streamUrl)
-            await waitFor(() => expect(overrides.at(-1)?.audioLanguage).toBe('EN'))
+            offerHlsTracks({ audio: [german, english], audioTrack: 1 })
+            expect(screen.getByRole('button', { name: 'Audio: English' })).toBeInTheDocument()
+            await waitFor(() =>
+              expect(overrides.map((input) => input.audioLanguage)).toEqual(['DE', 'EN']),
+            )
           },
         )
 
