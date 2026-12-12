@@ -14976,6 +14976,13 @@ describe('Player', () => {
           )
         }
 
+        async function chooseGermanFromFrench(switches: SwitchPlaybackAudioTrackInput[]) {
+          const viewer = await startOn({ burnedIn: null })
+          await pickAudio(viewer.user, 'Deutsch')
+          await expectRenditionSwitch(switches, german.name)
+          return viewer
+        }
+
         async function expectRenditionSwitch(
           switches: SwitchPlaybackAudioTrackInput[],
           name: string,
@@ -15308,7 +15315,6 @@ describe('Player', () => {
         ])(
           'shouldPlayTheLastFilePickWhenGermanWaitsBehindAnotherSwitch($first.position then $last.position, $earlier)',
           async ({ first, last, earlier, languages }) => {
-            const reply = deferred()
             const stream = replacementStream(1)
             const final = first === last ? stream : replacementStream(2)
             const accepted = earlier === 'accepted'
@@ -15318,7 +15324,7 @@ describe('Player', () => {
                 : refuseAudio(CAPACITY_REFUSAL),
               playingWith({ stream: final, burnedIn: last === copy ? 7 : null }),
             ]
-            const switches = delayedSwitches({ answers, answered: reply.promise })
+            const { reply, switches } = delayedSwitches(answers)
             const { user, video, overrides } = await startOn({
               burnedIn: null,
               replacements: [copy, described],
@@ -15399,9 +15405,7 @@ describe('Player', () => {
           'shouldKeepPlayingWhenTheRefusedRenditionIsPickedAgainDuringRollback($0)',
           async (timing) => {
             const { reply, switches } = holdAudioSwitch(() => refuseAudio(CAPACITY_REFUSAL))
-            const { user, video, overrides } = await startOn({ burnedIn: null })
-            await pickAudio(user, 'Deutsch')
-            await expectRenditionSwitch(switches, german.name)
+            const { user, video, overrides } = await chooseGermanFromFrench(switches)
             hls.audioSwitch = timing
             reply.resolve()
             await waitFor(() => expectCaution(audioChip(), CAPACITY_REFUSAL))
@@ -15419,16 +15423,10 @@ describe('Player', () => {
         )
 
         it('shouldSaveGermanOnceWhenTheReplyArrivesDuringAPendingStatusHandover', async () => {
-          const reply = deferred()
           const stream = replacementStream(2)
           const replacement = playingWith({ stream, burnedIn: 8 })
-          const switches = serveAudioTrackSwitch({
-            answered: reply.promise,
-            answer: () => replacement,
-          })
-          const { user, overrides } = await startOn({ burnedIn: null })
-          await pickAudio(user, 'Deutsch')
-          await expectRenditionSwitch(switches, german.name)
+          const { reply, switches } = holdAudioSwitch(() => replacement)
+          const { overrides } = await chooseGermanFromFrench(switches)
           holdTheNextStreamPending(PLAYBACK_ID, {})
           answerTheNextSegmentWith503({ fatal: false })
           await waitFor(() => expect(hls.destroy).toHaveBeenCalledTimes(1))
@@ -15553,21 +15551,16 @@ describe('Player', () => {
         it.each(['refused', 'unrelated', 'superseded', 'failed before the first frame'])(
           'shouldKeepTheEarlierLanguageWhenStatusRestoresFrenchBeforeALateAudioReply($0)',
           async (answer) => {
-            const reply = deferred()
             const stream = replacementStream(1)
             const failed = answer === 'failed before the first frame'
             const superseded = answer === 'superseded'
             const replacement = answer === 'unrelated' || superseded ? replacementStream(2) : stream
-            const switches = serveAudioTrackSwitch({
-              answered: reply.promise,
-              answer: () =>
-                answer === 'refused'
-                  ? refuseAudio(CAPACITY_REFUSAL)
-                  : playingWith({ stream: replacement, burnedIn: 8 }),
-            })
-            const { user, overrides } = await startOn({ burnedIn: null })
-            await pickAudio(user, 'Deutsch')
-            await expectRenditionSwitch(switches, german.name)
+            const { reply, switches } = holdAudioSwitch(() =>
+              answer === 'refused'
+                ? refuseAudio(CAPACITY_REFUSAL)
+                : playingWith({ stream: replacement, burnedIn: 8 }),
+            )
+            const { overrides } = await chooseGermanFromFrench(switches)
             if (superseded) {
               moveToAnotherStream(PLAYBACK_ID, {}, replacement)
               await attachedVideo(replacement.streamUrl)
@@ -15638,9 +15631,7 @@ describe('Player', () => {
           'shouldRestoreFrenchWhenTheRefusedGermanRowIsPickedDuringAFileSwitch($0)',
           async (answer) => {
             const first = holdAudioSwitch(() => refuseAudio(CAPACITY_REFUSAL))
-            const { user, overrides } = await startOn({ burnedIn: null })
-            await pickAudio(user, 'Deutsch')
-            await expectRenditionSwitch(first.switches, german.name)
+            const { user, overrides } = await chooseGermanFromFrench(first.switches)
             const file = holdAudioSwitch(() =>
               answer === 'kept' ? playingWith({ burnedIn: null }) : refuseAudio(CAPACITY_REFUSAL),
             )
@@ -15661,11 +15652,10 @@ describe('Player', () => {
         it.each(['playing', 'loading', 'kept'])(
           'shouldRestoreFrenchWhenAFileChoiceFollowingGermanDoesNotReplaceTheStream($0)',
           async (timing) => {
-            const first = deferred()
             const refused = refuseAudio(CAPACITY_REFUSAL)
             const answers =
               timing === 'kept' ? [refused, playingWith({ burnedIn: null })] : [refused, refused]
-            const switches = delayedSwitches({ answers, answered: first.promise })
+            const { reply: first, switches } = delayedSwitches(answers)
             const { user, overrides } = await startOn({ burnedIn: null })
             if (timing === 'loading') hls.audioSwitch = 'loading'
             await pickAudio(user, 'Deutsch')
@@ -15686,9 +15676,7 @@ describe('Player', () => {
 
         it('shouldSurfacePlaybackFailureWhenAFragmentFailsDuringRenditionRollback', async () => {
           const { reply: first, switches } = holdAudioSwitch(() => refuseAudio(CAPACITY_REFUSAL))
-          const { user, overrides } = await startOn({ burnedIn: null })
-          await pickAudio(user, 'Deutsch')
-          await expectRenditionSwitch(switches, german.name)
+          const { overrides } = await chooseGermanFromFrench(switches)
           hls.audioSwitch = 'loading'
           first.resolve()
           await waitFor(() => expect(hls.audioTrack).toBe(1))
@@ -15710,15 +15698,12 @@ describe('Player', () => {
         ])(
           'shouldWarnAndKeepFrenchWhenAnAudioSwitchFails($row $failure repeated $repeat)',
           async ({ row, failure, repeat }) => {
-            const first = deferred()
             const stream = replacementStream(1)
-            const switches = serveAudioTrackSwitch({
-              answered: first.promise,
-              answer: () =>
-                failure === 'refusal'
-                  ? refuseAudio(CAPACITY_REFUSAL)
-                  : playingWith({ stream, burnedIn: row === copy.name ? 7 : 8 }),
-            })
+            const { reply: first, switches } = holdAudioSwitch(() =>
+              failure === 'refusal'
+                ? refuseAudio(CAPACITY_REFUSAL)
+                : playingWith({ stream, burnedIn: row === copy.name ? 7 : 8 }),
+            )
             const { user, overrides } = await startOn({ burnedIn: null })
             await pickAudio(user, row)
             await waitFor(() => expect(switches).toHaveLength(1))
@@ -15779,18 +15764,12 @@ describe('Player', () => {
         it.each(['loading', 'delayed', 'file'] as const)(
           'shouldKeepOnlyGermanWhenTheViewerReturnsToItBeforeEnglishPlays($0)',
           async (intervening) => {
-            const reply = deferred()
             const stream = replacementStream(1)
-            const switches = delayedSwitches({
-              answered: reply.promise,
-              answers: [
-                playingWith({ stream, burnedIn: 8, replacements: [copy] }),
-                playingWith({ stream: replacementStream(2) }),
-              ],
-            })
-            const { user, overrides } = await startOn({ burnedIn: null })
-            await pickAudio(user, 'Deutsch')
-            await expectRenditionSwitch(switches, german.name)
+            const { reply, switches } = delayedSwitches([
+              playingWith({ stream, burnedIn: 8, replacements: [copy] }),
+              playingWith({ stream: replacementStream(2) }),
+            ])
+            const { user, overrides } = await chooseGermanFromFrench(switches)
             if (intervening !== 'file') hls.audioSwitch = intervening
             await pickAudio(user, intervening === 'file' ? copy.name : english.name)
 
@@ -15942,27 +15921,19 @@ describe('Player', () => {
           expect(overrides).toEqual([])
         })
 
-        function delayedSwitches({
-          answers,
-          answered,
-        }: {
-          answers: SwitchPlaybackAudioTrackMutation['switchPlaybackAudioTrack'][]
-          answered: Promise<void>
-        }) {
-          return serveAudioTrackSwitch({
-            answered,
-            answer: () => {
-              const next = answers.shift()
-              if (!next) throw new Error('Unexpected audio switch')
-              return next
-            },
+        function delayedSwitches(
+          answers: SwitchPlaybackAudioTrackMutation['switchPlaybackAudioTrack'][],
+        ) {
+          return holdAudioSwitch(() => {
+            const next = answers.shift()
+            if (!next) throw new Error('Unexpected audio switch')
+            return next
           })
         }
 
         it('shouldIgnoreTheOldRefusalWhenTheViewerReturnsToTheSameNameAfterAnotherPick', async () => {
-          const first = deferred()
           const answers = [refuseAudio('First pick refused'), playingWith({ burnedIn: null })]
-          const switches = delayedSwitches({ answers, answered: first.promise })
+          const { reply: first, switches } = delayedSwitches(answers)
           const { user, overrides } = await startOn({ burnedIn: null })
           await pickAudio(user, english.name)
           await expectRenditionSwitch(switches, english.name)
@@ -15979,12 +15950,11 @@ describe('Player', () => {
         })
 
         it('shouldKeepBothPicksWhenOffAndAnotherAudioWaitForTheSameRendition', async () => {
-          const first = deferred()
           const answers = [
             playingWith(),
             playingWith({ stream: replacementStream(1), burnedIn: 8 }),
           ]
-          const switches = delayedSwitches({ answers, answered: first.promise })
+          const { reply: first, switches } = delayedSwitches(answers)
           const subtitles = serveSubtitleTrackSwitch([playingWith()])
           const { user } = await startOn()
           await pickAudio(user, commentary.name)
@@ -16003,10 +15973,9 @@ describe('Player', () => {
         })
 
         it('shouldSubmitTheTextPickToTheCurrentStreamWhenItsAudioReplacesThePreviousStream', async () => {
-          const first = deferred()
           const replacement = replacementStream(1)
           const answers = [playingWith(), playingWith({ stream: replacement, burnedIn: 8 })]
-          const switches = delayedSwitches({ answers, answered: first.promise })
+          const { reply: first, switches } = delayedSwitches(answers)
           const subtitles = serveSubtitleTrackSwitch([
             playingWith({ stream: replacementStream(2), burnedIn: null }),
           ])
@@ -16066,13 +16035,12 @@ describe('Player', () => {
         ])(
           'shouldRevalidateTheLatestAudioPickWhenARenditionReplacesTheStream($pick available $available $timing)',
           async ({ pick, available, selector, timing }) => {
-            const first = deferred()
             const stream = replacementStream(1)
             const answers = [
               playingWith({ stream, burnedIn: 8, replacements: available ? [copy] : [] }),
               playingWith({ stream: replacementStream(2) }),
             ]
-            const switches = delayedSwitches({ answers, answered: first.promise })
+            const { reply: first, switches } = delayedSwitches(answers)
             const { user, overrides } = await startOn()
             await pickAudio(user, 'Deutsch')
             await expectRenditionSwitch(switches, german.name)
