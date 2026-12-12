@@ -18,11 +18,14 @@ import {
 const HLS_TRACK_EVENTS = [
   Hls.Events.AUDIO_TRACKS_UPDATED,
   Hls.Events.AUDIO_TRACK_SWITCHING,
+  Hls.Events.AUDIO_TRACK_SWITCHED,
   Hls.Events.SUBTITLE_TRACKS_UPDATED,
   Hls.Events.SUBTITLE_TRACK_SWITCH,
 ]
 
 type FakeHls = HlsTracks & { emit: (event: string) => void }
+
+const createDeadline = () => ({ end: vi.fn() })
 
 const STAYS_ATTACHED = new AbortController().signal
 
@@ -59,8 +62,8 @@ function fakeHls(
 
 describe('hlsTrackSource', () => {
   it('shouldListTheStreamsAudioAndSubtitleTracksByName', () => {
-    const source = hlsTrackSource(
-      fakeHls({
+    const source = hlsTrackSource({
+      hls: fakeHls({
         audioTracks: [
           { name: 'English', lang: 'en' },
           { name: 'Commentary', lang: 'en' },
@@ -68,7 +71,8 @@ describe('hlsTrackSource', () => {
         audioTrack: 1,
         subtitleTracks: [{ name: 'English (SDH)', lang: 'en' }],
       }),
-    )
+      createDeadline,
+    })
 
     expect(source.read()).toEqual({
       audio: {
@@ -95,8 +99,8 @@ describe('hlsTrackSource', () => {
   })
 
   it('shouldReportEachRenditionsLanguageAndWhetherItIsForcedOrSdh', () => {
-    const source = hlsTrackSource(
-      fakeHls({
+    const source = hlsTrackSource({
+      hls: fakeHls({
         subtitleTracks: [
           { name: 'English', lang: 'en', forced: false },
           { name: 'English Forced', lang: 'en', forced: true },
@@ -105,7 +109,8 @@ describe('hlsTrackSource', () => {
           { name: 'Unknown', forced: true },
         ],
       }),
-    )
+      createDeadline,
+    })
 
     expect(source.read().subtitles.options).toEqual([
       { id: 0, label: 'English', name: 'English', language: 'en', forced: false, sdh: false },
@@ -131,7 +136,10 @@ describe('hlsTrackSource', () => {
   })
 
   it('shouldKeepTheNameOfARenditionNamedAfterItsLanguageCodeWhileItsLabelNamesTheLanguage', () => {
-    const source = hlsTrackSource(fakeHls({ subtitleTracks: [{ name: 'en', lang: 'en' }] }))
+    const source = hlsTrackSource({
+      hls: fakeHls({ subtitleTracks: [{ name: 'en', lang: 'en' }] }),
+      createDeadline,
+    })
 
     expect(source.read().subtitles.options).toEqual([
       { id: 0, label: 'English', name: 'en', language: 'en', forced: false, sdh: false },
@@ -140,7 +148,7 @@ describe('hlsTrackSource', () => {
 
   it('shouldTurnOffEveryRenditionThatHlsTurnsOnByItself', () => {
     const hls = fakeHls({ subtitleTracks: [{ name: 'English' }, { name: 'English Forced' }] })
-    hlsTrackSource(hls)
+    hlsTrackSource({ hls, createDeadline })
 
     hls.subtitleTrack = 1
     hls.emit(Hls.Events.SUBTITLE_TRACK_SWITCH)
@@ -153,7 +161,7 @@ describe('hlsTrackSource', () => {
 
   it('shouldKeepHlsOnTheRenditionTheSourceWasLastAskedFor', () => {
     const hls = fakeHls({ subtitleTracks: [{ name: 'English' }, { name: 'English Forced' }] })
-    const source = hlsTrackSource(hls)
+    const source = hlsTrackSource({ hls, createDeadline })
 
     source.selectSubtitles(0)
     hls.subtitleTrack = 1
@@ -167,15 +175,16 @@ describe('hlsTrackSource', () => {
   })
 
   it('shouldNameAnUnnamedTrackByItsLanguageThenByItsPlace', () => {
-    const source = hlsTrackSource(
-      fakeHls({
+    const source = hlsTrackSource({
+      hls: fakeHls({
         audioTracks: [
           parsedRendition({ LANGUAGE: 'fr' }),
           parsedRendition({}),
           parsedRendition({ LANGUAGE: 'not a language' }),
         ],
       }),
-    )
+      createDeadline,
+    })
 
     expect(source.read().audio.options.map((option) => option.label)).toEqual([
       'French',
@@ -191,7 +200,7 @@ describe('hlsTrackSource', () => {
 
   it('shouldReadTheSameTracksUntilTheyChange', () => {
     const hls = fakeHls({ audioTracks: [{ name: 'English' }, { name: 'Deutsch' }], audioTrack: 0 })
-    const source = hlsTrackSource(hls)
+    const source = hlsTrackSource({ hls, createDeadline })
     const first = source.read()
 
     expect(source.read()).toBe(first)
@@ -203,7 +212,7 @@ describe('hlsTrackSource', () => {
   it('shouldAnnounceEachTrackChangeUntilUnsubscribed', () => {
     const hls = fakeHls({})
     const onChange = vi.fn()
-    const unsubscribe = hlsTrackSource(hls).subscribe(onChange)
+    const unsubscribe = hlsTrackSource({ hls, createDeadline }).subscribe(onChange)
 
     HLS_TRACK_EVENTS.forEach((event) => hls.emit(event))
     expect(onChange).toHaveBeenCalledTimes(HLS_TRACK_EVENTS.length)
@@ -219,7 +228,7 @@ describe('hlsTrackSource', () => {
       audioTrack: 0,
       subtitleTracks: [{ name: 'English' }],
     })
-    const source = hlsTrackSource(hls)
+    const source = hlsTrackSource({ hls, createDeadline })
 
     await expect(source.selectAudio(1)).resolves.toBe(true)
     await expect(source.selectAudio(1)).resolves.toBe(false)
@@ -236,7 +245,7 @@ describe('hlsTrackSource', () => {
 
     it('shouldTurnHlsAwayFromTheRenditionWhileReadingItAsTheChosenOne', () => {
       const hls = englishAndForced()
-      const source = hlsTrackSource(hls)
+      const source = hlsTrackSource({ hls, createDeadline })
       source.selectSubtitles(0)
 
       expect(source.stopFailedSubtitles(0)).toBe(true)
@@ -251,7 +260,7 @@ describe('hlsTrackSource', () => {
 
     it('shouldLoadTheRenditionAgainWhenItIsChosenAgain', () => {
       const hls = englishAndForced()
-      const source = hlsTrackSource(hls)
+      const source = hlsTrackSource({ hls, createDeadline })
       source.selectSubtitles(0)
       source.stopFailedSubtitles(0)
 
@@ -264,7 +273,7 @@ describe('hlsTrackSource', () => {
 
     it('shouldLeaveHlsOnTheChosenSubtitlesWhenAnotherRenditionCannotLoad', () => {
       const hls = englishAndForced()
-      const source = hlsTrackSource(hls)
+      const source = hlsTrackSource({ hls, createDeadline })
       source.selectSubtitles(0)
       source.selectSubtitles(1)
 
@@ -289,7 +298,7 @@ describe('hlsTrackSource', () => {
 
     it('shouldStartOnTheRenditionAtTheTracksPositionOnceHlsListsARenditionPerTrack', () => {
       const hls = fakeHls({})
-      hlsTrackSource(hls, FRENCH_OF_TWO)
+      hlsTrackSource({ hls, createDeadline, startingAudio: FRENCH_OF_TWO })
 
       hls.emit(Hls.Events.AUDIO_TRACKS_UPDATED)
       listRenditions(hls, TWO_RENDITIONS)
@@ -304,7 +313,11 @@ describe('hlsTrackSource', () => {
       'shouldStartOnTheRenditionOfTheTrackWhenAnotherTrackOfTheFileIsAReplacementAudioTrack(that track: $case)',
       ({ position, replacementPositions }) => {
         const hls = fakeHls({})
-        hlsTrackSource(hls, { position, fileTrackCount: 3, replacementPositions })
+        hlsTrackSource({
+          hls,
+          createDeadline,
+          startingAudio: { position, fileTrackCount: 3, replacementPositions },
+        })
 
         listRenditions(hls, TWO_RENDITIONS)
 
@@ -335,7 +348,11 @@ describe('hlsTrackSource', () => {
       'shouldStartOnThePlaylistsRenditionWhenHls$case',
       ({ position, fileTrackCount, replacementPositions }) => {
         const hls = fakeHls({})
-        hlsTrackSource(hls, { position, fileTrackCount, replacementPositions })
+        hlsTrackSource({
+          hls,
+          createDeadline,
+          startingAudio: { position, fileTrackCount, replacementPositions },
+        })
 
         listRenditions(hls, TWO_RENDITIONS)
 
@@ -345,7 +362,7 @@ describe('hlsTrackSource', () => {
 
     it('shouldKeepTheViewersPickMadeBeforeHlsListsTheRenditions', async () => {
       const hls = fakeHls({})
-      const source = hlsTrackSource(hls, FRENCH_OF_TWO)
+      const source = hlsTrackSource({ hls, createDeadline, startingAudio: FRENCH_OF_TWO })
       await source.selectAudio(0)
 
       listRenditions(hls, TWO_RENDITIONS)
@@ -355,7 +372,7 @@ describe('hlsTrackSource', () => {
 
     it('shouldStartOnTheTrackOnlyOnceWhenHlsListsTheRenditionsAgain', () => {
       const hls = fakeHls({})
-      hlsTrackSource(hls, FRENCH_OF_TWO)
+      hlsTrackSource({ hls, createDeadline, startingAudio: FRENCH_OF_TWO })
       listRenditions(hls, TWO_RENDITIONS)
 
       listRenditions(hls, TWO_RENDITIONS)
@@ -646,6 +663,35 @@ describe('listedAudioTrackSource', () => {
 })
 
 describe('replacementAudioTrackSource', () => {
+  it('shouldReportOnlyPlaylistNamesWhenTwoRenditionsHaveTheSameLanguageAndLabel', async () => {
+    const hls = fakeHls({
+      audioTrack: 0,
+      audioTracks: [
+        { name: 'English', attrs: { NAME: 'English' } },
+        { ...parsedRendition({ LANGUAGE: 'fr' }), attrs: {} },
+        { ...parsedRendition({ LANGUAGE: 'fr', NAME: 'fr' }), attrs: { NAME: 'fr' } },
+      ],
+    })
+    const onChooseRendition = vi.fn(async () => true)
+    const renditions = hlsTrackSource({ hls, createDeadline })
+    const source = replacementAudioTrackSource(renditions, {
+      replacementAudioTracks: [],
+      onChooseAudio: async () => false,
+      onChooseRendition,
+      viewerPosition: { read: () => 0, subscribe: () => () => undefined },
+    })
+
+    await source.selectAudio(1)
+    expect(onChooseRendition).not.toHaveBeenCalled()
+    const selected = source.selectAudio(2)
+    renditions.audioSwitched(2, 'fr')
+    await selected
+
+    expect(onChooseRendition).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ name: 'fr' }),
+    )
+  })
+
   it('shouldTellItsSubscribersWhenTheViewerPositionReachesAReplacementAudioTracksMediaEnd', () => {
     let seconds = 59.5
     const positionMoves = new Set<() => void>()
@@ -656,6 +702,7 @@ describe('replacementAudioTrackSource', () => {
           { position: 1, name: 'Described', language: 'en', mediaEndSeconds: 60 },
         ],
         onChooseAudio: async () => true,
+        onChooseRendition: async () => true,
         viewerPosition: {
           read: () => seconds,
           subscribe: (onChange) => {

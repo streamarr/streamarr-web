@@ -30,6 +30,7 @@ type ImageSubtitleTracks = Pick<PlaybackSessionFieldsFragment, 'imageSubtitleTra
 
 /** The track switch whose new stream failed before its first media segment (ADR 0106). */
 type TrackSwitchFailure = Pick<PlaybackSessionFieldsFragment, 'trackSwitchFailure'>
+type AudioSelection = Pick<PlaybackSessionFieldsFragment, 'audioSelection'>
 
 /** What the server lists for a 1080p source. */
 export const OFFERED_FOR_FULL_HD: PlaybackSessionFieldsFragment['offeredChoices'] = [
@@ -57,12 +58,15 @@ export function readyPlaybackSession({
   id?: string
   sourceRange?: VideoRange
 } & Partial<
-  PlaybackChoices & ImageSubtitleTracks & TrackSwitchFailure
+  PlaybackChoices & ImageSubtitleTracks & TrackSwitchFailure & AudioSelection
 >): PlaybackSessionFieldsFragment {
+  const streamSessionId = streamSession.id
   return readyOn({
     id,
     choices,
-    decisions: sourceRange ? [{ video: { source: { videoRange: sourceRange } } }] : [],
+    decisions: sourceRange
+      ? [{ streamSessionId, reasons: [], video: { source: { videoRange: sourceRange } } }]
+      : [],
     streamSession: {
       __typename: 'HlsStreamSession',
       videoRange: 'SDR',
@@ -114,7 +118,7 @@ function readyOn({
   streamSession,
 }: {
   id: string
-  choices: Partial<PlaybackChoices & ImageSubtitleTracks & TrackSwitchFailure>
+  choices: Partial<PlaybackChoices & ImageSubtitleTracks & TrackSwitchFailure & AudioSelection>
   decisions?: PlaybackSessionFieldsFragment['decisions']
   streamSession: ReadyAttempt['streamSession']
 }): PlaybackSessionFieldsFragment {
@@ -126,6 +130,7 @@ function readyOn({
     playbackChoice: 'AUTO',
     formatChange: null,
     trackSwitchFailure: null,
+    audioSelection: null,
     offeredChoices: OFFERED_FOR_FULL_HD,
     imageSubtitleTracks: [],
     ...choices,

@@ -133,6 +133,7 @@ function playerOperations(streamSession: object): Record<string, unknown> {
           playbackChoice: 'AUTO',
           formatChange: null,
           trackSwitchFailure: null,
+          audioSelection: { position: 0, renditionName: null, chosenByViewer: false },
           offeredChoices: ['ORIGINAL', 'AUTO'],
           imageSubtitleTracks: [],
           decisions: [],

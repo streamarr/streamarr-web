@@ -1,5 +1,7 @@
 import type { ApolloClient, ObservableQuery } from '@apollo/client'
 import Hls, {
+  LoaderContextType,
+  PlaylistLevelType,
   type ErrorData,
   type Level,
   type MediaPlaylist,
@@ -42,6 +44,7 @@ import {
   type ListedAudioTrack,
   listedAudioTrackSource,
   nativeTrackSource,
+  type RenditionPick,
   renditionOfFileAudioTrack,
   replacementAudioTrackSource,
   type StartingAudioTrack,
@@ -168,12 +171,17 @@ export interface SubtitleTrackSwitch {
  */
 export type ReplacementOutcome = 'moved' | 'kept' | 'refused' | 'dropped'
 
+type AudioSelection = SwitchPlaybackAudioTrackInput['selection']
+type RenditionSelection = Extract<AudioSelection, { renditionName: string }>
+
 // A switch that replaces the stream session, which the server has not answered yet, and the
 // failures of the source it replaces that wait for the answer. A stall that outlasted its limit
 // counts only while it lasts.
 interface PendingReplacement {
   generation: number
-  audioTrackPosition: number | null
+  audio: AudioSelection | null
+  lostRendition?: 'checking' | 'confirmed'
+  recovery?: PlaybackStatusCheck
   formatFailure: PlaybackFormatFailure | null
   failed: boolean
   stalled: boolean
@@ -182,14 +190,14 @@ interface PendingReplacement {
 // A refusal carries the playback session only when the server replaced the stream session anyway.
 type ReplacementAnswer =
   | { kind: 'started'; playback: PlaybackSessionFieldsFragment }
-  | { kind: 'kept' }
+  | { kind: 'kept'; playback?: PlaybackSessionFieldsFragment }
   | { kind: 'refused'; message: string; playback?: PlaybackSessionFieldsFragment }
   | { kind: 'lost'; error: unknown }
 
 // What a replacement asks the server for, and who hears a refusal. Only an audio track switch
 // names an audio track.
 interface ReplacementRequest {
-  audioTrackPosition: number | null
+  audio: AudioSelection | null
   send: (replaced: ReplacedStreamSession) => Promise<ReplacementAnswer>
   onRefused: (message: string) => void
 }
@@ -200,7 +208,6 @@ interface TrackSwitchRequest<Track> {
   trackSwitch: TrackSwitch<Track>
   /** The caution's words for a lost answer that carries no sentence of the server's. */
   lostWords: string
-  audioTrackPosition: number | null
   send: (replaced: ReplacedStreamSession) => Promise<ReplacementAnswer>
 }
 
@@ -226,7 +233,10 @@ interface PlaybackStatusCheck {
   controller: AbortController
   generation: number
   fatal: boolean
+  handingOver?: boolean
+  reading?: Set<() => void>
   settled: Promise<void>
+  attached?: { id: string; playback: PlaybackSessionFieldsFragment; plays: Promise<boolean> }
 }
 
 /** What the player asks of a new playback session; no start position starts at the beginning. */
@@ -366,11 +376,24 @@ function startSessionPlayback({
   }
   let cancelled = false
   let pendingReplacement: PendingReplacement | null = null
-  let replacementUnderWay: Promise<unknown> = Promise.resolve()
+  let replacementUnderWay: {
+    ready: Promise<void>
+    fileGeneration?: number
+  } = { ready: Promise.resolve() }
   let subtitleSwitchGeneration = 0
-  let audioSwitchesSent = 0
-  // The track of the viewer's latest audio pick that needs a switch.
-  let latestAudioPick: number | null = null
+  let latestAudioPick: AudioSelection | undefined
+  let lastPlayedFileGeneration = -1
+  let stopWaitingForMovement: (() => void) | undefined
+  const queuedAudio = new Set<AudioSelection>()
+  let renditions:
+    | {
+        tracks: TrackSource
+        confirmed?: string
+        movement?: Promise<boolean>
+        restoring?: boolean
+        pending: Map<string, RenditionSelection>
+      }
+    | undefined
   let sessionId: string | null = null
   let playbackSessionId: string | null = null
   let stopFollowingSubtitleExtraction: (() => void) | undefined
@@ -391,6 +414,7 @@ function startSessionPlayback({
   let sourceStopped = false
   let firstFrameShown = false
   let firstFrameOfSource: Promise<void> = Promise.resolve()
+  let firstFrameDeadline: StartupDeadline | undefined
   let releaseFirstFrameWaiters: (() => void) | null = null
   // A browser can finish a seek before it fires the seek's queued waiting event, so a seek that
   // finished without the media to play on waits until playback resumes.
@@ -404,10 +428,11 @@ function startSessionPlayback({
   let attachedPlayback: PlaybackSessionFieldsFragment | null = null
   // The audio track that a direct-played file played when it failed, for the HLS that follows.
   let fileAudioTrackToKeep: FileAudioTrack | null = null
-  const audioCaution = createTrackSwitchCaution<number>({
+  const audioCaution = createTrackSwitchCaution<AudioSelection>({
     switched: 'AUDIO',
     streamPlays: attachedStreamPlays,
-    delivers: (position) => deliversAudioTrack(attachedPlayback, position),
+    delivers: (track) =>
+      track.position !== undefined && deliversAudioTrack(attachedPlayback, track.position),
     onFailed: ({ words }) => onAudioSwitchFailed(words),
     onFailedPlays: onFailedAudioSwitchPlays,
   })
@@ -933,7 +958,7 @@ function startSessionPlayback({
     }
     waitForTheFirstFrame()
     const startingAudio = startingAudioOf(streamSession, fileAudioTrackToKeep)
-    const onChooseAudio = (position: number) => switchAudioTrack(position, generation)
+    const onChooseAudio = (position: number) => chooseFileAudio(position, generation)
     const attached =
       streamSession.__typename === 'DirectPlayStreamSession'
         ? attachSourceFile(video, streamSession, {
@@ -948,12 +973,19 @@ function startSessionPlayback({
             onSubtitlesLoaded: onSubtitleRenditionLoaded,
           })
     const kept = { ...attached, tracks: forgettingKeptAudioOnAPick(attached.tracks, startingAudio) }
+    renditions =
+      streamSession.__typename === 'HlsStreamSession'
+        ? { tracks: kept.tracks, pending: new Map() }
+        : undefined
     source =
       streamSession.__typename === 'DirectPlayStreamSession'
         ? kept
         : offeringReplacementAudioTracks(kept, {
             replacementAudioTracks: streamSession.replacementAudioTracks,
             onChooseAudio,
+            onChooseRendition: (pick) => confirmRendition(pick, generation),
+            onReselectRendition: (name, id) => reselectRendition(name, id, generation),
+            isConfirmedRendition: (name) => !renditions?.confirmed || name === renditions.confirmed,
             viewerPosition,
           })
     const { sourceStats } = source
@@ -1029,52 +1061,239 @@ function startSessionPlayback({
     }
   }
 
-  // A track that the attached stream cannot play moves playback to a stream session that plays it.
-  // Resolves whether playback moved to the track.
-  async function switchAudioTrack(
-    audioTrackPosition: number,
-    generation: number,
-  ): Promise<boolean> {
-    latestAudioPick = audioTrackPosition
+  // Claim the next turn before awaiting anything. The server ignores switches to a
+  // replacement until its first segment is ready.
+  function queueSwitch(send: () => Promise<ReplacementOutcome>, fileGeneration?: number) {
+    // A status update may already have replaced a file while its request still waits.
+    const prior = replacementUnderWay
+    const generation = sourceGeneration
+    const priorFile = prior.fileGeneration
+    const transferred =
+      fileGeneration !== undefined && priorFile !== undefined && fileGeneration !== priorFile
+    const result = transferred ? send() : prior.ready.then(send)
+    const ready = result
+      .then(async () => {
+        if (generation === sourceGeneration) return
+        if (statusCheck?.handingOver) await statusCheck.settled
+        await firstFrameOfSource
+      })
+      .catch(() => undefined)
+    replacementUnderWay = { ready, fileGeneration }
+    return result
+  }
+
+  function selectAudioPick(track?: AudioSelection) {
+    if (latestAudioPick !== track) stopWaitingForMovement?.()
+    latestAudioPick = track
+    if (track) return
+    statusCheck?.reading?.forEach((resume) => resume())
+    statusCheck?.reading?.clear()
+  }
+
+  async function chooseFileAudio(position: number, generation: number): Promise<boolean> {
+    if (generation !== sourceGeneration || cancelled) return false
+    const pending = replacementPendingFor(generation)?.audio
+    // Returning to the file switch in flight cancels intervening picks but shares its result.
+    if (pending?.position === position) {
+      selectAudioPick(pending)
+      return false
+    }
+    const track = { position }
+    selectAudioPick(track)
     audioCaution.pick()
-    let sent = 0
+    if (!renditions && pending) return false
+    queuedAudio.add(track)
+    const outcome = await queueSwitch(() => switchAudioTrack(track, generation), generation)
+    queuedAudio.delete(track)
+    // Status can play two replacements before the first reply arrives. Only a file
+    // that actually played supersedes an earlier confirmation.
+    if (outcome !== 'moved' || generation < lastPlayedFileGeneration) return false
+    lastPlayedFileGeneration = generation
+    return true
+  }
+
+  async function reselectRendition(name: string, id: number, generation: number): Promise<boolean> {
+    if (generation !== sourceGeneration || cancelled || !renditions || renditions.restoring)
+      return false
+    const pending = renditions.pending.get(name)
+    if (!pending) renditions.confirmed ??= name
+    if (!pending && name !== renditions.confirmed) return false
+    selectAudioPick(pending)
+    return renditions.tracks.selectAudio(id)
+  }
+
+  function waitForMovement(track: AudioSelection | undefined, movement: Promise<boolean>) {
+    return new Promise<boolean>((resolve) => {
+      const stop = () => resolve(false)
+      stopWaitingForMovement = stop
+      void movement.then((moved) => {
+        if (stop !== stopWaitingForMovement || track !== latestAudioPick) return
+        stopWaitingForMovement = undefined
+        resolve(moved)
+      })
+    })
+  }
+
+  async function confirmRendition(pick: RenditionPick, generation: number): Promise<boolean> {
+    if (generation !== sourceGeneration || cancelled || !renditions) return false
+    const current = renditions
+    current.confirmed ??= pick.previous
+    current.movement = pick.moved
+    const track = { renditionName: pick.name }
+    current.pending.set(pick.name, track)
+    queuedAudio.add(track)
+    selectAudioPick(track)
+    audioCaution.pick()
+    // Capture detachment when the local load settles, before a queued switch can replace
+    // the source. A failed load must not be retried on the replacement.
+    const localFailure = waitForMovement(track, pick.moved).then((moved) => {
+      const failed = !moved && track === latestAudioPick && generation === sourceGeneration
+      if (failed) selectAudioPick()
+      return failed
+    })
+    const outcome = await queueSwitch(async () => {
+      const failed = await localFailure
+      if (failed && generation === sourceGeneration) await restoreConfirmedAudio()
+      if (failed || cancelled) return 'dropped'
+      if (generation === sourceGeneration && track === latestAudioPick)
+        return switchRendition(track)
+      return switchAudioTrack(track, generation)
+    })
+    queuedAudio.delete(track)
+    if (renditions?.pending.get(pick.name) === track) renditions.pending.delete(pick.name)
+    return outcome === 'kept' || outcome === 'moved'
+  }
+
+  function chosenAudio(playback: PlaybackSessionFieldsFragment | null | undefined) {
+    if (playback?.id !== playbackSessionId) return null
+    const selection = playback.audioSelection
+    return selection?.chosenByViewer ? selection : null
+  }
+
+  async function replacementAudioPlays(track: AudioSelection, from: string) {
+    const frame = firstFrameOfSource
+    await frame
+    const current = renditions
+    if (!current || !attachedStreamPlays() || frame !== firstFrameOfSource) return false
+    if (sessionId === from || !attachedStreamIn(attachedPlayback)) return false
+    // A failed replacement names its return stream. The marker can outlive later
+    // successful rendition switches that keep playing that stream.
+    if (attachedPlayback?.trackSwitchFailure?.track === 'AUDIO') return false
+    const selection = chosenAudio(attachedPlayback)
+    if (!selection) return false
+    if (track.position !== undefined) {
+      return (
+        selection.position === track.position &&
+        deliversAudioTrack(attachedPlayback, track.position)
+      )
+    }
+    // A stale request also returns the current stream. Check what played before any later pick.
+    const { selected, options } = current.tracks.read().audio
+    if (selected !== null) current.confirmed ??= options[selected]?.renditionName
+    return (
+      current.confirmed === track.renditionName && selection.renditionName === track.renditionName
+    )
+  }
+
+  // A replacement may have reordered or omitted a queued rendition. Only its exact
+  // playlist NAME can confirm that it is still offered.
+  async function switchRendition(track: RenditionSelection): Promise<ReplacementOutcome> {
+    const current = renditions
+    if (!current || !source) return 'dropped'
+    const generation = sourceGeneration
+    const { selected, options } = current.tracks.read().audio
+    const row = options.find((option) => option.renditionName === track.renditionName)
+    if (!row) return 'dropped'
+    if (selected !== null) current.confirmed ??= options[selected]?.renditionName
+    const send = () => {
+      current.pending.set(track.renditionName, track)
+      return switchAudioTrack(track, generation)
+    }
+    if (selected === row.id) return send()
+    current.movement = current.tracks.selectAudio(row.id)
+    const playing = await waitForMovement(track, current.movement)
+    if (generation !== sourceGeneration) return switchAudioTrack(track, generation)
+    if (!playing) await restoreConfirmedAudio(track)
+    if (!playing || cancelled) return 'dropped'
+    return send()
+  }
+
+  async function restoreConfirmedAudio(track?: AudioSelection) {
+    const current = renditions
+    if (track !== latestAudioPick || !current?.confirmed) return
+    // A local switch can finish even after the file switch that superseded it was refused.
+    if (current.movement) await waitForMovement(track, current.movement)
+    if (cancelled || !source || track !== latestAudioPick || current !== renditions) return
+    const { tracks, confirmed } = current
+    const { selected, options } = tracks.read().audio
+    const restore = options.find((option) => option.renditionName === confirmed)
+    if (restore?.id === selected) return void tracks.selectAudio(selected)
+    current.restoring = true
+    current.movement = restore && tracks.selectAudio(restore.id)
+    const restored = current.movement && (await waitForMovement(track, current.movement))
+    current.restoring = false
+    if (restored) return
+    if (!cancelled && source && current === renditions && track === latestAudioPick) failSource()
+  }
+
+  async function switchAudioTrack(
+    track: AudioSelection,
+    generation: number,
+  ): Promise<ReplacementOutcome> {
+    const read = statusCheck && waitingForStatus(statusCheck) && statusCheck.reading
+    if (read) await new Promise<void>((resume) => read.add(resume))
+    if (statusCheck?.handingOver) await statusCheck.settled
+    if (generation !== sourceGeneration) await firstFrameOfSource
+    if (track !== latestAudioPick || cancelled || !source) return 'dropped'
+    if (generation !== sourceGeneration) return switchAudioAfterHandover(track)
     const outcome = await sendTrackSwitch(generation, {
       caution: audioCaution,
       trackSwitch: {
-        track: audioTrackPosition,
-        isLatest: () => isLatestAudioPick(audioTrackPosition, sent),
+        track,
+        isLatest: () => track === latestAudioPick,
       },
       lostWords: AUDIO_SWITCH_LOST,
-      audioTrackPosition,
       send: async (replaced) => {
-        sent = ++audioSwitchesSent
         const answer = await requestAudioTrackSwitch({
           ...replaced,
-          audioTrackPosition,
+          selection: track,
           positionSeconds: resumePoint().position,
         })
+        const playback = 'playback' in answer && answer.playback
+        if (playback && playback.id !== replaced.playbackSessionId)
+          return { kind: 'refused', message: AUDIO_SWITCH_LOST }
         settleAudioTrackSwitch(answer, generation)
         return answer
       },
     })
-    return outcome === 'moved'
+    if (cancelled || generation !== sourceGeneration || !renditions) return outcome
+    if (outcome === 'kept' && track.renditionName !== undefined)
+      renditions.confirmed = track.renditionName
+    if (outcome === 'refused' || (outcome === 'kept' && track.position !== undefined))
+      await restoreConfirmedAudio(track)
+    return outcome
   }
 
-  // Once a later switch was sent, or the viewer picked another track, a failure no longer answers
-  // the viewer's pick.
-  function isLatestAudioPick(position: number, sent: number): boolean {
-    return sent === audioSwitchesSent && position === latestAudioPick
+  function switchAudioAfterHandover(
+    track: AudioSelection,
+  ): ReplacementOutcome | Promise<ReplacementOutcome> {
+    if (attachedPlayback?.id !== playbackSessionId) return 'dropped'
+    if (track.renditionName !== undefined) return switchRendition(track)
+    if (!renditions || deliversAudioTrack(attachedPlayback, track.position)) return 'dropped'
+    return switchAudioTrack(track, sourceGeneration)
   }
 
   // A refusal cautions at once. A lost answer cautions once a stream that plays shows whether the
   // server made the switch, which a stream that took over while the answer was on its way shows too.
-  async function sendTrackSwitch<Track>(
+  async function sendTrackSwitch<Track extends AudioSelection | number | null>(
     generation: number,
-    { caution, trackSwitch, lostWords, audioTrackPosition, send }: TrackSwitchRequest<Track>,
+    { caution, trackSwitch, lostWords, send }: TrackSwitchRequest<Track>,
   ): Promise<ReplacementOutcome> {
     let lost: string | undefined
+    const audio: AudioSelection | null =
+      typeof trackSwitch.track === 'object' ? trackSwitch.track : null
     const outcome = await replaceStreamSession(generation, {
-      audioTrackPosition,
+      audio,
       onRefused: (message) => caution.fail({ ...trackSwitch, words: message }),
       send: async (replaced) => {
         caution.send(trackSwitch)
@@ -1083,6 +1302,7 @@ function startSessionPlayback({
         return answer
       },
     })
+    if (audio && (outcome === 'moved' || outcome === 'kept')) return outcome
     if (lost !== undefined) caution.lose({ ...trackSwitch, words: lost })
     return outcome
   }
@@ -1106,7 +1326,13 @@ function startSessionPlayback({
   }: SubtitleTrackSwitch): Promise<ReplacementOutcome> {
     const asked = ++subtitleSwitchGeneration
     subtitleCaution.pick()
-    await replacementUnderWay
+    return queueSwitch(() => sendSubtitleTrack(asked, { streamSessionId, subtitleTrackPosition }))
+  }
+
+  async function sendSubtitleTrack(
+    asked: number,
+    { streamSessionId, subtitleTrackPosition }: SubtitleTrackSwitch,
+  ): Promise<ReplacementOutcome> {
     if (asked !== subtitleSwitchGeneration || offeredByAnother(streamSessionId)) return 'dropped'
     return sendTrackSwitch(sourceGeneration, {
       caution: subtitleCaution,
@@ -1115,7 +1341,6 @@ function startSessionPlayback({
         isLatest: () => asked === subtitleSwitchGeneration,
       },
       lostWords: SUBTITLE_SWITCH_LOST,
-      audioTrackPosition: null,
       send: (replaced) =>
         requestSubtitleTrackSwitch({
           ...replaced,
@@ -1141,16 +1366,15 @@ function startSessionPlayback({
       generation !== sourceGeneration ||
       reportingFormat ||
       replacementPendingFor(generation) ||
+      !source ||
       !playbackSessionId ||
       !sessionId
     )
       return Promise.resolve('dropped')
-    const replacing = replaceAttachedStreamSession(generation, request, {
+    return replaceAttachedStreamSession(generation, request, {
       playbackSessionId,
       streamSessionId: sessionId,
     })
-    replacementUnderWay = replacing.then(() => firstFrameOfSource).catch(() => undefined)
-    return replacing
   }
 
   async function replaceAttachedStreamSession(
@@ -1160,7 +1384,7 @@ function startSessionPlayback({
   ): Promise<ReplacementOutcome> {
     const pending: PendingReplacement = {
       generation,
-      audioTrackPosition: request.audioTrackPosition,
+      audio: request.audio,
       formatFailure: null,
       failed: false,
       stalled: false,
@@ -1172,30 +1396,109 @@ function startSessionPlayback({
     if (cancelled) return 'dropped'
     // The viewer sees a refusal even after another stream session took this one's place.
     if (answer.kind === 'refused') request.onRefused(answer.message)
-    if (generation !== sourceGeneration) return 'dropped'
-    switch (answer.kind) {
-      case 'started':
-        await handOverTo(answer.playback)
-        return playsAnotherStreamThan(replacedStreamSessionId) ? 'moved' : 'kept'
-      case 'refused':
-        // A replaced stream session that encodes ends first, so the server starts another.
-        if (answer.playback) {
-          await handOverTo(answer.playback)
-          return 'refused'
-        }
-        failAfterTheReplacement(pending)
-        return 'refused'
-      case 'kept':
-        failAfterTheReplacement(pending)
-        return 'kept'
-      case 'lost':
-        if (pending.formatFailure) {
-          void reportFormatFailure(pending.formatFailure, generation)
-          return 'refused'
-        }
-        await recoverLostReplacement(pending)
-        return playsAnotherStreamThan(replacedStreamSessionId) ? 'moved' : 'refused'
+    if (generation !== sourceGeneration) return recoveredAudio(pending, answer)
+    if (answer.kind === 'lost' && pending.formatFailure) {
+      void reportFormatFailure(pending.formatFailure, generation)
+      return 'refused'
     }
+    if (answer.kind === 'lost') {
+      await recoverLostReplacement(pending)
+      return outcomeAfterRecovery(pending, answer, replacedStreamSessionId)
+    }
+    if (answer.kind === 'kept') {
+      failAfterTheReplacement(pending)
+      return outcomeOnKeptStream(pending.audio, answer.playback)
+    }
+    if (!answer.playback) {
+      failAfterTheReplacement(pending)
+      return 'refused'
+    }
+    // A replaced stream session that encodes ends first, so even a refusal can start another.
+    await handOverTo(answer.playback)
+    if (answer.kind === 'refused') return 'refused'
+    if (!pending.audio) return playsAnotherStreamThan(replacedStreamSessionId) ? 'moved' : 'kept'
+    return (await replacementAudioPlays(pending.audio, replacedStreamSessionId))
+      ? 'moved'
+      : 'dropped'
+  }
+
+  function outcomeOnKeptStream(
+    audio: AudioSelection | null,
+    playback: PlaybackSessionFieldsFragment | undefined,
+  ): ReplacementOutcome {
+    if (audio?.renditionName === undefined) return 'kept'
+    return chosenAudio(playback)?.renditionName === audio.renditionName ? 'kept' : 'refused'
+  }
+
+  function outcomeAfterRecovery(
+    pending: PendingReplacement,
+    answer: ReplacementAnswer,
+    replacedStreamSessionId: string,
+  ): ReplacementOutcome | Promise<ReplacementOutcome> {
+    if (pending.lostRendition === 'confirmed') return 'kept'
+    if (pending.audio && pending.recovery) return recoveredAudio(pending, answer)
+    if (pending.audio) return 'refused'
+    return playsAnotherStreamThan(replacedStreamSessionId) ? 'moved' : 'refused'
+  }
+
+  // Status can attach the stream before the mutation answers. Only that handover can
+  // settle this switch. Never attach the late answer a second time.
+  async function recoveredAudio(
+    { recovery, audio }: PendingReplacement,
+    answer: ReplacementAnswer,
+  ): Promise<ReplacementOutcome> {
+    if (!recovery || answer.kind === 'refused') return 'dropped'
+    await recovery.settled
+    const initial = recovery.attached
+    if (cancelled || !initial) return 'dropped'
+    if (!(await initial.plays) || cancelled) return 'dropped'
+    if (answer.kind === 'lost' || audio?.position !== undefined) return 'moved'
+    return recoveredRendition(initial, answer.playback)
+  }
+
+  async function recoveredRendition(
+    initial: NonNullable<PlaybackStatusCheck['attached']>,
+    playback: PlaybackSessionFieldsFragment | undefined,
+  ): Promise<ReplacementOutcome> {
+    const attempt = playback?.currentFormatAttempt
+    if (!attempt || attempt.__typename === 'FailedPlaybackFormatAttempt') return 'dropped'
+    const id = 'streamSession' in attempt ? attempt.streamSession.id : attempt.streamSessionId
+    if (id === initial.id || continuesHardware(initial.playback, initial.id, id)) return 'moved'
+    const verified = continuesHardware(playback, id, initial.id)
+    const handover =
+      attachedPlayback === initial.playback && !rulesOutContinuation(initial, id)
+        ? checkForContinuation()
+        : undefined
+    if (handover && !verified) await handover
+    if (cancelled) return 'dropped'
+    return verified || continuesHardware(attachedPlayback, id, initial.id) ? 'moved' : 'dropped'
+  }
+
+  function checkForContinuation() {
+    const handover = reconcilePlaybackStatus({ generation: sourceGeneration, fatal: false })
+    if (statusCheck?.settled === handover) statusCheck.handingOver = true
+    return handover
+  }
+
+  function rulesOutContinuation(initial: NonNullable<PlaybackStatusCheck['attached']>, id: string) {
+    const { decisions } = initial.playback
+    if (decisions.some((decision) => decision.streamSessionId === id)) return true
+    const last = decisions.at(-1)
+    return last?.streamSessionId === initial.id && last.reasons.includes('HARDWARE_ENCODER_FAILED')
+  }
+
+  function continuesHardware(
+    playback: PlaybackSessionFieldsFragment | null | undefined,
+    software: string,
+    hardware: string,
+  ) {
+    if (playback?.id !== playbackSessionId || !attachedStreamIn(playback, software)) return false
+    const last = playback.decisions.at(-1)
+    return (
+      last?.streamSessionId === software &&
+      last.reasons.includes('HARDWARE_ENCODER_FAILED') &&
+      playback.decisions.at(-2)?.streamSessionId === hardware
+    )
   }
 
   async function handOverTo(replacement: PlaybackSessionFieldsFragment) {
@@ -1246,6 +1549,7 @@ function startSessionPlayback({
   // end the source while the status is on its way, so the source's failures keep waiting until the
   // status answers. A stall can still end meanwhile, so only a failure of the source makes it fatal.
   async function recoverLostReplacement(pending: PendingReplacement) {
+    if (pending.audio?.renditionName !== undefined) pending.lostRendition = 'checking'
     pendingReplacement = pending
     await reconcilePlaybackStatus({ generation: pending.generation, fatal: pending.failed })
     if (pendingReplacement !== pending) return
@@ -1262,7 +1566,10 @@ function startSessionPlayback({
         fetchPolicy: 'no-cache',
         context: { fetchOptions: { signal } },
       })
-      return result.data?.switchPlaybackAudioTrack
+      const payload = result.data?.switchPlaybackAudioTrack
+      if (!payload?.playbackSession && !payload?.userErrors.length)
+        throw new Error(AUDIO_SWITCH_LOST)
+      return payload
     })
   }
 
@@ -1286,12 +1593,12 @@ function startSessionPlayback({
     try {
       const payload = await send(AbortSignal.any([statusCancellation.signal, deadline.signal]))
       // The server keeps a session that already plays the chosen track, or that moved on.
-      const playback = attachedStreamIn(payload?.playbackSession)
-        ? undefined
-        : (payload?.playbackSession ?? undefined)
+      const snapshot = payload?.playbackSession ?? undefined
+      const kept = snapshot?.id === playbackSessionId && attachedStreamIn(snapshot)
+      const playback = kept ? undefined : snapshot
       const refusal = payload?.userErrors[0]
       if (refusal) return { kind: 'refused', message: userErrorMessage(refusal), playback }
-      return playback ? { kind: 'started', playback } : { kind: 'kept' }
+      return playback ? { kind: 'started', playback } : { kind: 'kept', playback: snapshot }
     } catch (error) {
       // A request error may follow a switch the server made, so the status still settles it.
       return { kind: 'lost', error }
@@ -1395,12 +1702,14 @@ function startSessionPlayback({
     const current = () =>
       !cancelled && statusCheck === check && check.generation === sourceGeneration
     const deadline = setTimeout(() => check.controller.abort(), PLAYBACK_START_TIMEOUT_MS)
+    const needed = () => current() && (check.fatal || waitingForStatus(check))
     try {
       await pollForReplacement({ check, current, id })
-      if (current() && check.controller.signal.aborted && check.fatal) failSource()
+      if (check.controller.signal.aborted && needed()) failSource()
     } catch {
-      if (current() && check.fatal) failSource()
+      if (needed()) failSource()
     } finally {
+      check.reading?.forEach((resume) => resume())
       clearTimeout(deadline)
       if (statusCheck === check) statusCheck = undefined
     }
@@ -1415,33 +1724,72 @@ function startSessionPlayback({
     current: () => boolean
     id: string
   }) {
-    while (current() && !check.controller.signal.aborted) {
-      const playback = await readPlaybackSession(id, check.controller.signal)
+    const { signal } = check.controller
+    let playback: PlaybackSessionFieldsFragment | null | undefined
+    for (;;) {
+      if (!current() || signal.aborted) return
+      check.reading ??= new Set()
+      const status = await readHandover(id, signal)
       if (!current()) return
-      const attachedStream = attachedStreamIn(playback)
-      const realEndOfStream = mediaEndOf(attachedStream)
-      // The segments past a short copy's real end never come, and nothing replaces the stream.
-      if (typeof realEndOfStream === 'number') {
-        playOnToTheRealEnd(realEndOfStream, check.fatal)
-        return
-      }
-      if (attachedStream) {
-        // The worker wakes HTTP waiters before publishing the logical replacement event.
-        await waitForPlaybackStatus(check.controller.signal)
+      const next = replacementAfterStatus(check, status)
+      if (next === 'settled') return
+      if (next === 'waiting') {
+        await waitForPlaybackStatus(signal)
         continue
       }
-      const pending = replacementPendingFor(check.generation)
-      beginHandover()
-      check.generation = sourceGeneration
-      const resolved = playback
-        ? await awaitReadyPlayback(playback, check.controller.signal, current)
-        : undefined
-      if (!current()) return
-      if (check.controller.signal.aborted) break
-      forgetKeptAudioForTheSwitchedStream(pending, resolved)
-      adoptPlayback(resolved)
-      return
+      playback = next
+      break
     }
+    const pending = replacementPendingFor(check.generation)
+    check.handingOver = true
+    const from = sessionId
+    beginHandover()
+    check.generation = sourceGeneration
+    if (pending) pending.recovery = check
+    const resolved = playback ? await awaitReadyPlayback(playback, signal, current) : undefined
+    if (!current() || signal.aborted) return
+    forgetKeptAudioForTheSwitchedStream(pending, resolved)
+    adoptPlayback(resolved)
+    const audio = pending?.audio
+    if (!audio || !from || !sessionId || !source || resolved?.id !== id) return
+    check.attached = {
+      id: sessionId,
+      playback: resolved,
+      plays: replacementAudioPlays(audio, from),
+    }
+  }
+
+  function replacementAfterStatus(
+    check: PlaybackStatusCheck,
+    playback: Awaited<ReturnType<typeof readHandover>>,
+  ) {
+    if (playback === 'unavailable') return 'waiting'
+    const stream = attachedStreamIn(playback)
+    if (!stream) return playback
+    if (settleAttachedStreamCheck(check, playback, stream)) return 'settled'
+    check.reading?.forEach((resume) => resume())
+    check.reading = undefined
+    // The worker wakes HTTP waiters before publishing the logical replacement event.
+    return 'waiting'
+  }
+
+  function settleAttachedStreamCheck(
+    check: PlaybackStatusCheck,
+    playback: PlaybackSessionFieldsFragment | null | undefined,
+    stream: StreamSession,
+  ): boolean {
+    const end = mediaEndOf(stream)
+    // The segments past a short copy's real end never come, and nothing replaces the stream.
+    if (typeof end === 'number') {
+      playOnToTheRealEnd(end, check.fatal)
+      return true
+    }
+    const pending = replacementPendingFor(check.generation)
+    if (check.fatal || pending?.lostRendition !== 'checking') return false
+    const name = pending.audio?.renditionName
+    if (name === undefined || chosenAudio(playback)?.renditionName !== name) return false
+    pending.lostRendition = 'confirmed'
+    return true
   }
 
   // A stream found while a switch waits for its answer can be the one the server started for it.
@@ -1449,15 +1797,19 @@ function startSessionPlayback({
     pending: PendingReplacement | undefined,
     playback: PlaybackSessionFieldsFragment | null | undefined,
   ) {
-    const position = pending?.audioTrackPosition ?? null
-    if (position !== null && deliversAudioTrack(playback, position)) fileAudioTrackToKeep = null
+    const audio = pending?.audio
+    if (audio?.position === undefined) return
+    if (deliversAudioTrack(playback, audio.position)) fileAudioTrackToKeep = null
   }
 
   // The stream this player has attached, when the playback session still names it.
-  function attachedStreamIn(playback: PlaybackSessionFieldsFragment | null | undefined) {
+  function attachedStreamIn(
+    playback: PlaybackSessionFieldsFragment | null | undefined,
+    id = sessionId,
+  ) {
     const attempt = playback?.currentFormatAttempt
     if (attempt?.__typename !== 'ReadyPlaybackFormatAttempt') return undefined
-    return attempt.streamSession.id === sessionId ? attempt.streamSession : undefined
+    return attempt.streamSession.id === id ? attempt.streamSession : undefined
   }
 
   function playOnToTheRealEnd(seconds: number, sourceFailed: boolean) {
@@ -1493,16 +1845,30 @@ function startSessionPlayback({
       !signal.aborted &&
       playback?.currentFormatAttempt.__typename === 'PendingPlaybackFormatAttempt'
     ) {
-      const next = await readPlaybackSession(initial.id, signal)
-      if (!current()) {
-        return undefined
-      }
-      playback = next
+      const next = await readHandover(initial.id, signal)
+      if (!current()) return undefined
+      if (next !== 'unavailable') playback = next
       if (playback?.currentFormatAttempt.__typename === 'PendingPlaybackFormatAttempt') {
         await waitForPlaybackStatus(signal)
       }
     }
     return playback
+  }
+
+  function waitingForStatus(check: PlaybackStatusCheck) {
+    const pick = latestAudioPick
+    if (check.handingOver) return true
+    if (!check.reading || !pick || pendingReplacement?.audio === pick) return false
+    return queuedAudio.has(pick)
+  }
+
+  function readHandover(id: string, signal: AbortSignal) {
+    return readPlaybackSession(id, signal).catch((error: unknown) => {
+      const check = statusCheck
+      if (check?.controller.signal !== signal || check.fatal) throw error
+      if (waitingForStatus(check)) return 'unavailable' as const
+      throw error
+    })
   }
 
   async function readPlaybackSession(id: string, signal: AbortSignal) {
@@ -1555,6 +1921,9 @@ function startSessionPlayback({
   // The server keeps a playback session as it is while a replacement stores no media segment yet,
   // which a first frame shows it has. A source attached in place of one with none takes the wait on.
   function waitForTheFirstFrame() {
+    // Paused playback can reach metadata without loading a frame or starting a stall.
+    // Expiry releases the queue. Only loadeddata confirms playback.
+    firstFrameDeadline = createStartupDeadline(stopWaitingForTheFirstFrame)
     if (releaseFirstFrameWaiters) return
     firstFrameOfSource = new Promise((resolve) => {
       releaseFirstFrameWaiters = resolve
@@ -1562,6 +1931,7 @@ function startSessionPlayback({
   }
 
   function stopWaitingForTheFirstFrame() {
+    firstFrameDeadline?.end()
     releaseFirstFrameWaiters?.()
     releaseFirstFrameWaiters = null
   }
@@ -1572,6 +1942,7 @@ function startSessionPlayback({
     // paused as it was.
     resume = resumePoint()
     sourceGeneration += 1
+    firstFrameDeadline?.end()
     clearStallLimit()
     // Releasing the stream rewinds the element; the timeline must not record the rewind.
     timeline.detach()
@@ -1900,7 +2271,14 @@ function attach(video: HTMLVideoElement, url: string, options: HlsSourceOptions)
       onSubtitleRenditionFailed: failSubtitles,
     }),
   )
-  const tracks = hlsTrackSource(hls, options.startingAudio)
+  const tracks = hlsTrackSource({
+    hls,
+    createDeadline: createStartupDeadline,
+    startingAudio: options.startingAudio,
+  })
+  hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, (_event, { id, attrs }) => {
+    tracks.audioSwitched(id, attrs.NAME)
+  })
   // hls.js loads no segment of a rendition after one whose text it cannot read.
   hls.on(Hls.Events.SUBTITLE_FRAG_PROCESSED, (_event, { success, frag }) => {
     if (frag.level !== hls.subtitleTrack) return
@@ -1911,6 +2289,9 @@ function attach(video: HTMLVideoElement, url: string, options: HlsSourceOptions)
     failSubtitles(frag.level)
   })
   hls.on(Hls.Events.ERROR, (_event, data) => {
+    if (data.context?.type === LoaderContextType.AUDIO_TRACK && data.context.id !== null)
+      tracks.audioFailed(data.context.id)
+    if (data.frag?.type === PlaylistLevelType.AUDIO) tracks.audioFailed(data.frag.level)
     if (
       data.type === Hls.ErrorTypes.NETWORK_ERROR &&
       (data.response?.code === 404 || data.response?.code === 503)
@@ -1941,6 +2322,7 @@ function attach(video: HTMLVideoElement, url: string, options: HlsSourceOptions)
   hls.attachMedia(video)
   return {
     detach: () => {
+      tracks.stopSwitchingAudio()
       video.removeEventListener('loadeddata', options.onFirstFrame)
       video.removeEventListener('loadedmetadata', options.startupDeadline.end)
       video.removeEventListener('error', onVideoError)

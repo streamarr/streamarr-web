@@ -407,10 +407,13 @@ export function PlayerControls({
               if (!tracks) {
                 return
               }
-              // A pick of the track in use still reaches the source, which lets it stand. A rendition
-              // in the stream plays once picked; a track the server has to start does not yet.
+              // A rendition can play locally before the server accepts the switch.
+              const name = audio.options[id]?.renditionName
+              const pending =
+                name !== undefined &&
+                (id !== audio.selected || tracks.isConfirmedRendition?.(name) === false)
               const moved = tracks.selectAudio(id)
-              onAudioPicked?.({ playing: tracks.read().audio.selected === id })
+              onAudioPicked?.({ playing: !pending && tracks.read().audio.selected === id })
               if (id !== audio.selected) {
                 onTrackChosen?.({ kind: 'audio', language: languageOf(audio.options, id), moved })
               }

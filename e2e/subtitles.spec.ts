@@ -29,7 +29,7 @@ function playerOperations({
   mode,
   startingSubtitleRendition,
 }: PlayerStart): Record<string, unknown> {
-  return {
+  const operations = {
     CreatePlaybackSession: {
       createPlaybackSession: {
         playbackSession: {
@@ -40,6 +40,7 @@ function playerOperations({
           playbackChoice: 'AUTO',
           formatChange: null,
           trackSwitchFailure: null,
+          audioSelection: { position: 0, renditionName: 'English', chosenByViewer: false },
           offeredChoices: ['ORIGINAL', 'AUTO', 'HIGH_720P'],
           imageSubtitleTracks: [],
           decisions: [],
@@ -83,6 +84,18 @@ function playerOperations({
     ReportStreamSessionTimeline: { reportStreamSessionTimeline: true },
     DestroyPlaybackSession: {
       destroyPlaybackSession: { playbackSessionId: 'playback-1', userErrors: [] },
+    },
+  }
+  return {
+    ...operations,
+    SwitchPlaybackAudioTrack: {
+      switchPlaybackAudioTrack: {
+        playbackSession: {
+          ...operations.CreatePlaybackSession.createPlaybackSession.playbackSession,
+          audioSelection: { position: 1, renditionName: 'Français', chosenByViewer: true },
+        },
+        userErrors: [],
+      },
     },
   }
 }
