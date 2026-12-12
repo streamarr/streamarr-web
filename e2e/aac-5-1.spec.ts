@@ -3,8 +3,8 @@ import { servePages, type PageServer } from './pageServer'
 import {
   CODEC_FIXTURES,
   judgeChannelOrder,
-  SEVEN_ONE_PAGE,
-  sevenOneMultivariant,
+  CHANNEL_ORDER_PAGE,
+  channelOrderMultivariant,
 } from './sevenOneChannelOrder'
 
 const PLAYLIST = '/e2e/fixtures/aac-5-1/multivariant.m3u8'
@@ -13,13 +13,13 @@ let server: PageServer
 test.beforeAll(async () => {
   server = await servePages(
     new Map([
-      ['/aac', { html: SEVEN_ONE_PAGE }],
+      ['/aac', { html: CHANNEL_ORDER_PAGE }],
       ['/declaration', { html: '<!doctype html><title>AAC declaration</title>' }],
       [
         PLAYLIST,
         {
           contentType: 'application/vnd.apple.mpegurl',
-          body: sevenOneMultivariant(CODEC_FIXTURES.AAC.codecs),
+          body: channelOrderMultivariant(CODEC_FIXTURES.AAC.codecs),
         },
       ],
     ]),

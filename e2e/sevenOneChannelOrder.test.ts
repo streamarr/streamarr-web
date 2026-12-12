@@ -32,9 +32,13 @@ function inOrder(leak = SILENT): number[][] {
   return SEVEN_ONE_CHANNELS.map((_, output) => toneOnOutput(output, leak))
 }
 
+function sixTonesInOrder(): LevelReading[] {
+  return readingsOf(inOrder().slice(0, 6))
+}
+
 describe('judgeChannelOrder', () => {
   it('shouldPassFor51WhenSixTonesReachTheirOwnOutputsInOrder', () => {
-    const readings = readingsOf(inOrder().slice(0, 6))
+    const readings = sixTonesInOrder()
 
     const verdict = judgeChannelOrder({ readings, playbackError: null }, 6)
 
@@ -55,7 +59,7 @@ describe('judgeChannelOrder', () => {
   })
 
   it('shouldNotPassFor51WhenPlaybackStopsAfterTheSixTones', () => {
-    const readings = readingsOf(inOrder().slice(0, 6))
+    const readings = sixTonesInOrder()
 
     expect(judgeChannelOrder({ readings, playbackError: 'stopped' }, 6).result).toBe('did not play')
   })
