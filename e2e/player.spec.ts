@@ -1879,14 +1879,32 @@ test('the pickers switch the audio and subtitles the stream declares', async ({
   page,
   request,
 }) => {
-  await openPlayer(page, request, { multivariant: MULTIVARIANT_WITH_TRACKS })
+  await openPlayer(page, request, {
+    multivariant: MULTIVARIANT_WITH_TRACKS,
+    operations: {
+      SwitchPlaybackAudioTrack: {
+        switchPlaybackAudioTrack: { playbackSession: playbackSessionStreaming({}), userErrors: [] },
+      },
+    },
+  })
 
   await page.getByRole('button', { name: 'Audio: English' }).click()
   const audio = page.getByRole('menu', { name: 'Audio' })
   await expect(audio.getByRole('menuitemradio')).toHaveText(['English', 'Français', 'German'])
   const frenchRequested = page.waitForRequest(/\/audio-fr\.m3u8/)
+  const switched = page.waitForRequest((call) => operationName(call) === 'SwitchPlaybackAudioTrack')
   await audio.getByRole('menuitemradio', { name: 'Français' }).click()
   await frenchRequested
+  expect((await switched).postDataJSON()).toMatchObject({
+    variables: {
+      input: {
+        playbackSessionId: 'playback-1',
+        streamSessionId: 'sess-1',
+        audioRenditionName: 'Français',
+        positionSeconds: 0,
+      },
+    },
+  })
   await expect(page.getByRole('button', { name: 'Audio: Français' })).toBeFocused()
 
   await page.keyboard.press('Tab')

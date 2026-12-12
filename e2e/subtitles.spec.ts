@@ -29,7 +29,7 @@ function playerOperations({
   mode,
   startingSubtitleRendition,
 }: PlayerStart): Record<string, unknown> {
-  return {
+  const operations = {
     CreatePlaybackSession: {
       createPlaybackSession: {
         playbackSession: {
@@ -83,6 +83,12 @@ function playerOperations({
     ReportStreamSessionTimeline: { reportStreamSessionTimeline: true },
     DestroyPlaybackSession: {
       destroyPlaybackSession: { playbackSessionId: 'playback-1', userErrors: [] },
+    },
+  }
+  return {
+    ...operations,
+    SwitchPlaybackAudioTrack: {
+      switchPlaybackAudioTrack: operations.CreatePlaybackSession.createPlaybackSession,
     },
   }
 }

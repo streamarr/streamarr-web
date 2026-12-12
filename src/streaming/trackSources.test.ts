@@ -646,6 +646,30 @@ describe('listedAudioTrackSource', () => {
 })
 
 describe('replacementAudioTrackSource', () => {
+  it('shouldReportOnlyPlaylistNamesWhenTwoRenditionsHaveTheSameLanguageAndLabel', async () => {
+    const hls = fakeHls({
+      audioTrack: 0,
+      audioTracks: [
+        { name: 'English', attrs: { NAME: 'English' } },
+        { ...parsedRendition({ LANGUAGE: 'fr' }), attrs: {} },
+        { ...parsedRendition({ LANGUAGE: 'fr', NAME: 'fr' }), attrs: { NAME: 'fr' } },
+      ],
+    })
+    const onChooseRendition = vi.fn(async () => true)
+    const source = replacementAudioTrackSource(hlsTrackSource(hls), {
+      replacementAudioTracks: [],
+      onChooseAudio: async () => false,
+      onChooseRendition,
+      viewerPosition: { read: () => 0, subscribe: () => () => undefined },
+    })
+
+    await source.selectAudio(1)
+    expect(onChooseRendition).not.toHaveBeenCalled()
+    await source.selectAudio(2)
+
+    expect(onChooseRendition).toHaveBeenCalledExactlyOnceWith('fr', expect.any(Function))
+  })
+
   it('shouldTellItsSubscribersWhenTheViewerPositionReachesAReplacementAudioTracksMediaEnd', () => {
     let seconds = 59.5
     const positionMoves = new Set<() => void>()
@@ -656,6 +680,7 @@ describe('replacementAudioTrackSource', () => {
           { position: 1, name: 'Described', language: 'en', mediaEndSeconds: 60 },
         ],
         onChooseAudio: async () => true,
+        onChooseRendition: async () => true,
         viewerPosition: {
           read: () => seconds,
           subscribe: (onChange) => {

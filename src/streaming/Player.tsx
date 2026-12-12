@@ -685,11 +685,17 @@ export function Player({
       burnedInTrack.current !== undefined ||
       imageSwitchesUnderWay.current > 0
     const mayBurnInAForcedTrack = pick.choice.kind === 'off' && imageTracks.length > 0
-    if (!drawsAnImageTrack && !mayBurnInAForcedTrack) {
+    // A later audio change must not put a forced image over the viewer's text rendition.
+    const position = servedTrackPosition(pick.choice, servedTracks.current)
+    const keepTextOnAudioChange =
+      position !== null &&
+      streamTracks.audio.options.length > 1 &&
+      imageTracks.some((track) => track.forced)
+    if (!drawsAnImageTrack && !mayBurnInAForcedTrack && !keepTextOnAudioChange) {
       playedPick.current = pick
       return
     }
-    replaceTheStreamSessionFor(pick, servedTrackPosition(pick.choice, servedTracks.current))
+    replaceTheStreamSessionFor(pick, position)
   }
 
   // Only a new stream session draws an image track into the video, or stops drawing one. The

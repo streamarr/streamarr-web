@@ -28,6 +28,9 @@ const ME = meFixture({ scope: 'profile' })
 const STREAM_URL = '/api/stream/file-1/multivariant.m3u8?t=playback-token'
 
 function serveApp() {
+  const playbackSession = readyPlaybackSession({
+    streamSession: { id: 'sess-1', streamUrl: STREAM_URL, transcodeMode: 'REMUX' },
+  })
   server.use(
     graphql.mutation('DestroyPlaybackSession', ({ variables }) =>
       HttpResponse.json({ data: { destroyPlaybackSession: destroyedPlaybackSession(variables) } }),
@@ -39,15 +42,11 @@ function serveApp() {
       ({ variables }) => HttpResponse.json({ data: subtitleModesOf(variables) }),
     ),
     graphql.mutation('CreatePlaybackSession', () =>
+      HttpResponse.json({ data: { createPlaybackSession: { playbackSession, userErrors: [] } } }),
+    ),
+    graphql.mutation('SwitchPlaybackAudioTrack', () =>
       HttpResponse.json({
-        data: {
-          createPlaybackSession: {
-            playbackSession: readyPlaybackSession({
-              streamSession: { id: 'sess-1', streamUrl: STREAM_URL, transcodeMode: 'REMUX' },
-            }),
-            userErrors: [],
-          },
-        },
+        data: { switchPlaybackAudioTrack: { playbackSession, userErrors: [] } },
       }),
     ),
   )

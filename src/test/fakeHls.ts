@@ -149,7 +149,7 @@ class FakeHls {
   }
   off = hls.off
   get audioTracks() {
-    return hls.audioTracks
+    return hls.audioTracks.map((track) => ({ ...track, attrs: { NAME: track.name } }))
   }
   get audioTrack() {
     return hls.audioTrack
