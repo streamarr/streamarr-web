@@ -1196,15 +1196,17 @@ function startSessionPlayback({
     const row = options.find((option) => option.renditionName === track.renditionName)
     if (!row) return 'dropped'
     if (selected !== null) current.confirmed ??= options[selected]?.renditionName
-    if (selected !== row.id) {
-      current.movement = current.tracks.selectAudio(row.id)
-      const playing = await waitForMovement(track, current.movement)
-      if (generation !== sourceGeneration) return switchAudioTrack(track, generation)
-      if (!playing) await restoreConfirmedAudio(track)
-      if (!playing || cancelled) return 'dropped'
+    const send = () => {
+      current.pending.set(track.renditionName, track)
+      return switchAudioTrack(track, generation)
     }
-    current.pending.set(track.renditionName, track)
-    return switchAudioTrack(track, generation)
+    if (selected === row.id) return send()
+    current.movement = current.tracks.selectAudio(row.id)
+    const playing = await waitForMovement(track, current.movement)
+    if (generation !== sourceGeneration) return switchAudioTrack(track, generation)
+    if (!playing) await restoreConfirmedAudio(track)
+    if (!playing || cancelled) return 'dropped'
+    return send()
   }
 
   async function restoreConfirmedAudio(track?: AudioSelection) {
@@ -1385,11 +1387,11 @@ function startSessionPlayback({
     // The viewer sees a refusal even after another stream session took this one's place.
     if (answer.kind === 'refused') request.onRefused(answer.message)
     if (generation !== sourceGeneration) return recoveredAudio(pending, answer)
+    if (answer.kind === 'lost' && pending.formatFailure) {
+      void reportFormatFailure(pending.formatFailure, generation)
+      return 'refused'
+    }
     if (answer.kind === 'lost') {
-      if (pending.formatFailure) {
-        void reportFormatFailure(pending.formatFailure, generation)
-        return 'refused'
-      }
       await recoverLostReplacement(pending)
       return outcomeAfterRecovery(pending, answer, replacedStreamSessionId)
     }
@@ -1453,13 +1455,19 @@ function startSessionPlayback({
     const id = 'streamSession' in attempt ? attempt.streamSession.id : attempt.streamSessionId
     if (id === initial.id || continuesHardware(initial.playback, initial.id, id)) return 'moved'
     const verified = continuesHardware(playback, id, initial.id)
-    if (attachedPlayback === initial.playback && !rulesOutContinuation(initial, id)) {
-      const handover = reconcilePlaybackStatus({ generation: sourceGeneration, fatal: false })
-      if (statusCheck?.settled === handover) statusCheck.handingOver = true
-      if (!verified) await handover
-    }
+    const handover =
+      attachedPlayback === initial.playback && !rulesOutContinuation(initial, id)
+        ? checkForContinuation()
+        : undefined
+    if (handover && !verified) await handover
     if (cancelled) return 'dropped'
     return verified || continuesHardware(attachedPlayback, id, initial.id) ? 'moved' : 'dropped'
+  }
+
+  function checkForContinuation() {
+    const handover = reconcilePlaybackStatus({ generation: sourceGeneration, fatal: false })
+    if (statusCheck?.settled === handover) statusCheck.handingOver = true
+    return handover
   }
 
   function rulesOutContinuation(initial: NonNullable<PlaybackStatusCheck['attached']>, id: string) {
@@ -2248,7 +2256,11 @@ function attach(video: HTMLVideoElement, url: string, options: HlsSourceOptions)
       onSubtitleRenditionFailed: failSubtitles,
     }),
   )
-  const tracks = hlsTrackSource(hls, options.startingAudio)
+  const tracks = hlsTrackSource({
+    hls,
+    createDeadline: createStartupDeadline,
+    startingAudio: options.startingAudio,
+  })
   hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, (_event, { id, attrs }) => {
     tracks.audioSwitched(id, attrs.NAME)
   })

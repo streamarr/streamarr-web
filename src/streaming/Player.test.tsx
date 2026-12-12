@@ -1234,7 +1234,13 @@ function subtitleModesAnswer(
 }
 
 describe('Player', () => {
-  const chosenAudio = (position: number, renditionName: string | null = null) => ({
+  const chosenAudio = ({
+    position,
+    renditionName = null,
+  }: {
+    position: number
+    renditionName?: string | null
+  }) => ({
     position,
     renditionName,
     chosenByViewer: true,
@@ -1256,7 +1262,7 @@ describe('Player', () => {
     const playbackSession = readyPlaybackSession({
       id,
       streamSession,
-      audioSelection: chosenAudio(position),
+      audioSelection: chosenAudio({ position }),
     })
     playbackSession.decisions = switchDecisions({ from, to: streamSession.id })
     return { playbackSession, userErrors: [] }
@@ -1278,7 +1284,10 @@ describe('Player', () => {
         const { input } = variables as { input: SwitchPlaybackAudioTrackInput }
         if (!input.selection.renditionName) return
         const playbackSession = readyPlaybackSession({
-          audioSelection: chosenAudio(1, input.selection.renditionName),
+          audioSelection: chosenAudio({
+            position: 1,
+            renditionName: input.selection.renditionName,
+          }),
           id: String(input.playbackSessionId),
           streamSession: { ...SESSION, id: String(input.streamSessionId) },
         })
@@ -6034,10 +6043,13 @@ describe('Player', () => {
       audioTrack: 2,
     }
 
-    async function playBesideTheCommentary(
-      next: ReturnType<typeof chosenAudio>,
-      switchAnswered?: Promise<void>,
-    ) {
+    async function playBesideTheCommentary({
+      next,
+      switchAnswered,
+    }: {
+      next: ReturnType<typeof chosenAudio>
+      switchAnswered?: Promise<void>
+    }) {
       serveSession({ ...SESSION, replacementAudioTracks: [COMMENTARY_IN_JAPANESE] })
       const inputs = serveOverrides()
       const commentary = fileSwitch({ id: 'playback-sess-1', from: SESSION.id, to: 1, position: 2 })
@@ -6062,10 +6074,10 @@ describe('Player', () => {
 
     it('shouldStoreTheFinalAudioWhenThePlayerReappliesARenditionAfterTheReplacementFrame', async () => {
       const answered = deferred()
-      const { user, inputs, switches } = await playBesideTheCommentary(
-        chosenAudio(1, 'Français'),
-        answered.promise,
-      )
+      const { user, inputs, switches } = await playBesideTheCommentary({
+        next: chosenAudio({ position: 1, renditionName: 'Français' }),
+        switchAnswered: answered.promise,
+      })
       await pickTrack(user, /^Audio/, 'Commentary')
       await waitFor(() => expect(switches).toHaveLength(1))
       await pickTrack(user, /^Audio/, 'Français')
@@ -6089,7 +6101,9 @@ describe('Player', () => {
     })
 
     it('shouldStoreARenditionPickedBeforeTheReplacementsFirstFrameAfterTheReplacementAudioTrack', async () => {
-      const { user, inputs } = await playBesideTheCommentary(chosenAudio(0, 'English'))
+      const { user, inputs } = await playBesideTheCommentary({
+        next: chosenAudio({ position: 0, renditionName: 'English' }),
+      })
       await pickTrack(user, /^Audio/, 'Commentary')
       const video = await attachedVideo(replacementStream(1).streamUrl)
       offerHlsTracks(COMMENTARY_BESIDE_ENGLISH_AND_FRENCH)
@@ -7503,7 +7517,7 @@ describe('Player', () => {
       playbackSession: readyPlaybackSession({
         id: 'playback-sess-1',
         streamSession: SESSION,
-        audioSelection: chosenAudio(1, 'Français'),
+        audioSelection: chosenAudio({ position: 1, renditionName: 'Français' }),
       }),
       userErrors: [],
     })
@@ -11757,7 +11771,7 @@ describe('Player', () => {
 
       const movedToHls = () => ({
         playbackSession: readyPlaybackSession({
-          audioSelection: chosenAudio(1),
+          audioSelection: chosenAudio({ position: 1 }),
           id: 'playback-1',
           streamSession: replacementStream(1),
           requestedChoice: 'ORIGINAL',
@@ -14919,13 +14933,13 @@ describe('Player', () => {
         const french = { name: 'fr', lang: 'fr' }
         const commentary = { name: 'English Commentary', lang: 'en' }
         const german = { name: ' Deutsch ', lang: 'de' }
-        const germanChoice = chosenAudio(4, german.name)
-        const englishChoice = chosenAudio(0, english.name)
-        const frenchChoice = chosenAudio(2, french.name)
-        const commentaryChoice = chosenAudio(6, commentary.name)
+        const germanChoice = chosenAudio({ position: 4, renditionName: german.name })
+        const englishChoice = chosenAudio({ position: 0, renditionName: english.name })
+        const frenchChoice = chosenAudio({ position: 2, renditionName: french.name })
+        const commentaryChoice = chosenAudio({ position: 6, renditionName: commentary.name })
         const sameLabel = { name: 'Deutsch', lang: 'de' }
         const encoded = { name: 'English · TrueHD 7.1', lang: 'en' }
-        const encodedChoice = chosenAudio(3, encoded.name)
+        const encodedChoice = chosenAudio({ position: 3, renditionName: encoded.name })
         // A dependent track before French gets neither row. The TrueHD track at position 3
         // has both a rendition at index 2 and a replacement at index 5.
         const original = { position: 3, language: 'en', mediaEndSeconds: 600 }
@@ -14973,7 +14987,7 @@ describe('Player', () => {
           return { user, video, overrides, unmount }
         }
         type Playlist = Parameters<typeof offerHlsTracks>[0]
-        async function attachAudio(streamUrl: string, tracks: Playlist) {
+        async function attachAudio({ streamUrl, ...tracks }: Playlist & { streamUrl: string }) {
           const video = await attachedVideo(streamUrl)
           loadMetadata(video)
           offerHlsTracks({ audioTrack: 0, ...tracks })
@@ -15049,6 +15063,10 @@ describe('Player', () => {
             expect(screen.getByRole('button', { name: 'Subtitles: Off' })).toBeInTheDocument()
           },
         )
+        function failGermanLoad(reason: string) {
+          if (reason === 'playlist') failAudioPlaylist(4)
+          if (reason === 'fragment') failAudioFragment(4)
+        }
         const repeats = [false, true, 'Deutsch', copy.name, 'playlist', 'fragment']
         it.each([
           { track: encoded, repeat: false },
@@ -15066,8 +15084,7 @@ describe('Player', () => {
               hls.audioSwitch =
                 repeat === 'playlist' || repeat === 'fragment' ? 'loading' : 'delayed'
               await pickAudio(user, repeat === copy.name ? repeat : 'Deutsch')
-              if (repeat === 'playlist') failAudioPlaylist(4)
-              if (repeat === 'fragment') failAudioFragment(4)
+              failGermanLoad(repeat)
             }
             if (repeat) await pickAudio(user, track.name)
             if (hls.audioSwitch === 'loading') act(() => hls.finishAudioSwitch(3))
@@ -15088,7 +15105,7 @@ describe('Player', () => {
           const switches = playAfterSwitch({
             stream,
             from: SESSION.id,
-            audioSelection: chosenAudio(3),
+            audioSelection: chosenAudio({ position: 3 }),
           })
           const { user } = await startOn()
           await pickAudio(user, copy.name)
@@ -15122,9 +15139,15 @@ describe('Player', () => {
         it.each([
           {
             reason: 'default',
-            audioSelection: { ...chosenAudio(4, german.name), chosenByViewer: false },
+            audioSelection: {
+              ...chosenAudio({ position: 4, renditionName: german.name }),
+              chosenByViewer: false,
+            },
           },
-          { reason: 'different NAME', audioSelection: chosenAudio(4, sameLabel.name) },
+          {
+            reason: 'different NAME',
+            audioSelection: chosenAudio({ position: 4, renditionName: sameLabel.name }),
+          },
           { reason: 'no audio', audioSelection: null },
         ])(
           'shouldRestoreEnglishWhenTheKeptStreamDoesNotConfirmGerman($reason)',
@@ -15133,14 +15156,20 @@ describe('Player', () => {
             const { user, overrides } = await startSwitch({ switches })
             await screen.findByRole('button', { name: 'Audio: English' })
             expect(overrides).toEqual([])
-            playAfterSwitch({ audioSelection: chosenAudio(4, german.name) })
+            playAfterSwitch({
+              audioSelection: chosenAudio({ position: 4, renditionName: german.name }),
+            })
             await pickAudio(user, 'Deutsch')
             await expectAudioLanguages(overrides, ['DE'])
           },
         )
         it('shouldSaveTheCompletedRenditionWhenStatusConfirmsItAfterALostReply', async () => {
           const switches = serveAudioTrackSwitch({ answer: networkFailure })
-          void serveStatus(playingWith({ audioSelection: chosenAudio(4, german.name) }))
+          void serveStatus(
+            playingWith({
+              audioSelection: chosenAudio({ position: 4, renditionName: german.name }),
+            }),
+          )
           const { overrides } = await startSwitch({ switches })
           await expectAudioLanguages(overrides, ['DE'])
           expectNoCaution(audioChip())
@@ -15219,10 +15248,12 @@ describe('Player', () => {
             if (start) expect(switches).toHaveLength(1)
             await act(async () => hold.resolve())
             if (moved) {
-              await attachAudio(stream.streamUrl, { audio: [commentary, german] })
+              await attachAudio({ streamUrl: stream.streamUrl, audio: [commentary, german] })
               expect(switches).toHaveLength(1)
               loadFirstFrame(video)
-              loadFirstFrame(await attachAudio(nextStream.streamUrl, { audio: [german] }))
+              loadFirstFrame(
+                await attachAudio({ streamUrl: nextStream.streamUrl, audio: [german] }),
+              )
             }
             const at = { ...atPlayhead, streamSessionId: target.id, positionSeconds: 91.75 }
             const selection = { renditionName: moved ? german.name : encoded.name }
@@ -15324,7 +15355,7 @@ describe('Player', () => {
               stream,
               from: SESSION.id,
               replacements: [described],
-              audioSelection: chosenAudio(first.position),
+              audioSelection: chosenAudio({ position: first.position }),
             }
             const answers = [
               accepted ? playingWith(initialFile) : refuseAudio(),
@@ -15334,7 +15365,7 @@ describe('Player', () => {
                     stream: final,
                     from,
                     burnedIn,
-                    audioSelection: chosenAudio(last.position),
+                    audioSelection: chosenAudio({ position: last.position }),
                   }),
             ]
             const { reply, switches } = delayedSwitches(answers)
@@ -15352,7 +15383,7 @@ describe('Player', () => {
               act(() => hls.finishAudioSwitch(4))
             }
             if (accepted) {
-              await attachAudio(stream.streamUrl, { audio: [english, german] })
+              await attachAudio({ streamUrl: stream.streamUrl, audio: [english, german] })
               expect(switches).toHaveLength(1)
               loadFirstFrame(video)
             }
@@ -15462,21 +15493,25 @@ describe('Player', () => {
           await deliverAudioReply(reply)
           await waitFor(() => expect(hls.audioTrack).toBe(2))
           await serveStatus({ ...software, start: true })
-          await attachAudio(nextStream.streamUrl, { audio: audio.reverse(), audioTrack: 2 })
+          await attachAudio({
+            streamUrl: nextStream.streamUrl,
+            audio: audio.reverse(),
+            audioTrack: 2,
+          })
           loadFirstFrame(video)
           await waitFor(() => expect(hls.audioTrack).toBe(0))
           const final = replacementStream(3)
           const choices = playAfterSwitch({
             stream: final,
             from: nextStream.id,
-            audioSelection: chosenAudio(3),
+            audioSelection: chosenAudio({ position: 3 }),
           })
           playheadAt(video, 595)
           await pickAudio(user, copy.name)
           const at = { ...session, streamSessionId: nextStream.id, positionSeconds: 595 }
           await waitFor(() => expect(choices).toEqual([{ ...at, selection: { position: 3 } }]))
           await expectAudioLanguages(overrides, ['DE'])
-          loadFirstFrame(await attachAudio(final.streamUrl, { audio: [english] }))
+          loadFirstFrame(await attachAudio({ streamUrl: final.streamUrl, audio: [english] }))
           await expectAudioLanguages(overrides, ['DE', 'EN'])
           expect(choices).toHaveLength(1)
         })
@@ -15509,7 +15544,7 @@ describe('Player', () => {
                 return playingWith({
                   stream: en,
                   from: id,
-                  audioSelection: pick === 'file' ? chosenAudio(3) : englishChoice,
+                  audioSelection: pick === 'file' ? chosenAudio({ position: 3 }) : englishChoice,
                 })
               return id === en.id
                 ? playingWith({ stream: fr, burnedIn: null, audioSelection: frenchChoice })
@@ -15539,16 +15574,20 @@ describe('Player', () => {
             hls.audioSwitch = 'immediate'
             if (pending) await waitFor(() => expect(hls.destroy).toHaveBeenCalledTimes(2))
             void serveStatus(software)
-            await attachAudio(nextStream.streamUrl, { audio: [...audio].reverse(), audioTrack: 2 })
+            await attachAudio({
+              streamUrl: nextStream.streamUrl,
+              audio: [...audio].reverse(),
+              audioTrack: 2,
+            })
             expect(choices).toEqual([])
             loadFirstFrame(video)
             if (pick === 'recovered') await pickAudio(user, english.name)
-            loadFirstFrame(await attachAudio(en.streamUrl, { audio, audioTrack: 2 }))
+            loadFirstFrame(await attachAudio({ streamUrl: en.streamUrl, audio, audioTrack: 2 }))
             expect(audioChip()).toHaveAccessibleName('Audio: English')
             expect(subtitlesChip()).toHaveAccessibleName('Subtitles: Off')
             expect(video.currentTime).toBe(75.5)
             await pickAudio(user, 'French')
-            loadFirstFrame(await attachAudio(fr.streamUrl, { audio, audioTrack: 1 }))
+            loadFirstFrame(await attachAudio({ streamUrl: fr.streamUrl, audio, audioTrack: 1 }))
             await expectAudioLanguages(overrides, ['DE', 'EN', 'FR'])
             const at = { playbackSessionId: PLAYBACK_ID, positionSeconds: 75.5 }
             const next = pick === 'file' ? { selection: { position: 3 } } : englishSelector
@@ -15585,8 +15624,7 @@ describe('Player', () => {
             await pickAudio(user, returning ? 'French' : 'Deutsch')
             if (cancel) {
               hls.audioSwitch = 'immediate'
-              if (timing === 'playlist') failAudioPlaylist(4)
-              if (timing === 'fragment') failAudioFragment(4)
+              failGermanLoad(timing)
               await passDeadline()
             }
             expect(hls.destroy).not.toHaveBeenCalled()
@@ -15597,7 +15635,8 @@ describe('Player', () => {
             hold.resolve()
             if (cancel) await pickAudio(user, english.name)
             await expectRenditionSwitch(switches, cancel ? english.name : german.name, 75.5)
-            if (!cancel) loadFirstFrame(await attachAudio(stream.streamUrl, { audio: [german] }))
+            if (!cancel)
+              loadFirstFrame(await attachAudio({ streamUrl: stream.streamUrl, audio: [german] }))
             await expectAudioLanguages(overrides, [cancel ? 'EN' : 'DE'])
             expect(audioChip()).toHaveAccessibleName(cancel ? 'Audio: English' : 'Audio: Deutsch')
           },
@@ -15686,7 +15725,11 @@ describe('Player', () => {
             void serveStatus({ ...playing, start: !pending })
             const audio =
               answer || path === 'reordered' ? [english, french, track] : [track, french, english]
-            await attachAudio(nextStream.streamUrl, { audio, audioTrack: audio.indexOf(track) })
+            await attachAudio({
+              streamUrl: nextStream.streamUrl,
+              audio,
+              audioTrack: audio.indexOf(track),
+            })
             const before = path === 'before frame'
             if (!early) expect(overrides).toEqual([])
             if (before) await release()
@@ -15719,7 +15762,7 @@ describe('Player', () => {
           const next = replacementStream(3)
           playAfterSwitch({ stream: next, audioSelection: englishChoice })
           await pickAudio(user, english.name)
-          loadFirstFrame(await attachAudio(next.streamUrl, { audio: [english, german] }))
+          loadFirstFrame(await attachAudio({ streamUrl: next.streamUrl, audio: [english, german] }))
         }
         const continuation = { ...ready, reasons: failure }
         const fallback = [attempt, continuation]
@@ -15738,7 +15781,7 @@ describe('Player', () => {
         ])('shouldConfirmAnExplicitFileAtZeroWhenStatusPlaysBeforeTheReply($0)', async (answer) => {
           const file = { ...copy, position: 0 }
           const { user, video, overrides } = await startOn({ replacements: [file] })
-          const explicit = chosenAudio(0, encoded.name)
+          const explicit = chosenAudio({ position: 0, renditionName: encoded.name })
           const result = playingWith({
             stream: nextStream,
             replacements: answer === 'still offered' ? [file] : [],
@@ -15762,12 +15805,15 @@ describe('Player', () => {
             expect(switches).toEqual([{ ...atPlayhead, selection: { position: 0 } }]),
           )
           await serveStatus({ ...result, start: true })
-          await attachAudio(nextStream.streamUrl, { audio: [encoded, german] })
+          await attachAudio({ streamUrl: nextStream.streamUrl, audio: [encoded, german] })
           expect(overrides).toEqual([])
           loadFirstFrame(video)
           await deliverAudioReply(reply, lost)
           expect(hls.loadSource).toHaveBeenCalledTimes(2)
-          playAfterSwitch({ stream: nextStream, audioSelection: chosenAudio(4, german.name) })
+          playAfterSwitch({
+            stream: nextStream,
+            audioSelection: chosenAudio({ position: 4, renditionName: german.name }),
+          })
           await pickAudio(user, 'Deutsch')
           const saved = lost || answer === 'delayed'
           await expectAudioLanguages(overrides, saved ? ['EN', 'DE'] : ['DE'])
@@ -15795,7 +15841,7 @@ describe('Player', () => {
             offerHlsTracks({ audio: [alternate, german], audioTrack: 0 })
             const kept = playAfterSwitch({
               ...hardware,
-              audioSelection: chosenAudio(4, german.name),
+              audioSelection: chosenAudio({ position: 4, renditionName: german.name }),
             })
             await pickAudio(user, 'Deutsch')
             await expectRenditionSwitch(kept, german.name)
@@ -15803,7 +15849,9 @@ describe('Player', () => {
             const result = playingWith({
               stream: nextStream,
               burnedIn: switched ? 7 : 8,
-              audioSelection: switched ? chosenAudio(3) : chosenAudio(4, german.name),
+              audioSelection: switched
+                ? chosenAudio({ position: 3 })
+                : chosenAudio({ position: 4, renditionName: german.name }),
             })
             result.playbackSession.decisions = decisions
             void serveStatus(result)
@@ -15821,7 +15869,11 @@ describe('Player', () => {
             playheadAt(video, 75.5)
             await pickAudio(user, late.name)
             const audio = [english, german, french]
-            await attachAudio(nextStream.streamUrl, { audio, audioTrack: switched ? 0 : 1 })
+            await attachAudio({
+              streamUrl: nextStream.streamUrl,
+              audio,
+              audioTrack: switched ? 0 : 1,
+            })
             const choice = { ...atPlayhead, positionSeconds: 75.5, selection: { position: 3 } }
             expect(choices).toEqual([choice])
             expect(overrides).toHaveLength(1)
@@ -15831,7 +15883,7 @@ describe('Player', () => {
             const fr = replacementStream(3)
             playAfterSwitch({ stream: fr, burnedIn: null, audioSelection: frenchChoice })
             await pickAudio(user, 'French')
-            loadFirstFrame(await attachAudio(fr.streamUrl, { audio, audioTrack: 2 }))
+            loadFirstFrame(await attachAudio({ streamUrl: fr.streamUrl, audio, audioTrack: 2 }))
             await expectAudioLanguages(overrides, switched ? ['DE', 'EN', 'FR'] : ['DE', 'FR'])
           },
         )
@@ -15869,7 +15921,7 @@ describe('Player', () => {
             server.use(graphql.query('PlaybackSession', answerWith(status)))
             if (path !== 'pending') answerTheNextSegmentWith503({ fatal: false })
             const audio = [english, path === 'different NAME' ? sameLabel : german]
-            loadFirstFrame(await attachAudio(stream.streamUrl, { audio, audioTrack: 1 }))
+            loadFirstFrame(await attachAudio({ streamUrl: stream.streamUrl, audio, audioTrack: 1 }))
             expect(overrides).toEqual([])
             await deliverAudioReply(reply, path === 'network failure')
             if (expected[0] === 'DE') await expectAudioLanguages(overrides, ['DE'])
@@ -15892,7 +15944,10 @@ describe('Player', () => {
             await act(async () => hold.resolve())
             if (order === 'before') await deliverAudioReply(reply)
             void serveStatus(replacement)
-            const video = await attachAudio(nextStream.streamUrl, { audio: [german, french] })
+            const video = await attachAudio({
+              streamUrl: nextStream.streamUrl,
+              audio: [german, french],
+            })
             expect(overrides).toEqual([])
             loadFirstFrame(video)
             await expectAudioLanguages(overrides, ['DE'])
@@ -16252,7 +16307,7 @@ describe('Player', () => {
               playingWith({
                 stream: nextStream,
                 from: stream.id,
-                audioSelection: pick === copy.name ? chosenAudio(3) : englishChoice,
+                audioSelection: pick === copy.name ? chosenAudio({ position: 3 }) : englishChoice,
               }),
             ]
             const { reply: first, switches } = delayedSwitches(answers)
@@ -16269,7 +16324,7 @@ describe('Player', () => {
             first.resolve()
             const audio = reselect ? [german] : [german, encoded, commentary]
             if (available) audio.push(english)
-            const video = await attachAudio(stream.streamUrl, { audio })
+            const video = await attachAudio({ streamUrl: stream.streamUrl, audio })
             if (!reselect) playheadAt(video, 84.5)
             expect(switches).toHaveLength(1)
             loadFirstFrame(video)
@@ -16301,7 +16356,7 @@ describe('Player', () => {
             const next = { ...atPlayhead, streamSessionId: stream.id, ...selector, positionSeconds }
             await waitFor(() => expect(switches[1]).toEqual(next))
             const tracks = { audio: [german, english], audioTrack: 1 }
-            loadFirstFrame(await attachAudio(nextStream.streamUrl, tracks))
+            loadFirstFrame(await attachAudio({ streamUrl: nextStream.streamUrl, ...tracks }))
             expect(audioChip()).toHaveAccessibleName('Audio: English')
             await expectAudioLanguages(overrides, ['DE', 'EN'])
           },
@@ -16310,7 +16365,10 @@ describe('Player', () => {
           const switches = playAfterSwitch({ stream, burnedIn: 8, audioSelection: germanChoice })
           const { user } = await startOn()
           await pickAudio(user, 'Deutsch')
-          const video = await attachAudio(stream.streamUrl, { audio: [german, commentary] })
+          const video = await attachAudio({
+            streamUrl: stream.streamUrl,
+            audio: [german, commentary],
+          })
           await pickAudio(user, commentary.name)
           expect(switches).toHaveLength(1)
           loadFirstFrame(video)
