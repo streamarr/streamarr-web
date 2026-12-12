@@ -15558,7 +15558,11 @@ describe('Player', () => {
         const continuation = { ...ready, reasons: failure }
         const fallback = [attempt, continuation]
         const [initial, other] = switchDecisions({ from: SESSION.id, to: 'other' })
+        const withoutSamples: DecisionReason[] = ['COPIED_AUDIO_WITHOUT_SAMPLES']
+        const recovered = { ...attempt, reasons: withoutSamples }
         const paths = [
+          { path: 'missing samples', decisions: [initial, ready, recovered], english: true },
+          { path: 'no file step', decisions: [initial, recovered] },
           { path: 'same choice', decisions: [initial, history[1]] },
           { path: 'file', decisions: [initial, attempt], english: true },
           { path: 'file then fallback', decisions: [initial, ...history], english: true },

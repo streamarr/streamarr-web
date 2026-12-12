@@ -1151,22 +1151,18 @@ function startSessionPlayback({
   async function replacementAudioPlays(track: AudioSelection, from?: string) {
     const frame = firstFrameOfSource
     await frame
-    if (!attachedStreamPlays() || attachedPlayback?.trackSwitchFailure?.track === 'AUDIO')
-      return false
     const current = renditions
-    if (!current || frame !== firstFrameOfSource || attachedPlayback?.id !== playbackSessionId)
-      return false
+    if (!current || !attachedStreamPlays() || frame !== firstFrameOfSource) return false
+    if (!attachedPlayback || attachedPlayback.id !== playbackSessionId) return false
+    if (attachedPlayback.trackSwitchFailure?.track === 'AUDIO') return false
     if ('audioTrackPosition' in track) {
-      if (!from || !attachedPlayback) return false
       const { decisions } = attachedPlayback
-      const last = decisions.at(-1)
-      if (!last || last.streamSessionId !== sessionId) return false
-      // A software continuation can expose the file as a rendition without selecting it.
-      const change = last.reasons.includes('HARDWARE_ENCODER_FAILED') ? -2 : -1
-      if (decisions.at(change - 1)?.streamSessionId !== from) return false
-      const pick = decisions.at(change)
-      if (!pick || pick.streamSessionId === from) return false
-      if (pick.reasons.some((reason) => RECOVERY_REASONS.has(reason))) return false
+      if (!from || decisions.at(-1)?.streamSessionId !== sessionId) return false
+      const pick = decisions.findLastIndex(({ reasons }) =>
+        reasons.every((reason) => !RECOVERY_REASONS.has(reason)),
+      )
+      if (decisions[pick - 1]?.streamSessionId !== from) return false
+      if (decisions[pick].streamSessionId === from) return false
       return deliversAudioTrack(attachedPlayback, track.audioTrackPosition)
     }
     // A stale request also returns the current stream. Check what played before any later pick.
