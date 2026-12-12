@@ -884,12 +884,16 @@ function startSessionPlayback({
     try {
       const signal = AbortSignal.any([statusCancellation.signal, controller.signal])
       const playback = await readPlaybackSession(playbackSessionId, signal)
-      if (signal.aborted || (before !== changes && !confirmsPreparation(playback))) return
+      if (signal.aborted || staleAnswer(before, playback)) return
       if (reportingFormat && playback) return hearChange(playback)
       receivePlayback(playback)
     } finally {
       clearTimeout(timer)
     }
+  }
+
+  function staleAnswer(before: number, playback: PlaybackSessionFieldsFragment | null | undefined) {
+    return changes !== before && !confirmsPreparation(playback)
   }
 
   // While the reply was in flight, a change may already have named this attempt as pending.
@@ -1185,7 +1189,7 @@ function startSessionPlayback({
       })
       if (cancelled) return
       const payload = result.data?.reportPlaybackFormatFailure
-      if (changes !== before && !confirmsPreparation(payload?.playbackSession)) return
+      if (staleAnswer(before, payload?.playbackSession)) return
       if (!payload?.playbackSession) {
         showFailure(refusalMessage(payload))
         return
@@ -1543,7 +1547,7 @@ function startSessionPlayback({
     if (cancelled) return 'dropped'
     // The viewer sees a refusal even after another stream session took this one's place.
     if (answer.kind === 'refused') request.onRefused(answer.message)
-    if (generation !== sourceGeneration) return recoveredAudio(pending, answer)
+    if (generation !== sourceGeneration) return recoveredSwitch(pending, answer)
     if (answer.kind === 'lost' && pending.formatFailure) {
       void reportFormatFailure(pending.formatFailure, generation)
       return 'refused'
@@ -1583,14 +1587,14 @@ function startSessionPlayback({
     replacedStreamSessionId: string,
   ): ReplacementOutcome | Promise<ReplacementOutcome> {
     if (pending.lostRendition === 'confirmed') return 'kept'
-    if (pending.audio && pending.recovery) return recoveredAudio(pending, answer)
+    if (pending.audio && pending.recovery) return recoveredSwitch(pending, answer)
     if (pending.audio) return 'refused'
     return playsAnotherStreamThan(replacedStreamSessionId) ? 'moved' : 'refused'
   }
 
   // Status can attach the stream before the mutation answers. Only that handover can
   // settle this switch. Never attach the late answer a second time.
-  async function recoveredAudio(
+  async function recoveredSwitch(
     { recovery, audio }: PendingReplacement,
     answer: ReplacementAnswer,
   ): Promise<ReplacementOutcome> {
@@ -1844,16 +1848,14 @@ function startSessionPlayback({
     )
       return Promise.resolve()
     if (statusCheck && statusCheck.generation !== generation) stopStatusCheck()
-    if (statusCheck) {
-      statusCheck.fatal ||= fatal
-      if (!lostSwitch || statusCheck.reading) return statusCheck.settled
-    }
+    if (statusCheck) statusCheck.fatal ||= fatal
+    if (statusCheck && (!lostSwitch || statusCheck.reading)) return statusCheck.settled
     const check = statusCheck ?? startStatusCheck(fatal)
     check.reading = new Set()
     const before = changes
     void readPlaybackSession(playbackSessionId, check.controller.signal).then(
       (playback) => {
-        if (statusCheck !== check || (changes !== before && !confirmsPreparation(playback))) return
+        if (statusCheck !== check || staleAnswer(before, playback)) return
         receivePlayback(playback)
       },
       () => {
