@@ -240,6 +240,10 @@ interface PlaybackStatusCheck {
   attached?: { id: string; playback: PlaybackSessionFieldsFragment; plays: Promise<boolean> }
 }
 
+function attemptStreamId(attempt: PlaybackSessionFieldsFragment['currentFormatAttempt']) {
+  return 'streamSession' in attempt ? attempt.streamSession.id : attempt.streamSessionId
+}
+
 /** What the player asks of a new playback session; no start position starts at the beginning. */
 interface PlaybackSessionRequest {
   capabilities: ClientCapabilityDeclarationInput
@@ -764,19 +768,19 @@ function startSessionPlayback({
       return
     }
     const attachedStream = attachedStreamIn(status.playback)
-    if (!attachedStream) {
-      if (status.playback === null || status.playback?.id === id)
-        return receivePlayback(status.playback)
-      // An answer for another playback cannot replace this one. Bound the remaining wait locally.
-      startStallLimit(() => {
-        stall = undefined
-        if (stallStillLasts()) failStalledStream()
-      })
+    if (attachedStream) {
+      const seconds = mediaEndOf(attachedStream)
+      if (typeof seconds === 'number') learnRealEnd(seconds)
+      if (!endedAtRealEnd) failStalledStream()
       return
     }
-    const seconds = mediaEndOf(attachedStream)
-    if (typeof seconds === 'number') learnRealEnd(seconds)
-    if (!endedAtRealEnd) failStalledStream()
+    if (status.playback === null || status.playback?.id === id)
+      return receivePlayback(status.playback)
+    // An answer for another playback cannot replace this one. Bound the remaining wait locally.
+    startStallLimit(() => {
+      stall = undefined
+      if (stallStillLasts()) failStalledStream()
+    })
   }
 
   // The media element can resume, pause or seek before it fires the event that stops the limit.
@@ -896,7 +900,7 @@ function startSessionPlayback({
 
   function hearChange(playback: PlaybackSessionFieldsFragment) {
     const attempt = playback.currentFormatAttempt
-    const id = 'streamSession' in attempt ? attempt.streamSession.id : attempt.streamSessionId
+    const id = attemptStreamId(attempt)
     if (replacedStreams.has(id)) return
     if (
       attempt.__typename === 'PendingPlaybackFormatAttempt' &&
@@ -915,12 +919,8 @@ function startSessionPlayback({
     }
     if (!playback) return closePlayback()
     const attempt = playback.currentFormatAttempt
-    if (attempt.__typename === 'FailedPlaybackFormatAttempt') {
-      if (source) detachSource()
-      adoptPlayback(playback)
-      return
-    }
-    const id = 'streamSession' in attempt ? attempt.streamSession.id : attempt.streamSessionId
+    if (attempt.__typename === 'FailedPlaybackFormatAttempt') return failAttempt(playback)
+    const id = attemptStreamId(attempt)
     if (preparing && id !== preparing) replacedStreams.add(preparing)
     changes++
     if (source && sessionId) startReplacement(sessionId)
@@ -943,6 +943,11 @@ function startSessionPlayback({
       }
     }
     if (check === statusCheck) stopStatusCheck()
+  }
+
+  function failAttempt(playback: PlaybackSessionFieldsFragment) {
+    if (source) detachSource()
+    adoptPlayback(playback)
   }
 
   function startReplacement(from: string) {
@@ -1595,7 +1600,7 @@ function startSessionPlayback({
   ): Promise<ReplacementOutcome> {
     const attempt = playback?.currentFormatAttempt
     if (!attempt || attempt.__typename === 'FailedPlaybackFormatAttempt') return 'dropped'
-    const id = 'streamSession' in attempt ? attempt.streamSession.id : attempt.streamSessionId
+    const id = attemptStreamId(attempt)
     if (id === initial.id || continuesHardware(initial.playback, initial.id, id)) return 'moved'
     const verified = continuesHardware(playback, id, initial.id)
     const handover =
