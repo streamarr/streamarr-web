@@ -19,8 +19,8 @@ export default defineConfig({
   testDir: './e2e',
   // The helpers' *.test.ts files are Vitest unit tests.
   testMatch: '**/*.spec.ts',
-  // Needs fixtures that e2e/fixtures/audio-end/generate.sh builds; playwright.audio-end.config.ts runs it.
-  testIgnore: 'audio-end.spec.ts',
+  // Separate runs need generated audio-end fixtures or branded browsers for AAC 5.1.
+  testIgnore: ['audio-end.spec.ts', 'aac-5-1.spec.ts'],
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }], ['list']] : 'list',
