@@ -117,7 +117,7 @@ function serve(me = WATCHER) {
   }
   server.use(
     graphql.query('Me', () => HttpResponse.json({ data: { me } })),
-    graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
+    graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [RECENTLY_ADDED] } })),
     graphql.query('LibraryPage', () => {
       count('LibraryPage')
       return HttpResponse.json({
@@ -151,25 +151,29 @@ function serve(me = WATCHER) {
       count('MovieDetail')
       return HttpResponse.json({ data: { movie: withSaved(EVERLIGHT_DETAIL) } })
     }),
-    graphql.query('Home', () => {
+    graphql.query('ContinueWatching', () => {
       count('Home')
       return HttpResponse.json({
         data: {
           continueWatching: watchingConnection([withSaved(CONTINUE_WATCHING_MOVIE)]),
-          libraries: [
-            {
-              ...RECENTLY_ADDED,
-              items: {
-                edges: RECENTLY_ADDED.items.edges.map((edge) => ({
-                  ...edge,
-                  node: withSaved(edge.node),
-                })),
-              },
-            },
-          ],
         },
       })
     }),
+    graphql.query('RecentlyAdded', () =>
+      HttpResponse.json({
+        data: {
+          library: {
+            ...RECENTLY_ADDED,
+            items: {
+              edges: RECENTLY_ADDED.items.edges.map((edge) => ({
+                ...edge,
+                node: withSaved(edge.node),
+              })),
+            },
+          },
+        },
+      }),
+    ),
   )
   return { reads, saved, socket: serveGraphqlSocket() }
 }

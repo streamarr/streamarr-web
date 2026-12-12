@@ -1,13 +1,14 @@
-query Home($continueWatchingFirst: Int!) {
+query ContinueWatching($continueWatchingFirst: Int!) {
   continueWatching(first: $continueWatchingFirst) {
     edges {
       ...ContinueWatchingEdgeFields
     }
   }
-  libraries {
+}
+
+query RecentlyAdded($libraryId: ID!) {
+  library(id: $libraryId) {
     id
-    name
-    type
     items(first: 18, sort: { by: ADDED, direction: DESC }) {
       edges {
         cursor

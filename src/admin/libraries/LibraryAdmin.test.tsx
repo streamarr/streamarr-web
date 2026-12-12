@@ -70,12 +70,16 @@ function serve(libraries = [MOVIES, SHOWS], me = ADMIN) {
       state.inventoryRequests++
       return HttpResponse.json({ data: { libraries: state.libraries } })
     }),
-    graphql.query('Home', () =>
+    graphql.query('ContinueWatching', () =>
       HttpResponse.json({
         data: {
           continueWatching: watchingConnection([]),
-          libraries: state.libraries.map((library) => ({ ...library, items: { edges: [] } })),
         },
+      }),
+    ),
+    graphql.query('RecentlyAdded', ({ variables }) =>
+      HttpResponse.json({
+        data: { library: { id: String(variables.libraryId), items: { edges: [] } } },
       }),
     ),
   )

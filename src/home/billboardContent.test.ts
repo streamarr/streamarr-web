@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import type { HomeQuery } from '../graphql/generated/graphql'
+import type { ContinueWatchingQuery, RecentlyAddedQuery } from '../graphql/generated/graphql'
 import { selectedProfileState } from '../test/selectedProfileStateFixture'
 import { billboardFromContinueWatching, billboardFromRecentlyAdded } from './billboardContent'
 
 type ContinueWatchingItem = NonNullable<
-  NonNullable<HomeQuery['continueWatching']['edges'][number]>['node']
+  NonNullable<ContinueWatchingQuery['continueWatching']['edges'][number]>['node']
 >
 const TEAL = {
   base: '#071f1b',
@@ -33,7 +33,7 @@ function coloredBackdrop(url: string) {
 }
 
 type RecentlyAddedNode = NonNullable<
-  NonNullable<HomeQuery['libraries'][number]['items']['edges']>[number]
+  NonNullable<RecentlyAddedQuery['library']['items']['edges']>[number]
 >['node']
 
 function continueWatchingMovie(

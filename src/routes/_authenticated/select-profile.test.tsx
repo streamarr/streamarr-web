@@ -11,6 +11,7 @@ import {
   networkFailure,
 } from '../../test/graphqlResponses'
 import { meFixture, profileFixture } from '../../test/meFixture'
+import { homeHandlers } from '../../test/homeHandlers'
 import { renderAppAt } from '../../test/render'
 import { server } from '../../test/server'
 
@@ -23,6 +24,7 @@ const TOKENS = {
 describe('/select-profile', () => {
   it('shouldOpenTheGateDirectlyFromTheMenuChoice', async () => {
     server.use(
+      ...homeHandlers(),
       graphql.query('Me', () =>
         HttpResponse.json({
           data: {
@@ -267,6 +269,7 @@ describe('/select-profile', () => {
   it('shouldShowTheNewProfileAsActiveAfterAPinSwitch', async () => {
     let selectedId = 'p-alex'
     server.use(
+      ...homeHandlers(),
       graphql.query('Me', () =>
         HttpResponse.json({
           data: {

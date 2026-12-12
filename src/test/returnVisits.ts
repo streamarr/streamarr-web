@@ -18,8 +18,8 @@ export interface SettingsPage {
 /** Leaves a settings page for Home, which has nothing to show. */
 export async function leaveForHome(user: UserEvent, { heading }: SettingsPage) {
   server.use(
-    graphql.query('Home', () =>
-      HttpResponse.json({ data: { continueWatching: watchingConnection([]), libraries: [] } }),
+    graphql.query('ContinueWatching', () =>
+      HttpResponse.json({ data: { continueWatching: watchingConnection([]) } }),
     ),
   )
   await user.click(

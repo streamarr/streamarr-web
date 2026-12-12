@@ -342,8 +342,8 @@ describe('language settings', () => {
     const reads = answersThenHolds(answer, answer)
     server.use(
       graphql.query('LanguageSettings', reads.resolver),
-      graphql.query('Home', () =>
-        HttpResponse.json({ data: { continueWatching: watchingConnection([]), libraries: [] } }),
+      graphql.query('ContinueWatching', () =>
+        HttpResponse.json({ data: { continueWatching: watchingConnection([]) } }),
       ),
     )
     const { user, router } = renderAppAt(LANGUAGES)

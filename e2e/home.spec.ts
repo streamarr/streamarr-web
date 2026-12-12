@@ -1,7 +1,12 @@
+import { deferred } from '../src/test/deferred'
 import { selectedProfileState } from '../src/test/selectedProfileStateFixture'
 import { watchingConnection } from '../src/test/continueWatchingFixtures'
 import { expect, test, type Page } from '@playwright/test'
-import type { HomeQuery } from '../src/graphql/generated/graphql'
+import type {
+  ContinueWatchingQuery,
+  RecentlyAddedQuery,
+  LibrariesQuery,
+} from '../src/graphql/generated/graphql'
 import { actionButtonRadius, cornerRadii } from './actionButton'
 import { STUB_URL } from './ports'
 
@@ -35,7 +40,10 @@ function movie(index: number) {
   }
 }
 
-const home: HomeQuery = {
+const home: ContinueWatchingQuery & {
+  libraries: (LibrariesQuery['libraries'][number] &
+    RecentlyAddedQuery['library'] & { __typename: 'Library' })[]
+} = {
   continueWatching: watchingConnection([
     ...Array.from({ length: 5 }, (_, index) => movie(index)),
     { ...movie(5), files: [] },
@@ -59,7 +67,14 @@ test.beforeEach(async ({ page, request }) => {
   await request.post(`${STUB_URL}/api/auth/refresh`)
   await page.route('**/graphql', async (route) => {
     const { operationName } = route.request().postDataJSON() as { operationName?: string }
-    if (operationName === 'Home') return route.fulfill({ json: { data: home } })
+    if (operationName === 'ContinueWatching')
+      return route.fulfill({ json: { data: { continueWatching: home.continueWatching } } })
+    if (operationName === 'RecentlyAdded') {
+      const { variables } = route.request().postDataJSON() as { variables: { libraryId: string } }
+      return route.fulfill({
+        json: { data: { library: home.libraries.find((lib) => lib.id === variables.libraryId) } },
+      })
+    }
     if (operationName === 'Libraries')
       return route.fulfill({ json: { data: { libraries: home.libraries } } })
     return route.continue()
@@ -113,7 +128,7 @@ test('the hero scrim darkens a bright backdrop out to the edge of its rounded co
   )
   await page.route('**/graphql', async (route) => {
     const { operationName } = route.request().postDataJSON() as { operationName?: string }
-    if (operationName !== 'Home') return route.fallback()
+    if (operationName !== 'ContinueWatching') return route.fallback()
     const featured = { ...movie(0), images: [WHITE_BACKDROP] }
     return route.fulfill({
       json: { data: { ...home, continueWatching: watchingConnection([featured]) } },
@@ -195,7 +210,7 @@ test("the billboard action takes the featured title's accent", async ({ page }) 
       },
     ],
   }
-  const tinted: HomeQuery = {
+  const tinted: ContinueWatchingQuery = {
     ...home,
     continueWatching: watchingConnection([
       featured,
@@ -204,7 +219,7 @@ test("the billboard action takes the featured title's accent", async ({ page }) 
   }
   await page.route('**/graphql', async (route) => {
     const { operationName } = route.request().postDataJSON() as { operationName?: string }
-    if (operationName === 'Home') return route.fulfill({ json: { data: tinted } })
+    if (operationName === 'ContinueWatching') return route.fulfill({ json: { data: tinted } })
     return route.fallback()
   })
   await page.reload()
@@ -389,4 +404,105 @@ test('the shelf arrows scroll smoothly, and jump at once for a viewer who prefer
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
   expect(await offsetRightAfterClick()).toBeGreaterThan(0)
+})
+
+test('late shelves preserve the focused poster and the reading position', async ({ page }) => {
+  const watching = deferred()
+  const earlier = deferred()
+  await page.route('**/graphql', async (route) => {
+    const { operationName, variables } = route.request().postDataJSON() as {
+      operationName: string
+      variables: { libraryId: string }
+    }
+    if (operationName === 'ContinueWatching') await watching.promise
+    if (operationName === 'RecentlyAdded' && variables.libraryId === home.libraries[0].id)
+      await earlier.promise
+    await route.fallback()
+  })
+  await page.reload()
+  const card = page.getByRole('link', { name: /Movie 32/ })
+  await card.focus()
+  const y = async () => (await card.boundingBox())!.y
+  const initial = await y()
+  watching.resolve()
+  await expect(page.getByRole('heading', { name: 'Continue watching' })).toBeVisible()
+  await expect(card).toBeFocused()
+  expect(Math.abs((await y()) - initial)).toBeLessThan(2)
+  earlier.resolve()
+  await expect(page.getByRole('heading', { name: 'Recently added in Movies' })).toBeVisible()
+  await expect(card).toBeFocused()
+  expect(Math.abs((await y()) - initial)).toBeLessThan(2)
+})
+
+test('keyboard Retry keeps focus while pending and hands it to the recovered shelf', async ({
+  page,
+}) => {
+  const response = deferred()
+  let retrying = false
+  let retries = 0
+  await page.route('**/graphql', async (route) => {
+    const { operationName, variables } = route.request().postDataJSON() as {
+      operationName: string
+      variables: { libraryId: string }
+    }
+    if (operationName !== 'RecentlyAdded' || variables.libraryId !== home.libraries[0].id)
+      return route.fallback()
+    if (!retrying) return route.abort()
+    retries++
+    await response.promise
+    return route.fallback()
+  })
+  await page.reload()
+  const retry = page.getByRole('button', { name: 'Retry' })
+  await retry.focus()
+  retrying = true
+  await page.keyboard.press('Enter')
+  await expect(retry).toHaveAttribute('aria-busy', 'true')
+  await expect(retry).toBeFocused()
+  await page.keyboard.press('Enter')
+  response.resolve()
+  await expect(page.getByRole('link', { name: /Movie 10/ })).toBeFocused()
+  expect(retries).toBe(1)
+})
+
+test('panel Retry focuses the first recovered card while the list and sibling shelves settle', async ({
+  page,
+}) => {
+  const libraries = deferred()
+  const shelves = deferred()
+  let retrying = false
+  let listRetries = 0
+  await page.route('**/graphql', async (route) => {
+    const { operationName, variables } = route.request().postDataJSON() as {
+      operationName: string
+      variables: { libraryId: string }
+    }
+    if (!retrying && ['Libraries', 'ContinueWatching'].includes(operationName)) return route.abort()
+    if (operationName === 'Libraries') {
+      listRetries++
+      await libraries.promise
+    }
+    if (operationName === 'RecentlyAdded' && variables.libraryId === home.libraries[0].id)
+      return route.abort()
+    if (operationName === 'RecentlyAdded') await shelves.promise
+    return route.fallback()
+  })
+  await page.reload()
+  await page.getByRole('button', { name: 'Retry' }).focus()
+  retrying = true
+  await page.keyboard.press('Enter')
+  const card = page.getByRole('link', { name: new RegExp(FEATURED_TITLE) })
+  await expect(card).toBeFocused()
+  const list = page.getByRole('group', { name: 'Libraries' }).getByRole('button', { name: 'Retry' })
+  await expect(list).toHaveAttribute('aria-busy', 'true')
+  libraries.resolve()
+  const failed = page.getByRole('group', { name: 'Recently added in Movies' })
+  await expect(failed.getByRole('button', { name: 'Retry' })).toBeEnabled()
+  await expect(list).toBeDisabled()
+  await expect(card).toBeFocused()
+  shelves.resolve()
+  await expect(list).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Movie 32/ })).toBeVisible()
+  await expect(card).toBeFocused()
+  expect(listRetries).toBe(1)
 })

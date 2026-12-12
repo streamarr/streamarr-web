@@ -408,8 +408,8 @@ describe('/play/$mediaFileId', () => {
   it('shouldReturnHomeFromBackWhenThePlayerWasOpenedDirectly', async () => {
     serveApp()
     server.use(
-      graphql.query('Home', () =>
-        HttpResponse.json({ data: { continueWatching: watchingConnection([]), libraries: [] } }),
+      graphql.query('ContinueWatching', () =>
+        HttpResponse.json({ data: { continueWatching: watchingConnection([]) } }),
       ),
     )
     const { user, router } = renderAppAt('/play/file-1')

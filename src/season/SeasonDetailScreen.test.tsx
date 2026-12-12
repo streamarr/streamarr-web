@@ -544,8 +544,8 @@ function showData(): SeriesDetailQuery {
 function serveShowAndSeason() {
   serve(seasonData())
   server.use(
-    graphql.query('Home', () =>
-      HttpResponse.json({ data: { continueWatching: watchingConnection([]), libraries: [] } }),
+    graphql.query('ContinueWatching', () =>
+      HttpResponse.json({ data: { continueWatching: watchingConnection([]) } }),
     ),
     graphql.query('SeriesDetail', () => HttpResponse.json({ data: showData() })),
   )

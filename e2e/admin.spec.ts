@@ -78,11 +78,12 @@ async function fixture(page: Page, libraries = [movie, shows]) {
       if (state.inventoryFails) return route.fulfill({ json: { errors: [{ message: 'offline' }] } })
       return reply({ libraries: state.libraries })
     }
-    if (operationName === 'Home')
+    if (operationName === 'ContinueWatching')
       return reply({
         continueWatching: watchingConnection([]),
-        libraries: state.libraries.map((library) => ({ ...library, items: { edges: [] } })),
       })
+    if (operationName === 'RecentlyAdded')
+      return reply({ library: { id: variables.libraryId, items: { edges: [] } } })
     if (operationName === 'AddLibrary') {
       const input = variables.input as AddLibraryInput
       if (input.filepath === '/missing')

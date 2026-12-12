@@ -311,31 +311,35 @@ describe('/library/$libraryId', () => {
     const library = { id: LIBRARY_ID, name: 'Movies', type: 'MOVIE' }
     server.use(
       graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [library] } })),
-      graphql.query('Home', () =>
+      graphql.query('ContinueWatching', () =>
         HttpResponse.json({
           data: {
             continueWatching: watchingConnection([]),
-            libraries: [
-              {
-                ...library,
-                items: {
-                  edges: [
-                    {
-                      cursor: 'c1',
-                      node: {
-                        ...EVERLIGHT_CARD,
-                        createdOn: '2026-08-28T11:46:00Z',
-                        tagline: null,
-                        summary: null,
-                        genres: [],
-                        files: [],
-                        backdropImages: [],
-                      },
+          },
+        }),
+      ),
+      graphql.query('RecentlyAdded', () =>
+        HttpResponse.json({
+          data: {
+            library: {
+              ...library,
+              items: {
+                edges: [
+                  {
+                    cursor: 'c1',
+                    node: {
+                      ...EVERLIGHT_CARD,
+                      createdOn: '2026-08-28T11:46:00Z',
+                      tagline: null,
+                      summary: null,
+                      genres: [],
+                      files: [],
+                      backdropImages: [],
                     },
-                  ],
-                },
+                  },
+                ],
               },
-            ],
+            },
           },
         }),
       ),

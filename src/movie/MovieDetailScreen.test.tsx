@@ -241,8 +241,8 @@ describe('MovieDetailScreen', () => {
   it('shouldShowNotFoundWithoutRetryWhenTheMovieDoesNotExist', async () => {
     serve({ movie: null })
     server.use(
-      graphql.query('Home', () =>
-        HttpResponse.json({ data: { continueWatching: watchingConnection([]), libraries: [] } }),
+      graphql.query('ContinueWatching', () =>
+        HttpResponse.json({ data: { continueWatching: watchingConnection([]) } }),
       ),
     )
     const { router, user } = renderAppAt('/movie/m1')

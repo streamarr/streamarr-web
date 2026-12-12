@@ -8,6 +8,7 @@ import { SessionUnconfirmedError, type SessionStore } from '../auth/session'
 import { extractAuthContext } from '../graphql/errorRouting'
 import { requestFailureMessage } from '../graphql/requestErrors'
 import { readActiveQueriesAgain } from '../graphql/readAgain'
+import { isReadingHome, readHomeAgain } from '../home/homeReads'
 import { installRevalidation } from '../graphql/revalidation'
 import { canManageServer } from '../admin/access'
 import { useMe } from '../identity/useMe'
@@ -53,8 +54,10 @@ function Authenticated() {
     () =>
       installRevalidation({
         // Every read settles first: a refetch that joined a still-pending read would share it.
-        refetchActive: () => readActiveQueriesAgain(client),
+        refetchActive: () =>
+          Promise.allSettled([readActiveQueriesAgain(client), readHomeAgain(client)]),
         isReading: () =>
+          isReadingHome(client) ||
           [...client.getObservableQueries('active')].some(
             (query) => query.getCurrentResult().loading,
           ),
