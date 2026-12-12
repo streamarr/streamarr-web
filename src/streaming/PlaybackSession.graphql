@@ -3,3 +3,9 @@ query PlaybackSession($id: ID!) {
     ...PlaybackSessionFields
   }
 }
+
+subscription PlaybackSessionChanged($playbackSessionId: ID!) {
+  playbackSessionChanged(playbackSessionId: $playbackSessionId) {
+    ...PlaybackSessionFields
+  }
+}
