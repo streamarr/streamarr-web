@@ -20,7 +20,7 @@ export function isPlaybackUpdate(
   session: PlaybackSessionFieldsFragment | null | undefined,
   id: string | null,
 ): session is PlaybackSessionFieldsFragment {
-  if (!session || session.id !== id || !Array.isArray(session.decisions)) return false
+  if (session?.id !== id || !Array.isArray(session.decisions)) return false
   const attempt = session.currentFormatAttempt
   if (attempt?.__typename === 'PendingPlaybackFormatAttempt')
     return typeof attempt.streamSessionId === 'string'
