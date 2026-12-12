@@ -182,6 +182,22 @@ jobs:
             playwright-report/
           retention-days: 7
 
+  # Collect browser evidence for streamarr/streamarr-server#503 outside the required build.
+  aac:
+    name: Check AAC 5.1 in Chrome and Edge on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install
+      - run: npm run test:e2e -- -c e2e/playwright.aac.config.ts
+
   # GitHub counts a skipped required check as passing, and it skips a job whose needs did not all
   # succeed. always() keeps this job running, so a job that failed, timed out or was cancelled fails
   # the required check.

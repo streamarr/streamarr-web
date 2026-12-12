@@ -169,11 +169,14 @@ const MIN_TONE_SECONDS = 0.25
 const MAX_READING_GAP_SECONDS = 0.1
 
 /**
- * Judges whether the tones reached outputs 1 to 8 in turn, each at least 20 dB above every other
+ * Judges whether the tones reached the expected outputs in turn, each at least 20 dB above every other
  * output. A tone is a run of readings with one loudest output, identified by its arrival order, so
  * a graph that runs behind the element is judged the same as one that keeps up.
  */
-export function judgeChannelOrder(measurement: ChannelOrderMeasurement): ChannelOrderVerdict {
+export function judgeChannelOrder(
+  measurement: ChannelOrderMeasurement,
+  channels: 6 | 8 = 8,
+): ChannelOrderVerdict {
   if (measurement.playbackError) {
     return { result: 'did not play', tones: [], findings: [measurement.playbackError] }
   }
@@ -189,8 +192,10 @@ export function judgeChannelOrder(measurement: ChannelOrderMeasurement): Channel
   }
   const tones = heardTones(readings).map(heardTone)
   const outputs = tones.map(({ output }) => output)
-  if (outputs.join() !== SEVEN_ONE_CHANNELS.map((_, index) => index + 1).join()) {
-    const findings = [`The tones reached outputs ${outputs.join(', ')} in turn, not 1 to 8.`]
+  if (outputs.length !== channels || outputs.some((output, index) => output !== index + 1)) {
+    const findings = [
+      `The tones reached outputs ${outputs.join(', ')} in turn, not 1 to ${channels}.`,
+    ]
     return { result: 'failed', tones, findings }
   }
   const findings = tones.flatMap(narrowMargin)

@@ -33,6 +33,33 @@ function inOrder(leak = SILENT): number[][] {
 }
 
 describe('judgeChannelOrder', () => {
+  it('shouldPassFor51WhenSixTonesReachTheirOwnOutputsInOrder', () => {
+    const readings = readingsOf(inOrder().slice(0, 6))
+
+    const verdict = judgeChannelOrder({ readings, playbackError: null }, 6)
+
+    expect(verdict.result).toBe('passed')
+    expect(verdict.tones.map(({ output }) => output)).toEqual([1, 2, 3, 4, 5, 6])
+  })
+
+  it('shouldFailFor51WhenSixTonesReachOnlyTheStereoPair', () => {
+    const readings = readingsOf([0, 1, 0, 1, 0, 1].map((output) => toneOnOutput(output)))
+
+    expect(judgeChannelOrder({ readings, playbackError: null }, 6).result).toBe('failed')
+  })
+
+  it('shouldNotObserve51WhenTheGraphIsSilent', () => {
+    const readings = readingsOf([])
+
+    expect(judgeChannelOrder({ readings, playbackError: null }, 6).result).toBe('not observed')
+  })
+
+  it('shouldNotPassFor51WhenPlaybackStopsAfterTheSixTones', () => {
+    const readings = readingsOf(inOrder().slice(0, 6))
+
+    expect(judgeChannelOrder({ readings, playbackError: 'stopped' }, 6).result).toBe('did not play')
+  })
+
   it('shouldPassWhenEveryToneReachesItsOwnOutputInOrder20DbAboveEveryOther', () => {
     const verdict = judgeChannelOrder({
       readings: readingsOf(inOrder(amplitude(TONE_DB - 20))),
