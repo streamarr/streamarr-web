@@ -5,11 +5,13 @@ import {
   firstFrameDecoded,
   operationName,
   pick,
+  playhead,
   routeMedia,
   shownCues,
   showingTracks,
   subtitleModes,
   TOKEN,
+  WITH_FULL_FRENCH,
 } from './subtitleStream'
 
 // The player turns subtitle renditions on by the title's subtitle mode and the playing audio, and
@@ -23,6 +25,7 @@ const DELIVERY_FAILED =
 interface PlayerStart {
   mode: SubtitleMode
   startingSubtitleRendition?: { name: string; language: string }
+  multivariant?: () => string
 }
 
 function playerOperations({
@@ -95,7 +98,7 @@ async function openPlayer(page: Page, request: APIRequestContext, start: PlayerS
     const data = operations[operationName(route.request())]
     return data ? route.fulfill({ json: { data } }) : route.continue()
   })
-  await routeMedia(page)
+  await routeMedia(page, start.multivariant)
   const modesRead = page.waitForResponse(
     (response) =>
       response.url().endsWith('/graphql') &&
@@ -163,6 +166,52 @@ test('the rendition that the stream session starts with shows its cues, and the 
   await expect.poll(() => shownCues(page)).toEqual(['Full English line'])
   await page.getByRole('button', { name: 'Subtitles: English' }).click()
   await expect(page.getByRole('menuitemradio', { checked: true })).toHaveText('English')
+})
+
+function watchForRestarts(page: Page) {
+  const restarts: string[] = []
+  const sessionChanges = new Set([
+    'CreatePlaybackSession',
+    'DestroyPlaybackSession',
+    'SwitchPlaybackSubtitleTrack',
+    'SwitchPlaybackAudioTrack',
+    'ReportPlaybackFormatFailure',
+  ])
+  page.on('request', (call) => {
+    const path = new URL(call.url()).pathname
+    if (path.endsWith('/multivariant.m3u8')) restarts.push('multivariant playlist')
+    if (path !== '/graphql') return
+    const name = operationName(call)
+    if (sessionChanges.has(name)) restarts.push(name)
+  })
+  return restarts
+}
+
+test('changing the full WebVTT subtitle language keeps the session and the video playing', async ({
+  page,
+  request,
+}) => {
+  await openPlayer(page, request, {
+    mode: 'ALWAYS',
+    startingSubtitleRendition: { name: 'English', language: 'en' },
+    multivariant: () => WITH_FULL_FRENCH,
+  })
+  await expect.poll(() => shownCues(page)).toEqual(['Full English line'])
+  await page.locator('video').evaluate((video: HTMLVideoElement) => {
+    video.muted = true
+    return video.play()
+  })
+  await expect.poll(() => playhead(page)).toBeGreaterThan(1)
+  const before = await playhead(page)
+  const restarts = watchForRestarts(page)
+
+  await pick(page, /^Subtitles/, 'French')
+
+  await expect.poll(() => shownCues(page)).toEqual(['Full French line'])
+  const after = await playhead(page)
+  expect(after).toBeGreaterThanOrEqual(before)
+  await expect.poll(() => playhead(page)).toBeGreaterThan(after)
+  expect(restarts).toEqual([])
 })
 
 // Answers the full English rendition's requests at `path` with `refusal` until `served` is called,
