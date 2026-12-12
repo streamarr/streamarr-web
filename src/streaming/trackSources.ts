@@ -53,6 +53,7 @@ export const NO_TRACKS: StreamTracks = {
 const HLS_TRACK_EVENTS = [
   Hls.Events.AUDIO_TRACKS_UPDATED,
   Hls.Events.AUDIO_TRACK_SWITCHING,
+  Hls.Events.AUDIO_TRACK_SWITCHED,
   Hls.Events.SUBTITLE_TRACKS_UPDATED,
   Hls.Events.SUBTITLE_TRACK_SWITCH,
 ] as const
@@ -107,11 +108,67 @@ export function renditionOfFileAudioTrack(
 
 /** The tracks of an HLS stream, whose chosen subtitle rendition may fail to load. */
 export interface HlsTrackSource extends TrackSource {
+  audioSwitched: (id: number, name: string | undefined) => void
+  audioFailed: (id: number) => void
+  stopSwitchingAudio: () => void
   /**
    * Turns hls.js away from `rendition` while it is the chosen one, which the source still reads as
    * chosen until another pick; returns whether it did. Choosing it again loads it again.
    */
   stopFailedSubtitles: (rendition: number) => boolean
+}
+
+// hls.js reports the requested index before loading an alternate playlist. A muxed track
+// can announce completion synchronously inside the setter.
+function observeAudio(hls: HlsTracks) {
+  let pending:
+    | {
+        id: number
+        name: string
+        previous: number
+        resolve: (moved: boolean) => void
+        timer: ReturnType<typeof setTimeout>
+      }
+    | undefined
+
+  function settle(moved: boolean) {
+    if (!pending) return
+    clearTimeout(pending.timer)
+    pending.resolve(moved)
+    pending = undefined
+  }
+
+  function fail(id: number) {
+    if (pending?.id !== id) return
+    const { previous } = pending
+    settle(false)
+    if (previous >= 0 && previous !== hls.audioTrack) hls.audioTrack = previous
+  }
+
+  function select(id: number): Promise<boolean> {
+    const previous = pending?.previous ?? hls.audioTrack
+    settle(false)
+    const name = hls.audioTracks[id]?.attrs?.NAME
+    if (!name || previous === id) {
+      hls.audioTrack = id
+      return Promise.resolve(previous !== id && hls.audioTrack === id)
+    }
+    return new Promise((resolve) => {
+      pending = { id, name, previous, resolve, timer: setTimeout(() => fail(id), 30_000) }
+      hls.audioTrack = id
+    })
+  }
+
+  return {
+    selected: () => pending?.previous ?? hls.audioTrack,
+    select,
+    fail,
+    stop: () => settle(false),
+    switched: (id: number, name: string | undefined) => {
+      if (pending?.id !== id || pending.name !== name) return
+      settle(hls.audioTracks[id]?.attrs?.NAME === name && hls.audioTrack === id)
+    },
+  }
 }
 
 // hls.js turns a rendition on by itself, by its DEFAULT attribute or by the element's text tracks,
@@ -121,6 +178,7 @@ export function hlsTrackSource(
   startingAudio: StartingAudioTrack | null = null,
 ): HlsTrackSource {
   let chosenSubtitles = HLS_SUBTITLES_OFF
+  const audio = observeAudio(hls)
   let chosenSubtitlesFailed = false
   let audioToStartOn = startingAudio
   const keepChosenSubtitles = () => {
@@ -145,7 +203,7 @@ export function hlsTrackSource(
           ...hlsTrackOption(track, index),
           renditionName: track.attrs?.NAME,
         })),
-        hls.audioTrack,
+        audio.selected(),
       ),
       subtitles: choice(
         hls.subtitleTracks.map((track, index) => ({
@@ -169,10 +227,11 @@ export function hlsTrackSource(
     },
     selectAudio: (id) => {
       audioToStartOn = null
-      const moves = hls.audioTrack !== id
-      hls.audioTrack = id
-      return Promise.resolve(moves)
+      return audio.select(id)
     },
+    audioSwitched: audio.switched,
+    audioFailed: audio.fail,
+    stopSwitchingAudio: audio.stop,
     selectSubtitles: (id) => {
       chosenSubtitles = id ?? HLS_SUBTITLES_OFF
       chosenSubtitlesFailed = false
@@ -241,6 +300,12 @@ export interface ReplacementAudioTrack {
   mediaEndSeconds: number
 }
 
+export interface RenditionPick {
+  name: string
+  previous?: string
+  moved: Promise<boolean>
+}
+
 /**
  * The stream's tracks, with its replacement audio tracks listed after its audio renditions.
  * Choosing a replacement audio track hands its position to `onChooseAudio`.
@@ -256,32 +321,23 @@ export function replacementAudioTrackSource(
     replacementAudioTracks: readonly ReplacementAudioTrack[]
     /** Resolves whether playback moved to the track. */
     onChooseAudio: (position: number) => Promise<boolean>
-    onChooseRendition: (name: string, restore: () => void) => Promise<boolean>
+    onChooseRendition: (pick: RenditionPick) => Promise<boolean>
     /** Seconds from the start of the media, where a switch would start the new stream session. */
     viewerPosition: { read: () => number; subscribe: (onChange: () => void) => () => void }
   },
 ): TrackSource {
-  async function selectAudio(id: number) {
+  function selectAudio(id: number) {
     const { options, selected } = streamTracks.read().audio
     const replacement: ReplacementAudioTrack | undefined =
       replacementAudioTracks[id - options.length]
     if (replacement) return onChooseAudio(replacement.position)
-    const moved = await streamTracks.selectAudio(id)
     const name = options[id]?.renditionName
-    if (!name || !moved) return moved
-    const playing = streamTracks.read().audio
-    if (playing.selected !== id || playing.options[id]?.renditionName !== name) return false
-    return onChooseRendition(name, () => {
-      const current = streamTracks.read().audio
-      if (
-        selected === null ||
-        current.selected !== id ||
-        current.options[id]?.renditionName !== name
-      )
-        return
-      const previous = options[selected]?.renditionName
-      const restore = current.options.find((option) => option.renditionName === previous)
-      if (previous && restore) void streamTracks.selectAudio(restore.id)
+    const moved = streamTracks.selectAudio(id)
+    if (!name || selected === id) return moved
+    return onChooseRendition({
+      name,
+      previous: selected === null ? undefined : options[selected]?.renditionName,
+      moved,
     })
   }
 
