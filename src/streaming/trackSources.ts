@@ -120,16 +120,18 @@ export interface HlsTrackSource extends TrackSource {
   stopFailedSubtitles: (rendition: number) => boolean
 }
 
+type AudioDeadline = (onExpired: () => void) => { end: () => void }
+
 // hls.js reports the requested index before loading an alternate playlist. A muxed track
 // can announce completion synchronously inside the setter.
-function observeAudio(hls: HlsTracks) {
+function observeAudio(hls: HlsTracks, createDeadline: AudioDeadline) {
   let pending:
     | {
         id: number
         name: string
         previous: number
         resolve: (moved: boolean) => void
-        timer: ReturnType<typeof setTimeout>
+        deadline: ReturnType<AudioDeadline>
       }
     | undefined
   let failed: { id: number; previous: number } | undefined
@@ -137,7 +139,7 @@ function observeAudio(hls: HlsTracks) {
 
   function settle(moved: boolean) {
     if (!pending) return
-    clearTimeout(pending.timer)
+    pending.deadline.end()
     pending.resolve(moved)
     pending = undefined
   }
@@ -160,7 +162,7 @@ function observeAudio(hls: HlsTracks) {
       return Promise.resolve(previous !== id && hls.audioTrack === id)
     }
     return new Promise((resolve) => {
-      pending = { id, name, previous, resolve, timer: setTimeout(() => fail(id), 30_000) }
+      pending = { id, name, previous, resolve, deadline: createDeadline(() => fail(id)) }
       hls.audioTrack = id
     })
   }
@@ -179,12 +181,17 @@ function observeAudio(hls: HlsTracks) {
 
 // hls.js turns a rendition on by itself, by its DEFAULT attribute or by the element's text tracks,
 // so the source turns hls.js back to the rendition it was last asked for.
-export function hlsTrackSource(
-  hls: HlsTracks,
-  startingAudio: StartingAudioTrack | null = null,
-): HlsTrackSource {
+export function hlsTrackSource({
+  hls,
+  createDeadline,
+  startingAudio = null,
+}: {
+  hls: HlsTracks
+  createDeadline: AudioDeadline
+  startingAudio?: StartingAudioTrack | null
+}): HlsTrackSource {
   let chosenSubtitles = HLS_SUBTITLES_OFF
-  const audio = observeAudio(hls)
+  const audio = observeAudio(hls, createDeadline)
   let chosenSubtitlesFailed = false
   let audioToStartOn = startingAudio
   const keepChosenSubtitles = () => {
