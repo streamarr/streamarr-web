@@ -232,6 +232,7 @@ interface PlaybackStatusCheck {
   controller: AbortController
   generation: number
   fatal: boolean
+  continuingAudio?: boolean
   settled: Promise<void>
   attached?: { id: string; playback: PlaybackSessionFieldsFragment; plays: Promise<boolean> }
 }
@@ -1068,6 +1069,7 @@ function startSessionPlayback({
         ? send()
         : prior.ready.then(send)
     const ready = result
+      .then(() => (statusCheck?.continuingAudio ? statusCheck.settled : undefined))
       .then(() => (generation === sourceGeneration ? undefined : firstFrameOfSource))
       .catch(() => undefined)
     replacementUnderWay = { ready, fileGeneration }
@@ -1382,16 +1384,21 @@ function startSessionPlayback({
     if (!attempt || attempt.__typename === 'FailedPlaybackFormatAttempt') return 'dropped'
     const id = 'streamSession' in attempt ? attempt.streamSession.id : attempt.streamSessionId
     if (id === initial.id || continuesHardware(initial.playback, initial.id, id)) return 'moved'
-    if (continuesHardware(answer.playback, id, initial.id)) return 'moved'
-    if (attachedPlayback === initial.playback) {
-      const history = initial.playback.decisions
-      if (history.some((decision) => decision.streamSessionId === id)) return 'dropped'
-      const last = history.at(-1)
-      if (last?.streamSessionId === initial.id && last.reasons.includes('HARDWARE_ENCODER_FAILED'))
-        return 'dropped'
-      await reconcilePlaybackStatus({ generation: sourceGeneration, fatal: false })
+    const verified = continuesHardware(answer.playback, id, initial.id)
+    if (attachedPlayback === initial.playback && !rulesOutContinuation(initial, id)) {
+      const handover = reconcilePlaybackStatus({ generation: sourceGeneration, fatal: false })
+      if (statusCheck?.settled === handover) statusCheck.continuingAudio = true
+      if (!verified) await handover
     }
-    return !cancelled && continuesHardware(attachedPlayback, id, initial.id) ? 'moved' : 'dropped'
+    if (cancelled) return 'dropped'
+    return verified || continuesHardware(attachedPlayback, id, initial.id) ? 'moved' : 'dropped'
+  }
+
+  function rulesOutContinuation(initial: NonNullable<PlaybackStatusCheck['attached']>, id: string) {
+    const { decisions } = initial.playback
+    if (decisions.some((decision) => decision.streamSessionId === id)) return true
+    const last = decisions.at(-1)
+    return last?.streamSessionId === initial.id && last.reasons.includes('HARDWARE_ENCODER_FAILED')
   }
 
   function continuesHardware(
@@ -1615,9 +1622,10 @@ function startSessionPlayback({
     const deadline = setTimeout(() => check.controller.abort(), PLAYBACK_START_TIMEOUT_MS)
     try {
       await pollForReplacement({ check, current, id })
-      if (current() && check.controller.signal.aborted && check.fatal) failSource()
+      if (current() && check.controller.signal.aborted && (check.fatal || check.continuingAudio))
+        failSource()
     } catch {
-      if (current() && check.fatal) failSource()
+      if (current() && (check.fatal || check.continuingAudio)) failSource()
     } finally {
       clearTimeout(deadline)
       if (statusCheck === check) statusCheck = undefined
@@ -1634,8 +1642,12 @@ function startSessionPlayback({
     id: string
   }) {
     while (current() && !check.controller.signal.aborted) {
-      const playback = await readPlaybackSession(id, check.controller.signal)
+      const playback = await readHandover(id, check.controller.signal)
       if (!current()) return
+      if (playback === 'unavailable') {
+        await waitForPlaybackStatus(check.controller.signal)
+        continue
+      }
       const attachedStream = attachedStreamIn(playback)
       const realEndOfStream = mediaEndOf(attachedStream)
       // The segments past a short copy's real end never come, and nothing replaces the stream.
@@ -1724,16 +1736,23 @@ function startSessionPlayback({
       !signal.aborted &&
       playback?.currentFormatAttempt.__typename === 'PendingPlaybackFormatAttempt'
     ) {
-      const next = await readPlaybackSession(initial.id, signal)
-      if (!current()) {
-        return undefined
-      }
-      playback = next
+      const next = await readHandover(initial.id, signal)
+      if (!current()) return undefined
+      if (next !== 'unavailable') playback = next
       if (playback?.currentFormatAttempt.__typename === 'PendingPlaybackFormatAttempt') {
         await waitForPlaybackStatus(signal)
       }
     }
     return playback
+  }
+
+  function readHandover(id: string, signal: AbortSignal) {
+    return readPlaybackSession(id, signal).catch((error: unknown) => {
+      const check = statusCheck
+      if (check?.controller.signal === signal && check.continuingAudio && !check.fatal)
+        return 'unavailable' as const
+      throw error
+    })
   }
 
   async function readPlaybackSession(id: string, signal: AbortSignal) {
