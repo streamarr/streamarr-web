@@ -983,6 +983,7 @@ function startSessionPlayback({
         : offeringReplacementAudioTracks(kept, {
             replacementAudioTracks: streamSession.replacementAudioTracks,
             onChooseAudio,
+            onChooseLocalAudio: selectAudioPick,
             onChooseRendition: (pick) => confirmRendition(pick, generation),
             onReselectRendition: (name, id) => reselectRendition(name, id, generation),
             isConfirmedRendition: (name) => !renditions?.confirmed || name === renditions.confirmed,

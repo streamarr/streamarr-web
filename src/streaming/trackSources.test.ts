@@ -672,21 +672,27 @@ describe('replacementAudioTrackSource', () => {
         { ...parsedRendition({ LANGUAGE: 'fr', NAME: 'fr' }), attrs: { NAME: 'fr' } },
       ],
     })
+    const onChooseLocalAudio = vi.fn()
     const onChooseRendition = vi.fn(async () => true)
     const renditions = hlsTrackSource({ hls, createDeadline })
     const source = replacementAudioTrackSource(renditions, {
       replacementAudioTracks: [],
       onChooseAudio: async () => false,
+      onChooseLocalAudio,
       onChooseRendition,
       viewerPosition: { read: () => 0, subscribe: () => () => undefined },
     })
 
+    const local = source.selectAudio(1)
+    expect(onChooseLocalAudio).toHaveBeenCalledOnce()
+    await local
     await source.selectAudio(1)
     expect(onChooseRendition).not.toHaveBeenCalled()
     const selected = source.selectAudio(2)
     renditions.audioSwitched(2, 'fr')
     await selected
 
+    expect(onChooseLocalAudio).toHaveBeenCalledTimes(2)
     expect(onChooseRendition).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ name: 'fr' }),
     )
@@ -702,6 +708,7 @@ describe('replacementAudioTrackSource', () => {
           { position: 1, name: 'Described', language: 'en', mediaEndSeconds: 60 },
         ],
         onChooseAudio: async () => true,
+        onChooseLocalAudio: vi.fn(),
         onChooseRendition: async () => true,
         viewerPosition: {
           read: () => seconds,

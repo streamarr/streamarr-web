@@ -15885,6 +15885,57 @@ describe('Player', () => {
           await expectAudioLanguages(overrides, ['JA'])
         })
 
+        it.each([
+          { picks: ['German'], selected: 'German', languages: ['DE'] },
+          { picks: ['French'], selected: 'French', languages: [] },
+          { picks: [], selected: 'Japanese', languages: ['JA'] },
+          { picks: ['German', described.name], selected: 'Japanese', languages: ['DE', 'JA'] },
+        ])(
+          'shouldHonorTheLastNativePickWhenTheFirstFileIsRefused($picks, $selected)',
+          async ({ picks, selected, languages }) => {
+            const local = [
+              { label: 'French', language: 'fr', enabled: true },
+              { label: 'German', language: 'de', enabled: false },
+            ]
+            const { user, video, overrides, replaceAudio } = await startNativeEpisode({
+              audio: local,
+              replacements: [copy, described],
+            })
+            const answers = [
+              { playbackSession: null, userErrors: [CAPACITY_REFUSAL_ERROR] },
+              playingWith({
+                ...noImage,
+                stream,
+                from: SESSION.id,
+                audioSelection: chosenAudio({ position: 5 }),
+              }),
+            ]
+            const { reply, switches } = holdAudioSwitch(
+              () => answers.shift() ?? expect.fail('Unexpected audio switch'),
+            )
+            await pickAudio(user, copy.name)
+            const first = { ...atPlayhead, selection: { position: 3 } }
+            await waitFor(() => expect(switches).toEqual([first]))
+            await pickAudio(user, described.name)
+            for (const pick of picks) await pickAudio(user, pick)
+            expect(switches).toEqual([first])
+            await deliverAudioReply(reply)
+            const file = selected === 'Japanese'
+            if (file) {
+              await nativeVideo(stream.streamUrl)
+              replaceAudio([{ label: selected, language: 'ja', enabled: true }])
+              loadMetadata(video)
+              loadFirstFrame(video)
+            }
+            await user.click(audioChip())
+            const second = { ...atPlayhead, selection: { position: 5 } }
+            expect(switches).toEqual(file ? [first, second] : [first])
+            expect(audioChip()).toHaveAccessibleName(`Audio: ${selected}`)
+            if (!file) expect(local.find((track) => track.enabled)?.label).toBe(selected)
+            await expectAudioLanguages(overrides, languages)
+          },
+        )
+
         const refusedFile = { first: copy, earlier: 'both refused', languages: [] }
         it.each([
           { first: copy, last: described, earlier: 'refused', languages: ['JA'] },

@@ -328,6 +328,7 @@ export function replacementAudioTrackSource(
   {
     replacementAudioTracks,
     onChooseAudio,
+    onChooseLocalAudio,
     onChooseRendition,
     onReselectRendition,
     isConfirmedRendition,
@@ -336,6 +337,7 @@ export function replacementAudioTrackSource(
     replacementAudioTracks: readonly ReplacementAudioTrack[]
     /** Resolves whether playback moved to the track. */
     onChooseAudio: (position: number) => Promise<boolean>
+    onChooseLocalAudio: () => void
     onChooseRendition: (pick: RenditionPick) => Promise<boolean>
     onReselectRendition?: (name: string, id: number) => Promise<boolean>
     /** Seconds from the start of the media, where a switch would start the new stream session. */
@@ -348,6 +350,7 @@ export function replacementAudioTrackSource(
       replacementAudioTracks[id - options.length]
     if (replacement) return onChooseAudio(replacement.position)
     const name = options[id]?.renditionName
+    if (!name) onChooseLocalAudio()
     if (name && selected === id && onReselectRendition) return onReselectRendition(name, id)
     const moved = streamTracks.selectAudio(id)
     if (!name || selected === id) return moved
