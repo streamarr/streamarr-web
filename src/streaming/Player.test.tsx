@@ -14886,6 +14886,7 @@ describe('Player', () => {
         const nextStream = replacementStream(2)
         const noImage = { burnedIn: null }
         const english = { name: 'English', lang: 'en' }
+        const englishSelector = { audioRenditionName: english.name }
         const french = { name: 'fr', lang: 'fr' }
         const commentary = { name: 'English Commentary', lang: 'en' }
         const german = { name: ' Deutsch ', lang: 'de' }
@@ -15866,39 +15867,32 @@ describe('Player', () => {
           },
         )
 
-        it.each([copy, english])(
-          'shouldReturnToTheLastAcceptedRenditionWhenTwoChoicesAreRefused($name then Deutsch)',
-          async (track) => {
+        it.each([
+          { track: copy, selector: { audioTrackPosition: copy.position } },
+          { track: english, selector: englishSelector },
+          { track: english, selector: englishSelector, fragmentFails: true },
+        ])(
+          'shouldKeepFrenchWhenARefusalPrecedesAnotherFailure($track.name, fragment $fragmentFails)',
+          async ({ track, selector, fragmentFails }) => {
             const { reply, switches } = holdAudioSwitch(() => refuseAudio('No encoder'))
             const { user, overrides } = await startOn(noImage)
             await pickAudio(user, track.name)
-            const selector =
-              track === english
-                ? { audioRenditionName: english.name }
-                : { audioTrackPosition: copy.position }
             await waitFor(() => expect(switches).toEqual([{ ...atPlayhead, ...selector }]))
+            if (fragmentFails) hls.audioSwitch = 'loading'
             await pickAudio(user, 'Deutsch')
-            reply.resolve()
-            await waitFor(() => expectCaution(audioChip(), 'No encoder'))
-            expect(switches).toHaveLength(2)
-            expect(switches[1]?.audioRenditionName).toBe(german.name)
-            expect(audioChip()).toHaveAccessibleName('Audio: French')
+            await deliverAudioReply(reply)
+            if (fragmentFails) {
+              hls.audioSwitch = 'immediate'
+              failAudioFragment(4)
+            }
+            await screen.findByRole('button', { name: 'Audio: French' })
+            expect(switches).toHaveLength(fragmentFails ? 1 : 2)
             expect(overrides).toEqual([])
+            if (fragmentFails) return
+            await waitFor(() => expectCaution(audioChip(), 'No encoder'))
+            expect(switches[1]?.audioRenditionName).toBe(german.name)
           },
         )
-
-        it('shouldKeepTheConfirmedTrackWhenALaterPlaylistFailsAfterARefusal', async () => {
-          const { reply: first, switches } = holdAudioSwitch(() => refuseAudio('No encoder'))
-          const { user, overrides } = await startSwitch({ switches, track: english, ...noImage })
-          hls.audioSwitch = 'loading'
-          await pickAudio(user, 'Deutsch')
-          await deliverAudioReply(first)
-          hls.audioSwitch = 'immediate'
-          failAudioFragment(4)
-          expect(await screen.findByRole('button', { name: 'Audio: French' })).toBeInTheDocument()
-          expect(switches).toHaveLength(1)
-          expect(overrides).toEqual([])
-        })
 
         it('shouldKeepTheConfirmedTrackWhenTheMutationReturnsNoPayloadAndStatusFails', async () => {
           const { user, overrides } = await startOn()
@@ -15937,40 +15931,31 @@ describe('Player', () => {
           expectNoCaution(audioChip())
         })
 
-        async function pendingCommentary(text = playingWith()) {
-          const answers = [playingWith(), replacementPlayback({ stream })]
-          const { reply, switches } = delayedSwitches(answers)
-          const subtitles = serveSubtitleTrackSwitch([text])
-          const { user } = await startSwitch({ switches, track: commentary })
-          return { reply, user, subtitles, switches }
-        }
-
-        it('shouldKeepBothPicksWhenOffAndAnotherAudioWaitForTheSameRendition', async () => {
-          const { reply: first, user, subtitles, switches } = await pendingCommentary()
-          await pickSubtitles(user, 'Off')
-          await pickAudio(user, 'Deutsch')
-          first.resolve()
-          await showingVideo(stream.streamUrl)
-          expect(subtitles.map((request) => request.subtitleTrackPosition)).toEqual([null])
-          const names = switches.map((request) => request.audioRenditionName)
-          expect(names).toEqual([commentary.name, german.name])
-        })
-
-        it('shouldSubmitTheTextPickToTheCurrentStreamWhenItsAudioReplacesThePreviousStream', async () => {
-          const text = playingWith({ stream: nextStream, burnedIn: null })
-          const { reply: first, user, subtitles } = await pendingCommentary(text)
-          await pickAudio(user, 'Deutsch')
-          await pickSubtitles(user, 'Français')
-          first.resolve()
-          const video = await attachedVideo(stream.streamUrl)
-          loadMetadata(video)
-          expect(subtitles).toEqual([])
-          loadFirstFrame(video)
-          await showingVideo(nextStream.streamUrl)
-          expect(subtitles).toEqual([
-            expect.objectContaining({ streamSessionId: stream.id, subtitleTrackPosition: 3 }),
-          ])
-        })
+        it.each(['Off', 'Français'])(
+          'shouldSendTheSubtitlePickInOrderWhenCommentaryIsPending($0)',
+          async (row) => {
+            const off = row === 'Off'
+            const answers = [playingWith(), replacementPlayback({ stream })]
+            const { reply, switches } = delayedSwitches(answers)
+            const text = off ? playingWith() : playingWith({ stream: nextStream, burnedIn: null })
+            const subtitles = serveSubtitleTrackSwitch([text])
+            const { user, video } = await startSwitch({ switches, track: commentary })
+            if (off) await pickSubtitles(user, row)
+            await pickAudio(user, 'Deutsch')
+            if (!off) await pickSubtitles(user, row)
+            reply.resolve()
+            await attachedVideo(stream.streamUrl)
+            loadMetadata(video)
+            if (!off) expect(subtitles).toEqual([])
+            loadFirstFrame(video)
+            if (!off) await showingVideo(nextStream.streamUrl)
+            const names = switches.map((request) => request.audioRenditionName)
+            expect(names).toEqual([commentary.name, german.name])
+            const streamSessionId = off ? SESSION.id : stream.id
+            const expected = { streamSessionId, subtitleTrackPosition: off ? null : 3 }
+            expect(subtitles).toEqual([expect.objectContaining(expected)])
+          },
+        )
 
         const networkError = { type: 'networkError', fatal: false }
         function failAudioFragment(level: number) {
@@ -15983,7 +15968,6 @@ describe('Player', () => {
           act(() => hls.reportError({ ...networkError, details: 'audioTrackLoadError', context }))
         }
 
-        const englishSelector = { audioRenditionName: english.name }
         it.each([
           { pick: english.name, available: true, selector: englishSelector },
           { pick: english.name, available: true, timing: 'loading', selector: englishSelector },

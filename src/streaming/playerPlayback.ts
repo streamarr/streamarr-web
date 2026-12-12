@@ -232,7 +232,7 @@ interface PlaybackStatusCheck {
   controller: AbortController
   generation: number
   fatal: boolean
-  continuingAudio?: boolean
+  handingOver?: boolean
   settled: Promise<void>
   attached?: { id: string; playback: PlaybackSessionFieldsFragment; plays: Promise<boolean> }
 }
@@ -1069,7 +1069,7 @@ function startSessionPlayback({
         ? send()
         : prior.ready.then(send)
     const ready = result
-      .then(() => (statusCheck?.continuingAudio ? statusCheck.settled : undefined))
+      .then(() => (statusCheck?.handingOver ? statusCheck.settled : undefined))
       .then(() => (generation === sourceGeneration ? undefined : firstFrameOfSource))
       .catch(() => undefined)
     replacementUnderWay = { ready, fileGeneration }
@@ -1387,7 +1387,7 @@ function startSessionPlayback({
     const verified = continuesHardware(answer.playback, id, initial.id)
     if (attachedPlayback === initial.playback && !rulesOutContinuation(initial, id)) {
       const handover = reconcilePlaybackStatus({ generation: sourceGeneration, fatal: false })
-      if (statusCheck?.settled === handover) statusCheck.continuingAudio = true
+      if (statusCheck?.settled === handover) statusCheck.handingOver = true
       if (!verified) await handover
     }
     if (cancelled) return 'dropped'
@@ -1622,10 +1622,10 @@ function startSessionPlayback({
     const deadline = setTimeout(() => check.controller.abort(), PLAYBACK_START_TIMEOUT_MS)
     try {
       await pollForReplacement({ check, current, id })
-      if (current() && check.controller.signal.aborted && (check.fatal || check.continuingAudio))
+      if (current() && check.controller.signal.aborted && (check.fatal || check.handingOver))
         failSource()
     } catch {
-      if (current() && (check.fatal || check.continuingAudio)) failSource()
+      if (current() && (check.fatal || check.handingOver)) failSource()
     } finally {
       clearTimeout(deadline)
       if (statusCheck === check) statusCheck = undefined
@@ -1749,7 +1749,7 @@ function startSessionPlayback({
   function readHandover(id: string, signal: AbortSignal) {
     return readPlaybackSession(id, signal).catch((error: unknown) => {
       const check = statusCheck
-      if (check?.controller.signal === signal && check.continuingAudio && !check.fatal)
+      if (check?.controller.signal === signal && check.handingOver && !check.fatal)
         return 'unavailable' as const
       throw error
     })
