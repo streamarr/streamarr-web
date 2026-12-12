@@ -17,6 +17,8 @@ export interface SubtitleOption extends TrackOption {
 
 /** An audio track, and whether the stream session that a pick of it would start ends too soon. */
 export interface AudioOption extends TrackOption {
+  /** The playlist's NAME, which hls.js can replace with the language in its display name. */
+  renditionName?: string
   /** The viewer's position lies at or past that stream session's media end. */
   pastMediaEnd?: boolean
 }
@@ -60,7 +62,10 @@ const HLS_SUBTITLES_OFF = -1
 // The CHARACTERISTICS value that marks a rendition for the deaf and hard of hearing.
 const SDH_CHARACTERISTIC = 'public.accessibility.transcribes-spoken-dialog'
 
-type HlsTrack = Pick<MediaPlaylist, 'name' | 'lang' | 'characteristics'> & { forced?: boolean }
+type HlsTrack = Pick<MediaPlaylist, 'name' | 'lang' | 'characteristics'> & {
+  attrs?: { NAME?: string }
+  forced?: boolean
+}
 
 /** The part of an hls.js instance that lists the stream's tracks and switches between them. */
 export interface HlsTracks {
@@ -136,7 +141,10 @@ export function hlsTrackSource(
   return {
     read: unchangedUntilDifferent(() => ({
       audio: choice(
-        hls.audioTracks.map((track, index) => hlsTrackOption(track, index)),
+        hls.audioTracks.map((track, index) => ({
+          ...hlsTrackOption(track, index),
+          renditionName: track.attrs?.NAME,
+        })),
         hls.audioTrack,
       ),
       subtitles: choice(
@@ -242,16 +250,41 @@ export function replacementAudioTrackSource(
   {
     replacementAudioTracks,
     onChooseAudio,
+    onChooseRendition,
     viewerPosition,
   }: {
     replacementAudioTracks: readonly ReplacementAudioTrack[]
     /** Resolves whether playback moved to the track. */
     onChooseAudio: (position: number) => Promise<boolean>
+    onChooseRendition: (name: string, restore: () => void) => Promise<boolean>
     /** Seconds from the start of the media, where a switch would start the new stream session. */
     viewerPosition: { read: () => number; subscribe: (onChange: () => void) => () => void }
   },
 ): TrackSource {
-  const renditionCount = () => streamTracks.read().audio.options.length
+  async function selectAudio(id: number) {
+    const { options, selected } = streamTracks.read().audio
+    const replacement: ReplacementAudioTrack | undefined =
+      replacementAudioTracks[id - options.length]
+    if (replacement) return onChooseAudio(replacement.position)
+    const moved = await streamTracks.selectAudio(id)
+    const name = options[id]?.renditionName
+    if (!name || !moved) return moved
+    const playing = streamTracks.read().audio
+    if (playing.selected !== id || playing.options[id]?.renditionName !== name) return false
+    return onChooseRendition(name, () => {
+      const current = streamTracks.read().audio
+      if (
+        selected === null ||
+        current.selected !== id ||
+        current.options[id]?.renditionName !== name
+      )
+        return
+      const previous = options[selected]?.renditionName
+      const restore = current.options.find((option) => option.renditionName === previous)
+      if (previous && restore) void streamTracks.selectAudio(restore.id)
+    })
+  }
+
   return {
     read: unchangedUntilDifferent(() => {
       const tracks = streamTracks.read()
@@ -273,11 +306,7 @@ export function replacementAudioTrackSource(
         stopPosition()
       }
     },
-    selectAudio: (id) => {
-      const replacement: ReplacementAudioTrack | undefined =
-        replacementAudioTracks[id - renditionCount()]
-      return replacement ? onChooseAudio(replacement.position) : streamTracks.selectAudio(id)
-    },
+    selectAudio,
     selectSubtitles: streamTracks.selectSubtitles,
   }
 }
