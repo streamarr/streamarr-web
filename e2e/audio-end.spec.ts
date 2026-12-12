@@ -79,6 +79,7 @@ for (const codec of ['aac', 'flac']) {
                     playbackChoice: 'AUTO',
                     formatChange: null,
                     trackSwitchFailure: null,
+                    audioSelection: { position: 0, renditionName: null, chosenByViewer: false },
                     offeredChoices: ['AUTO'],
                     imageSubtitleTracks: [],
                     decisions: [],

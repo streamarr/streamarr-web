@@ -5,6 +5,7 @@ type HlsListener = (event: string, data: unknown) => void
 
 export interface FakeHlsTrack {
   name: string
+  attrs?: { NAME?: string }
   lang?: string
   audioCodec?: string
   /** The rendition's CHANNELS attribute. */
@@ -55,6 +56,10 @@ class FakeErrorController {
 
 const listeners = new Map<string, Set<HlsListener>>()
 
+function playlistAttributes(track: FakeHlsTrack | undefined) {
+  return track?.attrs ?? { NAME: track?.name }
+}
+
 /** What every hls.js instance a test creates shares: its method spies, its settings, its track state and its forward buffers. */
 export const hls = {
   loadSource: vi.fn(),
@@ -76,6 +81,12 @@ export const hls = {
   supported: true,
   audioTracks: [] as FakeHlsTrack[],
   audioTrack: -1,
+  audioSwitch: 'immediate' as 'immediate' | 'loading' | 'delayed',
+  finishAudioSwitch(id: number) {
+    const track = hls.audioTracks[id]
+    hls.audioTrack = id
+    hls.emit('hlsAudioTrackSwitched', { id, attrs: playlistAttributes(track) })
+  },
   subtitleTracks: [] as FakeHlsTrack[],
   subtitleTrack: -1,
   config: undefined as Partial<HlsConfig> | undefined,
@@ -96,6 +107,7 @@ export function resetFakeHls() {
   hls.supported = true
   hls.audioTracks = []
   hls.audioTrack = -1
+  hls.audioSwitch = 'immediate'
   hls.subtitleTracks = []
   hls.subtitleTrack = -1
   hls.config = undefined
@@ -119,6 +131,7 @@ class FakeHls {
     ERROR: 'hlsError',
     AUDIO_TRACKS_UPDATED: 'hlsAudioTracksUpdated',
     AUDIO_TRACK_SWITCHING: 'hlsAudioTrackSwitching',
+    AUDIO_TRACK_SWITCHED: 'hlsAudioTrackSwitched',
     SUBTITLE_TRACKS_UPDATED: 'hlsSubtitleTracksUpdated',
     SUBTITLE_TRACK_SWITCH: 'hlsSubtitleTrackSwitch',
     SUBTITLE_FRAG_PROCESSED: 'hlsSubtitleFragProcessed',
@@ -149,14 +162,18 @@ class FakeHls {
   }
   off = hls.off
   get audioTracks() {
-    return hls.audioTracks
+    return hls.audioTracks.map((track) => ({
+      ...track,
+      attrs: playlistAttributes(track),
+    }))
   }
   get audioTrack() {
     return hls.audioTrack
   }
   set audioTrack(id: number) {
-    hls.audioTrack = id
-    hls.emit(FakeHls.Events.AUDIO_TRACK_SWITCHING)
+    if (hls.audioSwitch !== 'delayed') hls.audioTrack = id
+    hls.emit(FakeHls.Events.AUDIO_TRACK_SWITCHING, { id })
+    if (hls.audioSwitch === 'immediate' && hls.audioTrack === id) hls.finishAudioSwitch(id)
   }
   get subtitleTracks() {
     return hls.subtitleTracks
@@ -192,6 +209,6 @@ class FakeHls {
 export const hlsModule = {
   default: FakeHls,
   ErrorController: FakeErrorController,
-  LoaderContextType: { SUBTITLE_TRACK: 'subtitleTrack' },
-  PlaylistLevelType: { MAIN: 'main', SUBTITLE: 'subtitle' },
+  LoaderContextType: { AUDIO_TRACK: 'audioTrack', SUBTITLE_TRACK: 'subtitleTrack' },
+  PlaylistLevelType: { MAIN: 'main', AUDIO: 'audio', SUBTITLE: 'subtitle' },
 }

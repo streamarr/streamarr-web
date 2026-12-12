@@ -55,6 +55,7 @@ interface Connection {
   client: Client
   link: GraphQLWsLink
   acknowledged: boolean
+  reportPending?: boolean
   renewBeforeReconnect: boolean
   lastCloseCode: number | null
 }
@@ -115,7 +116,10 @@ export function createSubscriptionTransport({
   // graphql-ws sends each subscribe frame after the connect promise it awaits settles, and that
   // promise settles after the connected event; one task later every frame is on the socket.
   const notifyOnceSubscribed = (connection: Connection): void => {
+    if (connection.reportPending) return
+    connection.reportPending = true
     setTimeout(() => {
+      connection.reportPending = false
       if (connection === current) notifyMissedChanges()
     }, 0)
   }

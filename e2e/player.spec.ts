@@ -8,6 +8,7 @@ import {
   type Request,
 } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
+import { basename } from 'node:path'
 import type { SwitchPlaybackAudioTrackInput } from '../src/graphql/generated/graphql'
 import { selectedProfileState } from '../src/test/selectedProfileStateFixture'
 import { contrast, paintedMark, paintedPixels } from './contrast'
@@ -158,6 +159,7 @@ const PLAYER_OPERATIONS: Record<string, unknown> = {
         playbackChoice: 'AUTO',
         formatChange: null,
         trackSwitchFailure: null,
+        audioSelection: null,
         offeredChoices: ['ORIGINAL', 'AUTO', 'HIGH_720P', 'MEDIUM_480P', 'LOW_360P'],
         imageSubtitleTracks: [],
         decisions: [],
@@ -906,6 +908,7 @@ async function answerPick(
               playbackChoice,
               formatChange,
               trackSwitchFailure: null,
+              audioSelection: null,
             },
           },
         },
@@ -1875,18 +1878,86 @@ test('the chips keep their values on a phone held upright', async ({ page, reque
   }
 })
 
+async function openPlayerWithFrenchRendition(page: Page, request: APIRequestContext) {
+  await routePlayer(page, request, {
+    multivariant: MULTIVARIANT_WITH_TRACKS,
+    operations: {
+      SetLanguageOverride: { setLanguageOverride: { item: null, userErrors: [] } },
+      SwitchPlaybackAudioTrack: {
+        switchPlaybackAudioTrack: {
+          playbackSession: {
+            ...playbackSessionStreaming({}),
+            audioSelection: { position: 1, renditionName: 'Français', chosenByViewer: true },
+          },
+          userErrors: [],
+        },
+      },
+    },
+  })
+  let answerFrench!: () => void
+  const ready = new Promise<void>((resolve) => (answerFrench = resolve))
+  const fixture = (name: string) =>
+    fileURLToPath(new URL(`fixtures/renditions/${name}`, import.meta.url))
+  await page.route(/\/(stream|audio-en|audio-fr)\.m3u8/, async (route) => {
+    const url = route.request().url()
+    if (url.includes('audio-fr')) await ready
+    const path = fixture(url.includes('stream.m3u8') ? 'video.m3u8' : 'audio.m3u8')
+    return route.fulfill({ contentType: 'application/vnd.apple.mpegurl', path })
+  })
+  await page.route(/\/(video|audio)-(init\.mp4|segment0\.m4s)/, async (route) => {
+    const path = fixture(basename(new URL(route.request().url()).pathname))
+    return route.fulfill({ contentType: 'video/mp4', path })
+  })
+  const switches: unknown[] = []
+  const overrides: unknown[] = []
+  page.on('request', (call) => {
+    if (!call.url().endsWith('/graphql')) return
+    const operation = operationName(call)
+    if (operation === 'SwitchPlaybackAudioTrack') switches.push(call.postDataJSON())
+    if (operation === 'SetLanguageOverride') overrides.push(call.postDataJSON())
+  })
+  await page.goto(PLAYER_PATH)
+  const position = () =>
+    page.getByTestId('player-video').evaluate((video: HTMLVideoElement) => video.currentTime)
+  await expect.poll(position).toBeGreaterThan(0)
+  await pause(page)
+  const pausedAt = await position()
+  const frenchRequested = page.waitForRequest(/\/audio-fr\.m3u8/)
+  return async () => {
+    await frenchRequested
+    expect(switches).toEqual([])
+    expect(overrides).toEqual([])
+    answerFrench()
+    await expect
+      .poll(() => overrides)
+      .toEqual([
+        expect.objectContaining({ variables: { input: { itemId: 'e1', audioLanguage: 'FR' } } }),
+      ])
+    expect(switches).toEqual([
+      expect.objectContaining({
+        variables: {
+          input: {
+            playbackSessionId: 'playback-1',
+            streamSessionId: 'sess-1',
+            selection: { renditionName: 'Français' },
+            positionSeconds: pausedAt,
+          },
+        },
+      }),
+    ])
+  }
+}
+
 test('the pickers switch the audio and subtitles the stream declares', async ({
   page,
   request,
 }) => {
-  await openPlayer(page, request, { multivariant: MULTIVARIANT_WITH_TRACKS })
-
+  const confirmFrench = await openPlayerWithFrenchRendition(page, request)
   await page.getByRole('button', { name: 'Audio: English' }).click()
   const audio = page.getByRole('menu', { name: 'Audio' })
   await expect(audio.getByRole('menuitemradio')).toHaveText(['English', 'Français', 'German'])
-  const frenchRequested = page.waitForRequest(/\/audio-fr\.m3u8/)
   await audio.getByRole('menuitemradio', { name: 'Français' }).click()
-  await frenchRequested
+  await confirmFrench()
   await expect(page.getByRole('button', { name: 'Audio: Français' })).toBeFocused()
 
   await page.keyboard.press('Tab')
@@ -1941,10 +2012,13 @@ test('the Audio menu offers a replacement audio track, and a pick of it starts t
       },
       SwitchPlaybackAudioTrack: {
         switchPlaybackAudioTrack: {
-          playbackSession: playbackSessionStreaming({
-            id: 'sess-2',
-            streamUrl: '/api/stream/e2e-commentary/multivariant.m3u8?t=playback-token',
-          }),
+          playbackSession: {
+            ...playbackSessionStreaming({
+              id: 'sess-2',
+              streamUrl: '/api/stream/e2e-commentary/multivariant.m3u8?t=playback-token',
+            }),
+            audioSelection: { position: 3, renditionName: null, chosenByViewer: true },
+          },
           userErrors: [],
         },
       },
@@ -1980,7 +2054,7 @@ test('the Audio menu offers a replacement audio track, and a pick of it starts t
     {
       playbackSessionId: 'playback-1',
       streamSessionId: 'sess-1',
-      audioTrackPosition: 3,
+      selection: { position: 3 },
       positionSeconds: 603,
     },
   ])
@@ -1991,7 +2065,7 @@ test('Space chooses the picker row that has focus and shows its ring, after a cl
   page,
   request,
 }) => {
-  await openPlayer(page, request, { multivariant: MULTIVARIANT_WITH_TRACKS })
+  const confirmFrench = await openPlayerWithFrenchRendition(page, request)
   const chip = page.getByRole('button', { name: /^Audio/ })
   const audio = page.getByRole('menu', { name: 'Audio' })
 
@@ -2006,7 +2080,9 @@ test('Space chooses the picker row that has focus and shows its ring, after a cl
 
   await chip.click()
   await page.keyboard.press('ArrowDown')
+  await expect(audio.getByRole('menuitemradio', { name: 'Français' })).toBeFocused()
   await page.keyboard.press('Space')
+  await confirmFrench()
   await expect(page.getByRole('button', { name: 'Audio: Français' })).toBeFocused()
   expect(await videoPaused(page)).toBe(true)
 })

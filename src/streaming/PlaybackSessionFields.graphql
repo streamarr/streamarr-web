@@ -1,5 +1,10 @@
 fragment PlaybackSessionFields on PlaybackSession {
   id
+  audioSelection {
+    position
+    renditionName
+    chosenByViewer
+  }
   formatAttemptCount
   maximumFormatAttempts
   requestedChoice
@@ -19,6 +24,8 @@ fragment PlaybackSessionFields on PlaybackSession {
     hearingImpaired
   }
   decisions {
+    streamSessionId
+    reasons
     video {
       source {
         videoRange

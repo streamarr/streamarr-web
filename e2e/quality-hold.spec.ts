@@ -97,6 +97,7 @@ function playbackSession(choice: string) {
     playbackChoice: choice,
     formatChange: null,
     trackSwitchFailure: null,
+    audioSelection: { position: 0, renditionName: null, chosenByViewer: false },
     offeredChoices: ['ORIGINAL', 'AUTO', 'HIGH_720P', 'MEDIUM_480P', 'LOW_360P'],
     imageSubtitleTracks: [],
     decisions: [],

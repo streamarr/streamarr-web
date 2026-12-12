@@ -1,4 +1,5 @@
 import { useApolloClient, useMutation } from '@apollo/client/react'
+import { useRouter } from '@tanstack/react-router'
 import { Alert, Button, VisuallyHidden } from '@mantine/core'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
@@ -9,6 +10,7 @@ import {
 import { languageOfTrack } from '../languages/languages'
 import { DetailBackButton } from '../media/DetailBack'
 import focusStyles from '../styles/focus.module.css'
+import { followPlaybackChanges } from './playbackChanges'
 import { BufferingRing } from './BufferingRing'
 import { PlaybackData, type PlaybackDataScreen, type PlaybackDataStream } from './PlaybackData'
 import { declarePlaybackCapabilities, type PlaybackPlatform } from './playbackCapabilities'
@@ -309,6 +311,7 @@ export function Player({
     fetchPolicy: 'no-cache',
   })
   const client = useApolloClient()
+  const { subscriptions } = useRouter().options.context
   const [reported, setReported] = useState<ReportedPhase | null>(null)
   const [choice, setChoice] = useState(() => startingChoice({ mediaFileId, startPositionSeconds }))
   // Another media title, or a new start position, starts in Auto from that start.
@@ -530,7 +533,15 @@ export function Player({
       },
       onSubtitleRenditionFailed: failSubtitleDelivery,
       onSubtitleRenditionLoaded: takeDownSubtitleDeliveryCaution,
-      followSubtitleExtraction: extracted.follow,
+      followChanges: (listener) =>
+        followPlaybackChanges({
+          ...listener,
+          client,
+          subscriptions,
+          window,
+          document,
+          followSubtitleExtraction: extracted.follow,
+        }),
       onRefused:
         choice.rangeChange === 'asked'
           ? (resumeFrom) => setChoice(rangeThatPlayed(choice, resumeFrom))
@@ -552,6 +563,7 @@ export function Player({
     takeDownSubtitleSwitchCaution,
     failSubtitleDelivery,
     takeDownSubtitleDeliveryCaution,
+    subscriptions,
     extracted.follow,
     subtitleLayer,
   ])
@@ -600,7 +612,7 @@ export function Player({
     playbackRef.current?.withdrawSubtitleSwitches()
     const pick = { start: choice.start, choice: picked, audioLanguage }
     setPickedSubtitles(pick)
-    playWithoutAnImageTrack(pick)
+    playWithoutAnImageTrack(pick, id)
     if (
       repeatsChoice(subtitleChoice, id, subtitles) &&
       !forcedUnderOtherAudio(picked, pickedSubtitles, { start: choice.start, audioLanguage })
@@ -678,18 +690,27 @@ export function Player({
   // The stream session plays a rendition or Off itself, unless it draws an image track or a switch
   // to one is on its way: only a new stream session stops drawing it. Off asks the server whenever
   // the file holds an image track, since the server may burn in its forced one.
-  function playWithoutAnImageTrack(pick: PickedSubtitles) {
+  function playWithoutAnImageTrack(pick: PickedSubtitles, id: number | null) {
     const drawsAnImageTrack =
       subtitleChoice.kind === 'image' ||
       playedPick.current?.choice.kind === 'image' ||
       burnedInTrack.current !== undefined ||
       imageSwitchesUnderWay.current > 0
     const mayBurnInAForcedTrack = pick.choice.kind === 'off' && imageTracks.length > 0
-    if (!drawsAnImageTrack && !mayBurnInAForcedTrack) {
+    // The subtitle layer can offer a text track before the audio playlist arrives.
+    const position = servedTrackPosition(pick.choice, servedTracks.current)
+    const layerPick = offeredSubtitles.some(
+      ({ option, showing }) => option.id === id && showing.by === 'layer',
+    )
+    const keepTextOnAudioChange =
+      position !== null &&
+      (streamTracks.audio.options.length > 1 || layerPick) &&
+      imageTracks.some((track) => track.forced)
+    if (!drawsAnImageTrack && !mayBurnInAForcedTrack && !keepTextOnAudioChange) {
       playedPick.current = pick
       return
     }
-    replaceTheStreamSessionFor(pick, servedTrackPosition(pick.choice, servedTracks.current))
+    replaceTheStreamSessionFor(pick, position)
   }
 
   // Only a new stream session draws an image track into the video, or stops drawing one. The
@@ -780,7 +801,7 @@ export function Player({
       className={`${styles.player} ${focusStyles.focusRing}`}
       data-idle={idle || undefined}
     >
-      <video ref={videoRef} className={styles.video} playsInline />
+      <video ref={videoRef} data-testid="player-video" className={styles.video} playsInline />
       <SubtitleLayerView
         videoRef={videoRef}
         layer={subtitleLayer}

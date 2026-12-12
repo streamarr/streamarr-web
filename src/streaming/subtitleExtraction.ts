@@ -32,10 +32,7 @@ type PageEvents = Pick<Parameters<typeof installRevalidation>[0], 'window' | 'do
 
 interface FollowedPlaybackSession extends PageEvents {
   client: ApolloClient
-  subscriptions: Pick<
-    SubscriptionTransport,
-    'onMissedChanges' | 'reportMissedChangesOnceSubscribed'
-  >
+  subscriptions: Pick<SubscriptionTransport, 'onMissedChanges'>
   playbackSessionId: string
   onExtraction: (extraction: SubtitleExtraction) => void
   /** Hears why an announcement or a read of the playback session failed, in the server's words if any. */
@@ -107,7 +104,6 @@ export function followSubtitleExtraction({
     window,
     document,
   })
-  subscriptions.reportMissedChangesOnceSubscribed()
   return () => {
     stopped = true
     stopReading()
