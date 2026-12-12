@@ -1275,22 +1275,27 @@ function startSessionPlayback({
   }: SubtitleTrackSwitch): Promise<ReplacementOutcome> {
     const asked = ++subtitleSwitchGeneration
     subtitleCaution.pick()
-    return queueSwitch(async () => {
-      if (asked !== subtitleSwitchGeneration || offeredByAnother(streamSessionId)) return 'dropped'
-      return sendTrackSwitch(sourceGeneration, {
-        caution: subtitleCaution,
-        trackSwitch: {
-          track: subtitleTrackPosition,
-          isLatest: () => asked === subtitleSwitchGeneration,
-        },
-        lostWords: SUBTITLE_SWITCH_LOST,
-        send: (replaced) =>
-          requestSubtitleTrackSwitch({
-            ...replaced,
-            subtitleTrackPosition,
-            positionSeconds: resumePoint().position,
-          }),
-      })
+    return queueSwitch(() => sendSubtitleTrack(asked, { streamSessionId, subtitleTrackPosition }))
+  }
+
+  async function sendSubtitleTrack(
+    asked: number,
+    { streamSessionId, subtitleTrackPosition }: SubtitleTrackSwitch,
+  ): Promise<ReplacementOutcome> {
+    if (asked !== subtitleSwitchGeneration || offeredByAnother(streamSessionId)) return 'dropped'
+    return sendTrackSwitch(sourceGeneration, {
+      caution: subtitleCaution,
+      trackSwitch: {
+        track: subtitleTrackPosition,
+        isLatest: () => asked === subtitleSwitchGeneration,
+      },
+      lostWords: SUBTITLE_SWITCH_LOST,
+      send: (replaced) =>
+        requestSubtitleTrackSwitch({
+          ...replaced,
+          subtitleTrackPosition,
+          positionSeconds: resumePoint().position,
+        }),
     })
   }
 
@@ -1693,12 +1698,8 @@ function startSessionPlayback({
     playback: PlaybackSessionFieldsFragment | null | undefined,
   ) {
     const audio = pending?.audio
-    if (
-      audio &&
-      'audioTrackPosition' in audio &&
-      deliversAudioTrack(playback, audio.audioTrackPosition)
-    )
-      fileAudioTrackToKeep = null
+    if (!audio || !('audioTrackPosition' in audio)) return
+    if (deliversAudioTrack(playback, audio.audioTrackPosition)) fileAudioTrackToKeep = null
   }
 
   // The stream this player has attached, when the playback session still names it.
