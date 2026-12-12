@@ -1110,12 +1110,18 @@ export type SubtitleMode =
   | 'OFF'
   | '%future added value';
 
+/** Supply exactly one of audioTrackPosition and audioRenditionName. */
 export type SwitchPlaybackAudioTrackInput = {
   /**
-   * The audio track that the viewer chose: its position, counting from 0, among the file's audio tracks in
-   * stream order, as DirectPlayStreamSession.audioTrackPosition and ReplacementAudioTrack.position count.
+   * The exact NAME of an audio rendition in this HLS stream session's multivariant playlist.
+   * Selects the rendition even when the same track also has a replacement choice.
    */
-  audioTrackPosition: number;
+  audioRenditionName?: string | null | undefined;
+  /**
+   * The position among the file's audio tracks in stream order, counting from 0. Use this for direct
+   * play and for a choice from HlsStreamSession.replacementAudioTracks.
+   */
+  audioTrackPosition?: number | null | undefined;
   playbackSessionId: string | number;
   /**
    * Where the viewer watches now, in seconds from the start of the media. The new stream session starts there.
@@ -1996,8 +2002,10 @@ export type SwitchPlaybackAudioTrackMutation = { switchPlaybackAudioTrack: { pla
             | { __typename: 'HlsStreamSession', transcodeMode: TranscodeMode, videoRange: VideoRange, mediaEndSeconds: number | null, burnedInSubtitleTrackPosition: number | null, id: string, streamUrl: string, startingSubtitleRendition: { name: string, language: string | null } | null, replacementAudioTracks: Array<{ position: number, name: string, language: string | null, mediaEndSeconds: number }>, subtitleTracks: Array<{ position: number, name: string, language: string | null, forced: boolean, originalDocument: { format: OriginalDocumentFormat, url: string } | null }>, fonts: Array<{ url: string }> }
            }
        } | null, userErrors: Array<
+      | { __typename: 'AudioRenditionNotFoundError', message: string }
       | { __typename: 'AudioTrackEndedError', message: string }
       | { __typename: 'AudioTrackNotInFileError', message: string }
+      | { __typename: 'InvalidAudioTrackSelectionError', message: string }
       | { __typename: 'InvalidIdError', message: string }
       | { __typename: 'InvalidMediaFileError', message: string }
       | { __typename: 'MediaFileFrameRateUnknownError', message: string }
@@ -2005,6 +2013,10 @@ export type SwitchPlaybackAudioTrackMutation = { switchPlaybackAudioTrack: { pla
       | { __typename: 'MediaFileNotFoundError', message: string }
       | { __typename: 'MediaFileProbeNotReadyError', message: string }
       | { __typename: 'NoEligibleVideoFormatError', message: string }
+      | { __typename: 'PlaybackFormatAttemptsExhaustedError', message: string }
+      | { __typename: 'PlaybackFormatRejectedError', message: string }
+      | { __typename: 'PlaybackInvalidSpecificationError', message: string }
+      | { __typename: 'PlaybackOutputMismatchError', message: string }
       | { __typename: 'PlaybackSessionClosedError', message: string }
       | { __typename: 'PlaybackStartupFailedError', message: string }
       | { __typename: 'StartPositionOutOfRangeError', message: string }
@@ -2045,6 +2057,10 @@ export type SwitchPlaybackSubtitleTrackMutation = { switchPlaybackSubtitleTrack:
       | { __typename: 'MediaFileNotFoundError', message: string }
       | { __typename: 'MediaFileProbeNotReadyError', message: string }
       | { __typename: 'NoEligibleVideoFormatError', message: string }
+      | { __typename: 'PlaybackFormatAttemptsExhaustedError', message: string }
+      | { __typename: 'PlaybackFormatRejectedError', message: string }
+      | { __typename: 'PlaybackInvalidSpecificationError', message: string }
+      | { __typename: 'PlaybackOutputMismatchError', message: string }
       | { __typename: 'PlaybackSessionClosedError', message: string }
       | { __typename: 'PlaybackStartupFailedError', message: string }
       | { __typename: 'StartPositionOutOfRangeError', message: string }
