@@ -8,6 +8,12 @@ mutation SwitchPlaybackAudioTrack($input: SwitchPlaybackAudioTrackInput!) {
       ... on MutationError {
         message
       }
+      ... on AudioTrackNotInFileError {
+        inputPath
+      }
+      ... on AudioRenditionNotFoundError {
+        inputPath
+      }
     }
   }
 }
