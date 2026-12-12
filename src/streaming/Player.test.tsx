@@ -1069,9 +1069,22 @@ async function pickQuality(user: UserEvent, row: string) {
 }
 
 function renderedVideo(): HTMLVideoElement {
-  const video = document.querySelector('video')
-  assert(video, 'no video element rendered')
-  return video
+  return screen.getByTestId<HTMLVideoElement>('player-video')
+}
+
+// The subtitles the layer draws now: each drawing joins at its start and leaves at its stop.
+function fakeSubtitleLayer(): { layer: SubtitleLayer; drawn: LayerSubtitle[] } {
+  const drawn: LayerSubtitle[] = []
+  const layer: SubtitleLayer = {
+    formats: ['ASS'],
+    draw: (_target, subtitle) => {
+      drawn.push(subtitle)
+      return () => {
+        drawn.splice(drawn.indexOf(subtitle), 1)
+      }
+    },
+  }
+  return { layer, drawn }
 }
 
 interface StreamPath {
@@ -6847,21 +6860,6 @@ describe('Player', () => {
           ),
         )
       })
-
-      // The subtitles the layer draws now: each drawing joins at its start and leaves at its stop.
-      function fakeSubtitleLayer(): { layer: SubtitleLayer; drawn: LayerSubtitle[] } {
-        const drawn: LayerSubtitle[] = []
-        const layer: SubtitleLayer = {
-          formats: ['ASS'],
-          draw: (_target, subtitle) => {
-            drawn.push(subtitle)
-            return () => {
-              drawn.splice(drawn.indexOf(subtitle), 1)
-            }
-          },
-        }
-        return { layer, drawn }
-      }
 
       type LayerStartingRendition = { name: string; language: string | null } | null
 

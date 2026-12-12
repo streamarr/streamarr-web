@@ -1909,7 +1909,7 @@ test('the pickers switch the audio and subtitles the stream declares', async ({
   })
   await page.goto(PLAYER_PATH)
   const position = () =>
-    page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime)
+    page.getByTestId('player-video').evaluate((video: HTMLVideoElement) => video.currentTime)
   await expect.poll(position).toBeGreaterThan(0)
   await pause(page)
   const pausedAt = await position()

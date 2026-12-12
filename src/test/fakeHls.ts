@@ -56,6 +56,10 @@ class FakeErrorController {
 
 const listeners = new Map<string, Set<HlsListener>>()
 
+function playlistAttributes(track: FakeHlsTrack | undefined) {
+  return track?.attrs ?? { NAME: track?.name }
+}
+
 /** What every hls.js instance a test creates shares: its method spies, its settings, its track state and its forward buffers. */
 export const hls = {
   loadSource: vi.fn(),
@@ -81,7 +85,7 @@ export const hls = {
   finishAudioSwitch(id: number) {
     const track = hls.audioTracks[id]
     hls.audioTrack = id
-    hls.emit('hlsAudioTrackSwitched', { id, attrs: track?.attrs ?? { NAME: track?.name } })
+    hls.emit('hlsAudioTrackSwitched', { id, attrs: playlistAttributes(track) })
   },
   subtitleTracks: [] as FakeHlsTrack[],
   subtitleTrack: -1,
@@ -160,7 +164,7 @@ class FakeHls {
   get audioTracks() {
     return hls.audioTracks.map((track) => ({
       ...track,
-      attrs: track.attrs ?? { NAME: track.name },
+      attrs: playlistAttributes(track),
     }))
   }
   get audioTrack() {
