@@ -4,7 +4,7 @@ import { InMemoryCache } from '@apollo/client'
 import { describe, expect, it } from 'vitest'
 import possibleTypes from '../graphql/generated/possibleTypes.json'
 import {
-  HomeDocument,
+  ContinueWatchingDocument,
   WatchStateChangedDocument,
   type WatchStatus,
 } from '../graphql/generated/graphql'
@@ -93,7 +93,7 @@ describe('applyWatchStateToLists', () => {
 
     expect(
       cache.readQuery({
-        query: HomeDocument,
+        query: ContinueWatchingDocument,
         variables: { continueWatchingFirst: CONTINUE_WATCHING_LIMIT },
       }),
     ).toBeNull()

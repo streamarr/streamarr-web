@@ -1,6 +1,5 @@
-import { useQuery } from '@apollo/client/react'
-import { LibrariesDocument } from '../graphql/generated/graphql'
+import { useHomeLibraries } from '../home/homeReads'
 
 export function useLibraries() {
-  return useQuery(LibrariesDocument)
+  return { data: useHomeLibraries() }
 }

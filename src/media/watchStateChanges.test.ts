@@ -5,7 +5,7 @@ import { showContinueWatching, CONTINUE_WATCHING_LIMIT } from './watchStateLists
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApolloClient } from '../graphql/client'
 import {
-  HomeDocument,
+  ContinueWatchingDocument,
   MovieWatchStateFragmentDoc,
   type WatchStatus,
 } from '../graphql/generated/graphql'
@@ -204,7 +204,7 @@ describe('subscribeToWatchStateChanges', () => {
       const release = showContinueWatching(client.cache)
       const movie = watchingMovie({ id: 'm1', orderKey: '10' })
       const query = {
-        query: HomeDocument,
+        query: ContinueWatchingDocument,
         variables: { continueWatchingFirst: CONTINUE_WATCHING_LIMIT },
       }
       client.cache.writeQuery({
@@ -214,7 +214,6 @@ describe('subscribeToWatchStateChanges', () => {
             movie,
             watchingMovie({ id: 'm2', orderKey: '20' }),
           ]),
-          libraries: [],
         },
       })
       const socket = await connectAndSubscribe(() => subscribeToWatchStateChanges(client))
@@ -267,7 +266,7 @@ describe('subscribeToWatchStateChanges', () => {
     const { client, watchStatusOf } = setup()
     const release = showContinueWatching(client.cache)
     const query = {
-      query: HomeDocument,
+      query: ContinueWatchingDocument,
       variables: { continueWatchingFirst: CONTINUE_WATCHING_LIMIT },
     }
     client.cache.writeQuery({
@@ -276,7 +275,6 @@ describe('subscribeToWatchStateChanges', () => {
         continueWatching: watchingConnection(
           ['a', 'b'].map((id) => watchingMovie({ id, orderKey: id })),
         ),
-        libraries: [],
       },
     })
     const socket = await connectAndSubscribe(() => subscribeToWatchStateChanges(client))
@@ -326,14 +324,13 @@ describe('subscribeToWatchStateChanges', () => {
     async (outcome) => {
       const { client, watchStatusOf } = setup()
       const query = {
-        query: HomeDocument,
+        query: ContinueWatchingDocument,
         variables: { continueWatchingFirst: CONTINUE_WATCHING_LIMIT },
       }
       client.cache.writeQuery({
         ...query,
         data: {
           continueWatching: watchingConnection([watchingMovie({ id: 'a', orderKey: 'a' })]),
-          libraries: [],
         },
       })
       const socket = await connectAndSubscribe(() => subscribeToWatchStateChanges(client))

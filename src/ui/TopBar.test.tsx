@@ -1,7 +1,7 @@
 import { watchingConnection } from '../test/continueWatchingFixtures'
 import { screen, waitFor, within } from '@testing-library/react'
 import { graphql, http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { deferred } from '../test/deferred'
 import { meFixture, profileFixture } from '../test/meFixture'
 import { renderAppAt } from '../test/render'
@@ -36,13 +36,25 @@ function serveSignIn() {
       HttpResponse.json({ accessTokenExpiresAt: '2026-08-05T12:00:00Z', scope: 'profile' }),
     ),
     graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-    graphql.query('Home', () =>
-      HttpResponse.json({ data: { continueWatching: watchingConnection([]), libraries: [] } }),
+    graphql.query('ContinueWatching', () =>
+      HttpResponse.json({ data: { continueWatching: watchingConnection([]) } }),
     ),
   )
 }
 
 describe('TopBar', () => {
+  beforeEach(() =>
+    server.use(
+      graphql.query('ContinueWatching', () =>
+        HttpResponse.json({ data: { continueWatching: watchingConnection([]) } }),
+      ),
+      graphql.query('RecentlyAdded', ({ variables }) =>
+        HttpResponse.json({
+          data: { library: { id: String(variables.libraryId), items: { edges: [] } } },
+        }),
+      ),
+    ),
+  )
   it('renders a pill for Home plus one per library', async () => {
     serveMe()
     server.use(
@@ -114,18 +126,18 @@ describe('TopBar', () => {
     expect(await screen.findByRole('link', { name: 'Library' })).toBeInTheDocument()
   })
 
-  it('degrades to Home-only chrome, without crashing or an error banner, when libraries fail to load', async () => {
+  it('keeps Home navigation when the library list fails', async () => {
     serveMe()
     server.use(
       graphql.query('Libraries', () => HttpResponse.json({ errors: [{ message: 'boom' }] })),
-      graphql.query('Home', () =>
-        HttpResponse.json({ data: { continueWatching: watchingConnection([]), libraries: [] } }),
+      graphql.query('ContinueWatching', () =>
+        HttpResponse.json({ data: { continueWatching: watchingConnection([]) } }),
       ),
     )
     renderAppAt('/')
 
     expect(await screen.findByRole('link', { name: 'Home' })).toBeInTheDocument()
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('banner')).queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('shouldKeepTheLockupNavigationAndSignOutWhenTheAccountFailsToLoad', async () => {

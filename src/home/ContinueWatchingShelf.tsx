@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import type { HomeQuery } from '../graphql/generated/graphql'
+import type { ContinueWatchingQuery } from '../graphql/generated/graphql'
 import { ContentShelf } from '../media/ContentShelf'
 import { formatTimeLeft } from '../media/formatting'
 import { pickImageVariant, type PickedImage } from '../media/images'
@@ -10,7 +10,7 @@ import styles from './ContinueWatchingShelf.module.css'
 import { watchStateOf } from '../media/selectedProfileWatchState'
 
 type ContinueWatchingItem = NonNullable<
-  NonNullable<HomeQuery['continueWatching']['edges'][number]>['node']
+  NonNullable<ContinueWatchingQuery['continueWatching']['edges'][number]>['node']
 >
 
 export function ContinueWatchingShelf({ items }: Readonly<{ items: ContinueWatchingItem[] }>) {
@@ -33,6 +33,7 @@ export function ContinueWatchingShelf({ items }: Readonly<{ items: ContinueWatch
         )
         return summary.ctaFileId ? (
           <Link
+            data-home-card
             key={item.id}
             to="/play/$mediaFileId"
             params={{ mediaFileId: summary.ctaFileId }}

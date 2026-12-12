@@ -1,20 +1,10 @@
-import { watchingConnection } from '../test/continueWatchingFixtures'
+import { homeHandlers } from '../test/homeHandlers'
 import { screen, waitFor } from '@testing-library/react'
 import { HttpResponse, graphql, http } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 import { meFixture, profileFixture } from '../test/meFixture'
-
-// Once signed in, the chrome mounts Home + TopBar, which fire their own queries.
-function homeHandlers() {
-  return [
-    graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-    graphql.query('Home', () =>
-      HttpResponse.json({ data: { continueWatching: watchingConnection([]), libraries: [] } }),
-    ),
-  ]
-}
 
 const ME = meFixture({ scope: 'profile' })
 const HOUSEHOLD = meFixture({
@@ -196,6 +186,7 @@ describe('the authenticated layout', () => {
 
   it('shouldAskForAProfileWhenTheServerRequiresOneMidSession', async () => {
     server.use(
+      ...homeHandlers(),
       graphql.query('Me', () => HttpResponse.json({ data: { me: ME } })),
       graphql.query('ProfileShares', () =>
         HttpResponse.json({
@@ -356,7 +347,7 @@ describe('the authenticated layout', () => {
     server.use(
       graphql.query('Me', () => HttpResponse.json({ data: { me: ME } })),
       graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-      graphql.query('Home', () =>
+      graphql.query('ContinueWatching', () =>
         HttpResponse.json({
           data: { continueWatching: homeRecovered ? [] : null, libraries: [] },
         }),

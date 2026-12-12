@@ -235,11 +235,14 @@ function route(request, response, raw) {
     if (operationName === 'PlaybackSubtitleExtraction') {
       return json(response, 200, { data: { playbackSession: null } })
     }
-    if (operationName === 'Home') {
+    if (operationName === 'RecentlyAdded')
+      return json(response, 200, {
+        data: { library: { id: variables.libraryId, items: { edges: [] } } },
+      })
+    if (operationName === 'ContinueWatching') {
       return json(response, 200, {
         data: {
           continueWatching: { edges: [] },
-          libraries: libraries.map((library) => ({ ...library, items: { edges: [] } })),
         },
       })
     }

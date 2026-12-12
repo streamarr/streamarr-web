@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import type { HomeQuery } from '../graphql/generated/graphql'
+import type { RecentlyAddedQuery, LibrariesQuery } from '../graphql/generated/graphql'
 import { definedEdges } from '../media/edges'
 import { PosterCard } from '../media/PosterCard'
 import { StickySectionContainer } from '../media/StickySectionContainer'
@@ -7,7 +7,8 @@ import { summarizeMedia } from '../media/summarizeMedia'
 import { badgeFromWatchState } from '../media/WatchedBadge'
 import styles from './RecentlyAddedRail.module.css'
 
-type LibraryWithItems = HomeQuery['libraries'][number]
+type LibraryWithItems = RecentlyAddedQuery['library'] &
+  Pick<LibrariesQuery['libraries'][number], 'name'>
 
 export function RecentlyAddedRail({ library }: Readonly<{ library: LibraryWithItems }>) {
   const edges = definedEdges(library.items.edges)
@@ -41,7 +42,8 @@ export function RecentlyAddedRail({ library }: Readonly<{ library: LibraryWithIt
           )
           return edge.node.__typename === 'Movie' ? (
             <Link
-              key={edge.cursor}
+              data-home-card
+              key={summary.id}
               to="/movie/$movieId"
               params={{ movieId: summary.id }}
               className={styles.cardLink}
@@ -50,7 +52,8 @@ export function RecentlyAddedRail({ library }: Readonly<{ library: LibraryWithIt
             </Link>
           ) : (
             <Link
-              key={edge.cursor}
+              data-home-card
+              key={summary.id}
               to="/series/$seriesId"
               params={{ seriesId: summary.id }}
               className={styles.cardLink}

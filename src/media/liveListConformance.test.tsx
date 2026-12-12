@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import { graphql, HttpResponse, type GraphQLQuery } from 'msw'
 import { describe, expect, it } from 'vitest'
 import {
-  HomeDocument,
+  ContinueWatchingDocument,
   WatchStateChangedDocument,
   type LibraryPageQueryVariables,
 } from '../graphql/generated/graphql'
@@ -57,7 +57,7 @@ describe('shared live-list conformance', () => {
     const cache = new InMemoryCache({ possibleTypes: possibleTypes.possibleTypes })
     const release = showContinueWatching(cache)
     const query = {
-      query: HomeDocument,
+      query: ContinueWatchingDocument,
       variables: { continueWatchingFirst: CONTINUE_WATCHING_LIMIT },
     }
     cache.writeQuery({
@@ -69,7 +69,6 @@ describe('shared live-list conformance', () => {
             .slice(0, CONTINUE_WATCHING_LIMIT)
             .map((item) => watchingChange(watchingMovie(item), item.orderKey).edge),
         },
-        libraries: [],
       },
     })
     try {

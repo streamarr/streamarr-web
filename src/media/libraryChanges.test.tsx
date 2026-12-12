@@ -79,12 +79,16 @@ function serve(libraries = [MOVIES], me = VIEWER) {
         data: { library: { ...library, itemCount: 0, alphabetIndex: [], items: NO_ITEMS } },
       })
     }),
-    graphql.query('Home', () =>
+    graphql.query('ContinueWatching', () =>
       HttpResponse.json({
         data: {
           continueWatching: watchingConnection(state.watching),
-          libraries: state.libraries.map((library) => ({ ...library, items: { edges: [] } })),
         },
+      }),
+    ),
+    graphql.query('RecentlyAdded', ({ variables }) =>
+      HttpResponse.json({
+        data: { library: { id: String(variables.libraryId), items: { edges: [] } } },
       }),
     ),
   )
@@ -197,16 +201,17 @@ describe('subscribeToLibraryChanges', () => {
     let homeReads = 0
     const secondRead = deferred()
     server.use(
-      graphql.query('Home', async () => {
-        homeReads++
-        if (homeReads > 1) await secondRead.promise
+      graphql.query('RecentlyAdded', async ({ variables }) => {
+        if (variables.libraryId === SHOWS.id) {
+          homeReads++
+          await secondRead.promise
+        }
         return HttpResponse.json({
           data: {
-            continueWatching: watchingConnection([]),
-            libraries: state.libraries.map((library) => ({
-              ...library,
-              items: { edges: library.id === MOVIES.id ? [EVERLIGHT_EDGE] : [] },
-            })),
+            library: {
+              id: String(variables.libraryId),
+              items: { edges: variables.libraryId === MOVIES.id ? [EVERLIGHT_EDGE] : [] },
+            },
           },
         })
       }),
@@ -218,7 +223,7 @@ describe('subscribeToLibraryChanges', () => {
     state.socket.publish('LibraryAdded', { data: { libraryAdded: SHOWS } })
 
     // Home's rails need the added Library's titles, which the change does not carry.
-    await waitFor(() => expect(homeReads).toBe(2))
+    await waitFor(() => expect(homeReads).toBe(1))
     expect(everlight).toBeInTheDocument()
     expect(within(topBar()).getByRole('link', { name: 'TV shows' })).toBeInTheDocument()
     secondRead.resolve()

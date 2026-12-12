@@ -1,4 +1,4 @@
-import { Button } from '@mantine/core'
+import { Button, Loader } from '@mantine/core'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useState, type ReactNode } from 'react'
 import { useSignOut } from '../auth/useSignOut'
@@ -14,11 +14,13 @@ type WayOut = 'sign-out' | 'sign-in' | 'back'
 export function FailurePanel({
   children,
   onRetry,
+  keepRetryFocus,
   wayOut = 'sign-out',
   layout = 'page',
 }: Readonly<{
   children: ReactNode
   onRetry?: () => unknown
+  keepRetryFocus?: boolean
   wayOut?: WayOut
   layout?: 'page' | 'ceremony'
 }>) {
@@ -28,7 +30,7 @@ export function FailurePanel({
         {children}
       </p>
       <div className={styles.actions}>
-        {onRetry && <RetryButton onRetry={onRetry} />}
+        {onRetry && <RetryButton keepRetryFocus={keepRetryFocus} onRetry={onRetry} />}
         <WayOutControl wayOut={wayOut} />
       </div>
     </div>
@@ -39,14 +41,27 @@ export function FailurePanel({
 export function FailureRow({
   children,
   onRetry,
+  keepRetryFocus,
+  retryPending,
   className,
-}: Readonly<{ children: ReactNode; onRetry: () => unknown; className?: string }>) {
+}: Readonly<{
+  children: ReactNode
+  onRetry: () => unknown
+  keepRetryFocus?: boolean
+  retryPending?: boolean
+  className?: string
+}>) {
   return (
     <div className={className ? `${styles.row} ${className}` : styles.row}>
       <p role="alert" className={styles.rowCause}>
         {children}
       </p>
-      <RetryButton onRetry={onRetry} variant="default" />
+      <RetryButton
+        keepRetryFocus={keepRetryFocus}
+        retryPending={retryPending}
+        onRetry={onRetry}
+        variant="default"
+      />
     </div>
   )
 }
@@ -69,11 +84,20 @@ function WayOutControl({ wayOut }: Readonly<{ wayOut: WayOut }>) {
 
 function RetryButton({
   onRetry,
+  keepRetryFocus,
+  retryPending,
   variant = 'filled',
-}: Readonly<{ onRetry: () => unknown; variant?: 'filled' | 'default' }>) {
+}: Readonly<{
+  onRetry: () => unknown
+  keepRetryFocus?: boolean
+  retryPending?: boolean
+  variant?: 'filled' | 'default'
+}>) {
   const [pending, setPending] = useState(false)
+  const busy = pending || !!retryPending
   // A retry that fails again reports through the request's own error state.
   function retry() {
+    if (busy) return
     setPending(true)
     void Promise.resolve()
       .then(onRetry)
@@ -82,7 +106,14 @@ function RetryButton({
   }
 
   return (
-    <Button variant={variant} onClick={retry} loading={pending} aria-busy={pending}>
+    <Button
+      variant={variant}
+      onClick={retry}
+      loading={busy && !keepRetryFocus}
+      aria-busy={busy}
+      aria-disabled={keepRetryFocus && busy}
+      leftSection={keepRetryFocus && busy ? <Loader size="xs" color="currentColor" /> : undefined}
+    >
       Retry
     </Button>
   )

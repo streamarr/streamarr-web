@@ -1,4 +1,4 @@
-import type { HomeQuery } from '../graphql/generated/graphql'
+import type { ContinueWatchingQuery, RecentlyAddedQuery } from '../graphql/generated/graphql'
 import { resolveAmbientColors } from '../media/ambientSource'
 import type { AmbientTheme } from '../media/ambientTheme'
 import { formatRelativeTime, formatRuntime } from '../media/formatting'
@@ -27,12 +27,12 @@ export interface BillboardContent {
 }
 
 type ContinueWatchingItem = NonNullable<
-  NonNullable<HomeQuery['continueWatching']['edges'][number]>['node']
+  NonNullable<ContinueWatchingQuery['continueWatching']['edges'][number]>['node']
 >
 type ContinueWatchingMovie = Extract<ContinueWatchingItem, { __typename: 'Movie' }>
 type ContinueWatchingEpisode = Extract<ContinueWatchingItem, { __typename: 'Episode' }>
 type RecentlyAddedNode = NonNullable<
-  NonNullable<HomeQuery['libraries'][number]['items']['edges']>[number]
+  NonNullable<RecentlyAddedQuery['library']['items']['edges']>[number]
 >['node']
 type RecentlyAddedMovie = Extract<RecentlyAddedNode, { __typename: 'Movie' }>
 type RecentlyAddedSeries = Extract<RecentlyAddedNode, { __typename: 'Series' }>

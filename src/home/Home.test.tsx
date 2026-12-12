@@ -3,7 +3,11 @@ import { watchingConnection } from '../test/continueWatchingFixtures'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { graphql, http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import type { HomeQuery } from '../graphql/generated/graphql'
+import type {
+  ContinueWatchingQuery,
+  LibrariesQuery,
+  RecentlyAddedQuery,
+} from '../graphql/generated/graphql'
 import { deferred } from '../test/deferred'
 import {
   answersInTurn,
@@ -126,20 +130,31 @@ function library(overrides: Record<string, unknown> = {}) {
   }
 }
 
+type HomeData = ContinueWatchingQuery & {
+  libraries: (LibrariesQuery['libraries'][number] & RecentlyAddedQuery['library'])[]
+}
+
 function homeData(
   overrides: Partial<{ continueWatching: unknown[]; libraries: unknown[] }> = {},
-): HomeQuery {
+): HomeData {
   return {
     continueWatching: watchingConnection(overrides.continueWatching ?? []),
     libraries: overrides.libraries ?? [],
-  } as HomeQuery
+  } as HomeData
 }
 
-function serve(data: HomeQuery) {
+function serve(data: HomeData) {
   server.use(
     graphql.query('Me', () => HttpResponse.json({ data: { me: ME } })),
-    graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-    graphql.query('Home', () => HttpResponse.json({ data })),
+    graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: data.libraries } })),
+    graphql.query('ContinueWatching', () =>
+      HttpResponse.json({ data: { continueWatching: data.continueWatching } }),
+    ),
+    graphql.query('RecentlyAdded', ({ variables }) =>
+      HttpResponse.json({
+        data: { library: data.libraries.find((lib) => lib.id === variables.libraryId) },
+      }),
+    ),
   )
 }
 
@@ -167,11 +182,14 @@ describe('Home', () => {
           },
         }),
       ),
-      graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-      graphql.query('Home', async () => {
+      graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: data.libraries } })),
+      graphql.query('ContinueWatching', () =>
+        HttpResponse.json({ data: { continueWatching: data.continueWatching } }),
+      ),
+      graphql.query('RecentlyAdded', async () => {
         reads++
         if (reads > 2) await resume.promise
-        return HttpResponse.json({ data })
+        return HttpResponse.json({ data: { library: data.libraries[0] } })
       }),
       graphql.query('LibraryPage', () =>
         HttpResponse.json({
@@ -214,7 +232,7 @@ describe('Home', () => {
         await router.navigate({ to: '/' })
       })
       expect(await screen.findByRole('heading', { name: 'Grid Movie' })).toBeInTheDocument()
-      expect(reads).toBe(2)
+      await waitFor(() => expect(reads).toBe(3))
     } finally {
       resume.resolve()
     }
@@ -302,7 +320,8 @@ describe('Home', () => {
   it('shouldWaitForTheAccountBeforeChoosingTheEmptyLibraryGuidance', async () => {
     const account = deferred()
     server.use(
-      graphql.query('Home', () => HttpResponse.json({ data: homeData() })),
+      graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
+      graphql.query('ContinueWatching', () => HttpResponse.json({ data: homeData() })),
       graphql.query('Me', async () => {
         await account.promise
         return HttpResponse.json({
@@ -324,7 +343,8 @@ describe('Home', () => {
   it('shouldOfferRetryWhenTheAccountFailsBehindAnEmptyInventory', async () => {
     const account = failsOnceThen({ me: meFixture({ scope: 'profile', serverAdmin: true }) })
     server.use(
-      graphql.query('Home', () => HttpResponse.json({ data: homeData() })),
+      graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
+      graphql.query('ContinueWatching', () => HttpResponse.json({ data: homeData() })),
       graphql.query('Me', account.resolver),
     )
     const { user } = renderWithProviders(<Home />)
@@ -380,11 +400,11 @@ describe('Home', () => {
     server.use(
       graphql.query('Me', () => HttpResponse.json({ data: { me: ME } })),
       graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-      graphql.query('Home', home.resolver),
+      graphql.query('ContinueWatching', home.resolver),
     )
     const { user } = renderAppAt('/')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load your library.")
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load Home.")
     expect(screen.queryByText(/try again/i)).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Retry' }))
@@ -401,7 +421,7 @@ describe('Home', () => {
     server.use(
       graphql.query('Me', () => HttpResponse.json({ data: { me: ME } })),
       graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-      graphql.query('Home', home.resolver),
+      graphql.query('ContinueWatching', home.resolver),
     )
     renderAppAt('/')
     const shelf = await screen.findByRole('heading', { name: 'Continue watching' })
@@ -430,7 +450,7 @@ describe('Home', () => {
     server.use(
       graphql.query('Me', () => HttpResponse.json({ data: { me: ME } })),
       graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-      graphql.query('Home', home.resolver),
+      graphql.query('ContinueWatching', home.resolver),
     )
     renderAppAt('/')
     const shelf = await screen.findByRole('heading', { name: 'Continue watching' })
@@ -453,10 +473,10 @@ describe('Home', () => {
     server.use(
       graphql.query('Me', () => HttpResponse.json({ data: { me: ME } })),
       graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-      graphql.query('Home', home.resolver),
+      graphql.query('ContinueWatching', home.resolver),
     )
     renderAppAt('/')
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load your library.")
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load Home.")
 
     comeBackOnline()
 
@@ -475,7 +495,7 @@ describe('Home', () => {
     server.use(
       graphql.query('Me', () => HttpResponse.json({ data: { me: ME } })),
       graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-      graphql.query('Home', home.resolver),
+      graphql.query('ContinueWatching', home.resolver),
     )
     renderAppAt('/')
     await screen.findByRole('heading', { name: 'Continue watching' })
@@ -493,11 +513,11 @@ describe('Home', () => {
       HttpResponse.json({
         errors: [{ message: 'This Profile is not shared.', extensions: { code: 'FORBIDDEN' } }],
       })
-    const home = answersInTurn(answerWith(data), refused, refused, fresh.answer)
+    const home = answersInTurn(answerWith(data), refused, fresh.answer)
     server.use(
       graphql.query('Me', () => HttpResponse.json({ data: { me: ME } })),
       graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-      graphql.query('Home', home.resolver),
+      graphql.query('ContinueWatching', home.resolver),
     )
     const { user } = renderAppAt('/')
     await screen.findByRole('heading', { name: 'Continue watching' })
@@ -506,11 +526,15 @@ describe('Home', () => {
 
     if (recovery === 'retry') await user.click(screen.getByRole('button', { name: 'Retry' }))
     else comeBackOnline()
-    await waitFor(() => expect(home.calls).toBe(4))
+    await waitFor(() => expect(home.calls).toBe(3))
     expect(screen.queryByRole('heading', { name: 'Continue watching' })).not.toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('This Profile is not shared.')
     try {
-      if (recovery === 'retry') expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled()
+      if (recovery === 'retry')
+        expect(screen.getByRole('button', { name: 'Retry' })).toHaveAttribute(
+          'aria-disabled',
+          'true',
+        )
     } finally {
       fresh.release()
     }
@@ -526,7 +550,7 @@ describe('Home', () => {
     server.use(
       graphql.query('Me', () => HttpResponse.json({ data: { me: ME } })),
       graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-      graphql.query('Home', home.resolver),
+      graphql.query('ContinueWatching', home.resolver),
     )
     const { router } = renderAppAt('/')
     await screen.findByRole('heading', { name: 'Continue watching' })
@@ -541,7 +565,7 @@ describe('Home', () => {
     server.use(
       graphql.query('Me', () => HttpResponse.json({ data: { me: ME } })),
       graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-      graphql.query('Home', () =>
+      graphql.query('ContinueWatching', () =>
         HttpResponse.json({
           errors: [{ message: 'Library storage is offline.', extensions: { code: 'UNAVAILABLE' } }],
         }),
@@ -557,7 +581,7 @@ describe('Home', () => {
     server.use(
       graphql.query('Me', () => HttpResponse.json({ data: { me: ME } })),
       graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-      graphql.query('Home', () => HttpResponse.json({ errors: [{ message: 'boom' }] })),
+      graphql.query('ContinueWatching', () => HttpResponse.json({ errors: [{ message: 'boom' }] })),
       http.post('/api/auth/refresh/revoke', () => {
         revoked = true
         return new HttpResponse(null, { status: 204 })

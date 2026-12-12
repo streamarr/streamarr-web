@@ -1,6 +1,6 @@
 import type { ApolloCache } from '@apollo/client'
 import {
-  HomeDocument,
+  ContinueWatchingDocument,
   type ContinueWatchingEdgeFieldsFragment,
   type WatchStateChangedSubscription,
 } from '../graphql/generated/graphql'
@@ -21,6 +21,11 @@ interface LiveLists {
 
 /** How many Continue Watching entries Home reads. */
 export const CONTINUE_WATCHING_LIMIT = 12
+export const continueWatchingQuery = {
+  query: ContinueWatchingDocument,
+  variables: { continueWatchingFirst: CONTINUE_WATCHING_LIMIT },
+}
+
 const liveListsByCache = new WeakMap<ApolloCache, LiveLists>()
 
 function liveListsFor(cache: ApolloCache): LiveLists {
@@ -52,22 +57,13 @@ export function applyWatchStateToLists(
   cache: ApolloCache,
   changes: readonly ContinueWatchingChange[],
 ) {
-  applyToContinueWatching(cache, liveListsFor(cache), changes)
+  applyToContinueWatching(cache, changes)
   evictWatchDependentConnections(cache)
 }
 
-function applyToContinueWatching(
-  cache: ApolloCache,
-  lists: LiveLists,
-  changes: readonly ContinueWatchingChange[],
-) {
+function applyToContinueWatching(cache: ApolloCache, changes: readonly ContinueWatchingChange[]) {
   if (changes.length === 0) return
-  if (lists.continueWatching === 0) {
-    cache.evict({ fieldName: 'continueWatching' })
-    return
-  }
-  const variables = { continueWatchingFirst: CONTINUE_WATCHING_LIMIT }
-  cache.updateQuery({ query: HomeDocument, variables }, (data) => {
+  cache.updateQuery(continueWatchingQuery, (data) => {
     if (!data) return undefined
     let edges: ShelfEdge[] = []
     for (const edge of definedEdges(data.continueWatching.edges)) {

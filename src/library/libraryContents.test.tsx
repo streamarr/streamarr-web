@@ -632,8 +632,8 @@ describe('library contents', () => {
           },
         }),
       ),
-      graphql.query('Home', () =>
-        HttpResponse.json({ data: { continueWatching: watchingConnection([]), libraries: [] } }),
+      graphql.query('ContinueWatching', () =>
+        HttpResponse.json({ data: { continueWatching: watchingConnection([]) } }),
       ),
     )
     const { router, user } = await open(socket)

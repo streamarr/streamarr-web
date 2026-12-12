@@ -1,0 +1,6 @@
+Source: streamarr/streamarr-server, contracts/home-failures.json
+Commit: 82a7f7b2fde72b27958d5774dbb26abb50fdf319 (streamarr/streamarr-server#1151)
+SHA-256: c4d71477ddc9a3803d7734c2e3fe440d45da0f3971d5da67e12dcd86a80be02b
+
+When the schema pin includes this fixture on main, add it alongside live-lists.json
+in schema.pin.json and scripts/pull-schema.mjs and remove this note.

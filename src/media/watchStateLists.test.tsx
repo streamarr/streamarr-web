@@ -4,7 +4,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import { graphql, HttpResponse, type GraphQLQuery } from 'msw'
 import { describe, expect, it } from 'vitest'
 import type {
-  HomeQueryVariables,
+  ContinueWatchingQueryVariables,
   LibraryPageQueryVariables,
   WatchStatus,
 } from '../graphql/generated/graphql'
@@ -144,7 +144,14 @@ function serve(titles: Title[], { pageSize = 48, recentlyAdded = [] as Title[] }
   }
   server.use(
     graphql.query('Me', () => HttpResponse.json({ data: { me: WATCHER } })),
-    graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
+    graphql.query('Libraries', () =>
+      HttpResponse.json({
+        data: { libraries: recentlyAdded.length ? [recentlyAddedRail(recentlyAdded)] : [] },
+      }),
+    ),
+    graphql.query('RecentlyAdded', () =>
+      HttpResponse.json({ data: { library: recentlyAddedRail(recentlyAdded) } }),
+    ),
     graphql.query<GraphQLQuery, LibraryPageQueryVariables>('LibraryPage', ({ variables }) => {
       current = variables
       count('LibraryPage')
@@ -186,26 +193,27 @@ function serve(titles: Title[], { pageSize = 48, recentlyAdded = [] as Title[] }
         },
       })
     }),
-    graphql.query<GraphQLQuery, HomeQueryVariables>('Home', ({ variables }) => {
-      count('Home')
-      const continueWatching = [...saved.values()]
-        .filter((each) => each.watchStatus === 'IN_PROGRESS')
-        .sort(byLastWatchedNewestFirst)
-        .slice(0, variables.continueWatchingFirst)
+    graphql.query<GraphQLQuery, ContinueWatchingQueryVariables>(
+      'ContinueWatching',
+      ({ variables }) => {
+        count('Home')
+        const continueWatching = [...saved.values()]
+          .filter((each) => each.watchStatus === 'IN_PROGRESS')
+          .sort(byLastWatchedNewestFirst)
+          .slice(0, variables.continueWatchingFirst)
 
-      const libraries = recentlyAdded.length === 0 ? [] : [recentlyAddedRail(recentlyAdded)]
-      return HttpResponse.json({
-        data: {
-          continueWatching: {
-            ...watchingConnection(continueWatching.map(continueWatchingCard)),
-            edges: continueWatching.map(
-              (item) => watchingChange(continueWatchingCard(item), shelfOrderKey(item)).edge,
-            ),
+        return HttpResponse.json({
+          data: {
+            continueWatching: {
+              ...watchingConnection(continueWatching.map(continueWatchingCard)),
+              edges: continueWatching.map(
+                (item) => watchingChange(continueWatchingCard(item), shelfOrderKey(item)).edge,
+              ),
+            },
           },
-          libraries,
-        },
-      })
-    }),
+        })
+      },
+    ),
   )
   const socket = serveGraphqlSocket()
   return {

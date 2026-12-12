@@ -196,7 +196,7 @@ describe('watched state across routes', () => {
         HttpResponse.json({ data: { me: meFixture({ scope: 'profile' }) } }),
       ),
       graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-      graphql.query('Home', () => {
+      graphql.query('ContinueWatching', () => {
         homeRequests += 1
         return HttpResponse.json({
           data: {
@@ -453,7 +453,7 @@ describe('watched state across routes', () => {
     const stop = deferred()
     server.use(
       ...profileSelectedWithoutLibraries(),
-      graphql.query('Home', () =>
+      graphql.query('ContinueWatching', () =>
         HttpResponse.json({
           data: {
             libraries: [],

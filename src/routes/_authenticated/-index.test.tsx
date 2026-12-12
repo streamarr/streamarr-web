@@ -17,8 +17,8 @@ describe('/', () => {
         HttpResponse.json({ data: { me: meFixture({ scope: 'profile' }) } }),
       ),
       graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-      graphql.query('Home', () =>
-        HttpResponse.json({ data: { continueWatching: watchingConnection([]), libraries: [] } }),
+      graphql.query('ContinueWatching', () =>
+        HttpResponse.json({ data: { continueWatching: watchingConnection([]) } }),
       ),
     )
     const { user } = renderAppAt('/')
