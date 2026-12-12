@@ -14929,12 +14929,17 @@ describe('Player', () => {
         async function startOn({
           burnedIn = 7,
           mode = 'FORCED',
-        }: { burnedIn?: number | null; mode?: SubtitleMode } = {}) {
+          replacements,
+        }: {
+          burnedIn?: number | null
+          mode?: SubtitleMode
+          replacements?: (typeof copy)[]
+        } = {}) {
           serveSubtitleMode(mode)
           server.use(
             graphql.mutation('CreatePlaybackSession', () =>
               HttpResponse.json({
-                data: { createPlaybackSession: playingWith({ burnedIn }) },
+                data: { createPlaybackSession: playingWith({ burnedIn, replacements }) },
               }),
             ),
           )
@@ -15330,14 +15335,7 @@ describe('Player', () => {
           first.resolve()
           await waitFor(() => expect(hls.audioTrack).toBe(1))
 
-          act(() =>
-            hls.reportError({
-              type: 'networkError',
-              details: 'fragLoadError',
-              fatal: false,
-              frag: { type: 'audio', level: 1 },
-            }),
-          )
+          failAudioFragment(1)
 
           expect(hls.audioTrack).not.toBe(4)
           expect(await screen.findByRole('alert')).toHaveTextContent("Playback couldn't start")
@@ -15494,14 +15492,7 @@ describe('Player', () => {
             await delivered
           })
           hls.audioSwitch = 'immediate'
-          act(() =>
-            hls.reportError({
-              type: 'networkError',
-              details: 'fragLoadError',
-              fatal: false,
-              frag: { type: 'audio', level: 4 },
-            }),
-          )
+          failAudioFragment(4)
 
           expect(await screen.findByRole('button', { name: 'Audio: French' })).toBeInTheDocument()
           expect(switches).toHaveLength(1)
@@ -15625,6 +15616,17 @@ describe('Player', () => {
             expect.objectContaining({ streamSessionId: replacement.id, subtitleTrackPosition: 3 }),
           ])
         })
+
+        function failAudioFragment(level: number) {
+          act(() =>
+            hls.reportError({
+              type: 'networkError',
+              details: 'fragLoadError',
+              fatal: false,
+              frag: { type: 'audio', level },
+            }),
+          )
+        }
 
         function failAudioPlaylist(id: number) {
           act(() =>
