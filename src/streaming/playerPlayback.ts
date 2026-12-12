@@ -1164,7 +1164,6 @@ function startSessionPlayback({
 
   function chosenAudio(playback: PlaybackSessionFieldsFragment | null | undefined) {
     if (playback?.id !== playbackSessionId) return null
-    if (playback.trackSwitchFailure?.track === 'AUDIO') return null
     const selection = playback.audioSelection
     return selection?.chosenByViewer ? selection : null
   }
@@ -1175,6 +1174,9 @@ function startSessionPlayback({
     const current = renditions
     if (!current || !attachedStreamPlays() || frame !== firstFrameOfSource) return false
     if (sessionId === from || !attachedStreamIn(attachedPlayback)) return false
+    // A failed replacement names its return stream. The marker can outlive later
+    // successful rendition switches that keep playing that stream.
+    if (attachedPlayback?.trackSwitchFailure?.track === 'AUDIO') return false
     const selection = chosenAudio(attachedPlayback)
     if (!selection) return false
     if (track.position !== undefined) {
