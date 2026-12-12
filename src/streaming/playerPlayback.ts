@@ -10,6 +10,7 @@ import Hls, {
 import {
   type ClientCapabilityDeclarationInput,
   type CreatePlaybackSessionMutation,
+  type DecisionReason,
   DestroyPlaybackSessionDocument,
   PlaybackSessionDocument,
   type PlaybackSessionFieldsFragment,
@@ -56,6 +57,14 @@ const TIMELINE_REPORT_INTERVAL_SECONDS = 10
 const TIMELINE_CLEANUP_TIMEOUT_MS = 10_000
 const PLAYBACK_START_TIMEOUT_MS = 30_000
 const PLAYBACK_STATUS_INTERVAL_MS = 500
+const RECOVERY_REASONS = new Set<DecisionReason>([
+  'DIRECT_PLAY_FAILED',
+  'COPY_FAILED',
+  'ENCODE_FAILED',
+  'DOLBY_VISION_COPY_FAILED',
+  'COPIED_AUDIO_WITHOUT_SAMPLES',
+  'HARDWARE_ENCODER_FAILED',
+])
 // The server's default target segment duration, for a player that keeps the playlist to itself.
 const DEFAULT_SEGMENT_SECONDS = 6
 // By the server's defaults, a stall it can still end ends within about 32 s and one segment's
@@ -381,6 +390,7 @@ function startSessionPlayback({
   } = { ready: Promise.resolve() }
   let subtitleSwitchGeneration = 0
   let latestAudioPick: AudioSelection | undefined
+  let queuedFile: AudioSelection | undefined
   let renditions:
     | {
         tracks: TrackSource
@@ -1091,12 +1101,11 @@ function startSessionPlayback({
     const track = { audioTrackPosition: position }
     latestAudioPick = track
     audioCaution.pick()
-    const overHls = renditions !== undefined
-    if (!overHls && pending) return false
-    const send = () => switchAudioTrack(track, generation)
-    if ((await queueSwitch(send, generation)) !== 'moved') return false
-    if (overHls) return replacementAudioPlays(track)
-    return attachedPlayback?.trackSwitchFailure?.track !== 'AUDIO'
+    if (!renditions && pending) return false
+    queuedFile = track
+    const outcome = await queueSwitch(() => switchAudioTrack(track, generation), generation)
+    if (queuedFile === track) queuedFile = undefined
+    return outcome === 'moved' && attachedPlayback?.trackSwitchFailure?.track !== 'AUDIO'
   }
 
   async function reselectRendition(name: string, id: number, generation: number): Promise<boolean> {
@@ -1134,7 +1143,7 @@ function startSessionPlayback({
     return outcome === 'kept' || outcome === 'moved'
   }
 
-  async function replacementAudioPlays(track: AudioSelection) {
+  async function replacementAudioPlays(track: AudioSelection, from?: string) {
     const frame = firstFrameOfSource
     await frame
     if (!attachedStreamPlays() || attachedPlayback?.trackSwitchFailure?.track === 'AUDIO')
@@ -1142,8 +1151,19 @@ function startSessionPlayback({
     const current = renditions
     if (!current || frame !== firstFrameOfSource || attachedPlayback?.id !== playbackSessionId)
       return false
-    if ('audioTrackPosition' in track)
+    if ('audioTrackPosition' in track) {
+      if (!from || !attachedPlayback) return false
+      const { decisions } = attachedPlayback
+      const last = decisions.at(-1)
+      if (!last || last.streamSessionId !== sessionId) return false
+      // A software continuation can expose the file as a rendition without selecting it.
+      const change = last.reasons.includes('HARDWARE_ENCODER_FAILED') ? -2 : -1
+      if (decisions.at(change - 1)?.streamSessionId !== from) return false
+      const pick = decisions.at(change)
+      if (!pick || pick.streamSessionId === from) return false
+      if (pick.reasons.some((reason) => RECOVERY_REASONS.has(reason))) return false
       return deliversAudioTrack(attachedPlayback, track.audioTrackPosition)
+    }
     // A stale request also returns the current stream. Check what played before any later pick.
     const { selected, options } = current.tracks.read().audio
     if (selected !== null) current.confirmed ??= options[selected]?.renditionName
@@ -1200,6 +1220,7 @@ function startSessionPlayback({
         return 'dropped'
       return switchAudioTrack(track, sourceGeneration)
     }
+    const from = renditions && sessionId
     const outcome = await sendTrackSwitch(generation, {
       caution: audioCaution,
       trackSwitch: {
@@ -1224,6 +1245,8 @@ function startSessionPlayback({
         return answer
       },
     })
+    if (outcome === 'moved' && from && 'audioTrackPosition' in track)
+      return (await replacementAudioPlays(track, from)) ? 'moved' : 'dropped'
     if (cancelled || generation !== sourceGeneration || !renditions) return outcome
     if (outcome === 'kept' && 'audioRenditionName' in track)
       renditions.confirmed = track.audioRenditionName
@@ -1628,7 +1651,7 @@ function startSessionPlayback({
     const current = () =>
       !cancelled && statusCheck === check && check.generation === sourceGeneration
     const deadline = setTimeout(() => check.controller.abort(), PLAYBACK_START_TIMEOUT_MS)
-    const needed = () => current() && (check.fatal || check.handingOver || check.reading?.size)
+    const needed = () => current() && (check.fatal || waitingForStatus(check))
     try {
       await pollForReplacement({ check, current, id })
       if (check.controller.signal.aborted && needed()) failSource()
@@ -1755,12 +1778,18 @@ function startSessionPlayback({
     return playback
   }
 
+  function waitingForStatus(check: PlaybackStatusCheck) {
+    if (check.handingOver || check.reading?.size) return true
+    if (!check.reading || !latestAudioPick || pendingReplacement?.audio === latestAudioPick)
+      return false
+    return queuedFile === latestAudioPick || !!renditions?.pending.size
+  }
+
   function readHandover(id: string, signal: AbortSignal) {
     return readPlaybackSession(id, signal).catch((error: unknown) => {
       const check = statusCheck
       if (check?.controller.signal !== signal || check.fatal) throw error
-      const loading = renditions?.pending.size && pendingReplacement?.audio !== latestAudioPick
-      if (check.handingOver || check.reading?.size || loading) return 'unavailable' as const
+      if (waitingForStatus(check)) return 'unavailable' as const
       throw error
     })
   }
