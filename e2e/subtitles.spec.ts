@@ -43,6 +43,7 @@ function playerOperations({
           playbackChoice: 'AUTO',
           formatChange: null,
           trackSwitchFailure: null,
+          audioSelection: { position: 0, renditionName: 'English', chosenByViewer: false },
           offeredChoices: ['ORIGINAL', 'AUTO', 'HIGH_720P'],
           imageSubtitleTracks: [],
           decisions: [],
@@ -91,7 +92,13 @@ function playerOperations({
   return {
     ...operations,
     SwitchPlaybackAudioTrack: {
-      switchPlaybackAudioTrack: operations.CreatePlaybackSession.createPlaybackSession,
+      switchPlaybackAudioTrack: {
+        playbackSession: {
+          ...operations.CreatePlaybackSession.createPlaybackSession.playbackSession,
+          audioSelection: { position: 1, renditionName: 'Français', chosenByViewer: true },
+        },
+        userErrors: [],
+      },
     },
   }
 }

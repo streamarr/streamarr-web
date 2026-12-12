@@ -46,7 +46,15 @@ function serveApp() {
     ),
     graphql.mutation('SwitchPlaybackAudioTrack', () =>
       HttpResponse.json({
-        data: { switchPlaybackAudioTrack: { playbackSession, userErrors: [] } },
+        data: {
+          switchPlaybackAudioTrack: {
+            playbackSession: {
+              ...playbackSession,
+              audioSelection: { position: 1, renditionName: '日本語', chosenByViewer: true },
+            },
+            userErrors: [],
+          },
+        },
       }),
     ),
   )

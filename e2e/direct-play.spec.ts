@@ -321,6 +321,7 @@ function readyPlaybackSession(streamSession: Record<string, unknown>) {
     playbackChoice: 'ORIGINAL',
     formatChange: null,
     trackSwitchFailure: null,
+    audioSelection: null,
     offeredChoices: ['ORIGINAL', 'AUTO'],
     imageSubtitleTracks: [],
     decisions: [],
@@ -411,7 +412,13 @@ const PLAYER_OPERATIONS: Record<string, unknown> = {
     reportPlaybackFormatFailure: { playbackSession: HLS_FALLBACK_SESSION, userErrors: [] },
   },
   SwitchPlaybackAudioTrack: {
-    switchPlaybackAudioTrack: { playbackSession: HLS_FALLBACK_SESSION, userErrors: [] },
+    switchPlaybackAudioTrack: {
+      playbackSession: {
+        ...HLS_FALLBACK_SESSION,
+        audioSelection: { position: 1, renditionName: null, chosenByViewer: true },
+      },
+      userErrors: [],
+    },
   },
   PlayerMediaTitle: {
     movie: { __typename: 'Movie', id: 'file-1', title: 'Everlight' },
@@ -673,7 +680,7 @@ test('choosing another audio track during direct play moves to HLS where the eng
     {
       playbackSessionId: 'playback-1',
       streamSessionId: 'sess-1',
-      audioTrackPosition: 1,
+      selection: { position: 1 },
       positionSeconds: watchedSeconds,
     },
   ])

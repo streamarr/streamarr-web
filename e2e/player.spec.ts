@@ -159,6 +159,7 @@ const PLAYER_OPERATIONS: Record<string, unknown> = {
         playbackChoice: 'AUTO',
         formatChange: null,
         trackSwitchFailure: null,
+        audioSelection: null,
         offeredChoices: ['ORIGINAL', 'AUTO', 'HIGH_720P', 'MEDIUM_480P', 'LOW_360P'],
         imageSubtitleTracks: [],
         decisions: [],
@@ -907,6 +908,7 @@ async function answerPick(
               playbackChoice,
               formatChange,
               trackSwitchFailure: null,
+              audioSelection: null,
             },
           },
         },
@@ -1884,7 +1886,13 @@ test('the pickers switch the audio and subtitles the stream declares', async ({
     multivariant: MULTIVARIANT_WITH_TRACKS,
     operations: {
       SwitchPlaybackAudioTrack: {
-        switchPlaybackAudioTrack: { playbackSession: playbackSessionStreaming({}), userErrors: [] },
+        switchPlaybackAudioTrack: {
+          playbackSession: {
+            ...playbackSessionStreaming({}),
+            audioSelection: { position: 1, renditionName: 'Français', chosenByViewer: true },
+          },
+          userErrors: [],
+        },
       },
     },
   })
@@ -1923,16 +1931,18 @@ test('the pickers switch the audio and subtitles the stream declares', async ({
   expect(switches).toEqual([])
   answerFrench()
   await expect.poll(() => switches).toHaveLength(1)
-  expect(switches[0]).toMatchObject({
-    variables: {
-      input: {
-        playbackSessionId: 'playback-1',
-        streamSessionId: 'sess-1',
-        audioRenditionName: 'Français',
-        positionSeconds: pausedAt,
+  expect(switches[0]).toEqual(
+    expect.objectContaining({
+      variables: {
+        input: {
+          playbackSessionId: 'playback-1',
+          streamSessionId: 'sess-1',
+          selection: { renditionName: 'Français' },
+          positionSeconds: pausedAt,
+        },
       },
-    },
-  })
+    }),
+  )
   await expect(page.getByRole('button', { name: 'Audio: Français' })).toBeFocused()
 
   await page.keyboard.press('Tab')
@@ -1987,10 +1997,13 @@ test('the Audio menu offers a replacement audio track, and a pick of it starts t
       },
       SwitchPlaybackAudioTrack: {
         switchPlaybackAudioTrack: {
-          playbackSession: playbackSessionStreaming({
-            id: 'sess-2',
-            streamUrl: '/api/stream/e2e-commentary/multivariant.m3u8?t=playback-token',
-          }),
+          playbackSession: {
+            ...playbackSessionStreaming({
+              id: 'sess-2',
+              streamUrl: '/api/stream/e2e-commentary/multivariant.m3u8?t=playback-token',
+            }),
+            audioSelection: { position: 3, renditionName: null, chosenByViewer: true },
+          },
           userErrors: [],
         },
       },
@@ -2026,7 +2039,7 @@ test('the Audio menu offers a replacement audio track, and a pick of it starts t
     {
       playbackSessionId: 'playback-1',
       streamSessionId: 'sess-1',
-      audioTrackPosition: 3,
+      selection: { position: 3 },
       positionSeconds: 603,
     },
   ])
