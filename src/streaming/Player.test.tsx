@@ -1055,6 +1055,14 @@ async function openPicker(user: UserEvent, chip: HTMLElement): Promise<HTMLEleme
   return screen.getByRole('menu')
 }
 
+async function openAudioMenu(user: UserEvent): Promise<HTMLElement> {
+  return openPicker(user, screen.getByRole('button', { name: /^Audio/ }))
+}
+
+async function pickAudio(user: UserEvent, row: string) {
+  await user.click(within(await openAudioMenu(user)).getByRole('menuitemradio', { name: row }))
+}
+
 async function pickQuality(user: UserEvent, row: string) {
   const menu = await openPicker(user, screen.getByRole('button', { name: /^Quality/ }))
   await user.click(within(menu).getByRole('menuitemradio', { name: row }))
@@ -7535,14 +7543,6 @@ describe('Player', () => {
       return { ...rendered, video }
     }
 
-    async function openAudioMenu(user: UserEvent): Promise<HTMLElement> {
-      return openPicker(user, screen.getByRole('button', { name: /^Audio/ }))
-    }
-
-    async function pickAudio(user: UserEvent, row: string) {
-      await user.click(within(await openAudioMenu(user)).getByRole('menuitemradio', { name: row }))
-    }
-
     const movedToCommentary = () => ({
       playbackSession: readyPlaybackSession({
         id: 'playback-sess-1',
@@ -7554,6 +7554,11 @@ describe('Player', () => {
     const commentaryEnded = () => ({
       playbackSession: readyPlaybackSession({ streamSession: SESSION }),
       userErrors: [{ __typename: 'AudioTrackEndedError' as const, message: ENDED_REFUSAL }],
+    })
+
+    const sameAudioSession = () => ({
+      playbackSession: readyPlaybackSession({ id: 'playback-sess-1', streamSession: SESSION }),
+      userErrors: [],
     })
 
     it('shouldListTheReplacementAudioTracksAfterTheAudioRenditions', async () => {
@@ -7620,13 +7625,7 @@ describe('Player', () => {
 
     it('shouldShowNoAudioCautionWhenTheViewerSwitchesToAnotherRenditionBeforeTheServerRefusesTheReplacementAudioTrack', async () => {
       const answered = deferred()
-      const answers = [
-        commentaryEnded,
-        () => ({
-          playbackSession: readyPlaybackSession({ id: 'playback-sess-1', streamSession: SESSION }),
-          userErrors: [],
-        }),
-      ]
+      const answers = [commentaryEnded, sameAudioSession]
       const switches = serveAudioTrackSwitch({
         answer: () => (answers.shift() ?? commentaryEnded)(),
         answered: answered.promise,
@@ -7800,12 +7799,7 @@ describe('Player', () => {
     })
 
     it('shouldSwitchTheRenditionInTheStreamWhenTheViewerPicksAnAudioRenditionBesideReplacementAudioTracks', async () => {
-      const switches = serveAudioTrackSwitch({
-        answer: () => ({
-          playbackSession: readyPlaybackSession({ id: 'playback-sess-1', streamSession: SESSION }),
-          userErrors: [],
-        }),
-      })
+      const switches = serveAudioTrackSwitch({ answer: sameAudioSession })
       const { user } = await playHlsAt(30, {
         renditions: [
           { name: 'English', lang: 'en' },
@@ -14994,7 +14988,10 @@ describe('Player', () => {
           forced: true,
         })
 
-        function playingWith(stream: StreamSessionFields, burnedIn: number | null) {
+        function playingWith({
+          stream = SESSION,
+          burnedIn = 7,
+        }: { stream?: StreamSessionFields; burnedIn?: number | null } = {}) {
           const { playbackSession } = drawing(
             burningIn(burnedIn, {
               ...stream,
@@ -15011,12 +15008,15 @@ describe('Player', () => {
           }
         }
 
-        async function startOn(burnedIn: number | null, mode: SubtitleMode = 'FORCED') {
+        async function startOn({
+          burnedIn = 7,
+          mode = 'FORCED',
+        }: { burnedIn?: number | null; mode?: SubtitleMode } = {}) {
           serveSubtitleMode(mode)
           server.use(
             graphql.mutation('CreatePlaybackSession', () =>
               HttpResponse.json({
-                data: { createPlaybackSession: playingWith(SESSION, burnedIn) },
+                data: { createPlaybackSession: playingWith({ burnedIn }) },
               }),
             ),
           )
@@ -15030,11 +15030,6 @@ describe('Player', () => {
             subtitles: RENDITIONS,
           })
           return { user, video, overrides }
-        }
-
-        async function chooseAudio(user: UserEvent, name: string) {
-          const menu = await openPicker(user, screen.getByRole('button', { name: /^Audio:/ }))
-          await user.click(within(menu).getByRole('menuitemradio', { name }))
         }
 
         async function expectRenditionSwitch(
@@ -15061,11 +15056,13 @@ describe('Player', () => {
           'shouldReplaceTheStreamAtThePlayheadWhenTheForcedImageChanges(audio switch: $change)',
           async ({ from, to, row, name }) => {
             const replacement = replacementStream(1)
-            const switches = serveAudioTrackSwitch({ answer: () => playingWith(replacement, to) })
-            const { user, video } = await startOn(from)
+            const switches = serveAudioTrackSwitch({
+              answer: () => playingWith({ stream: replacement, burnedIn: to }),
+            })
+            const { user, video } = await startOn({ burnedIn: from })
             hls.destroy.mockImplementationOnce(() => video.load())
 
-            await chooseAudio(user, row)
+            await pickAudio(user, row)
 
             await expectRenditionSwitch(switches, name)
             await showingVideo(replacement.streamUrl)
@@ -15078,12 +15075,12 @@ describe('Player', () => {
         it('shouldKeepPlayingTheChosenRenditionWhenTheServerReturnsTheSameStreamSession', async () => {
           const reply = deferred()
           const switches = serveAudioTrackSwitch({
-            answer: () => playingWith(SESSION, 7),
+            answer: () => playingWith(),
             answered: reply.promise,
           })
-          const { user, video } = await startOn(7)
+          const { user, video } = await startOn()
 
-          await chooseAudio(user, encoded.name)
+          await pickAudio(user, encoded.name)
 
           await expectRenditionSwitch(switches, 'English · TrueHD 7.1')
           const delivered = answerDelivered('SwitchPlaybackAudioTrack')
@@ -15101,10 +15098,12 @@ describe('Player', () => {
 
         it('shouldUseTheFilePositionWhenTheViewerChoosesTheCopyBesideItsRendition', async () => {
           const replacement = replacementStream(1)
-          const switches = serveAudioTrackSwitch({ answer: () => playingWith(replacement, 7) })
-          const { user } = await startOn(7)
+          const switches = serveAudioTrackSwitch({
+            answer: () => playingWith({ stream: replacement }),
+          })
+          const { user } = await startOn()
 
-          await chooseAudio(user, copy.name)
+          await pickAudio(user, copy.name)
 
           await showingVideo(replacement.streamUrl)
           expect(switches).toEqual([
@@ -15118,10 +15117,10 @@ describe('Player', () => {
         })
 
         it('shouldKeepTheStreamWhenAnotherRenditionLeavesTheForcedImageUnchanged', async () => {
-          const switches = serveAudioTrackSwitch({ answer: () => playingWith(SESSION, 7) })
-          const { user } = await startOn(7)
+          const switches = serveAudioTrackSwitch({ answer: () => playingWith() })
+          const { user } = await startOn()
 
-          await chooseAudio(user, commentary.name)
+          await pickAudio(user, commentary.name)
 
           await expectRenditionSwitch(switches, commentary.name)
           expect(
@@ -15131,13 +15130,13 @@ describe('Player', () => {
         })
 
         it('shouldKeepTheChosenImageWhenSwitchingToAudioWithAnotherForcedImage', async () => {
-          const switches = serveAudioTrackSwitch({ answer: () => playingWith(SESSION, 7) })
-          serveSubtitleTrackSwitch([playingWith(SESSION, 7)])
-          const { user } = await startOn(7)
+          const switches = serveAudioTrackSwitch({ answer: () => playingWith() })
+          serveSubtitleTrackSwitch([playingWith()])
+          const { user } = await startOn()
           await pickSubtitles(user, 'English Forced · PGS')
           await screen.findByRole('button', { name: 'Subtitles: English Forced · PGS' })
 
-          await chooseAudio(user, 'Deutsch')
+          await pickAudio(user, 'Deutsch')
 
           await expectRenditionSwitch(switches, german.name)
           expect(await screen.findByRole('button', { name: 'Audio: Deutsch' })).toBeInTheDocument()
@@ -15148,10 +15147,10 @@ describe('Player', () => {
         })
 
         it('shouldKeepTheStreamWithoutAForcedImageWhenTheModeIsOff', async () => {
-          const switches = serveAudioTrackSwitch({ answer: () => playingWith(SESSION, null) })
-          const { user } = await startOn(null, 'OFF')
+          const switches = serveAudioTrackSwitch({ answer: () => playingWith({ burnedIn: null }) })
+          const { user } = await startOn({ burnedIn: null, mode: 'OFF' })
 
-          await chooseAudio(user, english.name)
+          await pickAudio(user, english.name)
 
           await expectRenditionSwitch(switches, english.name)
           expect(await screen.findByRole('button', { name: 'Audio: English' })).toBeInTheDocument()
@@ -15159,14 +15158,17 @@ describe('Player', () => {
           expect(hls.loadSource).toHaveBeenCalledTimes(1)
         })
 
-        it('shouldKeepAnExplicitTextTrackAboveAudioThatWouldOtherwiseBurnInAnImage', async () => {
+        it('shouldKeepAnExplicitTextTrackWhenTheNewAudioWouldOtherwiseBurnInAnImage', async () => {
           const selected = deferred()
-          const subtitles = serveSubtitleTrackSwitch([playingWith(SESSION, null)], selected.promise)
-          const switches = serveAudioTrackSwitch({ answer: () => playingWith(SESSION, null) })
-          const { user } = await startOn(null)
+          const subtitles = serveSubtitleTrackSwitch(
+            [playingWith({ burnedIn: null })],
+            selected.promise,
+          )
+          const switches = serveAudioTrackSwitch({ answer: () => playingWith({ burnedIn: null }) })
+          const { user } = await startOn({ burnedIn: null })
 
           await pickSubtitles(user, 'Français')
-          await chooseAudio(user, english.name)
+          await pickAudio(user, english.name)
 
           expect(subtitles.map((input) => input.subtitleTrackPosition)).toEqual([3])
           expect(switches).toEqual([])
@@ -15176,17 +15178,17 @@ describe('Player', () => {
           expect(hls.loadSource).toHaveBeenCalledTimes(1)
         })
 
-        it('shouldRejectAReplacementFromAnotherPlaybackSession', async () => {
-          const other = playingWith(replacementStream(1), 8)
+        it('shouldRejectAReplacementWhenItBelongsToAnotherPlaybackSession', async () => {
+          const other = playingWith({ stream: replacementStream(1), burnedIn: 8 })
           const switches = serveAudioTrackSwitch({
             answer: () => ({
               ...other,
               playbackSession: { ...other.playbackSession, id: 'another-playback' },
             }),
           })
-          const { user, overrides } = await startOn(7)
+          const { user, overrides } = await startOn()
 
-          await chooseAudio(user, 'Deutsch')
+          await pickAudio(user, 'Deutsch')
 
           await expectRenditionSwitch(switches, german.name)
           await waitFor(() => expectCaution(audioChip(), AUDIO_SWITCH_LOST))
@@ -15199,13 +15201,13 @@ describe('Player', () => {
           const message = 'The playlist no longer offers that rendition.'
           const switches = serveAudioTrackSwitch({
             answer: () => ({
-              ...playingWith(SESSION, 7),
+              ...playingWith(),
               userErrors: [{ __typename: 'AudioRenditionNotFoundError', message }],
             }),
           })
-          const { user, overrides } = await startOn(7)
+          const { user, overrides } = await startOn()
 
-          await chooseAudio(user, 'Deutsch')
+          await pickAudio(user, 'Deutsch')
 
           await waitFor(() => expectCaution(audioChip(), message))
           expect(screen.getByRole('button', { name: 'Audio: English' })).toBeInTheDocument()
@@ -15217,11 +15219,11 @@ describe('Player', () => {
         it('shouldKeepTheNewStreamWhenAnEarlierRenditionSwitchAnswersLate', async () => {
           const reply = deferred()
           const switches = serveAudioTrackSwitch({
-            answer: () => playingWith(replacementStream(1), 8),
+            answer: () => playingWith({ stream: replacementStream(1), burnedIn: 8 }),
             answered: reply.promise,
           })
-          const { user } = await startOn(7)
-          await chooseAudio(user, 'Deutsch')
+          const { user } = await startOn()
+          await pickAudio(user, 'Deutsch')
           await expectRenditionSwitch(switches, german.name)
           moveToAnotherStream(PLAYBACK_ID, {})
           await showingVideo(replacementStream(2).streamUrl)
@@ -15237,18 +15239,21 @@ describe('Player', () => {
         })
 
         it('shouldRecoverTheNewStreamFromPlaybackStatusWhenTheRenditionAnswerIsLost', async () => {
-          const { user } = await startOn(7)
+          const { user } = await startOn()
           const replacement = replacementStream(1)
           server.use(
             graphql.mutation('SwitchPlaybackAudioTrack', () => HttpResponse.error()),
             graphql.query('PlaybackSession', () =>
               HttpResponse.json({
-                data: { playbackSession: playingWith(replacement, 8).playbackSession },
+                data: {
+                  playbackSession: playingWith({ stream: replacement, burnedIn: 8 })
+                    .playbackSession,
+                },
               }),
             ),
           )
 
-          await chooseAudio(user, 'Deutsch')
+          await pickAudio(user, 'Deutsch')
 
           const video = await showingVideo(replacement.streamUrl)
           expect(video.currentTime).toBe(73.25)
@@ -15256,18 +15261,18 @@ describe('Player', () => {
           expectNoCaution(audioChip())
         })
 
-        it('shouldReportTheNextChoiceAtItsOwnPlayheadAfterTheEarlierSwitchKeptTheStream', async () => {
+        it('shouldReportTheNextChoiceAtItsOwnPlayheadWhenTheEarlierSwitchKeptTheStream', async () => {
           const reply = deferred()
           const switches = serveAudioTrackSwitch({
-            answer: () => playingWith(SESSION, 7),
+            answer: () => playingWith(),
             answered: reply.promise,
           })
-          const { user, video } = await startOn(7)
-          await chooseAudio(user, commentary.name)
+          const { user, video } = await startOn()
+          await pickAudio(user, commentary.name)
           await expectRenditionSwitch(switches, commentary.name)
           playheadAt(video, 91.75)
 
-          await chooseAudio(user, encoded.name)
+          await pickAudio(user, encoded.name)
           reply.resolve()
 
           await waitFor(() => expect(switches).toHaveLength(2))
@@ -15281,10 +15286,10 @@ describe('Player', () => {
         })
 
         it('shouldLeaveTheForcedImageAloneWhenTheViewerPicksThePlayingAudioAgain', async () => {
-          const switches = serveAudioTrackSwitch({ answer: () => playingWith(SESSION, 7) })
-          const { user } = await startOn(7)
+          const switches = serveAudioTrackSwitch({ answer: () => playingWith() })
+          const { user } = await startOn()
 
-          await chooseAudio(user, english.name)
+          await pickAudio(user, english.name)
 
           expect(switches).toEqual([])
           expect(hls.loadSource).toHaveBeenCalledTimes(1)
@@ -15292,12 +15297,12 @@ describe('Player', () => {
 
         it('shouldKeepTheForcedImageWhenThePlayerIgnoresTheAudioSwitch', async () => {
           const switches = serveAudioTrackSwitch({
-            answer: () => playingWith(replacementStream(1), 8),
+            answer: () => playingWith({ stream: replacementStream(1), burnedIn: 8 }),
           })
-          const { user } = await startOn(7)
+          const { user } = await startOn()
           Object.defineProperty(hls, 'audioTrack', { get: () => 0, set: () => undefined })
           try {
-            await chooseAudio(user, 'Deutsch')
+            await pickAudio(user, 'Deutsch')
 
             expect(screen.getByRole('button', { name: 'Audio: English' })).toBeInTheDocument()
             expect(switches).toEqual([])
