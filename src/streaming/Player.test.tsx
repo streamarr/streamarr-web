@@ -15054,22 +15054,6 @@ describe('Player', () => {
           },
         )
 
-        it('shouldKeepAnExplicitTextTrackWhenTheNewAudioWouldOtherwiseBurnInAnImage', async () => {
-          const selected = deferred()
-          const unchanged = playingWith(noImage)
-          const subtitles = serveSubtitleTrackSwitch([unchanged], selected.promise)
-          const switches = playAfterSwitch(noImage)
-          const { user } = await startOn(noImage)
-          await pickSubtitles(user, 'Français')
-          await pickAudio(user, english.name)
-          expect(subtitles.map((input) => input.subtitleTrackPosition)).toEqual([3])
-          expect(switches).toEqual([])
-          selected.resolve()
-          await expectRenditionSwitch(switches, english.name)
-          expect(screen.getByRole('button', { name: 'Subtitles: Français' })).toBeInTheDocument()
-          expect(hls.loadSource).toHaveBeenCalledTimes(1)
-        })
-
         const unavailable = 'The playlist no longer offers that rendition.'
         it.each([
           { rejected: stream.id, message: AUDIO_SWITCH_LOST },
@@ -15865,30 +15849,33 @@ describe('Player', () => {
           { row: 'Deutsch', intervening: 'loading' },
           { row: 'Deutsch', intervening: 'file' },
           { row: 'French', intervening: 'file' },
+          { row: english.name, intervening: 'none' },
         ])(
-          'shouldKeepThePlayingRenditionWhenTheViewerReturnsToItWhileASubtitleSwitchWaits($row, $intervening)',
+          'shouldKeepTheExplicitTextAndFinalAudioWhenASubtitleSwitchWaits($row, $intervening)',
           async ({ row, intervening }) => {
             const reply = deferred()
             const unchanged = playingWith(noImage)
-            serveSubtitleTrackSwitch([unchanged], reply.promise)
-            const switches = serveAudioTrackSwitch({ answer: () => unchanged })
+            const text = serveSubtitleTrackSwitch([unchanged], reply.promise)
+            const switches = playAfterSwitch(noImage)
             const { user, overrides } = await startOn(noImage)
             await pickSubtitles(user, 'Français')
             if (row === 'Deutsch') await pickAudio(user, row)
             if (intervening === 'loading') hls.audioSwitch = 'loading'
-            await pickAudio(user, intervening === 'file' ? copy.name : english.name)
+            if (intervening !== 'none')
+              await pickAudio(user, intervening === 'file' ? copy.name : english.name)
             await pickAudio(user, row)
+            expect(text.map((input) => input.subtitleTrackPosition)).toEqual([3])
             expect(switches).toEqual([])
             await deliverTrackReply(reply, 'SwitchPlaybackSubtitleTrack')
             expect(audioChip()).toHaveAccessibleName(`Audio: ${row}`)
             expect(subtitlesChip()).toHaveAccessibleName('Subtitles: Français')
             expect(hls.loadSource).toHaveBeenCalledTimes(1)
-            if (row === 'French') {
-              expect(switches).toEqual([])
-              return
-            }
-            await expectRenditionSwitch(switches, german.name)
-            await waitFor(() => expect(overrides.at(-1)?.audioLanguage).toBe('DE'))
+            if (row === 'French') return expect(switches).toEqual([])
+            const track = row === english.name ? english : german
+            await expectRenditionSwitch(switches, track.name)
+            await waitFor(() =>
+              expect(overrides.at(-1)?.audioLanguage).toBe(track.lang.toUpperCase()),
+            )
           },
         )
 
