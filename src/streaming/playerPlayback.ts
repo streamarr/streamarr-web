@@ -1088,16 +1088,23 @@ function startSessionPlayback({
     return result
   }
 
+  function selectAudioPick(track?: AudioSelection) {
+    if (track === latestAudioPick) return
+    latestAudioPick = track
+    statusCheck?.reading?.forEach((resume) => resume())
+    statusCheck?.reading?.clear()
+  }
+
   async function chooseFileAudio(position: number, generation: number): Promise<boolean> {
     if (generation !== sourceGeneration || cancelled) return false
     const pending = replacementPendingFor(generation)?.audio
     // Returning to the file switch in flight cancels intervening picks but shares its result.
     if (pending && 'audioTrackPosition' in pending && pending.audioTrackPosition === position) {
-      latestAudioPick = pending
+      selectAudioPick(pending)
       return false
     }
     const track = { audioTrackPosition: position }
-    latestAudioPick = track
+    selectAudioPick(track)
     audioCaution.pick()
     if (!renditions && pending) return false
     queuedFile = track
@@ -1112,7 +1119,7 @@ function startSessionPlayback({
     const pending = renditions.pending.get(name)
     if (!pending) renditions.confirmed ??= name
     if (!pending && name !== renditions.confirmed) return false
-    latestAudioPick = pending
+    selectAudioPick(pending)
     return renditions.tracks.selectAudio(id)
   }
 
@@ -1123,7 +1130,7 @@ function startSessionPlayback({
     current.movement = pick.moved
     const track = { audioRenditionName: pick.name }
     current.pending.set(pick.name, track)
-    latestAudioPick = track
+    selectAudioPick(track)
     audioCaution.pick()
     // Capture detachment when the local load settles, before a queued switch can replace
     // the source. A failed load must not be retried on the replacement.
@@ -1207,7 +1214,7 @@ function startSessionPlayback({
     generation: number,
   ): Promise<ReplacementOutcome> {
     const read = statusCheck?.reading
-    if (read) await new Promise<void>((resume) => read.add(resume))
+    if (read && track === latestAudioPick) await new Promise<void>((resume) => read.add(resume))
     if (statusCheck?.handingOver) await statusCheck.settled
     if (generation !== sourceGeneration) await firstFrameOfSource
     if (track !== latestAudioPick || cancelled || !source) return 'dropped'
