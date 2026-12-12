@@ -1234,6 +1234,14 @@ function subtitleModesAnswer(
 }
 
 describe('Player', () => {
+  const movedToCommentary = () => ({
+    playbackSession: readyPlaybackSession({
+      id: 'playback-sess-1',
+      streamSession: replacementStream(1),
+    }),
+    userErrors: [],
+  })
+
   let graphqlSocket: ReturnType<typeof serveGraphqlSocket>
 
   beforeEach(() => {
@@ -6008,13 +6016,7 @@ describe('Player', () => {
       const inputs = serveOverrides()
       const switches = serveAudioTrackSwitch({
         answered: switchAnswered,
-        answer: () => ({
-          playbackSession: readyPlaybackSession({
-            id: 'playback-sess-1',
-            streamSession: replacementStream(1),
-          }),
-          userErrors: [],
-        }),
+        answer: movedToCommentary,
       })
       const rendered = renderWithProviders(
         <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" mediaTitle={EPISODE} />,
@@ -7454,14 +7456,6 @@ describe('Player', () => {
       playheadAt(video, seconds)
       return { ...rendered, video }
     }
-
-    const movedToCommentary = () => ({
-      playbackSession: readyPlaybackSession({
-        id: 'playback-sess-1',
-        streamSession: replacementStream(1),
-      }),
-      userErrors: [],
-    })
 
     const commentaryEnded = () => ({
       playbackSession: readyPlaybackSession({ streamSession: SESSION }),
@@ -14900,13 +14894,8 @@ describe('Player', () => {
           language: 'en',
           mediaEndSeconds: 600,
         }
-        const germanSigns = imageTrack({
-          position: 8,
-          name: 'German Forced · DVB',
-          format: 'DVB',
-          language: 'deu',
-          forced: true,
-        })
+        const signs = { name: 'German Forced · DVB', language: 'deu', forced: true }
+        const germanSigns = imageTrack({ ...signs, position: 8, format: 'DVB' })
 
         type PlaybackOptions = {
           stream?: StreamSessionFields
@@ -15227,6 +15216,7 @@ describe('Player', () => {
 
         const described = { ...copy, position: 5, name: 'Japanese Described', language: 'ja' }
         const twoFiles = { burnedIn: null, replacements: [copy, described] }
+        const refusedFile = { first: copy, earlier: 'both refused', languages: [] }
 
         it.each([
           { first: copy, last: described, earlier: 'refused', languages: ['JA'] },
@@ -15234,75 +15224,56 @@ describe('Player', () => {
           { first: described, last: copy, earlier: 'refused', languages: ['EN'] },
           { first: copy, last: described, earlier: 'accepted', languages: ['EN', 'JA'] },
           { first: copy, last: copy, earlier: 'accepted', languages: ['EN'] },
+          { ...refusedFile, last: copy },
+          { ...refusedFile, last: copy, earlier: 'both refused while loading' },
+          { ...refusedFile, last: described },
         ])(
-          'shouldPlayTheLastFilePickWhenGermanWaitsBehindAnotherSwitch($first.position then $last.position, $earlier)',
+          'shouldKeepTheLastConfirmedAudioWhenGermanWaitsBetweenFilePicks($first.position then $last.position, $earlier)',
           async ({ first, last, earlier, languages }) => {
             const final = first === last ? stream : nextStream
             const accepted = earlier === 'accepted'
+            const refused = earlier.startsWith('both')
+            const loading = earlier.endsWith('loading')
             const answers = [
               accepted ? playingWith({ stream, replacements: [described] }) : refuseAudio(),
-              playingWith({ stream: final, burnedIn: last === copy ? 7 : null }),
+              refused
+                ? refuseAudio()
+                : playingWith({ stream: final, burnedIn: last === copy ? 7 : null }),
             ]
             const { reply, switches } = delayedSwitches(answers)
             const { user, video, overrides } = await startOn(twoFiles)
             await pickAudio(user, first.name)
             await waitFor(() => expect(switches).toHaveLength(1))
-            if (earlier === 'refused while loading') hls.audioSwitch = 'loading'
+            if (loading) hls.audioSwitch = 'loading'
             await pickAudio(user, 'Deutsch')
             await pickAudio(user, last.name)
-            playheadAt(video, 82.5)
+            if (!refused) playheadAt(video, 82.5)
             reply.resolve()
+            if (refused) await waitFor(() => expectCaution(audioChip(), CAPACITY_REFUSAL))
+            if (refused && loading) {
+              hls.audioSwitch = 'immediate'
+              act(() => hls.finishAudioSwitch(4))
+            }
             if (accepted) {
               await attachAudio(stream.streamUrl, { audio: [english, german] })
               expect(switches).toHaveLength(1)
               loadFirstFrame(video)
             }
-            if (first !== last) {
+            const row = last === copy ? english : { name: described.name, lang: 'ja' }
+            if (!refused && first !== last) {
               const streamSessionId = accepted ? stream.id : SESSION.id
-              const next = {
-                ...atPlayhead,
-                streamSessionId,
-                audioTrackPosition: last.position,
-                positionSeconds: 82.5,
-              }
+              const at = { ...atPlayhead, streamSessionId, positionSeconds: 82.5 }
+              const next = { ...at, audioTrackPosition: last.position }
               await waitFor(() => expect(switches[1]).toEqual(next))
               await showingVideo(final.streamUrl)
-              const row = last === copy ? english : { name: described.name, lang: 'ja' }
               offerHlsTracks({ audio: [german, row], audioTrack: 1 })
             }
+            const name = refused ? 'French' : row.name
+            await waitFor(() => expect(audioChip()).toHaveAccessibleName(`Audio: ${name}`))
             await expectAudioLanguages(overrides, languages)
-            expect(switches.map((input) => input.audioTrackPosition)).toEqual(
-              first === last ? [3] : [first.position, last.position],
-            )
-            const name = last === copy ? english.name : described.name
-            expect(audioChip()).toHaveAccessibleName(`Audio: ${name}`)
-            expectNoCaution(audioChip())
-          },
-        )
-
-        it.each([
-          { last: copy, positions: [3], loading: false },
-          { last: copy, positions: [3], loading: true },
-          { last: described, positions: [3, 5], loading: false },
-        ])(
-          'shouldKeepFrenchWhenTheFinalFilePickAfterGermanIsRefused($last.name, loading $loading)',
-          async ({ last, positions, loading }) => {
-            const { reply, switches } = holdAudioSwitch(refuseAudio)
-            const { user, overrides } = await startOn(twoFiles)
-            await pickAudio(user, copy.name)
-            await waitFor(() => expect(switches).toHaveLength(1))
-            if (loading) hls.audioSwitch = 'loading'
-            await pickAudio(user, 'Deutsch')
-            await pickAudio(user, last.name)
-            reply.resolve()
-            await waitFor(() => expectCaution(audioChip(), CAPACITY_REFUSAL))
-            if (loading) {
-              hls.audioSwitch = 'immediate'
-              act(() => hls.finishAudioSwitch(4))
-            }
-            await waitFor(() => expect(audioChip()).toHaveAccessibleName('Audio: French'))
+            const positions = first === last ? [3] : [first.position, last.position]
             expect(switches.map((input) => input.audioTrackPosition)).toEqual(positions)
-            expect(overrides).toEqual([])
+            if (!refused) expectNoCaution(audioChip())
           },
         )
 
@@ -15476,9 +15447,8 @@ describe('Player', () => {
         const confirmed = ['DE', 'EN']
         const unverified = ['different NAME', 'failed'].map((path) => ({ path, expected: ['EN'] }))
         const plays = (path: string) => ({ path, expected: confirmed })
-        const beforeReply = ['before frame', 'after frame']
-        const onSoftware = [...beforeReply, 'pending software'].map(plays)
-        const onHardware = [...beforeReply, 'different NAME'].map(plays)
+        const onSoftware = ['before frame', 'after frame', 'pending software'].map(plays)
+        const onHardware = ['before frame', 'after frame', 'different NAME'].map(plays)
         const after = { path: 'after frame', expected: ['EN'] }
         it.each<{ path: string; frame?: string; answer?: string; expected: string[] }>([
           ...['ready reply', 'pending reply'].flatMap((answer) => [
@@ -15949,11 +15919,7 @@ describe('Player', () => {
         })
 
         function delayedSwitches(answers: ReturnType<Answer>[]) {
-          return holdAudioSwitch(() => {
-            const next = answers.shift()
-            if (!next) throw new Error('Unexpected audio switch')
-            return next
-          })
+          return holdAudioSwitch(() => answers.shift() ?? expect.fail('Unexpected audio switch'))
         }
 
         it('shouldIgnoreTheOldRefusalWhenTheViewerReturnsToTheSameNameAfterAnotherPick', async () => {
