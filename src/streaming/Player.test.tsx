@@ -15365,16 +15365,30 @@ describe('Player', () => {
           return result
         }
 
+        const pendingFrame = { path: 'pending software', frame: 'German', expected: ['EN'] }
+        const confirmed = ['DE', 'EN']
         it.each<{ path: string; frame?: string; answer?: string; expected: string[] }>([
+          ...['ready reply', 'pending reply'].flatMap((answer) => [
+            { ...pendingFrame, answer, expected: confirmed },
+            { path: 'wrong reason', answer, expected: ['EN'] },
+            { path: 'before poll', frame: 'German', answer, expected: confirmed },
+            { ...pendingFrame, answer, frame: 'failed' },
+            { ...pendingFrame, answer, frame: 'no NAME' },
+          ]),
+          ...['refused', 'unrelated', 'foreign', 'nonadjacent', 'missing', 'pending missing'].map(
+            (answer) => ({ ...pendingFrame, answer }),
+          ),
+          { ...pendingFrame, answer: 'proven', expected: confirmed },
+          { ...pendingFrame, answer: 'pending reply', expected: [], path: 'cancel pending' },
           { path: 'unchanged order', expected: ['DE', 'EN'] },
           { path: 'reordered', expected: ['DE', 'EN'] },
           { path: 'refused French', expected: ['DE', 'EN'] },
           { path: 'different NAME', expected: ['EN'] },
           { path: 'failed', expected: ['EN'] },
-          { path: 'after frame', answer: 'refused', expected: ['EN'] },
-          { path: 'after frame', answer: 'unrelated', expected: ['EN'] },
-          { path: 'wrong reason', answer: 'ready reply', expected: ['EN'] },
-          { path: 'wrong reason', answer: 'pending reply', expected: ['EN'] },
+          ...['refused', 'unrelated'].flatMap((answer) => [
+            { path: 'after frame', answer, expected: ['EN'] },
+            { path: 'after frame', frame: 'German', answer, expected: ['EN'] },
+          ]),
           ...['accepted', 'lost', 'ready reply', 'pending reply'].flatMap((answer) => [
             { path: 'pending software', answer, expected: ['DE', 'EN'] },
             { path: 'before frame', answer, expected: ['DE', 'EN'] },
@@ -15388,8 +15402,6 @@ describe('Player', () => {
             { path: 'after frame', frame: 'no NAME', answer, expected: ['EN'] },
             { path: 'after frame', frame: 'failed', answer, expected: ['EN'] },
           ]),
-          { path: 'after frame', frame: 'German', answer: 'refused', expected: ['EN'] },
-          { path: 'after frame', frame: 'German', answer: 'unrelated', expected: ['EN'] },
           { path: 'cancelled', answer: 'accepted', expected: [] },
         ])(
           'shouldSaveTheRenditionThatPlaysWhenSoftwareContinues($path, $answer, hardware $frame)',
@@ -15405,15 +15417,22 @@ describe('Player', () => {
               failed: frame === 'failed',
             })
             if (frame) loadFirstFrame(video)
+            const pending = path === 'pending software' || path === 'cancel pending'
+            const early = pending || path === 'before poll'
+            if (frame && early) playheadAt(video, 75.5)
             const playing = softwarePlayback({ failed: path === 'failed' })
             const { playbackSession } = playing
-            if (answer?.endsWith('reply'))
+            if (answer?.endsWith('reply') || (early && !answer?.includes('missing')))
               playbackSession.decisions = path === 'wrong reason' ? [ready, attempt] : history
+            if (answer === 'nonadjacent') playbackSession.decisions = [ready, other, history[1]]
             const release = () => deliverAudioReply(reply, answer === 'lost')
-            const pending = path === 'pending software'
-            if (pending) {
-              await pendingStatus(2)
-              await release()
+            if (pending) await pendingStatus(2)
+            if (early) await release()
+            if (pending) await expectAudioLanguages(overrides, answer === 'proven' ? ['DE'] : [])
+            if (path === 'cancel pending') {
+              unmount()
+              expect(hls.loadSource).toHaveBeenCalledTimes(2)
+              return
             }
             server.use(graphql.query('PlaybackSession', answerWith({ playbackSession })))
             if (!pending) answerTheNextSegmentWith503({ fatal: false })
@@ -15421,7 +15440,7 @@ describe('Player', () => {
               answer || path === 'reordered' ? [english, french, track] : [track, french, english]
             await attachAudio(nextStream.streamUrl, { audio, audioTrack: audio.indexOf(track) })
             const before = path === 'before frame'
-            expect(overrides).toEqual([])
+            if (!early) expect(overrides).toEqual([])
             if (before) await release()
             if (path === 'refused French') {
               const { userErrors } = refuseAudio(CAPACITY_REFUSAL)
@@ -15436,14 +15455,14 @@ describe('Player', () => {
               expect(overrides).toEqual([])
               return
             }
-            if (answer && !pending && !before) await release()
+            if (answer && !early && !before) await release()
             expect(hls.loadSource).toHaveBeenCalledTimes(3)
             expect(hls.loadSource).toHaveBeenLastCalledWith(nextStream.streamUrl)
             if (path === 'refused French' || path === 'failed')
               await waitFor(() => expectCaution(audioChip(), CAPACITY_REFUSAL))
             expect(audioChip()).toHaveAccessibleName('Audio: Deutsch')
             expect(subtitlesChip()).toHaveAccessibleName('Subtitles: Off')
-            expect(video.currentTime).toBe(73.25)
+            expect(video.currentTime).toBe(frame && early ? 75.5 : 73.25)
             await returnToEnglish(user)
             await expectAudioLanguages(overrides, expected)
           },
@@ -15543,12 +15562,14 @@ describe('Player', () => {
           })
           const { reply, switches } = holdAudioSwitch(() => {
             if (answer === 'lost') return HttpResponse.error()
-            if (answer.endsWith('reply'))
-              return softwarePlayback({ pending: answer === 'pending reply' })
             if (answer === 'refused') return refuseAudio(CAPACITY_REFUSAL)
-            return answer === 'unrelated'
-              ? playingWith({ stream: replacementStream(4) })
-              : replacement
+            if (answer === 'unrelated') return playingWith({ stream: replacementStream(4) })
+            if (answer === 'accepted') return replacement
+            const pending = answer === 'pending reply' || answer === 'pending missing'
+            const result = softwarePlayback({ pending })
+            if (answer === 'proven') result.playbackSession.decisions = history
+            if (answer === 'foreign') result.playbackSession.id = 'foreign'
+            return result
           })
           server.use(
             graphql.query('PlaybackSession', async () => {
