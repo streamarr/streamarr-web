@@ -15392,10 +15392,10 @@ describe('Player', () => {
             expect(hls.loadSource.mock.calls).toEqual(loads)
           },
         )
-        it.each(['cancel', 'reselect', 'delayed'])(
+        it.each(['cancel', 'playlist', 'fragment', 'reselect', 'delayed'])(
           'shouldKeepTheLastRenditionWhenAFilePickIsCancelledDuringAStatusRead($0)',
           async (timing) => {
-            const cancel = timing === 'cancel'
+            const cancel = timing !== 'reselect' && timing !== 'delayed'
             const { user, video, overrides } = await startOn(noImage)
             const switches = playAfterSwitch(cancel ? noImage : { stream, burnedIn: 8 })
             const hold = deferred()
@@ -15406,12 +15406,17 @@ describe('Player', () => {
             if (!cancel) await pickAudio(user, 'Deutsch')
             await pickAudio(user, copy.name)
             if (timing === 'delayed') act(() => hls.finishAudioSwitch(4))
-            await pickAudio(user, cancel ? 'French' : 'Deutsch')
+            if (cancel && timing !== 'cancel') hls.audioSwitch = 'loading'
+            await pickAudio(user, timing === 'cancel' ? 'French' : 'Deutsch')
             if (cancel) {
+              hls.audioSwitch = 'immediate'
+              if (timing === 'playlist') failAudioPlaylist(4)
+              if (timing === 'fragment') failAudioFragment(4)
               await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
               vi.useRealTimers()
             }
             expect(hls.destroy).not.toHaveBeenCalled()
+            if (cancel) expect(hls.audioTrack).toBe(1)
             expect(video.paused).toBe(false)
             expect({ switches, overrides }).toEqual({ switches: [], overrides: [] })
             playheadAt(video, 75.5)
@@ -15850,6 +15855,8 @@ describe('Player', () => {
         it.each([
           { row: 'Deutsch', intervening: 'loading' },
           { row: 'Deutsch', intervening: 'file' },
+          { row: 'Deutsch', intervening: 'held' },
+          { row: 'Deutsch', intervening: 'delayed' },
           { row: 'French', intervening: 'file' },
           { row: english.name, intervening: 'none' },
         ])(
@@ -15859,25 +15866,35 @@ describe('Player', () => {
             const unchanged = playingWith(noImage)
             const text = serveSubtitleTrackSwitch([unchanged], reply.promise)
             const switches = playAfterSwitch(noImage)
-            const { user, overrides } = await startOn(noImage)
+            const { user, video, overrides } = await startOn(noImage)
             await pickSubtitles(user, 'Français')
+            const held = intervening === 'held' || intervening === 'delayed'
+            const hold = deferred()
+            if (held) await serveStatus({ ...unchanged, start: true, hold })
+            if (intervening === 'delayed') hls.audioSwitch = 'delayed'
             if (row === 'Deutsch') await pickAudio(user, row)
             if (intervening === 'loading') hls.audioSwitch = 'loading'
             if (intervening !== 'none')
-              await pickAudio(user, intervening === 'file' ? copy.name : english.name)
+              await pickAudio(user, intervening === 'loading' ? english.name : copy.name)
+            if (held) await deliverTrackReply(reply, 'SwitchPlaybackSubtitleTrack')
+            if (intervening === 'delayed') act(() => hls.finishAudioSwitch(4))
             await pickAudio(user, row)
             expect(text.map((input) => input.subtitleTrackPosition)).toEqual([3])
             expect(switches).toEqual([])
-            await deliverTrackReply(reply, 'SwitchPlaybackSubtitleTrack')
+            if (!held) await deliverTrackReply(reply, 'SwitchPlaybackSubtitleTrack')
+            if (held) playheadAt(video, 75.5)
+            hold.resolve()
             expect(audioChip()).toHaveAccessibleName(`Audio: ${row}`)
             expect(subtitlesChip()).toHaveAccessibleName('Subtitles: Français')
             expect(hls.loadSource).toHaveBeenCalledTimes(1)
             if (row === 'French') return expect(switches).toEqual([])
             const track = row === english.name ? english : german
-            await expectRenditionSwitch(switches, track.name)
+            await expectRenditionSwitch(switches, track.name, held ? 75.5 : 73.25)
             await waitFor(() =>
               expect(overrides.at(-1)?.audioLanguage).toBe(track.lang.toUpperCase()),
             )
+            expect(overrides.filter((input) => input.audioLanguage)).toHaveLength(1)
+            expect(switches).toHaveLength(1)
           },
         )
         it.each([

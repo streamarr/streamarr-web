@@ -390,6 +390,7 @@ function startSessionPlayback({
   } = { ready: Promise.resolve() }
   let subtitleSwitchGeneration = 0
   let latestAudioPick: AudioSelection | undefined
+  let stopWaitingForMovement: (() => void) | undefined
   let queuedFile: AudioSelection | undefined
   let renditions:
     | {
@@ -1089,6 +1090,7 @@ function startSessionPlayback({
   }
 
   function selectAudioPick(track?: AudioSelection) {
+    if (latestAudioPick !== track) stopWaitingForMovement?.()
     latestAudioPick = track
     if (track) return
     statusCheck?.reading?.forEach((resume) => resume())
@@ -1134,11 +1136,19 @@ function startSessionPlayback({
     audioCaution.pick()
     // Capture detachment when the local load settles, before a queued switch can replace
     // the source. A failed load must not be retried on the replacement.
-    const localFailure = pick.moved.then((moved) => !moved && generation === sourceGeneration)
+    const localFailure = new Promise<boolean>((resolve) => {
+      stopWaitingForMovement = () => resolve(false)
+      void pick.moved.then((moved) => {
+        if (track !== latestAudioPick) return
+        stopWaitingForMovement = undefined
+        const failed = !moved && generation === sourceGeneration
+        if (failed) selectAudioPick()
+        resolve(failed)
+      })
+    })
     const outcome = await queueSwitch(async () => {
-      if (track !== latestAudioPick || cancelled) return 'dropped'
       const failed = await localFailure
-      if (failed && generation === sourceGeneration) await restoreConfirmedAudio(track)
+      if (failed && generation === sourceGeneration) await restoreConfirmedAudio()
       if (failed || cancelled) return 'dropped'
       if (generation === sourceGeneration && track === latestAudioPick)
         return switchRendition(track)
@@ -1188,7 +1198,7 @@ function startSessionPlayback({
     return switchAudioTrack(track, generation)
   }
 
-  async function restoreConfirmedAudio(track: AudioSelection) {
+  async function restoreConfirmedAudio(track?: AudioSelection) {
     const current = renditions
     if (track !== latestAudioPick || !current?.confirmed) return
     // A local switch can finish even after the file switch that superseded it was refused.
