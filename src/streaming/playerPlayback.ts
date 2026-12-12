@@ -414,6 +414,7 @@ function startSessionPlayback({
   let sourceStopped = false
   let firstFrameShown = false
   let firstFrameOfSource: Promise<void> = Promise.resolve()
+  let firstFrameDeadline: StartupDeadline | undefined
   let releaseFirstFrameWaiters: (() => void) | null = null
   // A browser can finish a seek before it fires the seek's queued waiting event, so a seek that
   // finished without the media to play on waits until playback resumes.
@@ -1920,6 +1921,9 @@ function startSessionPlayback({
   // The server keeps a playback session as it is while a replacement stores no media segment yet,
   // which a first frame shows it has. A source attached in place of one with none takes the wait on.
   function waitForTheFirstFrame() {
+    // Paused playback can reach metadata without loading a frame or starting a stall.
+    // Expiry releases the queue. Only loadeddata confirms playback.
+    firstFrameDeadline = createStartupDeadline(stopWaitingForTheFirstFrame)
     if (releaseFirstFrameWaiters) return
     firstFrameOfSource = new Promise((resolve) => {
       releaseFirstFrameWaiters = resolve
@@ -1927,6 +1931,7 @@ function startSessionPlayback({
   }
 
   function stopWaitingForTheFirstFrame() {
+    firstFrameDeadline?.end()
     releaseFirstFrameWaiters?.()
     releaseFirstFrameWaiters = null
   }
@@ -1937,6 +1942,7 @@ function startSessionPlayback({
     // paused as it was.
     resume = resumePoint()
     sourceGeneration += 1
+    firstFrameDeadline?.end()
     clearStallLimit()
     // Releasing the stream rewinds the element; the timeline must not record the rewind.
     timeline.detach()
