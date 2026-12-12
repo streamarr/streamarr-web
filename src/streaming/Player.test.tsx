@@ -6402,22 +6402,23 @@ describe('Player', () => {
           expect(shownRendition()).toBe('English Forced')
         })
 
-        it('shouldKeepTheForcedRenditionWhenPlaybackIgnoresAnotherAudioPickDuringASwitch', async () => {
+        it('shouldKeepTheForcedRenditionWhenAnotherAudioPickWaitsForTheFirstSwitch', async () => {
           const answered = deferred()
           const switches = serveAudioTrackSwitch({ answer: kept, answered: answered.promise })
+          const requestedPositions = () => switches.map(({ selection }) => selection.position)
           const user = await playWithForcedEnglish()
           await pickTrack(user, /^Audio/, 'Commentary')
           await waitFor(() => expect(switches).toHaveLength(1))
           const delivered = answerDelivered('SwitchPlaybackAudioTrack')
 
           await pickTrack(user, /^Audio/, 'French commentary')
+          expect(requestedPositions()).toEqual([2])
           expect(shownRendition()).toBe('English Forced')
           answered.resolve()
           await act(() => delivered)
 
-          expect(switches.map((input) => input.audioTrackPosition)).toEqual([
-            COMMENTARY_IN_JAPANESE.position,
-          ])
+          await waitFor(() => expect(requestedPositions()).toEqual([2, 3]))
+          expect(shownRendition()).toBe('English Forced')
         })
       })
 
