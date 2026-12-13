@@ -22,7 +22,7 @@ function focusAfterRetry(root: HTMLElement, { order, libraryId }: Position) {
     order === LIBRARY_LIST_ORDER || order < 0
       ? following.find((section) => section.querySelector('[data-home-card]'))
       : recovered
-  const previous = sections.filter((section) => Number(section.dataset.homeOrder) < order).at(-1)
+  const previous = sections.findLast((section) => Number(section.dataset.homeOrder) < order)
   const target =
     cardSection?.querySelector<HTMLElement>('[data-home-card]') ??
     (recovered ?? following[0] ?? previous)?.querySelector<HTMLElement>(control) ??

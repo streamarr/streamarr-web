@@ -23,11 +23,11 @@ function Row({
   retry,
 }: Readonly<{ failure: Failure; retry: (keys: string[]) => Promise<unknown> }>) {
   return (
-    <div role="group" aria-label={failure.title}>
+    <fieldset className={styles.failureGroup} aria-label={failure.title}>
       <FailureRow retryPending={failure.pending} onRetry={() => retry([failure.key])}>
         {failure.message || failure.fallback}
       </FailureRow>
-    </div>
+    </fieldset>
   )
 }
 
@@ -91,14 +91,17 @@ function useHomeContent() {
     }
     if (!failures.length) return <EmptyHome hasLibraries={!!data.libraries?.length} />
     return (
-      <div role="group" aria-label={failures.map((f) => f.title).join(', ')}>
+      <fieldset
+        className={styles.failureGroup}
+        aria-label={failures.map((f) => f.title).join(', ')}
+      >
         <FailurePanel
           retryPending={failures.some((f) => f.pending)}
           onRetry={() => retry(failures.map((f) => f.key))}
         >
           {failures.find((f) => f.message)?.message || "Couldn't load Home."}
         </FailurePanel>
-      </div>
+      </fieldset>
     )
   }
 
