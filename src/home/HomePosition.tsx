@@ -9,19 +9,22 @@ interface Position {
   top: number
   retry?: HTMLElement
   order: number
+  libraryId?: string
 }
 
-function focusAfterRetry(root: HTMLElement, order: number) {
+function focusAfterRetry(root: HTMLElement, { order, libraryId }: Position) {
   const sections = Array.from(root.querySelectorAll<HTMLElement>(sectionSelector))
-  const following = sections.filter((section) => Number(section.dataset.homeOrder) > order)
-  const recovered =
-    order === LIBRARY_LIST_ORDER
+  const following = sections.filter((section) => Number(section.dataset.homeOrder) >= order)
+  const recovered = libraryId
+    ? sections.find((section) => section.dataset.homeLibrary === libraryId)
+    : sections.find((section) => Number(section.dataset.homeOrder) === order)
+  const cardSection =
+    order === LIBRARY_LIST_ORDER || order < 0
       ? following.find((section) => section.querySelector('[data-home-card]'))
-      : sections.find((section) => Number(section.dataset.homeOrder) === order)
+      : recovered
   const previous = sections.filter((section) => Number(section.dataset.homeOrder) < order).at(-1)
   const target =
-    recovered?.querySelector<HTMLElement>('[data-home-card]') ??
-    (order < 0 ? root.querySelector<HTMLElement>('[data-home-card]') : null) ??
+    cardSection?.querySelector<HTMLElement>('[data-home-card]') ??
     (recovered ?? following[0] ?? previous)?.querySelector<HTMLElement>(control) ??
     root.querySelector<HTMLElement>(control) ??
     root.ownerDocument.querySelector<HTMLElement>('nav a[href="/"]')
@@ -56,18 +59,25 @@ export class HomePosition extends Component<Props, unknown, Position | undefined
       active instanceof HTMLElement && root.contains(active) && active.matches('button[aria-busy]')
         ? active
         : undefined
-    const order = Number(retry?.closest<HTMLElement>(sectionSelector)?.dataset.homeOrder ?? -1)
-    return { anchor, top: anchor?.getBoundingClientRect().top ?? 0, retry, order }
+    const section = retry?.closest<HTMLElement>(sectionSelector)
+    const order = Number(section?.dataset.homeOrder ?? -1)
+    return {
+      anchor,
+      top: anchor?.getBoundingClientRect().top ?? 0,
+      retry,
+      order,
+      libraryId: section?.dataset.homeLibrary,
+    }
   }
 
   componentDidUpdate(_props: Props, _state: unknown, position?: Position) {
     const root = this.root.current
     if (!root || !position) return
-    const { anchor, retry, top, order } = position
+    const { anchor, retry, top } = position
     const main = root.closest('main')
     if (main && anchor?.isConnected) main.scrollTop += anchor.getBoundingClientRect().top - top
     if (retry && !retry.isConnected && root.ownerDocument.activeElement === root.ownerDocument.body)
-      focusAfterRetry(root, order)
+      focusAfterRetry(root, position)
   }
 
   render() {

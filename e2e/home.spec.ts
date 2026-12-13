@@ -432,6 +432,48 @@ async function retryShelf(page: Page, empty = false) {
   return response.resolve
 }
 
+for (const outcome of [
+  'the library moves',
+  'the library disappears',
+  'the viewer tabs away',
+] as const) {
+  test(`refresh places focus after Retry when ${outcome}`, async ({ page, browserName }) => {
+    const [movies, ...others] = home.libraries!
+    const response = deferred()
+    let refreshing = false
+    await page.route('**/graphql', async (route) => {
+      const { operationName } = route.request().postDataJSON() as { operationName: string }
+      if (operationName !== 'Home') return route.fallback()
+      if (!refreshing)
+        return route.fulfill({
+          json: {
+            data: { ...home, libraries: [{ ...movies, items: null }, ...others] },
+            errors: [failed('libraries', 0, 'items')],
+          },
+        })
+      await response.promise
+      const libraries = outcome === 'the library disappears' ? others : [...others, movies]
+      return route.fulfill({ json: { data: { ...home, libraries } } })
+    })
+    await page.reload()
+    const retry = page.getByRole('button', { name: 'Retry' })
+    await retry.focus()
+    refreshing = true
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    const next = page.getByRole('link', { name: 'See all' }).first()
+    if (outcome === 'the viewer tabs away') {
+      const macWebKit = browserName === 'webkit' && process.platform === 'darwin'
+      await page.keyboard.press(macWebKit ? 'Alt+Tab' : 'Tab')
+      await expect(next).toBeFocused()
+    }
+    response.resolve()
+    await expect(retry).toHaveCount(0)
+    const target =
+      outcome === 'the library moves' ? page.getByRole('link', { name: /Movie 10/ }) : next
+    await expect(target).toBeFocused()
+  })
+}
+
 test('keyboard Retry keeps focus until its recovered poster appears', async ({ page }) => {
   const release = await retryShelf(page)
   release()

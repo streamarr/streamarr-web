@@ -128,7 +128,11 @@ function useHomeContent() {
           {sections.map(
             ({ library, head, failed }, index) =>
               (head || failed) && (
-                <div key={library.id} data-home-order={LIBRARY_LIST_ORDER + index + 1}>
+                <div
+                  key={library.id}
+                  data-home-library={library.id}
+                  data-home-order={LIBRARY_LIST_ORDER + index + 1}
+                >
                   {failed ? (
                     <Row failure={failed} retry={retry} />
                   ) : (
