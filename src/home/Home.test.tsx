@@ -1,8 +1,9 @@
 import { selectedProfileState } from '../test/selectedProfileStateFixture'
 import { watchingConnection } from '../test/continueWatchingFixtures'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { graphql, http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { RecentlyAddedShelfFragmentDoc, type HomeQuery } from '../graphql/generated/graphql'
 import { deferred } from '../test/deferred'
 import {
@@ -144,7 +145,72 @@ function serve(data: HomeQuery) {
   )
 }
 
+async function expireRead(start: () => void) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    start()
+    await act(() => vi.advanceTimersByTimeAsync(15_000))
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
 describe('Home', () => {
+  it('shouldOfferRetryAfterAStalledInitialReadAndIgnoreItsLateResult', async () => {
+    const stale = heldAnswer(homeData({ continueWatching: [continueWatchingEpisode()] }))
+    serve(homeData({ continueWatching: [continueWatchingMovie()] }))
+    server.use(graphql.query('Home', stale.answer, { once: true }))
+    await expireRead(() => renderWithProviders(<Home />))
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load Home.")
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await screen.findByRole('heading', { name: 'Everlight' })
+    await act(async () => stale.release())
+    expect(screen.getByRole('heading', { name: 'Everlight' })).toBeVisible()
+    expect(screen.queryByRole('link', { name: /Breakage/ })).not.toBeInTheDocument()
+  })
+
+  it('shouldReleaseAStalledShelfRetryAndLeaveTheOtherTitlesAvailable', async () => {
+    const stale = heldAnswer({ library: library() })
+    serve(
+      homeData({
+        continueWatching: [continueWatchingMovie()],
+        libraries: [library({ items: null })],
+      }),
+    )
+    const latest = library({ items: { edges: [{ cursor: '1', node: recentMovie() }] } })
+    server.use(
+      graphql.query(
+        'RecentlyAdded',
+        answersInTurn(stale.answer, answerWith({ library: latest })).resolver,
+      ),
+    )
+    const { user } = renderWithProviders(<Home />)
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    await expireRead(() => fireEvent.click(retry))
+    expect(retry).toHaveAttribute('aria-busy', 'false')
+    expect(screen.getByRole('heading', { name: 'Everlight' })).toBeVisible()
+    await user.click(retry)
+    await screen.findByRole('link', { name: /Grid Movie/ })
+    await act(async () => stale.release())
+    expect(screen.getByRole('link', { name: /Grid Movie/ })).toBeVisible()
+  })
+
+  it('shouldKeepTheLastShelfAndReadAgainWhenAnOnlineRefreshStalls', async () => {
+    serve(homeData({ continueWatching: [continueWatchingMovie()] }))
+    renderAppAt('/')
+    await screen.findByRole('heading', { name: 'Everlight' })
+    const stale = heldAnswer(homeData())
+    const latest = homeData({ continueWatching: [continueWatchingEpisode()] })
+    server.use(graphql.query('Home', answersInTurn(stale.answer, answerWith(latest)).resolver))
+    await expireRead(comeBackOnline)
+    expect(screen.getByRole('heading', { name: 'Everlight' })).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    comeBackOnline()
+    await screen.findByRole('link', { name: /Breakage/ })
+    await act(async () => stale.release())
+    expect(screen.getByRole('link', { name: /Breakage/ })).toBeVisible()
+  })
+
   it('shouldUseTheFirstExplanationInShelfOrderAndHandPanelFocusToTheFirstRecoveredCard', async () => {
     const pending = deferred()
     const error = (path: (string | number)[], message: string) => ({

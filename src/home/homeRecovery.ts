@@ -14,6 +14,7 @@ import { registerRevalidation } from '../graphql/readAgain'
 import { serverSentence } from '../graphql/requestErrors'
 import { CONTINUE_WATCHING_LIMIT, showContinueWatching } from '../media/watchStateLists'
 
+const READ_DEADLINE_MS = 15_000
 const variables = { continueWatchingFirst: CONTINUE_WATCHING_LIMIT }
 const home = { query: HomeDocument, variables }
 const watching = 'continueWatching'
@@ -95,6 +96,9 @@ function createRecovery(client: ApolloClient, changed: () => void) {
 
   async function load(key: string, signal: AbortSignal) {
     async function read<T, V extends OperationVariables>(query: TypedDocumentNode<T, V>, args: V) {
+      const deadline = new AbortController()
+      const timer = setTimeout(() => deadline.abort(), READ_DEADLINE_MS)
+      const request = AbortSignal.any([signal, deadline.signal])
       return client
         .query({
           query,
@@ -103,9 +107,10 @@ function createRecovery(client: ApolloClient, changed: () => void) {
           // before we could distinguish a transient failure from lost access.
           fetchPolicy: 'no-cache',
           errorPolicy: 'all',
-          context: { queryDeduplication: false, fetchOptions: { signal } },
+          context: { queryDeduplication: false, fetchOptions: { signal: request } },
         })
         .catch((error: unknown) => ({ data: undefined, error }))
+        .finally(() => clearTimeout(timer))
     }
     if (key === full) {
       const { data, error } = await read(HomeDocument, variables)
