@@ -15,6 +15,7 @@ import {
   resizeObserverInstances,
 } from '../../vitest.setup'
 import { selectedProfileState } from '../test/selectedProfileStateFixture'
+import { deferred } from '../test/deferred'
 import { failsOnceThen, invalidIdResponse } from '../test/graphqlResponses'
 import { renderWithProviders } from '../test/render'
 import { server } from '../test/server'
@@ -155,6 +156,57 @@ function Harness({
 }
 
 describe('LibraryScreen', () => {
+  it.each([
+    { cause: 'null', errors: undefined, message: "Couldn't load this library." },
+    {
+      cause: 'field error',
+      errors: [
+        {
+          path: ['library', 'items'],
+          message: 'Titles unavailable.',
+          extensions: { code: 'UNAVAILABLE' },
+        },
+      ],
+      message: 'Titles unavailable.',
+    },
+  ])('shouldRetireTheOldGridOnceTheNewFilterFails($cause)', async ({ errors, message }) => {
+    const pending = deferred()
+    const initial = libraryData()
+    server.use(
+      graphql.query<GraphQLQuery, LibraryPageQueryVariables>(
+        'LibraryPage',
+        async ({ variables }) => {
+          if (!variables.filter?.watchStatus) return HttpResponse.json({ data: initial })
+          await pending.promise
+          return HttpResponse.json({
+            data: { library: { ...initial.library, items: null } },
+            errors,
+          })
+        },
+      ),
+    )
+    const { user } = renderWithProviders(<Harness />)
+    await screen.findByText('Everlight')
+    await user.click(screen.getByRole('button', { name: 'Unwatched' }))
+    expect(screen.getByText('Everlight')).toBeVisible()
+    pending.resolve()
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(screen.queryByText('Everlight')).not.toBeInTheDocument()
+    expect(screen.queryByText('No items match this filter.')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible()
+    server.use(
+      graphql.query<GraphQLQuery, LibraryPageQueryVariables>('LibraryPage', ({ variables }) =>
+        HttpResponse.json({
+          data:
+            variables.filter?.watchStatus === 'UNWATCHED' ? libraryData({ edges: [] }) : initial,
+        }),
+      ),
+    )
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('No items match this filter.')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Unwatched', pressed: true })).toBeVisible()
+  })
+
   it('shouldOfferRetryInsteadOfAnEmptyLibraryWhenOnlyTheNameArrives', async () => {
     const { library } = libraryData()
     server.use(

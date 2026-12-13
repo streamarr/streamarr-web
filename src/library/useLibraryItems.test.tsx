@@ -153,6 +153,9 @@ function Harness({
       <button type="button" onClick={() => setFilter({ watchStatus: 'UNWATCHED' })}>
         Unwatched only
       </button>
+      <button type="button" onClick={() => setFilter({ watchStatus: 'WATCHED' })}>
+        Watched only
+      </button>
       <button type="button" onClick={() => setColumns(5)}>
         Measure five columns
       </button>
@@ -272,6 +275,25 @@ async function loadTitlesThrough(user: ReturnType<typeof userEvent.setup>, title
 }
 
 describe('useLibraryItems', () => {
+  it('shouldNotReturnAllTitlesWhenTheWatchedPageHasNullItems', async () => {
+    const all = libraryResponse({ edges: movieEdges(1) })
+    server.use(
+      graphql.query<GraphQLQuery, LibraryPageQueryVariables>('LibraryPage', ({ variables }) =>
+        HttpResponse.json({
+          data:
+            variables.filter?.watchStatus === 'WATCHED'
+              ? { library: { ...all.library, items: null } }
+              : all,
+        }),
+      ),
+    )
+    const { user } = renderWithProviders(<Harness />)
+    await screen.findByText('Title 000')
+    await user.click(screen.getByRole('button', { name: 'Watched only' }))
+    await waitFor(() => expect(screen.queryByText('Title 000')).not.toBeInTheDocument())
+    expect(screen.getByTestId('counts')).toHaveTextContent(/^$/)
+  })
+
   it('lands on a rendered item when the seek page starts with missing media', async () => {
     const response = libraryResponse({ edges: [{ cursor: 'o', node: movieNode('o', 'Ocean') }] })
     // The first N item no longer resolves; the seek continues at the next available title.

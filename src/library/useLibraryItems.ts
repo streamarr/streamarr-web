@@ -17,6 +17,7 @@ import {
   type MediaSort,
   type SortDirection,
 } from '../graphql/generated/graphql'
+import { isForbidden } from '../graphql/errorRouting'
 import { definedEdges } from '../media/edges'
 import { alphabetLetterFromTitle } from '../media/alphabetLetter'
 import { trackLibraryItemsConnection } from '../media/watchedState'
@@ -114,7 +115,10 @@ export function useLibraryItems({
   })
 
   const data = hasItems(result) ? result : undefined
-  const previousData = hasItems(previous) ? previous : undefined
+  // A failed letter seek leaves the viewer in the same list (ADR 0023).
+  const failedSeek =
+    filter.startLetter && error && !isForbidden(error) && previous?.library.id === libraryId
+  const previousData = (loading || data || failedSeek) && hasItems(previous) ? previous : undefined
   useEffect(
     function trackWatchDependentConnection() {
       if (!data) return
