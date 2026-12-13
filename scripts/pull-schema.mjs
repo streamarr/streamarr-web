@@ -54,7 +54,6 @@ console.log(
 
 const conformance = join(root, 'src/test/contracts')
 await mkdir(conformance, { recursive: true })
-await writeFile(
-  join(conformance, 'live-lists.json'),
-  await fetchBytes(rawUrl(pin, pin.liveListConformance)),
-)
+for (const path of [pin.liveListConformance, pin.homeFailureConformance]) {
+  await writeFile(join(conformance, basename(path)), await fetchBytes(rawUrl(pin, path)))
+}

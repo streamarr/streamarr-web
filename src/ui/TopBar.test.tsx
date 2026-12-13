@@ -1,7 +1,8 @@
 import { watchingConnection } from '../test/continueWatchingFixtures'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { graphql, http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
+import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
 import { deferred } from '../test/deferred'
 import { meFixture, profileFixture } from '../test/meFixture'
 import { renderAppAt } from '../test/render'
@@ -43,6 +44,52 @@ function serveSignIn() {
 }
 
 describe('TopBar', () => {
+  it.each([
+    { cause: 'network', failure: networkFailure },
+    { cause: 'null', failure: () => HttpResponse.json({ data: { libraries: null } }) },
+  ])(
+    'shouldUseCurrentLibrariesWhenTheFirstNavigationReadFailsAndClearThemOnReset($cause)',
+    async ({ failure }) => {
+      serveMe()
+      const available = LIBRARIES.map((library) => ({ ...library, items: { edges: [] } }))
+      server.use(
+        graphql.query('Libraries', failure),
+        graphql.query('Home', () =>
+          HttpResponse.json({
+            data: { continueWatching: watchingConnection([]), libraries: available },
+          }),
+        ),
+      )
+      const { apolloClient } = renderAppAt('/')
+      await screen.findByText('Nothing to watch yet.')
+      expect(await screen.findByRole('link', { name: 'Movies' })).toBeVisible()
+      const release = deferred()
+      server.use(
+        graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: null } })),
+        graphql.query('Home', async () => {
+          await release.promise
+          return HttpResponse.json({
+            data: { continueWatching: watchingConnection([]), libraries: [] },
+          })
+        }),
+      )
+      await act(async () => {
+        await apolloClient.resetStore()
+      })
+      expect(screen.queryByRole('link', { name: 'Movies' })).not.toBeInTheDocument()
+      release.resolve()
+      await within(screen.getByRole('main')).findByRole('heading', { name: 'Nothing to watch yet' })
+      server.use(
+        graphql.query('Libraries', () =>
+          HttpResponse.json({ data: { libraries: LIBRARIES.slice(1) } }),
+        ),
+      )
+      comeBackOnline()
+      expect(await screen.findByRole('link', { name: 'Series' })).toBeVisible()
+      expect(screen.queryByRole('link', { name: 'Movies' })).not.toBeInTheDocument()
+    },
+  )
+
   it('renders a pill for Home plus one per library', async () => {
     serveMe()
     server.use(

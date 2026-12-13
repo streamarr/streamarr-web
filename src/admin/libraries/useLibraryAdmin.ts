@@ -114,7 +114,7 @@ export function useAdminLibraries() {
     fetchPolicy: 'cache-and-network',
   })
   const data = query.data ?? query.previousData
-  const unavailable = data?.libraries.some((library) => !library.administration) ?? false
+  const unavailable = data?.libraries?.some((library) => !library.administration) ?? false
   const { refetch } = query
   // The missed-change read that recovers the administration keeps a failure from the screen, so
   // the inventory reads through its own query, which joins that read and reports its failure.

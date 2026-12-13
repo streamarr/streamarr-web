@@ -1,44 +1,71 @@
 query Home($continueWatchingFirst: Int!) {
+  ...WatchingShelf
+  ...HomeLibraryList
+}
+
+query ContinueWatching($continueWatchingFirst: Int!) {
+  ...WatchingShelf
+}
+
+query HomeLibraries {
+  ...HomeLibraryList
+}
+
+query RecentlyAdded($libraryId: ID!) {
+  library(id: $libraryId) {
+    id
+    ...RecentlyAddedShelf
+  }
+}
+
+fragment WatchingShelf on Query {
   continueWatching(first: $continueWatchingFirst) {
     edges {
       ...ContinueWatchingEdgeFields
     }
   }
+}
+
+fragment HomeLibraryList on Query {
   libraries {
     id
     name
     type
-    items(first: 18, sort: { by: ADDED, direction: DESC }) {
-      edges {
-        cursor
-        node {
-          ...MediaSummaryFields
-          ... on Movie {
-            tagline
-            summary
-            createdOn
-            genres {
-              id
-              name
-            }
-            files {
-              id
-            }
-            backdropImages: images(type: BACKDROP) {
-              ...ImageWithAmbientFields
-            }
+    ...RecentlyAddedShelf
+  }
+}
+
+fragment RecentlyAddedShelf on Library {
+  items(first: 18, sort: { by: ADDED, direction: DESC }) {
+    edges {
+      cursor
+      node {
+        ...MediaSummaryFields
+        ... on Movie {
+          tagline
+          summary
+          createdOn
+          genres {
+            id
+            name
           }
-          ... on Series {
-            tagline
-            summary
-            createdOn
-            genres {
-              id
-              name
-            }
-            backdropImages: images(type: BACKDROP) {
-              ...ImageWithAmbientFields
-            }
+          files {
+            id
+          }
+          backdropImages: images(type: BACKDROP) {
+            ...ImageWithAmbientFields
+          }
+        }
+        ... on Series {
+          tagline
+          summary
+          createdOn
+          genres {
+            id
+            name
+          }
+          backdropImages: images(type: BACKDROP) {
+            ...ImageWithAmbientFields
           }
         }
       }

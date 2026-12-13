@@ -20,7 +20,7 @@ export function TopBar() {
         <Link to="/" className={pillClassName(pathname === '/')}>
           Home
         </Link>
-        {librariesData?.libraries.map((library) => {
+        {librariesData?.libraries?.map((library) => {
           const to = `/library/${library.id}`
           return (
             <Link

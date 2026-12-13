@@ -308,7 +308,7 @@ describe('/library/$libraryId', () => {
   it('shouldUseRecentlyAddedForSeeAllAndTitleForLibraryNavigation', async () => {
     const requests: { libraryId?: string; sort?: MediaSort; filter?: MediaFilter }[] = []
     mockLibraryPage(requests)
-    const library = { id: LIBRARY_ID, name: 'Movies', type: 'MOVIE' }
+    const library = { __typename: 'Library', id: LIBRARY_ID, name: 'Movies', type: 'MOVIE' }
     server.use(
       graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [library] } })),
       graphql.query('Home', () =>

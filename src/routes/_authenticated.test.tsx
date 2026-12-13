@@ -1,4 +1,4 @@
-import { watchingConnection } from '../test/continueWatchingFixtures'
+import { watchingConnection, watchingMovie } from '../test/continueWatchingFixtures'
 import { screen, waitFor } from '@testing-library/react'
 import { HttpResponse, graphql, http } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
@@ -358,7 +358,19 @@ describe('the authenticated layout', () => {
       graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
       graphql.query('Home', () =>
         HttpResponse.json({
-          data: { continueWatching: homeRecovered ? [] : null, libraries: [] },
+          data: {
+            continueWatching: watchingConnection(
+              homeRecovered
+                ? []
+                : [
+                    {
+                      ...watchingMovie({ id: 'broken', orderKey: 'x' }),
+                      title: { invalid: 'title' },
+                    },
+                  ],
+            ),
+            libraries: [],
+          },
         }),
       ),
     )

@@ -41,7 +41,9 @@ function libraryResponse(overrides: {
   startCursor?: string | null
   endCursor?: string | null
   alphabetIndex?: LibraryPageQuery['library']['alphabetIndex']
-}): LibraryPageQuery & { library: { __typename: 'Library' } } {
+}): LibraryPageQuery & {
+  library: { __typename: 'Library'; items: NonNullable<LibraryPageQuery['library']['items']> }
+} {
   return {
     library: {
       __typename: 'Library',

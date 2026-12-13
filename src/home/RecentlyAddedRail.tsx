@@ -7,10 +7,10 @@ import { summarizeMedia } from '../media/summarizeMedia'
 import { badgeFromWatchState } from '../media/WatchedBadge'
 import styles from './RecentlyAddedRail.module.css'
 
-type LibraryWithItems = HomeQuery['libraries'][number]
+type LibraryWithItems = NonNullable<HomeQuery['libraries']>[number]
 
 export function RecentlyAddedRail({ library }: Readonly<{ library: LibraryWithItems }>) {
-  const edges = definedEdges(library.items.edges)
+  const edges = definedEdges(library.items?.edges)
   if (edges.length === 0) return null
 
   return (
@@ -42,6 +42,7 @@ export function RecentlyAddedRail({ library }: Readonly<{ library: LibraryWithIt
           return edge.node.__typename === 'Movie' ? (
             <Link
               key={edge.cursor}
+              data-home-card=""
               to="/movie/$movieId"
               params={{ movieId: summary.id }}
               className={styles.cardLink}
@@ -51,6 +52,7 @@ export function RecentlyAddedRail({ library }: Readonly<{ library: LibraryWithIt
           ) : (
             <Link
               key={edge.cursor}
+              data-home-card=""
               to="/series/$seriesId"
               params={{ seriesId: summary.id }}
               className={styles.cardLink}

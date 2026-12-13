@@ -5,10 +5,11 @@ export function addToLibraryLists(
   cache: ApolloCache,
   library: { __typename: 'Library'; id: string },
 ) {
-  cache.modify<{ libraries: readonly Reference[] }>({
+  cache.modify<{ libraries: readonly Reference[] | null }>({
     fields: {
       libraries: (existing, { readField, toReference }) => {
-        if (existing.some((held) => readField('id', held) === library.id)) return existing
+        if (!existing || existing.some((held) => readField('id', held) === library.id))
+          return existing
         const added = toReference(library)
         return added ? [...existing, added] : existing
       },
@@ -18,10 +19,10 @@ export function addToLibraryLists(
 
 /** Every cached Library list drops the Library. */
 export function removeFromLibraryLists(cache: ApolloCache, libraryId: string) {
-  cache.modify<{ libraries: readonly Reference[] }>({
+  cache.modify<{ libraries: readonly Reference[] | null }>({
     fields: {
       libraries: (existing, { readField }) =>
-        existing.filter((library) => readField('id', library) !== libraryId),
+        existing?.filter((library) => readField('id', library) !== libraryId) ?? null,
     },
   })
 }

@@ -65,7 +65,9 @@ function libraryData(
     hasNextPage?: boolean
     alphabetIndex?: LibraryPageQuery['library']['alphabetIndex']
   } = {},
-): LibraryPageQuery & { library: { __typename: 'Library' } } {
+): LibraryPageQuery & {
+  library: { __typename: 'Library'; items: NonNullable<LibraryPageQuery['library']['items']> }
+} {
   return {
     library: {
       __typename: 'Library',
@@ -153,6 +155,46 @@ function Harness({
 }
 
 describe('LibraryScreen', () => {
+  it('shouldOfferRetryInsteadOfAnEmptyLibraryWhenOnlyTheNameArrives', async () => {
+    const { library } = libraryData()
+    server.use(
+      graphql.query('LibraryPage', () =>
+        HttpResponse.json({ data: { library: { ...library, items: null } } }),
+      ),
+    )
+    const { user } = renderWithProviders(<Harness />)
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load this library.")
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible()
+    expect(screen.queryByText('No items match this filter.')).not.toBeInTheDocument()
+    server.use(
+      graphql.query('LibraryPage', () => HttpResponse.json({ data: libraryData({ edges: [] }) })),
+    )
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('No items match this filter.')).toBeVisible()
+  })
+
+  it('shouldExplainAFailedFirstPageEvenWhenTheLibraryNameIsAvailable', async () => {
+    const { library } = libraryData()
+    server.use(
+      graphql.query('LibraryPage', () =>
+        HttpResponse.json({
+          data: { library: { ...library, items: null } },
+          errors: [
+            {
+              path: ['library', 'items'],
+              message: 'Storage is offline.',
+              extensions: { code: 'UNAVAILABLE' },
+            },
+          ],
+        }),
+      ),
+    )
+    renderWithProviders(<Harness />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Storage is offline.')
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible()
+    expect(screen.queryByText('No items match this filter.')).not.toBeInTheDocument()
+  })
+
   it('shouldShowHashFirstWhenTheServerListsItLast', async () => {
     const data = libraryData()
     data.library.alphabetIndex.push({ letter: 'HASH', count: 2 })

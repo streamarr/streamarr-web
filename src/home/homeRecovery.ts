@@ -1,0 +1,246 @@
+import type { ApolloClient, TypedDocumentNode, OperationVariables } from '@apollo/client'
+import { CombinedGraphQLErrors } from '@apollo/client/errors'
+import { useApolloClient, useQuery } from '@apollo/client/react'
+import { useLayoutEffect, useReducer, useState } from 'react'
+import { isForbidden } from '../graphql/errorRouting'
+import {
+  ContinueWatchingDocument,
+  HomeDocument,
+  HomeLibrariesDocument,
+  RecentlyAddedDocument,
+  type HomeQuery,
+} from '../graphql/generated/graphql'
+import { registerRevalidation } from '../graphql/readAgain'
+import { serverSentence } from '../graphql/requestErrors'
+import { CONTINUE_WATCHING_LIMIT, showContinueWatching } from '../media/watchStateLists'
+
+const variables = { continueWatchingFirst: CONTINUE_WATCHING_LIMIT }
+const home = { query: HomeDocument, variables }
+const watching = 'continueWatching'
+const list = 'libraries'
+const full = 'home'
+export interface SectionFailure {
+  key: string
+  message: string
+  pending: boolean
+}
+
+type Problem = { message: string; forbidden: boolean }
+
+function problemAt(error: unknown, ...path: (string | number)[]): Problem {
+  if (!CombinedGraphQLErrors.is(error)) return { message: '', forbidden: isForbidden(error) }
+  const errors = error.errors.filter(
+    ({ path: actual }) =>
+      !actual || actual.slice(0, path.length).every((part, i) => path[i] === part),
+  )
+  return {
+    message: errors.map(serverSentence).find(Boolean) ?? '',
+    forbidden: errors.some((entry) => entry.extensions?.code === 'FORBIDDEN'),
+  }
+}
+
+function createRecovery(client: ApolloClient, changed: () => void) {
+  const { cache } = client
+  const problems = new Map<string, Problem>()
+  const pending = new Map<string, { controller: AbortController; done: Promise<void> }>()
+  const current = () => cache.readQuery({ ...home, returnPartialData: true })
+
+  function resolve<T>(
+    key: string,
+    incoming: T | null | undefined,
+    previous: T | null | undefined,
+    problem: Problem,
+  ): T | null {
+    if (incoming != null) {
+      problems.delete(key)
+      return incoming
+    }
+    if (!problem.forbidden && previous != null) return previous
+    if (problem.forbidden || !problems.get(key)?.forbidden) problems.set(key, problem)
+    return null
+  }
+
+  function forgetShelves(libraries: NonNullable<HomeQuery['libraries']>) {
+    for (const library of libraries) {
+      cache.evict({
+        id: cache.identify(library),
+        fieldName: 'items',
+        args: { sort: { by: 'ADDED', direction: 'DESC' } },
+        broadcast: false,
+      })
+    }
+  }
+
+  function libraries(
+    data: HomeQuery['libraries'] | undefined,
+    error: unknown,
+    previous: HomeQuery['libraries'] | undefined,
+  ) {
+    const problem = problemAt(error, list)
+    const next = resolve(list, data, previous, problem)
+    if (!next && previous && problem.forbidden) forgetShelves(previous)
+    // A Library added by subscription has a name but no items until the first read succeeds.
+    if (!data) return next?.map((library) => ({ ...library, items: library.items ?? null })) ?? null
+    const byId = new Map(previous?.map((library) => [library.id, library.items]))
+    return data.map((library, index) => ({
+      ...library,
+      items: resolve(
+        library.id,
+        library.items,
+        byId.get(library.id),
+        problemAt(error, list, index, 'items'),
+      ),
+    }))
+  }
+
+  async function load(key: string, signal: AbortSignal) {
+    async function read<T, V extends OperationVariables>(query: TypedDocumentNode<T, V>, args: V) {
+      return client
+        .query({
+          query,
+          variables: args,
+          // With automatic writes, errorPolicy 'all' would replace successful lists with null
+          // before we could distinguish a transient failure from lost access.
+          fetchPolicy: 'no-cache',
+          errorPolicy: 'all',
+          context: { queryDeduplication: false, fetchOptions: { signal } },
+        })
+        .catch((error: unknown) => ({ data: undefined, error }))
+    }
+    if (key === full) {
+      const { data, error } = await read(HomeDocument, variables)
+      if (signal.aborted) return
+      const previous = current()
+      cache.writeQuery({
+        ...home,
+        data: {
+          continueWatching: resolve(
+            watching,
+            data?.continueWatching,
+            previous?.continueWatching,
+            problemAt(error, watching),
+          ),
+          libraries: libraries(data?.libraries, error, previous?.libraries),
+        },
+      })
+      return
+    }
+    if (key === watching) {
+      const { data, error } = await read(ContinueWatchingDocument, variables)
+      if (signal.aborted) return
+      const continueWatching = resolve(
+        watching,
+        data?.continueWatching,
+        null,
+        problemAt(error, watching),
+      )
+      cache.writeQuery({ query: ContinueWatchingDocument, variables, data: { continueWatching } })
+      return
+    }
+    if (key === list) {
+      const { data, error } = await read(HomeLibrariesDocument, {})
+      if (signal.aborted) return
+      cache.writeQuery({
+        query: HomeLibrariesDocument,
+        data: { libraries: libraries(data?.libraries, error, null) },
+      })
+      return
+    }
+    const { data, error } = await read(RecentlyAddedDocument, { libraryId: key })
+    if (signal.aborted || !current()?.libraries?.some((lib) => lib.id === key)) return
+    const items = resolve(key, data?.library?.items, null, problemAt(error, 'library', 'items'))
+    if (items && data)
+      cache.writeQuery({ query: RecentlyAddedDocument, variables: { libraryId: key }, data })
+  }
+
+  function cancel() {
+    for (const attempt of pending.values()) attempt.controller.abort()
+    pending.clear()
+  }
+  function start(key: string) {
+    const existing = pending.get(full) ?? pending.get(key)
+    if (existing) return existing.done
+    if (key === full) cancel()
+    const controller = new AbortController()
+    // Strict Mode can retire the visit in the same turn that opened it.
+    const done = Promise.resolve()
+      .then(() => {
+        if (!controller.signal.aborted) return load(key, controller.signal)
+      })
+      .finally(() => {
+        if (controller.signal.aborted) return
+        pending.delete(key)
+        changed()
+      })
+    pending.set(key, { controller, done })
+    changed()
+    return done
+  }
+  function retry(keys: string[]) {
+    if (keys.includes(watching) && keys.includes(list)) return start(full)
+    return Promise.all(keys.map(start))
+  }
+  const refresh = () => start(full)
+  function reset() {
+    cancel()
+    problems.clear()
+    changed()
+    return Promise.resolve()
+  }
+  function subscribe(renew: () => void) {
+    const release = showContinueWatching(cache)
+    const stopClear = client.onClearStore(reset)
+    const stopReset = client.onResetStore(() => {
+      renew()
+      return reset()
+    })
+    return () => {
+      cancel()
+      stopClear()
+      stopReset()
+      release()
+    }
+  }
+  function visit() {
+    const data = cache.readQuery(home)
+    if (!data?.continueWatching || !data.libraries || data.libraries.some((lib) => !lib.items))
+      void refresh()
+  }
+  return {
+    visit,
+    subscribe,
+    refresh,
+    pending: () => pending.size > 0,
+    retry,
+    failure: (key: string): SectionFailure => ({
+      key,
+      message: problems.get(key)?.message ?? '',
+      pending: pending.has(full) || pending.has(key),
+    }),
+  }
+}
+
+export function useHomeRecovery() {
+  // Both the normalized cache and the pending requests change without changing their owner.
+  'use no memo'
+  const client = useApolloClient()
+  const [, changed] = useReducer((n: number) => n + 1, 0)
+  const [recovery, setRecovery] = useState(() => createRecovery(client, changed))
+  const { observable, dataState } = useQuery(HomeDocument, {
+    variables,
+    fetchPolicy: 'cache-only',
+    returnPartialData: true,
+  })
+  useLayoutEffect(
+    () => recovery.subscribe(() => setRecovery(createRecovery(client, changed))),
+    [recovery, client],
+  )
+  useLayoutEffect(() => registerRevalidation(observable, recovery), [observable, recovery])
+  const result = client.cache.readQuery({ ...home, returnPartialData: true })
+  const missing = dataState === 'partial'
+  useLayoutEffect(() => recovery.visit(), [recovery])
+  useLayoutEffect(() => {
+    if (missing) void recovery.refresh()
+  }, [recovery, missing])
+  return { data: result, retry: recovery.retry, failure: (key: string) => recovery.failure(key) }
+}
