@@ -54,6 +54,10 @@ console.log(
 
 const conformance = join(root, 'src/test/contracts')
 await mkdir(conformance, { recursive: true })
-for (const path of [pin.liveListConformance, pin.homeFailureConformance]) {
-  await writeFile(join(conformance, basename(path)), await fetchBytes(rawUrl(pin, path)))
-}
+const contracts = [pin.liveListConformance, pin.homeFailureConformance]
+await Promise.all(
+  contracts.map(async (path) => {
+    const bytes = await fetchBytes(rawUrl(pin, path))
+    await writeFile(join(conformance, basename(path)), bytes)
+  }),
+)
