@@ -1,6 +1,7 @@
-import type { ApolloClient } from '@apollo/client'
+import { type ApolloClient, ApolloLink } from '@apollo/client'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { graphql, HttpResponse, ws } from 'msw'
+import { Subject } from 'rxjs'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { HomeDocument } from '../graphql/generated/graphql'
 import { CONTINUE_WATCHING_LIMIT } from '../media/watchStateLists'
@@ -232,6 +233,53 @@ function checkCache({ cache }: ApolloClient, expected: Checkpoint) {
 }
 
 describe('Home recovery', () => {
+  it('shouldKeepTheRefreshedShelfWhenACancelledRetryStillReturnsTitles', async () => {
+    const { apolloClient, apply } = openHome()
+    await apply({
+      response: 'home',
+      data: { continueWatching: ['cw'], libraries: [{ id: 'a', items: null }] },
+      errors: [
+        {
+          path: ['libraries', 0, 'items'],
+          message: 'Unavailable.',
+          extensions: { code: 'INTERNAL' },
+        },
+      ],
+    })
+    await screen.findByRole('button', { name: 'Retry' })
+
+    // Unlike fetch, this transport can deliver a successful response after cancellation.
+    const late = new Subject<ApolloLink.Result>()
+    apolloClient.setLink(
+      ApolloLink.split(
+        (operation) => operation.operationName === 'RecentlyAdded',
+        new ApolloLink(() => late),
+        apolloClient.link,
+      ),
+    )
+    await apply({ action: 'retry', target: 'a' })
+    await waitFor(() => expect(late.observed).toBe(true))
+    comeBackOnline()
+    await apply({
+      response: 'home',
+      data: { continueWatching: ['cw'], libraries: [{ id: 'a', items: ['fresh'] }] },
+    })
+    const refreshed = {
+      page: 'content',
+      visible: ['continueWatching', 'a'],
+      itemIds: ['cw', 'fresh'],
+      failed: [],
+    }
+    await waitFor(() => check(refreshed))
+
+    await act(async () => {
+      late.next({ data: { library: shelf({ id: 'a', items: ['stale'] }) } })
+      late.complete()
+    })
+    checkCache(apolloClient, refreshed)
+    check(refreshed)
+  })
+
   it.each(cases.scenarios)('shouldRecoverWhen $name', async ({ steps }) => {
     const home = openHome()
     for (const step of steps) {
