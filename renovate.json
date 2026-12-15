@@ -1,11 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", "schedule:earlyMondays"],
-  "labels": ["dependencies"],
-  "vulnerabilityAlerts": {
-    "labels": ["dependencies", "security"],
-    "schedule": ["at any time"]
-  },
+  "extends": ["github>streamarr/streamarr-workflows:renovate-preset"],
   "customManagers": [
     {
       "customType": "regex",
@@ -21,18 +16,7 @@
   ],
   "packageRules": [
     {
-      "description": "Group patch updates and automerge when CI passes",
-      "matchUpdateTypes": ["patch", "digest"],
-      "groupName": "patch dependencies",
-      "automerge": true
-    },
-    {
-      "description": "Group minor updates into a single PR",
-      "matchUpdateTypes": ["minor"],
-      "groupName": "minor dependencies"
-    },
-    {
-      "description": "Keep code generators in their own PR: a new version can change the committed generated files, which then need `npm run codegen` committed on that PR",
+      "description": "Keep code generators in their own PR: a new version can change the committed generated files, which then need `npm run codegen` committed on that PR; until then CI's drift gate holds a patch back from automerge",
       "matchPackageNames": ["@graphql-codegen/**", "openapi-typescript"],
       "groupName": "code generators"
     },
@@ -48,6 +32,5 @@
       "matchUpdateTypes": ["major"],
       "dependencyDashboardApproval": true
     }
-  ],
-  "prConcurrentLimit": 10
+  ]
 }

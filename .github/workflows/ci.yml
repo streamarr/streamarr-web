@@ -116,7 +116,7 @@ jobs:
       - if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: node_modules/.bin/playwright install-deps chromium
       - name: Set up FFmpeg, which writes the 7.1 channel-order and quality-ladder streams
-        uses: streamarr/streamarr-workflows/.github/actions/setup-ffmpeg@76cd4dd76bce93283d0ccb7ba08429248b6f18f1
+        uses: streamarr/streamarr-workflows/.github/actions/setup-ffmpeg@76cd4dd76bce93283d0ccb7ba08429248b6f18f1 # main
         with:
           release: ${{ env.FFMPEG_RELEASE }}
           sha256: ${{ env.FFMPEG_SHA256 }}
@@ -154,7 +154,7 @@ jobs:
       - if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: node_modules/.bin/playwright install-deps firefox webkit
       - name: Set up FFmpeg, which writes the 7.1 channel-order streams
-        uses: streamarr/streamarr-workflows/.github/actions/setup-ffmpeg@76cd4dd76bce93283d0ccb7ba08429248b6f18f1
+        uses: streamarr/streamarr-workflows/.github/actions/setup-ffmpeg@76cd4dd76bce93283d0ccb7ba08429248b6f18f1 # main
         with:
           release: ${{ env.FFMPEG_RELEASE }}
           sha256: ${{ env.FFMPEG_SHA256 }}
@@ -192,6 +192,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: streamarr/streamarr-workflows/.github/actions/require-jobs@76cd4dd76bce93283d0ccb7ba08429248b6f18f1
+      - uses: streamarr/streamarr-workflows/.github/actions/require-jobs@76cd4dd76bce93283d0ccb7ba08429248b6f18f1 # main
         with:
           jobs: ${{ toJSON(needs) }}
