@@ -27,7 +27,7 @@ import {
 import { requestFailureMessage } from '../graphql/requestErrors'
 import { type UserErrorLike, userErrorMessage, userErrorMessageOr } from '../graphql/userErrors'
 import { discardWatchedState } from '../media/watchedState'
-import { hlsPlaybackConfig } from './hlsPlaybackConfig'
+import { failsDuringRestart, hlsPlaybackConfig } from './hlsPlaybackConfig'
 import { type DynamicRangeChoice, declaresHdr, hlsVideoPreference } from './hlsVideoPreference'
 import { DECLARATION_REFUSAL_TYPENAMES } from './playbackCapabilities'
 import { isPlaybackUpdate, type PlaybackListener } from './playbackChanges'
@@ -232,6 +232,8 @@ interface PlaybackStatusCheck {
   controller: AbortController
   generation: number
   fatal: boolean
+  /** The server answered a stream request with HTTP 404: the stream session cannot start again. */
+  gone?: boolean
   reconciled?: boolean
   handover?: { from: string; audio?: AudioSelection | null }
   reading?: Set<() => void>
@@ -739,6 +741,14 @@ function startSessionPlayback({
     startStallLimit()
   }
 
+  // hls.js retries a request that a restarting server instance cannot answer for about a minute,
+  // longer than the limit, so the limit counts from the latest failed retry.
+  function extendStallWhileRetrying() {
+    if (!stall) return
+    clearStallLimit()
+    startStallLimit()
+  }
+
   // Also abandons the status read of a stall that outlasted the limit, and forgets that it did
   // while a replacement waits: the element played, paused or seeked since.
   function clearStallLimit() {
@@ -766,6 +776,7 @@ function startSessionPlayback({
       return
     }
     if (status.playback === undefined) return startStallLimit(expireUnconfirmedStall)
+    if (status.playback === null) return startAgain()
     const attachedStream = attachedStreamIn(status.playback)
     if (!attachedStream) return receivePlayback(status.playback, 'query')
     const seconds = mediaEndOf(attachedStream)
@@ -890,6 +901,19 @@ function startSessionPlayback({
     return preparing && playback?.id === playbackSessionId && attachedStreamIn(playback, preparing)
   }
 
+  // A restarted server instance lacks the playback session until a stream request starts it again,
+  // which hls.js retries for. Only a stream that is gone or given up on starts a new one.
+  function missPlayback() {
+    const check = statusCheck
+    if (check?.fatal || check?.gone) return startAgain()
+    if (!source) return closePlayback()
+    if (check && !waitingForStatus(check)) stopStatusCheck()
+  }
+
+  function startAgain() {
+    onReplay(resumePoint())
+  }
+
   function closePlayback(error?: unknown) {
     if (cancelled) return
     detachSource()
@@ -923,7 +947,7 @@ function startSessionPlayback({
   ) {
     if (cancelled) return
     if (changes !== before && !confirmsPreparation(playback)) return
-    if (playback === null) return closePlayback()
+    if (playback === null) return missPlayback()
     if (!isPlaybackUpdate(playback, playbackSessionId)) return
     const attempt = playback.currentFormatAttempt
     const id = attemptStreamId(attempt)
@@ -1086,10 +1110,11 @@ function startSessionPlayback({
       onFormatFailure: (reason) => {
         void reportFormatFailure(reason, generation)
       },
-      onStatusRequired: (fatal) => {
+      onRetry: extendStallWhileRetrying,
+      onStatusRequired: ({ fatal, gone }) => {
         // A stream that stops for good within one segment of the real end has ended there.
         if (fatal && tryEndAtRealEnd()) return
-        void reconcilePlaybackStatus({ generation, fatal })
+        void reconcilePlaybackStatus({ generation, fatal, gone })
       },
       onFatal: () => {
         if (cancelled || generation !== sourceGeneration) return
@@ -1823,10 +1848,10 @@ function startSessionPlayback({
   function reconcilePlaybackStatus({
     generation,
     fatal,
+    gone = false,
     lostSwitch = false,
-  }: {
+  }: StreamFailure & {
     generation: number
-    fatal: boolean
     lostSwitch?: boolean
   }): Promise<void> {
     if (
@@ -1838,9 +1863,11 @@ function startSessionPlayback({
     )
       return Promise.resolve()
     if (statusCheck && statusCheck.generation !== generation) stopStatusCheck()
-    if (statusCheck) statusCheck.fatal ||= fatal
-    if (statusCheck && !lostSwitch) return statusCheck.settled
-    const check = statusCheck ?? startStatusCheck(fatal)
+    const joined = statusCheck
+    const check = joined ?? startStatusCheck(fatal)
+    check.fatal ||= fatal
+    check.gone ||= gone
+    if (joined && !lostSwitch) return check.settled
     check.reading ??= new Set()
     // A read begun before the loss can still name the stream that the switch replaced.
     if (lostSwitch) changes++
@@ -2273,11 +2300,19 @@ interface StreamSource {
   sourceStats: () => SourceStats
 }
 
+/** A failed stream request: fatal once hls.js stops retrying it, gone after HTTP 404. */
+interface StreamFailure {
+  fatal: boolean
+  gone?: boolean
+}
+
 interface StreamSourceOptions {
   onFatal: () => void
   onFirstFrame: () => void
   onFormatFailure: (reason: PlaybackFormatFailure) => void
-  onStatusRequired: (fatal: boolean) => void
+  /** hls.js retries a request that a restarting server instance could not answer. */
+  onRetry: () => void
+  onStatusRequired: (failure: StreamFailure) => void
   startupDeadline: StartupDeadline
   videoPreference: VideoSelectionOption
 }
@@ -2334,17 +2369,18 @@ function attach(video: HTMLVideoElement, url: string, options: HlsSourceOptions)
     if (data.context?.type === LoaderContextType.AUDIO_TRACK && data.context.id !== null)
       tracks.audioFailed(data.context.id)
     if (data.frag?.type === PlaylistLevelType.AUDIO) tracks.audioFailed(data.frag.level)
-    if (
-      data.type === Hls.ErrorTypes.NETWORK_ERROR &&
-      (data.response?.code === 404 || data.response?.code === 503)
-    ) {
-      options.onStatusRequired(data.fatal)
+    const status = data.type === Hls.ErrorTypes.NETWORK_ERROR ? data.response?.code : undefined
+    const restarting = failsDuringRestart(status)
+    if (restarting && !data.fatal) options.onRetry()
+    if (status === 404 || status === 503) {
+      options.onStatusRequired({ fatal: data.fatal, gone: status === 404 })
       return
     }
-    // The server holds a segment request past a short copy's real end, so only the playback
-    // status can tell a request that never ends from a failure.
-    if (data.fatal && data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT) {
-      options.onStatusRequired(true)
+    // The server holds a segment request past a short copy's real end, and a restarted server
+    // instance may not have started the playback session again. Only the playback status can
+    // tell a request that never ends, or one that outlasted the restart, from a failure.
+    if (data.fatal && (restarting || data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT)) {
+      options.onStatusRequired({ fatal: true })
       return
     }
     if (!data.fatal) {
@@ -2414,7 +2450,7 @@ function handleVideoError(video: HTMLVideoElement, options: StreamSourceOptions)
       options.onFormatFailure('DECODE_ERROR')
       return
     case 4:
-      options.onStatusRequired(true)
+      options.onStatusRequired({ fatal: true })
       return
     default:
       options.onFatal()

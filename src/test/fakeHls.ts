@@ -1,4 +1,4 @@
-import type { BufferInfo, HlsConfig } from 'hls.js'
+import type { BufferInfo, HlsConfig, LoadPolicy } from 'hls.js'
 import { vi } from 'vitest'
 
 type HlsListener = (event: string, data: unknown) => void
@@ -119,7 +119,17 @@ export function resetFakeHls() {
   hls.bandwidthEstimate = Number.NaN
 }
 
+// The load policies the player's settings build on; this fake loads nothing with them.
+const UNUSED_LOAD_POLICY: LoadPolicy = {
+  default: { maxTimeToFirstByteMs: 0, maxLoadTimeMs: 0, timeoutRetry: null, errorRetry: null },
+}
+
 class FakeHls {
+  static DefaultConfig = {
+    manifestLoadPolicy: UNUSED_LOAD_POLICY,
+    playlistLoadPolicy: UNUSED_LOAD_POLICY,
+    fragLoadPolicy: UNUSED_LOAD_POLICY,
+  }
   static ErrorTypes = { NETWORK_ERROR: 'networkError', MEDIA_ERROR: 'mediaError' }
   static ErrorDetails = {
     MANIFEST_INCOMPATIBLE_CODECS_ERROR: 'manifestIncompatibleCodecsError',
@@ -143,10 +153,16 @@ class FakeHls {
   private readonly heard: [string, HlsListener][] = []
   constructor(config?: Partial<HlsConfig>) {
     hls.config = config
-    // The controller reads nothing of the instance it is built for, which this fake stands in for.
+    // The controller only listens to the instance it is built for. Its listeners hear every event,
+    // and `hls.on` records only the player's.
+    const instance = { on: (event: string, listener: HlsListener) => this.listen(event, listener) }
     errorController = config?.errorController
-      ? new config.errorController(this as never)
+      ? new config.errorController(instance as never)
       : new FakeErrorController()
+  }
+  private listen(event: string, listener: HlsListener) {
+    this.heard.push([event, listener])
+    listeners.set(event, (listeners.get(event) ?? new Set()).add(listener))
   }
   loadSource = hls.loadSource
   attachMedia = hls.attachMedia

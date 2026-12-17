@@ -1,11 +1,11 @@
-import type Hls from 'hls.js'
-import {
+import Hls, {
   type ErrorData,
   ErrorController,
   type Events,
   type FragmentLoaderConstructor,
   type FragmentLoaderContext,
   type HlsConfig,
+  type LoadPolicy,
   type Loader,
   type LoaderCallbacks,
   type LoaderConfiguration,
@@ -13,6 +13,7 @@ import {
   type LoaderStats,
   type NetworkErrorAction,
   PlaylistLevelType,
+  type RetryConfig,
   type VideoSelectionOption,
 } from 'hls.js'
 
@@ -26,6 +27,10 @@ const STARTING_VARIANT_WAIT_MS = 20_000
 const FAILED_VARIANT_PENALTY_MS = 60_000
 // hls.js checks a loading segment's progress against the forward buffer as often.
 const FORWARD_BUFFER_CHECK_MS = 100
+// While a server instance restarts, a stream request fails with a connection error, HTTP 502 or an
+// empty HTTP 503 until the stream session starts again. hls.js backs ten retries off to 63 s.
+const RESTART_RETRIES = 10
+const RESTART_STATUSES: ReadonlySet<number | undefined> = new Set([0, 502, 503])
 // hls.js declares its error actions as a const enum, which isolated modules cannot read.
 const SEND_ALTERNATE_TO_PENALTY_BOX: NetworkErrorAction.SendAlternateToPenaltyBox = 2
 
@@ -47,12 +52,37 @@ export function hlsPlaybackConfig({
   /** Names a subtitle rendition that hls.js gave up loading, which leaves playback going. */
   onSubtitleRenditionFailed: (rendition: number) => void
 }): Partial<HlsConfig> {
+  const { manifestLoadPolicy, playlistLoadPolicy, fragLoadPolicy } = Hls.DefaultConfig
   return {
+    manifestLoadPolicy: retryingThroughRestart(manifestLoadPolicy),
+    playlistLoadPolicy: retryingThroughRestart(playlistLoadPolicy),
+    fragLoadPolicy: retryingThroughRestart(fragLoadPolicy),
     fLoader: segmentLoaderWithinForwardBuffer(player),
     errorPenaltyExpireMs: FAILED_VARIANT_PENALTY_MS,
     videoPreference,
     errorController: errorControllerSparingPlayback(onSubtitleRenditionFailed),
   }
+}
+
+/** Whether a stream request failed as it does while a server instance restarts; 0 for no answer. */
+export function failsDuringRestart(status: number | undefined): boolean {
+  return RESTART_STATUSES.has(status)
+}
+
+const shouldRetryThroughRestart: RetryConfig['shouldRetry'] = (
+  _config,
+  retryCount,
+  _isTimeout,
+  response,
+  retry,
+) => (failsDuringRestart(response?.code) ? retryCount < RESTART_RETRIES : retry)
+
+function retryingThroughRestart({ default: policy }: LoadPolicy): LoadPolicy {
+  const errorRetry = policy.errorRetry && {
+    ...policy.errorRetry,
+    shouldRetry: shouldRetryThroughRestart,
+  }
+  return { default: { ...policy, errorRetry } }
 }
 
 // hls.js stops playback when it gives up on any rendition, but subtitles that cannot load leave
@@ -61,6 +91,13 @@ function errorControllerSparingPlayback(
   onSubtitleRenditionFailed: (rendition: number) => void,
 ): typeof ErrorController {
   return class ErrorControllerSparingPlayback extends ErrorController {
+    // hls.js builds this controller before its stream and playlist controllers, so this listener
+    // sets the retry count before they read it.
+    constructor(hls: Hls) {
+      super(hls)
+      hls.on(Hls.Events.ERROR, allowRetriesThroughRestart)
+    }
+
     override onErrorOut(event: Events.ERROR, data: ErrorData) {
       const rendition = givenUpSubtitleRendition(data)
       if (rendition === null) {
@@ -70,6 +107,14 @@ function errorControllerSparingPlayback(
       onSubtitleRenditionFailed(rendition)
     }
   }
+}
+
+// hls.js stops retrying a request at the retry count of its load policy, which stays its own for
+// every other failure.
+function allowRetriesThroughRestart(_event: Events.ERROR, { errorAction, response }: ErrorData) {
+  const retryConfig = errorAction?.retryConfig
+  if (!retryConfig || !failsDuringRestart(response?.code)) return
+  errorAction.retryConfig = { ...retryConfig, maxNumRetry: RESTART_RETRIES }
 }
 
 function givenUpSubtitleRendition({ errorAction, context, frag }: ErrorData): number | null {

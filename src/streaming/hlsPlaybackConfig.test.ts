@@ -248,6 +248,92 @@ async function loadedStream() {
   return { hls, failedRenditions, fatalErrors }
 }
 
+const FAILED_ANSWERS = {
+  'a connection error': () => HttpResponse.error(),
+  'HTTP 502': () => new HttpResponse(null, { status: 502 }),
+  'an empty HTTP 503': () => new HttpResponse(null, { status: 503 }),
+  'HTTP 500': () => new HttpResponse(null, { status: 500 }),
+  'HTTP 404': () => new HttpResponse(null, { status: 404 }),
+}
+
+type FailedAnswer = keyof typeof FAILED_ANSWERS
+
+// The stream as the server lists it, with `variants` variants of one segment each. The server
+// answers each request for `failing` with `answer` until `answersAgainAfter` requests have failed.
+function serveAFailingStream({
+  variants,
+  failing,
+  answer,
+  answersAgainAfter = Infinity,
+}: {
+  variants: number
+  failing: string
+  answer: FailedAnswer
+  answersAgainAfter?: number
+}) {
+  const requests: string[] = []
+  const multivariant = ['#EXTM3U']
+  for (let variant = 0; variant < variants; variant++) {
+    multivariant.push(
+      `#EXT-X-STREAM-INF:BANDWIDTH=${(variant + 1) * 1_000_000},RESOLUTION=1280x720`,
+      `${variant}/stream.m3u8`,
+    )
+  }
+  const variantPlaylist = [
+    '#EXTM3U',
+    '#EXT-X-TARGETDURATION:6',
+    '#EXT-X-PLAYLIST-TYPE:VOD',
+    '#EXTINF:6.0,',
+    'segment0.m4s',
+    '#EXT-X-ENDLIST',
+  ]
+  const answerFor = (path: string, body: () => Response) => {
+    requests.push(path)
+    const failures = requests.filter((requested) => requested === failing).length
+    if (path === failing && failures <= answersAgainAfter) return FAILED_ANSWERS[answer]()
+    return body()
+  }
+  server.use(
+    http.get(`${STREAM}/multivariant.m3u8`, () =>
+      answerFor('multivariant.m3u8', () => HttpResponse.text(multivariant.join('\n'))),
+    ),
+    http.get(`${STREAM}/:variant/stream.m3u8`, ({ params }) =>
+      answerFor(`${String(params.variant)}/stream.m3u8`, () =>
+        HttpResponse.text(variantPlaylist.join('\n')),
+      ),
+    ),
+    http.get(`${STREAM}/:variant/segment0.m4s`, ({ params }) =>
+      answerFor(
+        `${String(params.variant)}/segment0.m4s`,
+        () => new HttpResponse(new ArrayBuffer(1_000)),
+      ),
+    ),
+  )
+  return requests
+}
+
+// hls.js with the player's settings loading the stream, which fetches the first segment before
+// media attaches, and every network failure and fatal error it reports.
+function loadingTheStream() {
+  const fatalErrors: string[] = []
+  const networkFailures: string[] = []
+  const hls: Hls = new Hls({
+    ...hlsPlaybackConfig({
+      ...SPARED_RENDITIONS_UNHEARD,
+      player: () => hls,
+      videoPreference: SDR_ONLY,
+    }),
+    startFragPrefetch: true,
+  })
+  onTestFinished(() => hls.destroy())
+  hls.on(Events.ERROR, (_event, data) => {
+    if (data.type === Hls.ErrorTypes.NETWORK_ERROR) networkFailures.push(data.details)
+    if (data.fatal) fatalErrors.push(data.details)
+  })
+  hls.loadSource(`${STREAM}/multivariant.m3u8`)
+  return { fatalErrors, networkFailures }
+}
+
 // A segment that failed to load with the status `code`, as hls.js reports it.
 function failedSegment(type: PlaylistLevelType, code: number): ErrorData {
   const frag = new Fragment(type, `${STREAM}/segment0`)
@@ -471,6 +557,81 @@ describe('hlsPlaybackConfig', () => {
     })
 
     expect(withPlaybackConfig).toEqual(withHlsDefaults)
+  })
+
+  describe('when a restarting server cannot answer a stream request', () => {
+    const RESTART_ANSWERS: FailedAnswer[] = ['a connection error', 'HTTP 502', 'an empty HTTP 503']
+    const REQUESTS = [
+      { request: 'the first segment', path: '0/segment0.m4s', failure: 'fragLoadError' },
+      { request: 'the variant playlist', path: '0/stream.m3u8', failure: 'levelLoadError' },
+      {
+        request: 'the multivariant playlist',
+        path: 'multivariant.m3u8',
+        failure: 'manifestLoadError',
+      },
+    ]
+
+    it.each(
+      REQUESTS.flatMap((request) => RESTART_ANSWERS.map((answer) => ({ ...request, answer }))),
+    )(
+      'shouldRetryForAboutAMinuteWhenTheServerAnswers($answer, $request)',
+      async ({ path, answer, failure }) => {
+        const requests = serveAFailingStream({ variants: 1, failing: path, answer })
+        const { fatalErrors } = loadingTheStream()
+
+        await vi.waitFor(() => expect(requests).toContain(path))
+        await vi.advanceTimersByTimeAsync(60_000)
+        const withinAMinute = requests.filter((requested) => requested === path).length
+        expect(fatalErrors).toEqual([])
+        await vi.advanceTimersByTimeAsync(5_000)
+
+        expect(withinAMinute).toBe(10)
+        expect(requests.filter((requested) => requested === path)).toHaveLength(11)
+        expect(fatalErrors).toEqual([failure])
+      },
+    )
+
+    it.each(RESTART_ANSWERS)(
+      'shouldParseTheSegmentWhenTheServerAnswersAgainAfter(%s)',
+      async (answer) => {
+        const path = '0/segment0.m4s'
+        const requests = serveAFailingStream({
+          variants: 1,
+          failing: path,
+          answer,
+          answersAgainAfter: 9,
+        })
+        const { fatalErrors, networkFailures } = loadingTheStream()
+
+        await vi.waitFor(() => expect(requests).toContain(path))
+        await vi.advanceTimersByTimeAsync(70_000)
+
+        expect(requests.filter((requested) => requested === path)).toHaveLength(10)
+        expect(networkFailures).toEqual(Array(9).fill(Hls.ErrorDetails.FRAG_LOAD_ERROR))
+        // The test server's bytes hold no media, which hls.js finds only once it has loaded them.
+        expect(fatalErrors).toEqual([Hls.ErrorDetails.FRAG_PARSING_ERROR])
+      },
+    )
+
+    it.each([
+      { answer: 'a connection error', triesOfTheFirstVariant: 11 },
+      { answer: 'HTTP 502', triesOfTheFirstVariant: 11 },
+      { answer: 'an empty HTTP 503', triesOfTheFirstVariant: 11 },
+      { answer: 'HTTP 500', triesOfTheFirstVariant: 7 },
+      { answer: 'HTTP 404', triesOfTheFirstVariant: 1 },
+    ] satisfies { answer: FailedAnswer; triesOfTheFirstVariant: number }[])(
+      'shouldTryAnotherVariantsSegmentAfterAsManyTriesAsTheAnswerAllows($answer, tries=$triesOfTheFirstVariant)',
+      async ({ answer, triesOfTheFirstVariant }) => {
+        const requests = serveAFailingStream({ variants: 2, failing: '0/segment0.m4s', answer })
+        loadingTheStream()
+
+        await vi.waitFor(() => expect(requests).toContain('0/segment0.m4s'))
+        await vi.advanceTimersByTimeAsync(70_000)
+
+        const segments = requests.filter((requested) => requested.endsWith('segment0.m4s'))
+        expect(segments.indexOf('1/segment0.m4s')).toBe(triesOfTheFirstVariant)
+      },
+    )
   })
 
   describe('when hls.js gives up on a subtitle rendition', () => {
