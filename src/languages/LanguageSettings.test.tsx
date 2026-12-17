@@ -188,6 +188,7 @@ describe('language settings', () => {
 
     expect(options.getByRole('option', { name: 'French' })).toBeInTheDocument()
     expect(options.queryByRole('option', { name: 'Japanese' })).toBeNull()
+    expect(options.queryByRole('option', { name: 'English' })).toBeNull()
   })
 
   it('shouldSaveTheNewOrderWhenTheViewerMovesALanguageUp', async () => {
