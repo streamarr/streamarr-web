@@ -423,7 +423,15 @@ describe('encoding settings', () => {
 // Apollo runs a mutation's update callback and cache writes while its link hands it the answer,
 // so by the time `next` settles the client has kept or dropped that answer.
 function answersTakenBy(client: ApolloClient) {
-  const waiting = new Map<string | undefined, () => void>()
+  const waiting = new Map<
+    string | undefined,
+    { resolve: () => void; reject: (reason: Error) => void }
+  >()
+  const waiterFor = (operationName: string | undefined) => {
+    const waiter = waiting.get(operationName)
+    waiting.delete(operationName)
+    return waiter
+  }
   client.setLink(
     ApolloLink.from([
       new ApolloLink(
@@ -432,10 +440,14 @@ function answersTakenBy(client: ApolloClient) {
             forward(operation).subscribe({
               next: (answer) => {
                 observer.next(answer)
-                waiting.get(operation.operationName)?.()
-                waiting.delete(operation.operationName)
+                waiterFor(operation.operationName)?.resolve()
               },
-              error: (error: unknown) => observer.error(error),
+              error: (error: unknown) => {
+                observer.error(error)
+                waiterFor(operation.operationName)?.reject(
+                  new Error('The operation failed instead of answering.', { cause: error }),
+                )
+              },
               complete: () => observer.complete(),
             }),
           ),
@@ -445,6 +457,6 @@ function answersTakenBy(client: ApolloClient) {
   )
   return {
     next: (operationName: string) =>
-      new Promise<void>((resolve) => waiting.set(operationName, resolve)),
+      new Promise<void>((resolve, reject) => waiting.set(operationName, { resolve, reject })),
   }
 }
