@@ -84,13 +84,14 @@ async function audioLanguages(): Promise<string[]> {
     .map((item) => within(item).getByTestId('language-name').textContent ?? '')
 }
 
-async function choose(user: UserEvent, field: string, option: string) {
+async function openOptions(user: UserEvent, field: string) {
   await user.click(await screen.findByRole('combobox', { name: field }))
-  await user.click(within(optionsOf(field)).getByRole('option', { name: option }))
+  return within(screen.getByRole('listbox', { name: field }))
 }
 
-function optionsOf(field: string): HTMLElement {
-  return screen.getByRole('listbox', { name: field })
+async function choose(user: UserEvent, field: string, option: string) {
+  const options = await openOptions(user, field)
+  await user.click(options.getByRole('option', { name: option }))
 }
 
 describe('language settings', () => {
@@ -149,15 +150,13 @@ describe('language settings', () => {
     serve({ saved: preferences({ audioLanguages: ['JA'], subtitleLanguage: null }) })
     const { user } = renderAppAt(LANGUAGES)
 
-    await user.click(await screen.findByRole('combobox', { name: 'Add an audio language' }))
-    const audio = within(optionsOf('Add an audio language')).getAllByRole('option')
+    const audio = (await openOptions(user, 'Add an audio language')).getAllByRole('option')
     expect(audio.slice(0, 3).map((option) => option.textContent)).toEqual([
       'English',
       'Spanish',
       'French',
     ])
-    await user.click(screen.getByRole('combobox', { name: 'Subtitle language' }))
-    const subtitles = within(optionsOf('Subtitle language')).getAllByRole('option')
+    const subtitles = (await openOptions(user, 'Subtitle language')).getAllByRole('option')
     expect(subtitles.slice(0, 4).map((option) => option.textContent)).toEqual([
       'None',
       'English',
@@ -170,13 +169,9 @@ describe('language settings', () => {
     serve({ saved: preferences({ audioLanguages: ['JA'], subtitleLanguage: null }) })
     const { user } = renderAppAt(LANGUAGES)
 
-    await user.click(await screen.findByRole('combobox', { name: 'Add an audio language' }))
-    const common = within(optionsOf('Add an audio language')).getByRole('group', {
-      name: 'Common languages',
-    })
-    const others = within(optionsOf('Add an audio language')).getByRole('group', {
-      name: 'All other languages',
-    })
+    const options = await openOptions(user, 'Add an audio language')
+    const common = options.getByRole('group', { name: 'Common languages' })
+    const others = options.getByRole('group', { name: 'All other languages' })
     expect(
       within(common)
         .getAllByRole('option')
@@ -189,9 +184,8 @@ describe('language settings', () => {
     serve()
     const { user } = renderAppAt(LANGUAGES)
 
-    await user.click(await screen.findByRole('combobox', { name: 'Add an audio language' }))
+    const options = await openOptions(user, 'Add an audio language')
 
-    const options = within(optionsOf('Add an audio language'))
     expect(options.getByRole('option', { name: 'French' })).toBeInTheDocument()
     expect(options.queryByRole('option', { name: 'Japanese' })).toBeNull()
   })
@@ -267,14 +261,14 @@ describe('language settings', () => {
     serve({ saved: preferences({ subtitleLanguage: 'FR_CA' as Language }) })
     const { user } = renderAppAt(LANGUAGES)
 
-    const field = await screen.findByRole('combobox', { name: 'Subtitle language' })
-    expect(field).toHaveValue('Canadian French')
-    await user.click(field)
-    expect(
-      within(optionsOf('Subtitle language')).getByRole('option', {
-        name: 'Canadian French',
-      }),
-    ).toHaveAttribute('aria-disabled', 'true')
+    expect(await screen.findByRole('combobox', { name: 'Subtitle language' })).toHaveValue(
+      'Canadian French',
+    )
+    const options = await openOptions(user, 'Subtitle language')
+    expect(options.getByRole('option', { name: 'Canadian French' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
   })
 
   it('shouldSaveTheSubtitleModeWhenTheViewerChoosesOne', async () => {
