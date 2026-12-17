@@ -347,8 +347,10 @@ describe('encoding settings', () => {
     await user.click(within(rail).getByRole('link', { name: 'Encoding' }))
     expect(await presetSelect()).toHaveValue('fast')
     const rereadTaken = answers.next('EncoderPresetSetting')
-    reread.release()
-    await rereadTaken
+    await act(async () => {
+      reread.release()
+      await rereadTaken
+    })
   })
 
   it('shouldShowSavedPresetWhenServerSendsOneThisClientDoesNotKnow', async () => {
