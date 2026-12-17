@@ -798,6 +798,10 @@ async function nativeVideo(streamUrl = STREAM_URL): Promise<HTMLVideoElement> {
   return videoWhen((video) => expect(video).toHaveAttribute('src', streamUrl))
 }
 
+// The latest created playback session's registration read, which the suite answers with that
+// session. The stream can attach before the read starts, so the attach helpers wait for it.
+let registrationRead: { answered: boolean } | undefined
+
 // Testing Library's waitFor stalls under faked timers; vi.waitFor advances them while it polls.
 async function videoWhen(
   expectation: (video: HTMLVideoElement) => void,
@@ -809,6 +813,9 @@ async function videoWhen(
         throw new Error('no video element rendered')
       }
       expectation(element)
+      if (registrationRead?.answered === false) {
+        throw new Error('the registration read has not been answered')
+      }
       return element
     }),
   )
@@ -1277,6 +1284,7 @@ describe('Player', () => {
   // create mutation just returned unless the test models a change during subscription.
   function answerRegistrationRead() {
     readCreatedSession = true
+    registrationRead = undefined
     server.events.on('response:mocked', async ({ request, response }) => {
       if (!readCreatedSession || !request.url.endsWith('/graphql')) return
       const { operationName } = (await request.clone().json()) as { operationName: string }
@@ -1285,10 +1293,20 @@ describe('Player', () => {
         data?: { createPlaybackSession?: { playbackSession?: PlaybackSessionFieldsFragment } }
       }
       const playbackSession = result.data?.createPlaybackSession?.playbackSession
-      if (playbackSession)
-        server.use(
-          graphql.query('PlaybackSession', answerWith({ playbackSession }), { once: true }),
-        )
+      if (!playbackSession) return
+      const read = { answered: false }
+      registrationRead = read
+      const answer = answerWith({ playbackSession })
+      server.use(
+        graphql.query(
+          'PlaybackSession',
+          () => {
+            read.answered = true
+            return answer()
+          },
+          { once: true },
+        ),
+      )
     })
   }
 
