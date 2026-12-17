@@ -1842,8 +1842,8 @@ function startSessionPlayback({
     if (statusCheck && !lostSwitch) return statusCheck.settled
     const check = statusCheck ?? startStatusCheck(fatal)
     check.reading ??= new Set()
-    // A read begun before the loss can still name the stream that the switch replaced.
-    if (lostSwitch) changes++
+    // A read begun before the check can still name a stream that the server has since replaced.
+    changes++
     const before = changes
     void readPlaybackSession(playbackSessionId, check.controller.signal).then(
       (playback) => {
