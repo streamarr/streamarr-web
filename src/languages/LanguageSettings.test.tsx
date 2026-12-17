@@ -84,15 +84,13 @@ async function audioLanguages(): Promise<string[]> {
     .map((item) => within(item).getByTestId('language-name').textContent ?? '')
 }
 
-// Under jsdom, Mantine's open dropdown keeps display: none, so its options are hidden from the
-// accessibility tree.
 async function choose(user: UserEvent, field: string, option: string) {
   await user.click(await screen.findByRole('combobox', { name: field }))
-  await user.click(within(optionsOf(field)).getByRole('option', { name: option, hidden: true }))
+  await user.click(within(optionsOf(field)).getByRole('option', { name: option }))
 }
 
 function optionsOf(field: string): HTMLElement {
-  return screen.getByRole('listbox', { name: field, hidden: true })
+  return screen.getByRole('listbox', { name: field })
 }
 
 describe('language settings', () => {
@@ -152,17 +150,14 @@ describe('language settings', () => {
     const { user } = renderAppAt(LANGUAGES)
 
     await user.click(await screen.findByRole('combobox', { name: 'Add an audio language' }))
-    const audio = within(optionsOf('Add an audio language')).getAllByRole('option', {
-      hidden: true,
-    })
+    const audio = within(optionsOf('Add an audio language')).getAllByRole('option')
     expect(audio.slice(0, 3).map((option) => option.textContent)).toEqual([
       'English',
       'Spanish',
       'French',
     ])
-    const subtitles = within(optionsOf('Subtitle language')).getAllByRole('option', {
-      hidden: true,
-    })
+    await user.click(screen.getByRole('combobox', { name: 'Subtitle language' }))
+    const subtitles = within(optionsOf('Subtitle language')).getAllByRole('option')
     expect(subtitles.slice(0, 4).map((option) => option.textContent)).toEqual([
       'None',
       'English',
@@ -178,18 +173,16 @@ describe('language settings', () => {
     await user.click(await screen.findByRole('combobox', { name: 'Add an audio language' }))
     const common = within(optionsOf('Add an audio language')).getByRole('group', {
       name: 'Common languages',
-      hidden: true,
     })
     const others = within(optionsOf('Add an audio language')).getByRole('group', {
       name: 'All other languages',
-      hidden: true,
     })
     expect(
       within(common)
-        .getAllByRole('option', { hidden: true })
+        .getAllByRole('option')
         .map((option) => option.textContent),
     ).toEqual(['English', 'Spanish', 'French'])
-    expect(within(others).getByRole('option', { name: 'German', hidden: true })).toBeInTheDocument()
+    expect(within(others).getByRole('option', { name: 'German' })).toBeInTheDocument()
   })
 
   it('shouldOfferOnlyLanguagesTheListLacksWhenTheViewerAddsOne', async () => {
@@ -199,8 +192,8 @@ describe('language settings', () => {
     await user.click(await screen.findByRole('combobox', { name: 'Add an audio language' }))
 
     const options = within(optionsOf('Add an audio language'))
-    expect(options.getByRole('option', { name: 'French', hidden: true })).toBeInTheDocument()
-    expect(options.queryByRole('option', { name: 'Japanese', hidden: true })).toBeNull()
+    expect(options.getByRole('option', { name: 'French' })).toBeInTheDocument()
+    expect(options.queryByRole('option', { name: 'Japanese' })).toBeNull()
   })
 
   it('shouldSaveTheNewOrderWhenTheViewerMovesALanguageUp', async () => {
@@ -280,7 +273,6 @@ describe('language settings', () => {
     expect(
       within(optionsOf('Subtitle language')).getByRole('option', {
         name: 'Canadian French',
-        hidden: true,
       }),
     ).toHaveAttribute('aria-disabled', 'true')
   })

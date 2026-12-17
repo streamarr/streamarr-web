@@ -93,7 +93,7 @@ function renderUnderProviders({
   const user = userEvent.setup()
   const result = render(
     <ApolloProvider client={client}>
-      <AppTheme>
+      <AppTheme env="test">
         <AuthProvider sessionStore={session} renewal={renewal} subscriptions={subscriptions}>
           {ui}
         </AuthProvider>

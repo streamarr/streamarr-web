@@ -1,10 +1,14 @@
-import { MantineProvider, useMantineColorScheme } from '@mantine/core'
+import { MantineProvider, useMantineColorScheme, type MantineProviderProps } from '@mantine/core'
 import { useLayoutEffect, type ReactNode } from 'react'
 import { cssVariablesResolver, theme } from './theme'
 
-export function AppTheme({ children }: Readonly<{ children: ReactNode }>) {
+export function AppTheme({
+  children,
+  env,
+}: Readonly<{ children: ReactNode; env?: MantineProviderProps['env'] }>) {
   return (
     <MantineProvider
+      env={env}
       defaultColorScheme="auto"
       theme={theme}
       cssVariablesResolver={cssVariablesResolver}

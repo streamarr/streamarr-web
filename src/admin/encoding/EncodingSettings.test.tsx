@@ -69,11 +69,9 @@ async function presetSelect() {
   return screen.findByRole('combobox', { name: 'Encoder preset' })
 }
 
-// Under jsdom, Mantine's open dropdown keeps display: none, so its options are hidden from the
-// accessibility tree. The browser spec chooses from the visible list.
 async function choosePreset(user: UserEvent, name: string) {
   await user.click(await presetSelect())
-  await user.click(screen.getByRole('option', { name, hidden: true }))
+  await user.click(screen.getByRole('option', { name }))
 }
 
 describe('encoding settings', () => {
@@ -103,7 +101,7 @@ describe('encoding settings', () => {
     serve()
     const { user } = renderAppAt(ENCODING)
     await user.click(await presetSelect())
-    const options = screen.getAllByRole('option', { hidden: true })
+    const options = screen.getAllByRole('option')
     expect(options.map((option) => option.textContent)).toEqual([
       'Automatic',
       'superfast',
