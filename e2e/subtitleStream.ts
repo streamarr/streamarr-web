@@ -183,8 +183,9 @@ export async function shownCues(page: Page): Promise<string[]> {
   )
 }
 
-// The player fades its controls after three seconds of playback without input, and a faded
-// control takes no click, so the pointer comes to the control first, as a viewer's does.
+// During playback the player fades its controls after three seconds without pointer or key input.
+// A faded control takes no pointer events, and Playwright tests the click point before it moves
+// the mouse, so a forced hover moves the pointer first and shows the controls, as a viewer's does.
 export async function pressControl(control: Locator) {
   await control.hover({ force: true })
   await control.click()
