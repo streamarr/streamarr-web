@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Page, type Route } from '@pl
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { STUB_URL } from './ports'
-import { pick } from './subtitleStream'
+import { pick, showingTracks } from './subtitleStream'
 
 // The subtitle layer draws a picked ASS track from its original document and the stream session's
 // font, over the HLS stream and over a directly played file alike, and the track's WebVTT rendition
@@ -322,14 +322,6 @@ async function lineColourShare(page: Page): Promise<number> {
       return matching / (data.length / 4)
     },
     { base64: png.toString('base64'), colour: MAGENTA },
-  )
-}
-
-async function showingTracks(page: Page): Promise<string[]> {
-  return page.locator('video').evaluate((video: HTMLVideoElement) =>
-    Array.from(video.textTracks)
-      .filter((track) => track.mode === 'showing')
-      .map((track) => track.label),
   )
 }
 
