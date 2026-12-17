@@ -798,8 +798,8 @@ async function nativeVideo(streamUrl = STREAM_URL): Promise<HTMLVideoElement> {
   return videoWhen((video) => expect(video).toHaveAttribute('src', streamUrl))
 }
 
-// The latest created playback session's registration read, which the suite answers with that
-// session. The stream can attach before the read starts, so the attach helpers wait for it.
+// The stream can attach before the subscription's registration read starts. The attach helpers
+// wait until the suite answers that read, so no answer that a test installs later can take it.
 let registrationRead: { answered: boolean } | undefined
 
 // Testing Library's waitFor stalls under faked timers; vi.waitFor advances them while it polls.
