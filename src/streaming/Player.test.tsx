@@ -8232,6 +8232,28 @@ describe('Player', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 
+    it('shouldStartThePickedReplacementAudioTrackWhenTheStatusReadItWaitedForFindsNoPlaybackSession', async () => {
+      const switches = serveAudioTrackSwitch({ answer: movedToCommentary })
+      const { user, video } = await playHlsAt(73.25)
+      hls.destroy.mockImplementationOnce(() => video.load())
+      const read = deferred()
+      server.use(
+        graphql.query('PlaybackSession', async () => {
+          await read.promise
+          return HttpResponse.json({ data: { playbackSession: null } })
+        }),
+      )
+      answerTheNextSegmentWith503({ fatal: false })
+
+      await pickAudio(user, 'Commentary')
+      expect(switches).toEqual([])
+      await act(async () => read.resolve())
+
+      await attachedVideo(replacementStream(1).streamUrl)
+      expect(switches).toHaveLength(1)
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
     it('shouldShowACautionOnAudioAndKeepTheStreamWhenTheServerRefusesTheReplacementAudioTrack', async () => {
       const switches = serveAudioTrackSwitch({ answer: commentaryEnded })
       const { user } = await playHlsAt(599.5)

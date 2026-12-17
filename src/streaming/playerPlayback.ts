@@ -907,7 +907,7 @@ function startSessionPlayback({
     const check = statusCheck
     if (check?.fatal || check?.gone) return startAgain()
     if (!source) return closePlayback()
-    if (check && !waitingForStatus(check)) stopStatusCheck()
+    stopStatusCheck()
   }
 
   function startAgain() {
