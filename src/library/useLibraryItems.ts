@@ -115,11 +115,7 @@ export function useLibraryItems({
   })
 
   const data = hasItems(result) ? result : undefined
-  // A failed letter seek leaves the viewer in the same list (ADR 0023).
-  const list = JSON.stringify({ libraryId, sort, filter: { ...filter, startLetter: undefined } })
-  const [previousList, setPreviousList] = useState<string | null>(null)
-  if (data && previousList !== list) setPreviousList(list)
-  const failedSeek = filter.startLetter && error && !isForbidden(error) && previousList === list
+  const failedSeek = useFailedSeekInSameList({ libraryId, sort, filter, data, error })
   const previousData = (loading || data || failedSeek) && hasItems(previous) ? previous : undefined
   useEffect(
     function trackWatchDependentConnection() {
@@ -534,6 +530,27 @@ function placeLoadedTitles({
 }
 
 // A letter is shown once the titles before it have loaded, so its row arrives full.
+// A failed letter seek leaves the viewer in the same list (ADR 0023).
+function useFailedSeekInSameList({
+  libraryId,
+  sort,
+  filter,
+  data,
+  error,
+}: {
+  libraryId: string
+  sort: MediaSort
+  filter: MediaFilter
+  data: LoadedPage | undefined
+  error: unknown
+}) {
+  const list = JSON.stringify({ libraryId, sort, filter: { ...filter, startLetter: undefined } })
+  const [previousList, setPreviousList] = useState<string | null>(null)
+  if (data && previousList !== list) setPreviousList(list)
+  if (!filter.startLetter || !error || isForbidden(error)) return false
+  return previousList === list
+}
+
 function useLetterHold({
   queryKey,
   data,
