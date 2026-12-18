@@ -880,10 +880,7 @@ function startSessionPlayback({
     try {
       const signal = AbortSignal.any([statusCancellation.signal, controller.signal])
       const playback = await readPlaybackSession(playbackSessionId, signal)
-      if (signal.aborted) return
-      // A read begun before a status read cannot tell the picks that wait on it that the stream stands.
-      if (statusCheck?.reading && statusCheck !== check && attachedStreamIn(playback)) return
-      receivePlayback(playback, 'query', before)
+      if (!signal.aborted) receivePlayback(playback, 'query', before, statusCheck !== check)
     } finally {
       clearTimeout(timer)
     }
@@ -924,6 +921,7 @@ function startSessionPlayback({
     playback: PlaybackSessionFieldsFragment | null | undefined,
     from: 'subscription' | 'query' | 'mutation',
     before = changes,
+    askedBeforeTheCheck = false,
   ) {
     if (cancelled) return
     if (changes !== before && !confirmsPreparation(playback)) return
@@ -934,7 +932,7 @@ function startSessionPlayback({
     const checkHistory = from === 'subscription' || (from === 'query' && reportingFormat)
     if (checkHistory && superseded(playback, id)) return
     const stream = attachedStreamIn(playback)
-    if (stream) return hearAttachedStream(playback, stream)
+    if (stream) return hearAttachedStream(playback, stream, askedBeforeTheCheck)
     if (attempt.__typename === 'FailedPlaybackFormatAttempt') return failAttempt(playback)
     const pending = attempt.__typename === 'PendingPlaybackFormatAttempt'
     if (pending && (id === sessionId || id === preparing)) return
@@ -991,6 +989,7 @@ function startSessionPlayback({
   function hearAttachedStream(
     playback: PlaybackSessionFieldsFragment | null,
     stream: StreamSession,
+    askedBeforeTheCheck: boolean,
   ) {
     const check = statusCheck
     const pending = pendingReplacement
@@ -1002,7 +1001,8 @@ function startSessionPlayback({
     const endSettlesCheck = typeof end === 'number' && (!pending || confirmed)
     if (confirmed || endSettlesCheck) changes++
     if (endSettlesCheck || (confirmed && !check?.fatal)) return stopStatusCheck()
-    if (!check) return
+    // An answer to a request sent before the check cannot say that the stream still stands.
+    if (!check || askedBeforeTheCheck) return
     check.reading?.forEach((resume) => resume())
     check.reading = undefined
   }

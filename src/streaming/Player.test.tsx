@@ -9272,6 +9272,55 @@ describe('Player', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 
+    it('shouldEndAtTheRealEndThatAnEarlierReadNamesWhenTheStatusReadFails', async () => {
+      readCreatedSession = false
+      const reports = serveACopyThatRanShort({ namedOnAttach: false })
+      const revalidationStarted = deferred()
+      const revalidation = deferred()
+      const statusStarted = deferred()
+      const statusFails = deferred()
+      const shortStream = { ...SESSION, mediaEndSeconds: REAL_END_SECONDS }
+      let reads = 0
+      server.use(
+        graphql.query('PlaybackSession', async () => {
+          reads += 1
+          if (reads === 1) return HttpResponse.json({ data: { playbackSession: ready } })
+          if (reads === 2) {
+            revalidationStarted.resolve()
+            await revalidation.promise
+            const playbackSession = readyPlaybackSession({ streamSession: shortStream })
+            return HttpResponse.json({ data: { playbackSession } })
+          }
+          statusStarted.resolve()
+          await statusFails.promise
+          return networkFailure()
+        }),
+      )
+      hls.latestLevelDetails = { targetduration: 6 }
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      const video = await attachedVideo()
+      loadMetadata(video)
+      loadDuration(video, 2712)
+      loadFirstFrame(video)
+      await waitFor(() => expect(reads).toBe(1))
+      act(() => {
+        window.dispatchEvent(new Event('online'))
+      })
+      await act(() => revalidationStarted.promise)
+      playheadAt(video, REAL_END_SECONDS - 1)
+      setReadyState(video, HTMLMediaElement.HAVE_CURRENT_DATA)
+      timeOutTheNextSegment()
+      await act(() => statusStarted.promise)
+
+      await act(async () => revalidation.resolve())
+      const stopped = { sessionId: SESSION.id, positionSeconds: REAL_END_SECONDS, state: 'STOPPED' }
+      await waitFor(() => expect(reports.at(-1)).toEqual(stopped))
+      await act(async () => statusFails.resolve())
+
+      expect(video.paused).toBe(true)
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
     it('shouldShowTheFailureWhenTheStreamFailsLongBeforeTheRealEnd', async () => {
       const { video } = await playTheShortCopy()
       playheadAt(video, REAL_END_SECONDS - 60)
@@ -16135,6 +16184,49 @@ describe('Player', () => {
           await expectAudioLanguages(overrides, ['DE'])
           expectNoCaution(audioChip())
           expect(hls.loadSource).toHaveBeenCalledTimes(1)
+        })
+        it('shouldSaveTheRenditionAnEarlierReadConfirmsWhenTheReplyIsLostDuringAStatusCheck', async () => {
+          readCreatedSession = false
+          const revalidationStarted = deferred()
+          const revalidation = deferred()
+          const statusStarted = deferred()
+          const statusFails = deferred()
+          let reads = 0
+          server.use(
+            graphql.query('PlaybackSession', async () => {
+              reads += 1
+              if (reads === 1)
+                return HttpResponse.json({
+                  data: { playbackSession: playingWith().playbackSession },
+                })
+              if (reads === 2) {
+                revalidationStarted.resolve()
+                await revalidation.promise
+                const { playbackSession } = playingWith({ audioSelection: germanChoice })
+                return HttpResponse.json({ data: { playbackSession } })
+              }
+              statusStarted.resolve()
+              await statusFails.promise
+              return networkFailure()
+            }),
+          )
+          const { reply, switches } = holdAudioSwitch(networkFailure)
+          const { overrides } = await startSwitch({ switches })
+          await waitFor(() => expect(reads).toBe(1))
+          act(() => {
+            window.dispatchEvent(new Event('online'))
+          })
+          await act(() => revalidationStarted.promise)
+          answerTheNextSegmentWith503({ fatal: false })
+          await act(() => statusStarted.promise)
+
+          await deliverTrackReply(revalidation, 'PlaybackSession')
+          await deliverAudioReply(reply, true)
+          await act(async () => statusFails.resolve())
+
+          await expectAudioLanguages(overrides, ['DE'])
+          expect(audioChip()).toHaveAccessibleName('Audio: Deutsch')
+          expectNoCaution(audioChip())
         })
         it('shouldNotSaveTheRequestedRenditionWhenPendingPlaybackReturnsToTheOriginalStream', async () => {
           const { user, overrides, video } = await startOn()
