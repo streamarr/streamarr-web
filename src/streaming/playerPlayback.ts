@@ -633,13 +633,13 @@ function startSessionPlayback({
         report('PLAYING', element.currentTime)
       },
       onPause: (element) => {
-        playingAsReported = false
         clearStallLimit()
-        if (endedAtRealEnd) return
         if (pauseOfTheFailureDue) {
           pauseOfTheFailureDue = false
           return
         }
+        playingAsReported = false
+        if (endedAtRealEnd) return
         if (resume) resume.playing = false
         // Until metadata restores a resume point or the start, the element's position is not the
         // viewer's.
@@ -729,8 +729,9 @@ function startSessionPlayback({
   // Before metadata the element has no position of its own, and the stream's start still stands.
   function reloadWhereTheViewerWas(reload: () => void) {
     if (video.readyState >= HTMLMediaElement.HAVE_METADATA) resume = resumePoint()
-    // Loading the stream again pauses the element, which alone holds a Play pressed before metadata.
-    const playsOn = !resume && !video.paused
+    // Loading the stream again pauses the element, whose reported play alone holds a Play pressed
+    // before metadata.
+    const playsOn = !resume && playingAsReported
     // Loading the stream again rewinds the element; the timeline must not record the rewind.
     awaitingReloadedMetadata = true
     reload()

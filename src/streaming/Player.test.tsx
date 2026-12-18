@@ -866,6 +866,15 @@ async function failEachLoadFor(video: HTMLVideoElement, code: number, ms: number
   video.removeEventListener('emptied', failAgain)
 }
 
+// Chromium pauses a playing element as its load fails, and reports the pause after the error.
+function failAsChromiumDoes(video: HTMLVideoElement, code: number) {
+  const playing = !video.paused
+  Object.defineProperty(video, 'paused', { writable: true, value: true, configurable: true })
+  Object.defineProperty(video, 'error', { configurable: true, value: { code } })
+  fireEvent(video, new Event('error'))
+  if (playing) fireEvent(video, new Event('pause'))
+}
+
 // The stream answers again: within a check's 10 s and the 2 s before the next load, the element
 // loads it again, and that load delivers.
 async function deliverTheNextLoad(video: HTMLVideoElement) {
@@ -15216,16 +15225,7 @@ describe('Player', () => {
           vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
           const before = when.includes('before')
           if (before) viewer(video)
-          const playing = !video.paused
-          // Chromium pauses a playing element as its load fails, and reports the pause after the error.
-          Object.defineProperty(video, 'paused', {
-            writable: true,
-            value: true,
-            configurable: true,
-          })
-          Object.defineProperty(video, 'error', { configurable: true, value: { code: 2 } })
-          fireEvent(video, new Event('error'))
-          if (playing) fireEvent(video, new Event('pause'))
+          failAsChromiumDoes(video, 2)
           await act(async () => vi.advanceTimersByTimeAsync(1_000))
           if (!before) viewer(video)
 
@@ -15264,6 +15264,22 @@ describe('Player', () => {
           expect(screen.queryByRole('alert')).not.toBeInTheDocument()
         },
       )
+
+      it('shouldKeepAPlayPressedBeforeTheMetadataWhenChromiumPausesTheSourceFileAsItFails', async () => {
+        serveDirectPlay()
+        renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+        const video = await nativeVideo(SOURCE_FILE.streamUrl)
+        pressPlay(video)
+        answerTheSourceFileWith(unavailable)
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+        failAsChromiumDoes(video, 4)
+        await act(async () => vi.advanceTimersByTimeAsync(1_000))
+        answerTheSourceFileWith(delivered)
+        await deliverTheNextLoad(video)
+
+        expect(video.paused).toBe(false)
+      })
 
       it('shouldNotReportTheRewindWhenTheSourceFileLoadsAgain', async () => {
         const video = await directPlayingAt(61.5, [])
