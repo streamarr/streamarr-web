@@ -117,3 +117,13 @@ export function scriptTextTracks(textTracks: EventTarget = new EventTarget()) {
   }
   return { textTracks, added, addTextTrack }
 }
+
+/** Empties an element's track list, as a browser does when the element loads its stream again. */
+export function forgetTracks(list: EventTarget) {
+  const listed = Array.from(list as unknown as ArrayLike<object>)
+  listed.forEach((_track, index) => Reflect.deleteProperty(list, index))
+  Object.assign(list, { length: 0 })
+  for (const track of listed) {
+    list.dispatchEvent(Object.assign(new Event('removetrack'), { track }))
+  }
+}
