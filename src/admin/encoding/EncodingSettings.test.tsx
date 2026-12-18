@@ -1,3 +1,4 @@
+import { type ApolloClient, ApolloLink, Observable } from '@apollo/client'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { graphql, HttpResponse } from 'msw'
@@ -8,6 +9,8 @@ import type {
   EncoderPresetSettingFieldsFragment,
   EncoderPresetSettingQuery,
 } from '../../graphql/generated/graphql'
+import { deferred } from '../../test/deferred'
+import { heldAnswer } from '../../test/graphqlResponses'
 import { meFixture } from '../../test/meFixture'
 import { renderAppAt } from '../../test/render'
 import { server } from '../../test/server'
@@ -299,16 +302,13 @@ describe('encoding settings', () => {
 
   it('shouldKeepNewerSettingWhenEarlierChangeAnswersAfterAdminReturns', async () => {
     const state = serve()
-    let answerFirstChange = () => {}
-    const firstChangeAnswered = new Promise<void>((resolve) => {
-      answerFirstChange = resolve
-    })
+    const firstChange = deferred()
     server.use(
       graphql.mutation<ChangeEncoderPresetMutation, ChangeEncoderPresetMutationVariables>(
         'ChangeEncoderPreset',
         async () => {
           state.changes.push('MEDIUM')
-          await firstChangeAnswered
+          await firstChange.promise
           return HttpResponse.json({
             data: {
               changeEncoderPreset: {
@@ -321,7 +321,8 @@ describe('encoding settings', () => {
         { once: true },
       ),
     )
-    const { user } = renderAppAt(ENCODING)
+    const { user, apolloClient } = renderAppAt(ENCODING)
+    const answers = answersTakenBy(apolloClient)
     await choosePreset(user, 'medium')
     await waitFor(() => expect(state.changes).toEqual(['MEDIUM']))
     const rail = screen.getByRole('navigation', { name: 'Server settings' })
@@ -331,17 +332,23 @@ describe('encoding settings', () => {
     await choosePreset(user, 'fast')
     await waitFor(async () => expect(await presetSelect()).toHaveValue('fast'))
     expect(state.changes).toEqual(['MEDIUM', 'FAST'])
-    const firstChangeDelivered = new Promise<void>((resolve) => {
-      const delivered = () => {
-        server.events.removeListener('response:mocked', delivered)
-        resolve()
-      }
-      server.events.on('response:mocked', delivered)
-    })
-    answerFirstChange()
-    await firstChangeDelivered
-    await new Promise((resolve) => setTimeout(resolve))
+
+    const firstChangeTaken = answers.next('ChangeEncoderPreset')
+    firstChange.resolve()
+    await firstChangeTaken
+    // The open page learns of a cache write only at Apollo's next broadcast. A page opened now,
+    // with its read held, shows what the client kept.
+    const reread = heldAnswer({ encoderPresetSetting: state.setting })
+    server.use(graphql.query('EncoderPresetSetting', reread.answer, { once: true }))
+    await user.click(within(rail).getByRole('link', { name: 'Libraries' }))
+    await screen.findByRole('region', { name: 'Library administration' })
+    await user.click(within(rail).getByRole('link', { name: 'Encoding' }))
     expect(await presetSelect()).toHaveValue('fast')
+    const rereadTaken = answers.next('EncoderPresetSetting')
+    await act(async () => {
+      reread.release()
+      await rereadTaken
+    })
   })
 
   it('shouldShowSavedPresetWhenServerSendsOneThisClientDoesNotKnow', async () => {
@@ -410,3 +417,44 @@ describe('encoding settings', () => {
     expect(state.settingReads).toBe(0)
   })
 })
+
+// Apollo runs a mutation's update callback and cache writes while its link hands it the answer,
+// so by the time `next` settles the client has kept or dropped that answer.
+function answersTakenBy(client: ApolloClient) {
+  const waiting = new Map<
+    string | undefined,
+    { resolve: () => void; reject: (reason: Error) => void }
+  >()
+  const waiterFor = (operationName: string | undefined) => {
+    const waiter = waiting.get(operationName)
+    waiting.delete(operationName)
+    return waiter
+  }
+  client.setLink(
+    ApolloLink.from([
+      new ApolloLink(
+        (operation, forward) =>
+          new Observable((observer) =>
+            forward(operation).subscribe({
+              next: (answer) => {
+                observer.next(answer)
+                waiterFor(operation.operationName)?.resolve()
+              },
+              error: (error: unknown) => {
+                observer.error(error)
+                waiterFor(operation.operationName)?.reject(
+                  new Error('The operation failed instead of answering.', { cause: error }),
+                )
+              },
+              complete: () => observer.complete(),
+            }),
+          ),
+      ),
+      client.link,
+    ]),
+  )
+  return {
+    next: (operationName: string) =>
+      new Promise<void>((resolve, reject) => waiting.set(operationName, { resolve, reject })),
+  }
+}
