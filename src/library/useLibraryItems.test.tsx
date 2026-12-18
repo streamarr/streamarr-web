@@ -1067,7 +1067,7 @@ describe('useLibraryItems', () => {
 
     socket.publish('LibraryItemAdded', liveAddition('late', 'Title 300 Sequel'))
     socket.publish('LibraryItemAdded', liveAddition('near', 'Title 100 Sequel'))
-    socket.publish('LibraryCountsChanged', {
+    socket.publish('LibraryItemCountChanged', {
       data: {
         change: {
           __typename: 'Library',

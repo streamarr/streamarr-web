@@ -292,7 +292,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/audio/{streamIndex}/init.mp4": {
+    "/api/stream/{sessionId}/{signedDecisions}/audio/{streamIndex}/init.mp4": {
         parameters: {
             query?: never;
             header?: never;
@@ -308,7 +308,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/audio/{streamIndex}/stream.m3u8": {
+    "/api/stream/{sessionId}/{signedDecisions}/audio/{streamIndex}/stream.m3u8": {
         parameters: {
             query?: never;
             header?: never;
@@ -324,7 +324,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/audio/{streamIndex}/{segmentName}": {
+    "/api/stream/{sessionId}/{signedDecisions}/audio/{streamIndex}/{segmentName}": {
         parameters: {
             query?: never;
             header?: never;
@@ -340,7 +340,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/fonts/{attachmentIndex}": {
+    "/api/stream/{sessionId}/{signedDecisions}/fonts/{attachmentIndex}": {
         parameters: {
             query?: never;
             header?: never;
@@ -356,7 +356,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/init.mp4": {
+    "/api/stream/{sessionId}/{signedDecisions}/init.mp4": {
         parameters: {
             query?: never;
             header?: never;
@@ -372,7 +372,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/multivariant.m3u8": {
+    "/api/stream/{sessionId}/{signedDecisions}/multivariant.m3u8": {
         parameters: {
             query?: never;
             header?: never;
@@ -388,7 +388,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/source.{extension}": {
+    "/api/stream/{sessionId}/{signedDecisions}/source.{extension}": {
         parameters: {
             query?: never;
             header?: never;
@@ -404,7 +404,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/stream.m3u8": {
+    "/api/stream/{sessionId}/{signedDecisions}/stream.m3u8": {
         parameters: {
             query?: never;
             header?: never;
@@ -420,7 +420,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/subtitles/{trackNumber}/original": {
+    "/api/stream/{sessionId}/{signedDecisions}/subtitles/{trackNumber}/original": {
         parameters: {
             query?: never;
             header?: never;
@@ -436,7 +436,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/subtitles/{trackNumber}/segment{segmentIndex}.vtt": {
+    "/api/stream/{sessionId}/{signedDecisions}/subtitles/{trackNumber}/segment{segmentIndex}.vtt": {
         parameters: {
             query?: never;
             header?: never;
@@ -452,7 +452,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/subtitles/{trackNumber}/stream.m3u8": {
+    "/api/stream/{sessionId}/{signedDecisions}/subtitles/{trackNumber}/stream.m3u8": {
         parameters: {
             query?: never;
             header?: never;
@@ -468,7 +468,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/{segmentName}": {
+    "/api/stream/{sessionId}/{signedDecisions}/{segmentName}": {
         parameters: {
             query?: never;
             header?: never;
@@ -484,7 +484,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/{variantLabel}/init.mp4": {
+    "/api/stream/{sessionId}/{signedDecisions}/{variantLabel}/init.mp4": {
         parameters: {
             query?: never;
             header?: never;
@@ -500,7 +500,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/{variantLabel}/stream.m3u8": {
+    "/api/stream/{sessionId}/{signedDecisions}/{variantLabel}/stream.m3u8": {
         parameters: {
             query?: never;
             header?: never;
@@ -516,7 +516,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/{variantLabel}/{segmentName}": {
+    "/api/stream/{sessionId}/{signedDecisions}/{variantLabel}/{segmentName}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1283,6 +1283,8 @@ export interface operations {
             path: {
                 sessionId: string;
                 streamIndex: number;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1355,6 +1357,8 @@ export interface operations {
             path: {
                 sessionId: string;
                 streamIndex: number;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1412,6 +1416,8 @@ export interface operations {
                 sessionId: string;
                 streamIndex: number;
                 segmentName: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1484,6 +1490,8 @@ export interface operations {
             path: {
                 sessionId: string;
                 attachmentIndex: number;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1543,6 +1551,8 @@ export interface operations {
             header?: never;
             path: {
                 sessionId: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1607,6 +1617,8 @@ export interface operations {
             header?: never;
             path: {
                 sessionId: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1658,6 +1670,8 @@ export interface operations {
             path: {
                 sessionId: string;
                 extension: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1723,6 +1737,8 @@ export interface operations {
             path: {
                 sessionId: string;
                 extension: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1769,6 +1785,8 @@ export interface operations {
             header?: never;
             path: {
                 sessionId: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1818,6 +1836,8 @@ export interface operations {
             path: {
                 sessionId: string;
                 trackNumber: number;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1881,6 +1901,8 @@ export interface operations {
                 sessionId: string;
                 trackNumber: number;
                 segmentIndex: number;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1923,6 +1945,8 @@ export interface operations {
             path: {
                 sessionId: string;
                 trackNumber: number;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1965,6 +1989,8 @@ export interface operations {
             path: {
                 sessionId: string;
                 segmentName: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -2037,6 +2063,8 @@ export interface operations {
             path: {
                 sessionId: string;
                 variantLabel: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -2109,6 +2137,8 @@ export interface operations {
             path: {
                 sessionId: string;
                 variantLabel: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -2166,6 +2196,8 @@ export interface operations {
                 sessionId: string;
                 variantLabel: string;
                 segmentName: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
