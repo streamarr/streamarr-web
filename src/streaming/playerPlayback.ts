@@ -738,7 +738,7 @@ function startSessionPlayback({
     if (playsOn) void video.play().catch(ignoreRefusedStart)
   }
 
-  function holdWhereTheViewerWas(): () => void {
+  function expectThePauseOfTheFailure(): () => void {
     pauseOfTheFailureDue = playingAsReported && video.paused
     return () => (pauseOfTheFailureDue = false)
   }
@@ -1268,7 +1268,7 @@ function startSessionPlayback({
         void reportFormatFailure(reason, generation)
       },
       onReload: reloadWhereTheViewerWas,
-      onLoadFailed: holdWhereTheViewerWas,
+      onLoadFailed: expectThePauseOfTheFailure,
       onStatusRequired: requireStatus,
       onFatal: () => {
         if (cancelled || generation !== sourceGeneration) return
