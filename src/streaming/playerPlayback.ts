@@ -232,11 +232,14 @@ interface ReplacementPayload {
   userErrors: readonly UserErrorLike[]
 }
 
-// A stall's limit, and the status read once the stall outlasts it.
+// A stall's limit, and the status read once the stall outlasts it. A retry period that runs
+// governs the stall in place of the limit.
 interface Stall {
-  timer: ReturnType<typeof setTimeout>
+  timer?: ReturnType<typeof setTimeout>
   controller: AbortController
 }
+
+type StallLimitExpiry = (ended: Stall, id: string) => void | Promise<void>
 
 interface PlaybackStatusCheck {
   controller: AbortController
@@ -438,9 +441,7 @@ function startSessionPlayback({
   let anyFrameShown = false
   // A restarted server instance lacks the playback session until a stream request starts it again.
   let missedPlaybackSession = false
-  let reportsQueued = 0
-  let missedReport:
-    { id: string; send: (sessionId: string) => Promise<void>; order: number } | undefined
+  let missedReport: { id: string; send: (sessionId: string) => Promise<void> } | undefined
   const deliveryWaiters = new Set<(sendAgain: boolean) => void>()
   let firstFrameOfSource: Promise<void> = Promise.resolve()
   let firstFrameDeadline: StartupDeadline | undefined
@@ -479,6 +480,7 @@ function startSessionPlayback({
   })
   let stall: Stall | undefined
   let stalls = 0
+  let retryPeriod: RetryPeriod | undefined
   let timelineReports = Promise.resolve()
   const reportCancellation = new AbortController()
   const statusCancellation = new AbortController()
@@ -531,27 +533,30 @@ function startSessionPlayback({
     })
   }
 
+  // A report queued after a missed one tells the server more, so only the latest is sent again.
   function enqueueReport(send: (sessionId: string) => Promise<void>) {
     if (!sessionId) {
       return
     }
     const id = sessionId
-    const order = ++reportsQueued
-    // The server accepts arrival order, including reports that precede the final STOPPED.
-    timelineReports = timelineReports
-      .then(async () => {
-        if (reportCancellation.signal.aborted || id !== sessionId) {
-          return
-        }
-        await send(id)
-        missedReport = undefined
-      })
-      .catch((error: unknown) => {
-        // Any other missed report costs nothing the next one doesn't restore.
-        if (!hasErrorCode(error, STREAM_SESSION_MISSING)) return
-        missedReport = { id, send, order }
-        missedPlaybackSession = true
-      })
+    missedReport = undefined
+    const queued: Promise<void> = inTurn(id, send).catch((error: unknown) => {
+      // Any other missed report costs nothing the next one doesn't restore.
+      if (!hasErrorCode(error, STREAM_SESSION_MISSING)) return
+      missedPlaybackSession = true
+      if (timelineReports === queued) missedReport = { id, send }
+    })
+    timelineReports = queued
+  }
+
+  // The server accepts arrival order, including reports that precede the final STOPPED.
+  function inTurn(id: string, send: (sessionId: string) => Promise<void>): Promise<void> {
+    return timelineReports.then(async () => {
+      if (reportCancellation.signal.aborted || id !== sessionId) {
+        return
+      }
+      await send(id)
+    })
   }
 
   async function sendReport(variables: ReportStreamSessionTimelineMutationVariables) {
@@ -728,8 +733,10 @@ function startSessionPlayback({
     if (!playbackSessionId) return
     try {
       const playback = await readPlaybackSession(playbackSessionId, signal)
+      if (signal.aborted) return
+      if (playback === null) missedPlaybackSession = true
       const seconds = mediaEndOf(attachedStreamIn(playback))
-      if (!signal.aborted && typeof seconds === 'number') learnRealEnd(seconds)
+      if (typeof seconds === 'number') learnRealEnd(seconds)
     } catch {
       // A stall that learns nothing waits as before; the stream's own errors still surface.
     }
@@ -749,14 +756,27 @@ function startSessionPlayback({
 
   // Only the end of the stall, a pause, a seek or a detached stream stops the limit; a later
   // waiting event of the same stall leaves it running, and a seek starts it again.
-  function startStallLimit(onLimit: (ended: Stall, id: string) => void | Promise<void> = endStall) {
+  function startStallLimit(onLimit: StallLimitExpiry = endStall) {
     if (stall || !playbackSessionId) return
-    const id = playbackSessionId
-    const started: Stall = {
-      controller: new AbortController(),
-      timer: setTimeout(() => void onLimit(started, id), STALL_LIMIT_MS),
-    }
+    const started: Stall = { controller: new AbortController() }
     stall = started
+    if (!retryPeriod?.active()) limitStall(started, playbackSessionId, onLimit)
+  }
+
+  function limitStall(limited: Stall, id: string, onLimit: StallLimitExpiry = endStall) {
+    limited.timer = setTimeout(() => void onLimit(limited, id), STALL_LIMIT_MS)
+  }
+
+  function holdStallLimit() {
+    if (!stall) return
+    clearTimeout(stall.timer)
+    stall.timer = undefined
+  }
+
+  // Media that ends a retry period leaves a stall that still waits with the ordinary limit.
+  function resumeStallLimit() {
+    if (!stall || stall.timer !== undefined || !playbackSessionId) return
+    limitStall(stall, playbackSessionId)
   }
 
   // The seeking event fires from a queued task that starts the seek's own limit, and an earlier
@@ -764,14 +784,6 @@ function startSessionPlayback({
   // that ignores the seek fires no event, and the stall keeps a limit.
   function seek(seconds: number) {
     video.currentTime = seconds
-    if (!stall) return
-    clearStallLimit()
-    startStallLimit()
-  }
-
-  // hls.js retries a request that a restarting server instance cannot answer for about a minute,
-  // longer than the limit, so the limit counts from the latest failed retry.
-  function extendStallWhileRetrying() {
     if (!stall) return
     clearStallLimit()
     startStallLimit()
@@ -839,6 +851,8 @@ function startSessionPlayback({
   }
 
   function expireStartup() {
+    // A stream that needs a new playback session gets one, even while its status read waits.
+    if (statusCheck?.needsNewSession) return startAgain()
     endPlayback()
     detachSource()
     const message =
@@ -860,6 +874,7 @@ function startSessionPlayback({
   let startupDeadline = createStartupDeadline(expireStartup, checkMissingReadiness)
   const startup = Promise.resolve()
     .then(async () => {
+      if (startedAgain) attemptPreviousCleanup()
       await previousCleanup?.()
       previousCleanup = undefined
       if (cancelled) {
@@ -905,6 +920,13 @@ function startSessionPlayback({
       }
     })
 
+  // Recovery from a stream that could not play on must not depend on the server instance that
+  // failed it, so the old playback session's cleanup is only attempted.
+  function attemptPreviousCleanup() {
+    void previousCleanup?.().catch(() => undefined)
+    previousCleanup = undefined
+  }
+
   // Following anew subscribes again and then reads the status once.
   function followPlaybackSession(id: string) {
     stopFollowing?.()
@@ -927,8 +949,10 @@ function startSessionPlayback({
     followPlaybackSession(playbackSessionId)
     const report = missedReport
     missedReport = undefined
-    // A report queued since the missed one tells the server more.
-    if (report?.id === sessionId && report.order === reportsQueued) enqueueReport(report.send)
+    // A report sent again that misses too is lost like any other failed report.
+    if (report?.id === sessionId) {
+      timelineReports = inTurn(report.id, report.send).catch(() => undefined)
+    }
     releaseDeliveryWaiters(true)
   }
 
@@ -1175,16 +1199,21 @@ function startSessionPlayback({
       if (fatal && tryEndAtRealEnd()) return
       void reconcilePlaybackStatus({ generation, fatal, needsNewSession })
     }
-    const retryPeriod = createRetryPeriod({
-      onStarted: () => startupDeadline.hold(),
+    const period = createRetryPeriod({
+      onStarted: () => {
+        startupDeadline.hold()
+        holdStallLimit()
+      },
       onOutlasted: () => requireStatus({ fatal: true, needsNewSession: true }),
     })
+    retryPeriod = period
     const options: StreamSourceOptions = {
       startupDeadline,
-      retryPeriod,
+      retryPeriod: period,
       videoPreference: hlsVideoPreference(declaration, dynamicRange),
       onDelivered: () => {
-        retryPeriod.delivered()
+        period.delivered()
+        resumeStallLimit()
         hearDelivery()
       },
       onFirstFrame: () => {
@@ -1199,7 +1228,6 @@ function startSessionPlayback({
       onFormatFailure: (reason) => {
         void reportFormatFailure(reason, generation)
       },
-      onRetry: extendStallWhileRetrying,
       onStatusRequired: requireStatus,
       onFatal: () => {
         if (cancelled || generation !== sourceGeneration) return
@@ -2424,8 +2452,6 @@ interface StreamSourceOptions {
   onFatal: () => void
   onFirstFrame: () => void
   onFormatFailure: (reason: PlaybackFormatFailure) => void
-  /** hls.js retries a request that a restarting server instance could not answer. */
-  onRetry: () => void
   onStatusRequired: (failure: StreamFailure) => void
   /** The stream delivered a segment. */
   onDelivered: () => void
@@ -2490,7 +2516,6 @@ function attach(video: HTMLVideoElement, url: string, options: HlsSourceOptions)
     if (data.frag?.type === PlaylistLevelType.AUDIO) tracks.audioFailed(data.frag.level)
     const status = data.type === Hls.ErrorTypes.NETWORK_ERROR ? data.response?.code : undefined
     const restarting = failsDuringRestart(status)
-    if (restarting && !data.fatal) options.onRetry()
     if (status === 404 || status === 503) {
       const gone = status === 404 && !loadsSubtitles(data)
       options.onStatusRequired({ fatal: data.fatal, needsNewSession: gone })

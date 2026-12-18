@@ -41,6 +41,13 @@ function unheardRetryPeriod(): RetryPeriod {
   return createRetryPeriod({ onStarted: () => undefined, onOutlasted: () => undefined })
 }
 
+// A retry period that a video request's failure has started, as a restarting server instance does.
+function restartingRetryPeriod(): RetryPeriod {
+  const period = unheardRetryPeriod()
+  period.failed()
+  return period
+}
+
 // hls.js's time-to-first-byte estimate before it has sampled a segment.
 const DEFAULT_TIME_TO_FIRST_BYTE_ESTIMATE_MS = 100
 
@@ -233,7 +240,7 @@ function serveTheStream() {
 
 // hls.js with the player's settings once it has loaded the variant's playlist, and what it reports:
 // every fatal error, and every subtitle rendition that the settings keep playback going without.
-async function loadedStream() {
+async function loadedStream(retryPeriod = unheardRetryPeriod()) {
   serveTheStream()
   const failedRenditions: number[] = []
   const fatalErrors: string[] = []
@@ -242,7 +249,7 @@ async function loadedStream() {
       player: () => hls,
       videoPreference: SDR_ONLY,
       onSubtitleRenditionFailed: (rendition) => failedRenditions.push(rendition),
-      retryPeriod: unheardRetryPeriod(),
+      retryPeriod,
     }),
     // Without media, hls.js loads only once asked.
     autoStartLoad: false,
@@ -710,6 +717,25 @@ describe('hlsPlaybackConfig', () => {
       expect(failedRenditions).toEqual([])
       expect(fatalErrors).toEqual([])
     })
+
+    it.each([
+      { during: 'no restart', retryPeriod: unheardRetryPeriod },
+      { during: 'a restart', retryPeriod: restartingRetryPeriod },
+    ])(
+      'shouldNameTheRenditionOnceHlsStopsRetryingASubtitleSegmentThatAnswers503($during)',
+      async ({ retryPeriod }) => {
+        const { hls, failedRenditions, fatalErrors } = await loadedStream(retryPeriod())
+
+        for (let tries = 1; tries < 7; tries++) {
+          hls.trigger(Events.ERROR, failedSegment(PlaylistLevelType.SUBTITLE, 503))
+        }
+        expect(failedRenditions).toEqual([])
+        hls.trigger(Events.ERROR, failedSegment(PlaylistLevelType.SUBTITLE, 503))
+
+        expect(failedRenditions).toEqual([0])
+        expect(fatalErrors).toEqual([])
+      },
+    )
 
     it('shouldStillFailPlaybackWhenHlsGivesUpOnAVideoSegment', async () => {
       const { hls, failedRenditions, fatalErrors } = await loadedStream()

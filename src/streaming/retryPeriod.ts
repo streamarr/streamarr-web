@@ -14,7 +14,9 @@ export interface RetryPeriod {
   failed: () => void
   /** Whether such a request may retry: until a period ends without an answer. */
   retries: () => boolean
-  /** The stream delivered media, which ends the period. */
+  /** Whether a period runs: from its first failure until media arrives or the period ends. */
+  active: () => boolean
+  /** The stream delivered media, which ends the period and lets a later failure start another. */
   delivered: () => void
   stop: () => void
 }
@@ -33,18 +35,22 @@ export function createRetryPeriod({
     failed() {
       if (outlasted || timer !== undefined) return
       timer = setTimeout(() => {
+        timer = undefined
         outlasted = true
         onOutlasted()
       }, RETRY_PERIOD_MS)
       onStarted()
     },
     retries: () => !outlasted,
+    active: () => timer !== undefined,
     delivered() {
       clearTimeout(timer)
       timer = undefined
+      outlasted = false
     },
     stop() {
       clearTimeout(timer)
+      timer = undefined
     },
   }
 }

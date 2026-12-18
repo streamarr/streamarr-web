@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createRetryPeriod } from './retryPeriod'
+import { createRetryPeriod, type RetryPeriod } from './retryPeriod'
 
 describe('createRetryPeriod', () => {
   beforeEach(() => {
@@ -68,6 +68,48 @@ describe('createRetryPeriod', () => {
 
     expect(onOutlasted).toHaveBeenCalledOnce()
     expect(onStarted).toHaveBeenCalledTimes(2)
+  })
+
+  it('shouldRetryForAFullPeriodAgainWhenTheStreamDeliversMediaAfterAPeriodEnded', () => {
+    const { period, onStarted, onOutlasted } = retryPeriod()
+    period.failed()
+    vi.advanceTimersByTime(60_000)
+    expect(period.retries()).toBe(false)
+
+    period.delivered()
+    expect(period.retries()).toBe(true)
+    period.failed()
+    vi.advanceTimersByTime(59_999)
+    expect(period.retries()).toBe(true)
+    expect(onOutlasted).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(1)
+
+    expect(onOutlasted).toHaveBeenCalledTimes(2)
+    expect(onStarted).toHaveBeenCalledTimes(2)
+    expect(period.retries()).toBe(false)
+  })
+
+  it('shouldBeActiveFromAFailureUntilTheStreamDeliversMedia', () => {
+    const { period } = retryPeriod()
+    expect(period.active()).toBe(false)
+
+    period.failed()
+    expect(period.active()).toBe(true)
+    period.delivered()
+
+    expect(period.active()).toBe(false)
+  })
+
+  it.each([
+    { end: 'the period ends', endIt: () => vi.advanceTimersByTime(60_000) },
+    { end: 'it stops', endIt: (period: RetryPeriod) => period.stop() },
+  ])('shouldBeInactiveOnce($end)', ({ endIt }) => {
+    const { period } = retryPeriod()
+    period.failed()
+
+    endIt(period)
+
+    expect(period.active()).toBe(false)
   })
 
   it('shouldNeverOutlastOnceStopped', () => {

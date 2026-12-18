@@ -58,36 +58,60 @@ export function hlsPlaybackConfig({
     retryPeriod.failed()
     return retryPeriod.retries()
   }
+  const decision: ErrorDecision = { subtitles: false }
+  const ridesRestarts = () => !decision.subtitles
   return {
     manifestLoadPolicy: retryingWhile(failedManifest, manifestLoadPolicy),
-    playlistLoadPolicy: retryingWhile(retryPeriod.retries, playlistLoadPolicy),
-    fragLoadPolicy: retryingWhile(retryPeriod.retries, fragLoadPolicy),
+    playlistLoadPolicy: retryingWhile(retryPeriod.retries, playlistLoadPolicy, ridesRestarts),
+    fragLoadPolicy: retryingWhile(retryPeriod.retries, fragLoadPolicy, ridesRestarts),
     fLoader: segmentLoaderWithinForwardBuffer(player),
     errorPenaltyExpireMs: FAILED_VARIANT_PENALTY_MS,
     videoPreference,
-    errorController: errorControllerSparingPlayback(onSubtitleRenditionFailed, retryPeriod),
+    errorController: errorControllerSparingPlayback({
+      onSubtitleRenditionFailed,
+      retryPeriod,
+      decision,
+    }),
   }
+}
+
+// hls.js asks the retry hooks of a failed playlist or segment while its error controller decides
+// what to do, and names them no request type, so the controller notes it first.
+interface ErrorDecision {
+  subtitles: boolean
 }
 
 // hls.js counts the failures of every request of a kind together, video and audio alike, so only
 // the time since the first one tells how long a restarting server instance has had.
-function retryingWhile(retries: () => boolean, { default: policy }: LoadPolicy): LoadPolicy {
+function retryingWhile(
+  retries: () => boolean,
+  { default: policy }: LoadPolicy,
+  ridesRestarts = () => true,
+): LoadPolicy {
   const shouldRetry: RetryConfig['shouldRetry'] = (_config, _count, _timeout, response, retry) =>
-    failsDuringRestart(response?.code) ? retries() : retry
+    failsDuringRestart(response?.code) && ridesRestarts() ? retries() : retry
   const errorRetry = policy.errorRetry && { ...policy.errorRetry, shouldRetry }
   return { default: { ...policy, errorRetry } }
 }
 
 // hls.js stops playback when it gives up on any rendition, but subtitles that cannot load leave
-// the video and audio playing.
-function errorControllerSparingPlayback(
-  onSubtitleRenditionFailed: (rendition: number) => void,
-  retryPeriod: Pick<RetryPeriod, 'failed' | 'retries'>,
-): typeof ErrorController {
+// the video and audio playing. They keep hls.js's own decision, so hls.js gives up on them too.
+function errorControllerSparingPlayback({
+  onSubtitleRenditionFailed,
+  retryPeriod,
+  decision,
+}: {
+  onSubtitleRenditionFailed: (rendition: number) => void
+  retryPeriod: Pick<RetryPeriod, 'failed' | 'retries'>
+  decision: ErrorDecision
+}): typeof ErrorController {
   return class ErrorControllerSparingPlayback extends ErrorController {
-    // hls.js builds this controller before its stream and playlist controllers, so this listener
-    // sets the retry count before they read it.
+    // hls.js builds this controller before its stream and playlist controllers, so the second
+    // listener sets the retry count before they read it. The first runs before the controller's own.
     constructor(hls: Hls) {
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        decision.subtitles = loadsSubtitles(data)
+      })
       super(hls)
       hls.on(Hls.Events.ERROR, (_event, data) => allowRetriesWithin(retryPeriod, data))
     }

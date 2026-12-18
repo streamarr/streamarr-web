@@ -279,3 +279,23 @@ for (const { failed, failing, outage } of [
     await expect(page.getByRole('alert')).toBeHidden()
   })
 }
+
+test('the player shows the first frame when the multivariant playlist answers again 49 s after the viewer pressed Play', async ({
+  page,
+}) => {
+  const server = restartingServer()
+  server.restart()
+  await openThePlayer(page, server, {
+    failing: /\/api\/stream\/sess-1\/multivariant\.m3u8/,
+    outage: 'empty HTTP 503 answers',
+  })
+  server.answersAgainAt = (await firstFailure(server)) + 49_000
+  await page.getByRole('button', { name: 'Play' }).click()
+
+  await runTheClockUntil(page, () => server.answeredAt !== undefined)
+
+  await expect.poll(() => firstFrameDecoded(page)).toBe(true)
+  await expect.poll(() => playhead(page)).toBeGreaterThan(1)
+  expect(server.created).toHaveLength(1)
+  await expect(page.getByRole('alert')).toBeHidden()
+})
