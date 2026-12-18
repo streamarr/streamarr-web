@@ -15197,6 +15197,28 @@ describe('Player', () => {
         expect(video.currentTime).toBe(61.5)
       })
 
+      it('shouldReportWhereTheViewerWasWhenTheViewerPausesBeforeTheReloadedMetadata', async () => {
+        const video = await directPlayingAt(61.5, [])
+        const reports = recordTimelineReports()
+        answerTheSourceFileWith(unavailable)
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        await failEachLoadFor(video, 2, 10_000)
+        const playThenPause = () => {
+          pressPlay(video)
+          pressPause(video)
+        }
+        video.addEventListener('emptied', () => setTimeout(playThenPause), { once: true })
+
+        answerTheSourceFileWith(delivered)
+        await deliverTheNextLoad(video)
+        await act(async () => vi.advanceTimersByTimeAsync(1_000))
+
+        expect(reports).toContainEqual(expect.objectContaining({ state: 'PAUSED' }))
+        expect(reports.map((report) => report.positionSeconds)).not.toContain(0)
+        expect(video.currentTime).toBe(61.5)
+        expect(video.paused).toBe(true)
+      })
+
       it.each([
         { pressed: 'Play', press: pressPlay, paused: false },
         {
