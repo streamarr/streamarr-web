@@ -573,10 +573,13 @@ function startSessionPlayback({
 
   // A resume carries the viewer's own play or pause, so the start never decides it for them.
   let playRequested = resumeFrom !== undefined
+  // A browser reports the rewind of a load in a later task, so the reloaded metadata ends the wait.
+  let awaitingReloadedMetadata = false
   function trackTimeline() {
     return attachTimeline(video, {
       // Seeking before metadata is loaded is unreliable across browsers; the event is the safe point.
       onLoadedMetadata: (element) => {
+        awaitingReloadedMetadata = false
         if (resume) {
           const previous = resume
           resume = undefined
@@ -610,7 +613,7 @@ function startSessionPlayback({
       },
       // The pause that ends playback reports its events after the end; the end stays the last word.
       onTimeUpdate: (element) => {
-        if (endedAtRealEnd) return
+        if (endedAtRealEnd || awaitingReloadedMetadata) return
         lastKnownPosition = element.currentTime
         if (realEnd !== null && element.currentTime >= realEnd) {
           endAtRealEnd()
@@ -716,9 +719,8 @@ function startSessionPlayback({
     // Loading the stream again pauses the element, which alone holds a Play pressed before metadata.
     const playsOn = !resume && !video.paused
     // Loading the stream again rewinds the element; the timeline must not record the rewind.
-    timeline.detach()
+    awaitingReloadedMetadata = true
     reload()
-    timeline = trackTimeline()
     if (playsOn) void video.play().catch(ignoreRefusedStart)
   }
 

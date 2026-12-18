@@ -15137,6 +15137,24 @@ describe('Player', () => {
         },
       )
 
+      it('shouldNotReportTheRewindWhenTheSourceFileLoadsAgain', async () => {
+        const video = await directPlayingAt(61.5, [])
+        const reports = recordTimelineReports()
+        answerTheSourceFileWith(unavailable)
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        await failEachLoadFor(video, 2, 10_000)
+        // A browser reports the rewind of a load in a later task.
+        const reportRewind = () => setTimeout(() => fireEvent(video, new Event('timeupdate')))
+        video.addEventListener('emptied', reportRewind, { once: true })
+
+        answerTheSourceFileWith(delivered)
+        await deliverTheNextLoad(video)
+        await act(async () => vi.advanceTimersByTimeAsync(1_000))
+
+        expect(reports.map((report) => report.positionSeconds)).not.toContain(0)
+        expect(video.currentTime).toBe(61.5)
+      })
+
       it.each([
         { pressed: 'Play', press: pressPlay, paused: false },
         {
