@@ -9321,6 +9321,63 @@ describe('Player', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 
+    it('shouldAttachTheStreamAgainOnceWhenAnEarlierReadAndTheStatusReadNameAFarRealEnd', async () => {
+      readCreatedSession = false
+      serveACopyThatRanShort({ namedOnAttach: false })
+      const revalidationStarted = deferred()
+      const revalidation = deferred()
+      const statusStarted = deferred()
+      const statusAnswer = deferred()
+      const statusSettled = deferred()
+      const shortStream = { ...SESSION, mediaEndSeconds: REAL_END_SECONDS }
+      const playbackSession = readyPlaybackSession({ streamSession: shortStream })
+      let reads = 0
+      server.use(
+        graphql.query('PlaybackSession', async ({ request }) => {
+          reads += 1
+          if (reads === 1) return HttpResponse.json({ data: { playbackSession: ready } })
+          if (reads > 2) request.signal.addEventListener('abort', () => statusSettled.resolve())
+          const [started, answer] =
+            reads === 2 ? [revalidationStarted, revalidation] : [statusStarted, statusAnswer]
+          started.resolve()
+          await answer.promise
+          return HttpResponse.json({ data: { playbackSession } })
+        }),
+      )
+      hls.latestLevelDetails = { targetduration: 6 }
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      const video = await attachedVideo()
+      loadMetadata(video)
+      loadDuration(video, 2712)
+      loadFirstFrame(video)
+      await waitFor(() => expect(reads).toBe(1))
+      act(() => {
+        window.dispatchEvent(new Event('online'))
+      })
+      await act(() => revalidationStarted.promise)
+      hls.destroy.mockImplementation(() => video.load())
+      playheadAt(video, REAL_END_SECONDS - 60)
+      setReadyState(video, HTMLMediaElement.HAVE_CURRENT_DATA)
+      timeOutTheNextSegment()
+      await act(() => statusStarted.promise)
+
+      const revalidated = answerDelivered('PlaybackSession')
+      await act(async () => {
+        revalidation.resolve()
+        await revalidated
+      })
+      void answerDelivered('PlaybackSession').then(statusSettled.resolve)
+      await act(async () => {
+        statusAnswer.resolve()
+        await statusSettled.promise
+      })
+      await waitFor(() => expect(hls.loadSource).toHaveBeenCalledTimes(2))
+      loadMetadata(video)
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(hls.loadSource).toHaveBeenCalledTimes(2)
+    })
+
     it('shouldShowTheFailureWhenTheStreamFailsLongBeforeTheRealEnd', async () => {
       const { video } = await playTheShortCopy()
       playheadAt(video, REAL_END_SECONDS - 60)

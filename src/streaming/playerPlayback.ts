@@ -996,10 +996,11 @@ function startSessionPlayback({
     const name = pending?.audio?.renditionName
     const confirmed = name !== undefined && chosenAudio(playback)?.renditionName === name
     if (pending && confirmed) pending.lostRendition = 'confirmed'
+    // A request sent before the check cannot settle it until a later answer names the stream.
+    const early = askedBeforeTheCheck && check?.reading !== undefined
     const end = mediaEndOf(stream)
-    if (typeof end === 'number') playOnToTheRealEnd(end, check?.fatal ?? false)
-    // An answer to a request sent before the check cannot settle it while the check's read is out.
-    if (askedBeforeTheCheck && check?.reading) return
+    if (typeof end === 'number') playOnToTheRealEnd(end, !early && (check?.fatal ?? false))
+    if (early) return
     const endSettlesCheck = typeof end === 'number' && (!pending || confirmed)
     if (confirmed || endSettlesCheck) changes++
     if (endSettlesCheck || (confirmed && !check?.fatal)) return stopStatusCheck()
