@@ -15281,6 +15281,32 @@ describe('Player', () => {
         expect(video.paused).toBe(false)
       })
 
+      it('shouldLoadTheSourceFileAgainWhereTheViewerSeeksWhileThePlayerAsksWhyItFailed', async () => {
+        serveDirectPlay()
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        const video = await nativeVideo(SOURCE_FILE.streamUrl)
+        loadDuration(video, 600)
+        loadMetadata(video)
+        loadFirstFrame(video)
+        playheadAt(video, 61)
+        const sought = deferred()
+        answerTheSourceFileWith(async () => {
+          await sought.promise
+          return unavailable()
+        })
+        failTheSourceFile(video, 2)
+
+        act(() => screen.getByRole('slider', { name: 'Seek' }).focus())
+        await user.keyboard('{ArrowRight}')
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        sought.resolve()
+        await deliverTheNextLoad(video)
+
+        expect(video.currentTime).toBe(62)
+      })
+
       it('shouldNotReportTheRewindWhenTheSourceFileLoadsAgain', async () => {
         const video = await directPlayingAt(61.5, [])
         const reports = recordTimelineReports()
