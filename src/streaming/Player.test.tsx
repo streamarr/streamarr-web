@@ -10087,6 +10087,51 @@ describe('Player', () => {
       },
     )
 
+    it('shouldStartANewPlaybackSessionAtTheViewersPositionWhenTheRetryPeriodEndsWhileOnlySubtitlesDeliver', async () => {
+      const created = recordCreatedSessions()
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      await showingVideoAt(1234)
+      serveStatusReads('finds no playback session')
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+      for (let elapsed = 0; elapsed < 59_900; elapsed += 8_000) {
+        failASegmentRequest(503)
+        act(() => hls.emit('hlsFragLoaded', { frag: { type: 'subtitle' } }))
+        await act(async () => vi.advanceTimersByTimeAsync(Math.min(8_000, 59_900 - elapsed)))
+      }
+      await act(async () => vi.advanceTimersByTimeAsync(100))
+
+      expect(await startPositionsOnceSettled(created)).toEqual([undefined, 1234])
+    })
+
+    it('shouldKeepAStallWhoseLastReadIsOnItsWayWhenTheRetryPeriodBegins', async () => {
+      const video = await playingVideo()
+      const read = deferred()
+      let reads = 0
+      server.use(
+        graphql.query('PlaybackSession', async () => {
+          reads += 1
+          if (reads > 1) await read.promise
+          return HttpResponse.json({
+            data: { playbackSession: readyPlaybackSession({ streamSession: SESSION }) },
+          })
+        }),
+      )
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      stallAt(video, 100)
+      await act(async () => vi.advanceTimersByTimeAsync(STALL_LIMIT_MS))
+      await act(() => vi.waitFor(() => expect(reads).toBe(2)))
+
+      failASegmentRequest(503)
+      await act(async () => read.resolve())
+      await act(async () => vi.advanceTimersByTimeAsync(30_000))
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      deliverASegment()
+      resumeAfterTheStall(video)
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
     it('shouldStartANewPlaybackSessionAtTheViewersPositionWhenNoStatusReadAnswersAfterTheRetryPeriod', async () => {
       const created = recordCreatedSessions()
       renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)

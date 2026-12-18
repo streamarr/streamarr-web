@@ -768,10 +768,11 @@ function startSessionPlayback({
     limited.timer = setTimeout(() => void onLimit(limited, id), STALL_LIMIT_MS)
   }
 
+  // A new identity drops the answer of a limit's read already on its way.
   function holdStallLimit() {
     if (!stall) return
     clearTimeout(stall.timer)
-    stall.timer = undefined
+    stall = { controller: stall.controller }
   }
 
   // Media that ends a retry period leaves a stall that still waits with the ordinary limit.
@@ -2455,7 +2456,7 @@ interface StreamSourceOptions {
   onFirstFrame: () => void
   onFormatFailure: (reason: PlaybackFormatFailure) => void
   onStatusRequired: (failure: StreamFailure) => void
-  /** The stream delivered a segment. */
+  /** The stream delivered a video or audio segment. */
   onDelivered: () => void
   retryPeriod: RetryPeriod
   startupDeadline: StartupDeadline
@@ -2502,8 +2503,10 @@ function attach(video: HTMLVideoElement, url: string, options: HlsSourceOptions)
   hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, (_event, { id, attrs }) => {
     tracks.audioSwitched(id, attrs.NAME)
   })
+  hls.on(Hls.Events.FRAG_LOADED, (_event, { frag }) => {
+    if (frag.type !== PlaylistLevelType.SUBTITLE) options.onDelivered()
+  })
   // hls.js loads no segment of a rendition after one whose text it cannot read.
-  hls.on(Hls.Events.FRAG_LOADED, options.onDelivered)
   hls.on(Hls.Events.SUBTITLE_FRAG_PROCESSED, (_event, { success, frag }) => {
     if (frag.level !== hls.subtitleTrack) return
     if (success) {
