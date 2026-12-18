@@ -15493,6 +15493,28 @@ describe('Player', () => {
       expect(reloaded.map((track) => track.enabled)).toEqual([false, true])
     })
 
+    it.each([45_000, 49_000])(
+      'shouldShowTheFirstFrameWhenTheNativeStreamAnswersAgain%sMsAfterTheViewerPressedPlay',
+      async (outage) => {
+        hls.supported = false
+        const created = recordCreatedSessions()
+        answerTheStreamWith(unavailable)
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+        const video = await nativeVideo()
+        pressPlay(video)
+
+        await failEachLoadFor(video, 4, outage - 2_000)
+        deliverTheNativeStream()
+        await deliverTheNextLoad(video)
+        await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
+
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        expect(video.paused).toBe(false)
+        expect(created).toHaveLength(1)
+      },
+    )
+
     it('shouldShowTheFirstFrameWhenTheNativeStreamAnswersAgainAfterTheStartupDeadline', async () => {
       hls.supported = false
       const created = recordCreatedSessions()

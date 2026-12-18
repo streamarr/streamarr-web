@@ -2925,12 +2925,16 @@ function attachNative(
       startupDeadline.hold()
     }
   }
+  // The retry period holds startup until it ends, even when a Play falls within it.
+  const rearmOutsideTheRetryPeriod = () => {
+    if (!options.retryPeriod.active()) startupDeadline.rearm()
+  }
   video.addEventListener('error', onVideoError)
   video.addEventListener('loadeddata', startupDeadline.end)
   video.addEventListener('loadeddata', onFirstFrame, { once: true })
   video.addEventListener('loadeddata', options.onDelivered)
   video.addEventListener('suspend', holdWhilePaused)
-  video.addEventListener('play', startupDeadline.rearm)
+  video.addEventListener('play', rearmOutsideTheRetryPeriod)
   video.src = url
   return {
     detach: () => {
@@ -2942,7 +2946,7 @@ function attachNative(
       video.removeEventListener('loadeddata', onFirstFrame)
       video.removeEventListener('loadeddata', options.onDelivered)
       video.removeEventListener('suspend', holdWhilePaused)
-      video.removeEventListener('play', startupDeadline.rearm)
+      video.removeEventListener('play', rearmOutsideTheRetryPeriod)
       releaseElementSource(video)
     },
     tracks: elementTracks.tracks,

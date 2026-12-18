@@ -43,9 +43,10 @@ export default defineConfig({
       testMatch: CAPABILITY_SPECS,
       use: { ...devices['Desktop Firefox'] },
     },
+    // WebKit also plays HLS in the element, as Safari does on an iPhone, through its restarts.
     {
       name: 'webkit',
-      testMatch: CAPABILITY_SPECS,
+      testMatch: [...CAPABILITY_SPECS, 'native-hls-restart.spec.ts'],
       use: { ...devices['Desktop Safari'] },
     },
     // Branded Chrome is a separate build from Playwright's Chromium, with its own codecs.
