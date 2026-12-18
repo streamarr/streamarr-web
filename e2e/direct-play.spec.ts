@@ -570,6 +570,8 @@ test('the player reports a source file it cannot open and starts the HLS fallbac
   ])
 })
 
+const LONG_FILE = 'h264-avc1-twelve-seconds.mp4'
+
 // Each playback session the player asks for.
 function recordCreatedSessions(page: Page): number[] {
   const created: number[] = []
@@ -598,7 +600,7 @@ test('the player plays the new playback session when the source file answers 404
   page,
   request,
 }) => {
-  const file = await readFile(fixturePath('h264-avc1-four-seconds.mp4'))
+  const file = await readFile(fixturePath(LONG_FILE))
   const created = recordCreatedSessions(page)
   let pressPlay = () => {}
   const playPressed = new Promise<void>((resolve) => (pressPlay = resolve))
@@ -671,14 +673,52 @@ async function answerUpToTheHalf(
   return route.fulfill({ status: 503, body: '' })
 }
 
+interface Reload {
+  playedTo: number
+  resumedAt: number
+}
+
+// Where the element last played before the player loaded its file again, and where that load
+// resumed.
+async function recordTheReload(page: Page): Promise<() => Promise<Reload>> {
+  await page.addInitScript(() => {
+    const reload: Partial<Reload> = {}
+    Reflect.set(window, 'elementReload', reload)
+    const positionOf = (event: Event) => (event.target as HTMLVideoElement).currentTime
+    let playhead = 0
+    document.addEventListener(
+      'timeupdate',
+      (event) => {
+        if (reload.playedTo === undefined) playhead = positionOf(event)
+      },
+      true,
+    )
+    document.addEventListener('emptied', () => (reload.playedTo ??= playhead), true)
+    document.addEventListener(
+      'seeking',
+      (event) => {
+        if (reload.playedTo !== undefined) reload.resumedAt ??= positionOf(event)
+      },
+      true,
+    )
+  })
+  return async () => {
+    const reloaded = await page.waitForFunction(() => {
+      const reload = Reflect.get(window, 'elementReload') as Partial<Reload>
+      return reload.resumedAt !== undefined && reload
+    })
+    return (await reloaded.jsonValue()) as Reload
+  }
+}
+
 test('the player plays on from where the viewer was when the rest of the source file fails while it plays', async ({
   page,
   request,
   browserName,
 }) => {
-  test.skip(browserName !== 'chromium', 'Firefox and WebKit play no file whose rest is held back')
-  // Chromium reads a one-second file to its end before it plays any of it.
-  const file = await readFile(fixturePath('h264-avc1-four-seconds.mp4'))
+  test.skip(browserName === 'webkit', 'WebKit retries a failed range itself and reports no error') // NOSONAR: no failure reaches the player in WebKit
+  const file = await readFile(fixturePath(LONG_FILE))
+  const reload = await recordTheReload(page)
   let restarted = false
   let failTheRest = () => {}
   const restFails = new Promise<void>((resolve) => (failTheRest = resolve))
@@ -696,11 +736,13 @@ test('the player plays on from where the viewer was when the rest of the source 
   const video = page.locator('video')
   const currentTime = () => video.evaluate((element: HTMLVideoElement) => element.currentTime)
   await expect.poll(currentTime).toBeGreaterThan(0.1)
-  const failedAt = await currentTime()
 
   failTheRest()
 
-  await expect.poll(currentTime).toBeGreaterThan(failedAt + 0.3)
+  // Firefox plays on from what it buffered while the player asks why the element failed.
+  const { playedTo, resumedAt } = await reload()
+  expect(resumedAt).toBeGreaterThanOrEqual(playedTo)
+  await expect.poll(currentTime).toBeGreaterThan(resumedAt + 0.3)
   expect(restarted).toBe(true)
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
@@ -728,14 +770,14 @@ test('the player starts a new playback session once the retry period ends when t
   browserName,
 }) => {
   test.skip(browserName === 'webkit', 'WebKit retries a failed range itself and reports no error') // NOSONAR: no failure reaches the player in WebKit
-  const file = await readFile(fixturePath('h264-avc1-four-seconds.mp4'))
+  const file = await readFile(fixturePath(LONG_FILE))
   const created = recordCreatedSessions(page)
   const metadataOfThisLoad = await gateOnEachLoadsMetadata(page)
   let failures = 0
   await page.clock.install({ time: 0 })
   await openDirectPlay(page, request, {
     playbackSessionFor: () =>
-      readyPlaybackSession({ ...DIRECT_PLAY_STREAM, startPositionSeconds: 3 }),
+      readyPlaybackSession({ ...DIRECT_PLAY_STREAM, startPositionSeconds: 9 }),
     serveSource: (route) =>
       answerUpToTheHalf(route, file, async () => {
         // The range where the viewer was fails once each load has its metadata from its opening.

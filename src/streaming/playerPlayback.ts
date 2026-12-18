@@ -740,7 +740,6 @@ function startSessionPlayback({
 
   function holdWhereTheViewerWas(): () => void {
     pauseOfTheFailureDue = playingAsReported && video.paused
-    if (video.readyState >= HTMLMediaElement.HAVE_METADATA) resume = resumePoint()
     return () => (pauseOfTheFailureDue = false)
   }
 
@@ -819,7 +818,6 @@ function startSessionPlayback({
   // stall's status read can answer before it runs, so a running limit starts again here. A browser
   // that ignores the seek fires no event, and the stall keeps a limit.
   function seek(seconds: number) {
-    if (resume) resume.position = seconds
     video.currentTime = seconds
     if (!stall) return
     clearStallLimit()

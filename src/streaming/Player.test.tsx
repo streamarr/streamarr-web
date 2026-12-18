@@ -15307,6 +15307,28 @@ describe('Player', () => {
         expect(video.currentTime).toBe(62)
       })
 
+      it('shouldReportAndLoadTheSourceFileAgainWhereTheViewerPausesWhenTheElementPlaysOnWhileThePlayerAsksWhyItFailed', async () => {
+        const video = await directPlayingAt(61, [])
+        const reports = recordTimelineReports()
+        const paused = deferred()
+        answerTheSourceFileWith(async () => {
+          await paused.promise
+          return unavailable()
+        })
+        failTheSourceFile(video, 2)
+
+        playheadAt(video, 63)
+        pressPause(video)
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        paused.resolve()
+        await deliverTheNextLoad(video)
+
+        const pauses = reports.filter((report) => report.state === 'PAUSED')
+        expect(pauses.map((report) => report.positionSeconds)).toEqual([63])
+        expect(video.currentTime).toBe(63)
+        expect(video.paused).toBe(true)
+      })
+
       it('shouldNotReportTheRewindWhenTheSourceFileLoadsAgain', async () => {
         const video = await directPlayingAt(61.5, [])
         const reports = recordTimelineReports()
