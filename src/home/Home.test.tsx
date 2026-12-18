@@ -254,6 +254,67 @@ describe('Home', () => {
     expect(screen.getByRole('link', { name: /Grid Movie/ })).toBeVisible()
   })
 
+  it('shouldKeepTheResumePositionWhenAShelfRetryReturnsATitleBeingWatched', async () => {
+    let homeReads = 0
+    const progress = { __typename: 'WatchProgress', percentComplete: 10 }
+    const watching = continueWatchingMovie({
+      selectedProfileState: selectedProfileState({
+        watchStatus: 'IN_PROGRESS',
+        watchProgress: { ...progress, positionSeconds: 600, durationSeconds: 6000 },
+      }),
+    })
+    server.use(
+      graphql.query('Home', () => {
+        homeReads++
+        return HttpResponse.json({
+          data: homeData({ continueWatching: [watching], libraries: [library({ items: null })] }),
+          errors: [
+            {
+              path: ['libraries', 0, 'items'],
+              message: 'Unavailable.',
+              extensions: { code: 'UNAVAILABLE' },
+            },
+          ],
+        })
+      }),
+      graphql.query('RecentlyAdded', () =>
+        HttpResponse.json({
+          data: {
+            library: library({
+              items: {
+                __typename: 'MediaConnection',
+                edges: [
+                  {
+                    __typename: 'MediaEdge',
+                    cursor: watching.id,
+                    node: recentMovie({
+                      id: watching.id,
+                      title: watching.title,
+                      files: watching.files,
+                      selectedProfileState: selectedProfileState({
+                        watchStatus: 'IN_PROGRESS',
+                        watchProgress: progress,
+                      }),
+                    }),
+                  },
+                ],
+              },
+            }),
+          },
+        }),
+      ),
+    )
+    const { user } = renderWithProviders(<Home />)
+    await user.click(await screen.findByRole('button', { name: 'Retry' }))
+    await screen.findByRole('heading', { name: 'Recently added in Movies' })
+    expect(screen.getByRole('link', { name: 'Resume' })).toHaveAttribute(
+      'href',
+      '/play/file-1?movie=movie-1&position=600',
+    )
+    expect(screen.getByText('1h 30m left')).toBeVisible()
+    expect(homeReads).toBe(1)
+  })
+
   it('shouldKeepTheLastShelfAndReadAgainWhenAnOnlineRefreshStalls', async () => {
     serve(homeData({ continueWatching: [continueWatchingMovie()] }))
     renderAppAt('/')
