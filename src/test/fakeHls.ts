@@ -1,4 +1,4 @@
-import type { BufferInfo, HlsConfig, LoadPolicy } from 'hls.js'
+import type { BufferInfo, HlsConfig, LoadPolicy, RetryConfig } from 'hls.js'
 import { vi } from 'vitest'
 
 type HlsListener = (event: string, data: unknown) => void
@@ -73,6 +73,14 @@ export const hls = {
   }),
   emit: (event: string, data: object = {}) =>
     listeners.get(event)?.forEach((listener) => listener(event, data)),
+  /** Asks the latest instance's settings whether to retry a request that failed with `status`. */
+  retries: (
+    status: number,
+    policy: 'manifestLoadPolicy' | 'fragLoadPolicy' = 'fragLoadPolicy',
+  ): boolean => {
+    const shouldRetry = hls.config?.[policy]?.default.errorRetry?.shouldRetry
+    return shouldRetry?.(UNUSED_RETRY, 0, false, { url: '', code: status }, false) ?? false
+  },
   /** Reports `error` as hls.js does: its error controller handles it before any listener hears it. */
   reportError: (error: FakeHlsError) => {
     errorController?.onErrorOut(FakeHls.Events.ERROR, error)
@@ -120,8 +128,14 @@ export function resetFakeHls() {
 }
 
 // The load policies the player's settings build on; this fake loads nothing with them.
+const UNUSED_RETRY: RetryConfig = { maxNumRetry: 0, retryDelayMs: 0, maxRetryDelayMs: 0 }
 const UNUSED_LOAD_POLICY: LoadPolicy = {
-  default: { maxTimeToFirstByteMs: 0, maxLoadTimeMs: 0, timeoutRetry: null, errorRetry: null },
+  default: {
+    maxTimeToFirstByteMs: 0,
+    maxLoadTimeMs: 0,
+    timeoutRetry: null,
+    errorRetry: UNUSED_RETRY,
+  },
 }
 
 class FakeHls {
@@ -139,6 +153,7 @@ class FakeHls {
   }
   static Events = {
     ERROR: 'hlsError',
+    FRAG_LOADED: 'hlsFragLoaded',
     AUDIO_TRACKS_UPDATED: 'hlsAudioTracksUpdated',
     AUDIO_TRACK_SWITCHING: 'hlsAudioTrackSwitching',
     AUDIO_TRACK_SWITCHED: 'hlsAudioTrackSwitched',

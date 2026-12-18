@@ -21,6 +21,7 @@ import {
 } from '../test/fakeNetworkLoader'
 import { server } from '../test/server'
 import { hlsPlaybackConfig } from './hlsPlaybackConfig'
+import { createRetryPeriod, type RetryPeriod } from './retryPeriod'
 
 const SEGMENT_URL = 'https://streamarr.test/api/stream/segment.m4s'
 
@@ -34,6 +35,11 @@ const SDR_ONLY: VideoSelectionOption = { preferHDR: false, allowedVideoRanges: [
 
 // The segment tests play no subtitles.
 const SPARED_RENDITIONS_UNHEARD = { onSubtitleRenditionFailed: () => undefined }
+
+// A retry period that no test hears from, for streams whose server instance does not restart.
+function unheardRetryPeriod(): RetryPeriod {
+  return createRetryPeriod({ onStarted: () => undefined, onOutlasted: () => undefined })
+}
 
 // hls.js's time-to-first-byte estimate before it has sampled a segment.
 const DEFAULT_TIME_TO_FIRST_BYTE_ESTIMATE_MS = 100
@@ -49,6 +55,7 @@ function loadSegment(buffers: ForwardBuffers) {
       ...SPARED_RENDITIONS_UNHEARD,
       player: playerWith(buffers),
       videoPreference: SDR_ONLY,
+      retryPeriod: unheardRetryPeriod(),
     }),
     network,
   )
@@ -106,6 +113,7 @@ function loadSegmentOverNetwork(buffers: ForwardBuffers) {
       ...SPARED_RENDITIONS_UNHEARD,
       player: playerWith(buffers),
       videoPreference: SDR_ONLY,
+      retryPeriod: unheardRetryPeriod(),
     }),
     {
       Loader: XhrLoader,
@@ -186,6 +194,7 @@ function playbackConfigWith30SecondsBuffered(player: () => Hls): Partial<HlsConf
       ttfbEstimate: player().ttfbEstimate,
     }),
     videoPreference: SDR_ONLY,
+    retryPeriod: unheardRetryPeriod(),
   })
 }
 
@@ -233,6 +242,7 @@ async function loadedStream() {
       player: () => hls,
       videoPreference: SDR_ONLY,
       onSubtitleRenditionFailed: (rendition) => failedRenditions.push(rendition),
+      retryPeriod: unheardRetryPeriod(),
     }),
     // Without media, hls.js loads only once asked.
     autoStartLoad: false,
@@ -259,18 +269,19 @@ const FAILED_ANSWERS = {
 type FailedAnswer = keyof typeof FAILED_ANSWERS
 
 // The stream as the server lists it, with `variants` variants of one segment each. The server
-// answers each request for `failing` with `answer` until `answersAgainAfter` requests have failed.
+// answers each request for `failing` with `answer` until `answersAgainAtMs` have passed.
 function serveAFailingStream({
   variants,
   failing,
   answer,
-  answersAgainAfter = Infinity,
+  answersAgainAtMs = Infinity,
 }: {
   variants: number
   failing: string
   answer: FailedAnswer
-  answersAgainAfter?: number
+  answersAgainAtMs?: number
 }) {
+  const answersAgainAt = Date.now() + answersAgainAtMs
   const requests: string[] = []
   const multivariant = ['#EXTM3U']
   for (let variant = 0; variant < variants; variant++) {
@@ -289,8 +300,7 @@ function serveAFailingStream({
   ]
   const answerFor = (path: string, body: () => Response) => {
     requests.push(path)
-    const failures = requests.filter((requested) => requested === failing).length
-    if (path === failing && failures <= answersAgainAfter) return FAILED_ANSWERS[answer]()
+    if (path === failing && Date.now() < answersAgainAt) return FAILED_ANSWERS[answer]()
     return body()
   }
   server.use(
@@ -314,7 +324,7 @@ function serveAFailingStream({
 
 // hls.js with the player's settings loading the stream, which fetches the first segment before
 // media attaches, and every network failure and fatal error it reports.
-function loadingTheStream() {
+function loadingTheStream(retryPeriod = unheardRetryPeriod()) {
   const fatalErrors: string[] = []
   const networkFailures: string[] = []
   const hls: Hls = new Hls({
@@ -322,6 +332,7 @@ function loadingTheStream() {
       ...SPARED_RENDITIONS_UNHEARD,
       player: () => hls,
       videoPreference: SDR_ONLY,
+      retryPeriod,
     }),
     startFragPrefetch: true,
   })
@@ -418,6 +429,7 @@ describe('hlsPlaybackConfig', () => {
         ...SPARED_RENDITIONS_UNHEARD,
         player: playerWith(buffers),
         videoPreference: SDR_ONLY,
+        retryPeriod: unheardRetryPeriod(),
       }),
       network,
     )
@@ -465,6 +477,7 @@ describe('hlsPlaybackConfig', () => {
       ...SPARED_RENDITIONS_UNHEARD,
       player: playerWith({ mainForwardBufferInfo: null, audioForwardBufferInfo: null }),
       videoPreference: SDR_ONLY,
+      retryPeriod: unheardRetryPeriod(),
     })
 
     expect(config.errorPenaltyExpireMs).toBe(60_000)
@@ -571,56 +584,81 @@ describe('hlsPlaybackConfig', () => {
       },
     ]
 
+    // A retry period whose start and end the test hears.
+    function heardRetryPeriod() {
+      const onStarted = vi.fn()
+      const onOutlasted = vi.fn()
+      return { period: createRetryPeriod({ onStarted, onOutlasted }), onStarted, onOutlasted }
+    }
+
     it.each(
       REQUESTS.flatMap((request) => RESTART_ANSWERS.map((answer) => ({ ...request, answer }))),
     )(
-      'shouldRetryForAboutAMinuteWhenTheServerAnswers($answer, $request)',
+      'shouldRetryUntilTheRetryPeriodEndsWhenTheServerAnswers($answer, $request)',
       async ({ path, answer, failure }) => {
         const requests = serveAFailingStream({ variants: 1, failing: path, answer })
-        const { fatalErrors } = loadingTheStream()
+        const { period, onStarted, onOutlasted } = heardRetryPeriod()
+        const { fatalErrors } = loadingTheStream(period)
+        const tries = () => requests.filter((requested) => requested === path).length
 
         await vi.waitFor(() => expect(requests).toContain(path))
-        await vi.advanceTimersByTimeAsync(60_000)
-        const withinAMinute = requests.filter((requested) => requested === path).length
+        expect(onStarted).toHaveBeenCalledOnce()
+        await vi.advanceTimersByTimeAsync(45_000)
+        const triesIn45Seconds = tries()
+        await vi.advanceTimersByTimeAsync(14_900)
+        expect(tries()).toBeGreaterThan(triesIn45Seconds)
+        expect(onOutlasted).not.toHaveBeenCalled()
         expect(fatalErrors).toEqual([])
-        await vi.advanceTimersByTimeAsync(5_000)
+        await vi.advanceTimersByTimeAsync(100)
+        expect(onOutlasted).toHaveBeenCalledOnce()
+        await vi.advanceTimersByTimeAsync(10_000)
 
-        expect(withinAMinute).toBe(10)
-        expect(requests.filter((requested) => requested === path)).toHaveLength(11)
         expect(fatalErrors).toEqual([failure])
       },
     )
 
     it.each(RESTART_ANSWERS)(
-      'shouldParseTheSegmentWhenTheServerAnswersAgainAfter(%s)',
+      'shouldParseTheSegmentWhenTheServerAnswersAgainWithinTheRetryPeriod(%s)',
       async (answer) => {
         const path = '0/segment0.m4s'
         const requests = serveAFailingStream({
           variants: 1,
           failing: path,
           answer,
-          answersAgainAfter: 9,
+          answersAgainAtMs: 50_000,
         })
         const { fatalErrors, networkFailures } = loadingTheStream()
 
         await vi.waitFor(() => expect(requests).toContain(path))
         await vi.advanceTimersByTimeAsync(70_000)
 
-        expect(requests.filter((requested) => requested === path)).toHaveLength(10)
-        expect(networkFailures).toEqual(Array(9).fill(Hls.ErrorDetails.FRAG_LOAD_ERROR))
+        expect(networkFailures.length).toBeGreaterThan(0)
+        expect(new Set(networkFailures)).toEqual(new Set([Hls.ErrorDetails.FRAG_LOAD_ERROR]))
         // The test server's bytes hold no media, which hls.js finds only once it has loaded them.
         expect(fatalErrors).toEqual([Hls.ErrorDetails.FRAG_PARSING_ERROR])
       },
     )
 
+    it.each(RESTART_ANSWERS)(
+      'shouldKeepToTheVariantThroughoutTheRetryPeriod(%s)',
+      async (answer) => {
+        const requests = serveAFailingStream({ variants: 2, failing: '0/segment0.m4s', answer })
+        loadingTheStream()
+
+        await vi.waitFor(() => expect(requests).toContain('0/segment0.m4s'))
+        await vi.advanceTimersByTimeAsync(59_900)
+        expect(requests).not.toContain('1/segment0.m4s')
+        await vi.advanceTimersByTimeAsync(10_000)
+
+        expect(requests).toContain('1/segment0.m4s')
+      },
+    )
+
     it.each([
-      { answer: 'a connection error', triesOfTheFirstVariant: 11 },
-      { answer: 'HTTP 502', triesOfTheFirstVariant: 11 },
-      { answer: 'an empty HTTP 503', triesOfTheFirstVariant: 11 },
       { answer: 'HTTP 500', triesOfTheFirstVariant: 7 },
       { answer: 'HTTP 404', triesOfTheFirstVariant: 1 },
     ] satisfies { answer: FailedAnswer; triesOfTheFirstVariant: number }[])(
-      'shouldTryAnotherVariantsSegmentAfterAsManyTriesAsTheAnswerAllows($answer, tries=$triesOfTheFirstVariant)',
+      'shouldTryAnotherVariantsSegmentAfterHlsRetries($answer, tries=$triesOfTheFirstVariant)',
       async ({ answer, triesOfTheFirstVariant }) => {
         const requests = serveAFailingStream({ variants: 2, failing: '0/segment0.m4s', answer })
         loadingTheStream()
