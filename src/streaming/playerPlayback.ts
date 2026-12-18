@@ -880,7 +880,8 @@ function startSessionPlayback({
     try {
       const signal = AbortSignal.any([statusCancellation.signal, controller.signal])
       const playback = await readPlaybackSession(playbackSessionId, signal)
-      if (!signal.aborted) receivePlayback(playback, 'query', before, statusCheck !== check)
+      const checkStartedSince = statusCheck !== undefined && statusCheck !== check
+      if (!signal.aborted) receivePlayback(playback, 'query', before, checkStartedSince)
     } finally {
       clearTimeout(timer)
     }
@@ -999,9 +1000,10 @@ function startSessionPlayback({
     const end = mediaEndOf(stream)
     if (typeof end === 'number') playOnToTheRealEnd(end, check?.fatal ?? false)
     const endSettlesCheck = typeof end === 'number' && (!pending || confirmed)
-    if (confirmed || endSettlesCheck) changes++
-    if (endSettlesCheck || (confirmed && !check?.fatal)) return stopStatusCheck()
     // An answer to a request sent before the check cannot say that the stream still stands.
+    const confirms = confirmed && !askedBeforeTheCheck
+    if (confirms || endSettlesCheck) changes++
+    if (endSettlesCheck || (confirms && !check?.fatal)) return stopStatusCheck()
     if (!check || askedBeforeTheCheck) return
     check.reading?.forEach((resume) => resume())
     check.reading = undefined
