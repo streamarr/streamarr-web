@@ -1,6 +1,6 @@
 // While a server instance restarts, a stream request fails with a connection error, HTTP 502 or an
 // empty HTTP 503 until the stream session starts again, which takes about a minute.
-const RETRY_PERIOD_MS = 60_000
+export const RETRY_PERIOD_MS = 60_000
 const RESTART_STATUSES: ReadonlySet<number | undefined> = new Set([0, 502, 503])
 
 /** Whether a stream request failed as it does while a server instance restarts; 0 for no answer. */
@@ -10,7 +10,9 @@ export function failsDuringRestart(status: number | undefined): boolean {
 
 /** How long a stream retries requests that fail as they do while a server instance restarts. */
 export interface RetryPeriod {
-  /** Whether to retry such a request; the first failure since media arrived starts the period. */
+  /** Such a request failed; the first failure since media arrived starts the period. */
+  failed: () => void
+  /** Whether such a request may retry: until a period ends without an answer. */
   retries: () => boolean
   /** The stream delivered media, which ends the period. */
   delivered: () => void
@@ -28,16 +30,15 @@ export function createRetryPeriod({
   let timer: ReturnType<typeof setTimeout> | undefined
   let outlasted = false
   return {
-    retries() {
-      if (outlasted) return false
-      if (timer !== undefined) return true
+    failed() {
+      if (outlasted || timer !== undefined) return
       timer = setTimeout(() => {
         outlasted = true
         onOutlasted()
       }, RETRY_PERIOD_MS)
       onStarted()
-      return true
     },
+    retries: () => !outlasted,
     delivered() {
       clearTimeout(timer)
       timer = undefined

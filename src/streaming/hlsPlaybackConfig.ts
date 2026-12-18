@@ -50,14 +50,18 @@ export function hlsPlaybackConfig({
   /** Names a subtitle rendition that hls.js gave up loading, which leaves playback going. */
   onSubtitleRenditionFailed: (rendition: number) => void
   /** Decides how long hls.js retries the requests that fail while a server instance restarts. */
-  retryPeriod: Pick<RetryPeriod, 'retries'>
+  retryPeriod: Pick<RetryPeriod, 'failed' | 'retries'>
 }): Partial<HlsConfig> {
   const { manifestLoadPolicy, playlistLoadPolicy, fragLoadPolicy } = Hls.DefaultConfig
-  const retryingThroughRestart = retryingWithin(retryPeriod)
+  // hls.js retries a multivariant playlist inside its loader, which reports no error between tries.
+  const failedManifest = () => {
+    retryPeriod.failed()
+    return retryPeriod.retries()
+  }
   return {
-    manifestLoadPolicy: retryingThroughRestart(manifestLoadPolicy),
-    playlistLoadPolicy: retryingThroughRestart(playlistLoadPolicy),
-    fragLoadPolicy: retryingThroughRestart(fragLoadPolicy),
+    manifestLoadPolicy: retryingWhile(failedManifest, manifestLoadPolicy),
+    playlistLoadPolicy: retryingWhile(retryPeriod.retries, playlistLoadPolicy),
+    fragLoadPolicy: retryingWhile(retryPeriod.retries, fragLoadPolicy),
     fLoader: segmentLoaderWithinForwardBuffer(player),
     errorPenaltyExpireMs: FAILED_VARIANT_PENALTY_MS,
     videoPreference,
@@ -67,20 +71,18 @@ export function hlsPlaybackConfig({
 
 // hls.js counts the failures of every request of a kind together, video and audio alike, so only
 // the time since the first one tells how long a restarting server instance has had.
-function retryingWithin(retryPeriod: Pick<RetryPeriod, 'retries'>) {
+function retryingWhile(retries: () => boolean, { default: policy }: LoadPolicy): LoadPolicy {
   const shouldRetry: RetryConfig['shouldRetry'] = (_config, _count, _timeout, response, retry) =>
-    failsDuringRestart(response?.code) ? retryPeriod.retries() : retry
-  return ({ default: policy }: LoadPolicy): LoadPolicy => {
-    const errorRetry = policy.errorRetry && { ...policy.errorRetry, shouldRetry }
-    return { default: { ...policy, errorRetry } }
-  }
+    failsDuringRestart(response?.code) ? retries() : retry
+  const errorRetry = policy.errorRetry && { ...policy.errorRetry, shouldRetry }
+  return { default: { ...policy, errorRetry } }
 }
 
 // hls.js stops playback when it gives up on any rendition, but subtitles that cannot load leave
 // the video and audio playing.
 function errorControllerSparingPlayback(
   onSubtitleRenditionFailed: (rendition: number) => void,
-  retryPeriod: Pick<RetryPeriod, 'retries'>,
+  retryPeriod: Pick<RetryPeriod, 'failed' | 'retries'>,
 ): typeof ErrorController {
   return class ErrorControllerSparingPlayback extends ErrorController {
     // hls.js builds this controller before its stream and playlist controllers, so this listener
@@ -102,14 +104,20 @@ function errorControllerSparingPlayback(
 }
 
 // hls.js also stops retrying at the retry count of its load policy, which stays its own for every
-// other failure.
-function allowRetriesWithin(
-  retryPeriod: Pick<RetryPeriod, 'retries'>,
-  { errorAction, response }: ErrorData,
-) {
-  const retryConfig = errorAction?.retryConfig
-  if (!retryConfig || !failsDuringRestart(response?.code) || !retryPeriod.retries()) return
-  errorAction.retryConfig = { ...retryConfig, maxNumRetry: Number.POSITIVE_INFINITY }
+// other failure. Subtitles that fail leave playback going, so they keep to that count.
+function allowRetriesWithin(retryPeriod: Pick<RetryPeriod, 'failed' | 'retries'>, data: ErrorData) {
+  if (!failsDuringRestart(data.response?.code) || loadsSubtitles(data)) return
+  retryPeriod.failed()
+  const { errorAction } = data
+  if (!errorAction?.retryConfig || !retryPeriod.retries()) return
+  errorAction.retryConfig = { ...errorAction.retryConfig, maxNumRetry: Number.POSITIVE_INFINITY }
+}
+
+/** Whether a failed request was for a subtitle rendition. */
+export function loadsSubtitles({ context, frag }: ErrorData): boolean {
+  return (
+    context?.type === LoaderContextType.SUBTITLE_TRACK || frag?.type === PlaylistLevelType.SUBTITLE
+  )
 }
 
 function givenUpSubtitleRendition({ errorAction, context, frag }: ErrorData): number | null {

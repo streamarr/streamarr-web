@@ -27,11 +27,16 @@ import {
 import { hasErrorCode, requestFailureMessage } from '../graphql/requestErrors'
 import { type UserErrorLike, userErrorMessage, userErrorMessageOr } from '../graphql/userErrors'
 import { discardWatchedState } from '../media/watchedState'
-import { hlsPlaybackConfig } from './hlsPlaybackConfig'
+import { hlsPlaybackConfig, loadsSubtitles } from './hlsPlaybackConfig'
 import { type DynamicRangeChoice, declaresHdr, hlsVideoPreference } from './hlsVideoPreference'
 import { DECLARATION_REFUSAL_TYPENAMES } from './playbackCapabilities'
 import { isPlaybackUpdate, type PlaybackListener } from './playbackChanges'
-import { createRetryPeriod, failsDuringRestart, type RetryPeriod } from './retryPeriod'
+import {
+  createRetryPeriod,
+  failsDuringRestart,
+  RETRY_PERIOD_MS,
+  type RetryPeriod,
+} from './retryPeriod'
 import type { QualityChoices } from './qualityChoices'
 import type { SessionSubtitles } from './subtitleLayer'
 import type { ImageSubtitleTrack, StartingRendition } from './subtitleSelection'
@@ -433,8 +438,10 @@ function startSessionPlayback({
   let anyFrameShown = false
   // A restarted server instance lacks the playback session until a stream request starts it again.
   let missedPlaybackSession = false
-  let missedReport: { id: string; send: (sessionId: string) => Promise<void> } | undefined
-  const deliveryWaiters = new Set<() => void>()
+  let reportsQueued = 0
+  let missedReport:
+    { id: string; send: (sessionId: string) => Promise<void>; order: number } | undefined
+  const deliveryWaiters = new Set<(sendAgain: boolean) => void>()
   let firstFrameOfSource: Promise<void> = Promise.resolve()
   let firstFrameDeadline: StartupDeadline | undefined
   let releaseFirstFrameWaiters: (() => void) | null = null
@@ -529,6 +536,7 @@ function startSessionPlayback({
       return
     }
     const id = sessionId
+    const order = ++reportsQueued
     // The server accepts arrival order, including reports that precede the final STOPPED.
     timelineReports = timelineReports
       .then(async () => {
@@ -541,7 +549,7 @@ function startSessionPlayback({
       .catch((error: unknown) => {
         // Any other missed report costs nothing the next one doesn't restore.
         if (!hasErrorCode(error, STREAM_SESSION_MISSING)) return
-        missedReport = { id, send }
+        missedReport = { id, send, order }
         missedPlaybackSession = true
       })
   }
@@ -912,23 +920,35 @@ function startSessionPlayback({
   // the subscription made while it was missing never hears about.
   function hearDelivery() {
     startupDeadline.rearm()
+    // Media that arrives shows the stream plays on, whatever the status read still on its way says.
+    if (statusCheck?.needsNewSession) stopStatusCheck()
     if (!missedPlaybackSession || !playbackSessionId) return
     missedPlaybackSession = false
     followPlaybackSession(playbackSessionId)
     const report = missedReport
     missedReport = undefined
-    if (report?.id === sessionId) enqueueReport(report.send)
-    releaseDeliveryWaiters()
+    // A report queued since the missed one tells the server more.
+    if (report?.id === sessionId && report.order === reportsQueued) enqueueReport(report.send)
+    releaseDeliveryWaiters(true)
   }
 
-  function nextDelivery(): Promise<void> {
+  // Resolves whether to ask again: after a delivery, or once a stream that may deliver nothing more
+  // has had the retry period. A source that fails, or playback that ends, settles it with false.
+  function sendAgainOnceTheStreamDelivers(): Promise<boolean> {
     missedPlaybackSession = true
-    return new Promise((resolve) => deliveryWaiters.add(resolve))
+    return new Promise((resolve) => {
+      const settle = (sendAgain: boolean) => {
+        clearTimeout(deadline)
+        deliveryWaiters.delete(settle)
+        resolve(sendAgain)
+      }
+      const deadline = setTimeout(() => settle(true), RETRY_PERIOD_MS)
+      deliveryWaiters.add(settle)
+    })
   }
 
-  function releaseDeliveryWaiters() {
-    deliveryWaiters.forEach((resolve) => resolve())
-    deliveryWaiters.clear()
+  function releaseDeliveryWaiters(sendAgain: boolean) {
+    for (const settle of [...deliveryWaiters]) settle(sendAgain)
   }
 
   async function revalidatePlayback() {
@@ -1186,8 +1206,7 @@ function startSessionPlayback({
         if (tryEndAtRealEnd()) return
         if (pendingReplacement) {
           pendingReplacement.failed = true
-          // A switch waiting for the stream to deliver would wait for good.
-          releaseDeliveryWaiters()
+          releaseDeliveryWaiters(false)
           return
         }
         stopStatusCheck()
@@ -1562,8 +1581,8 @@ function startSessionPlayback({
   ): Promise<ReplacementAnswer> {
     const answer = await send()
     if (answer.kind !== 'missing') return answer
-    await nextDelivery()
-    if (cancelled || !isLatest()) return answer
+    const sendAgain = await sendAgainOnceTheStreamDelivers()
+    if (!sendAgain || cancelled || !isLatest()) return answer
     const again = await send()
     return again.kind === 'missing' ? { kind: 'refused', message: again.message } : again
   }
@@ -1954,9 +1973,11 @@ function startSessionPlayback({
     if (statusCheck && statusCheck.generation !== generation) stopStatusCheck()
     const joined = statusCheck
     const check = joined ?? startStatusCheck(fatal)
+    // A read made before the stream needed a new playback session may predate a replacement.
+    const escalated = needsNewSession && !check.needsNewSession
     check.fatal ||= fatal
     check.needsNewSession ||= needsNewSession
-    if (joined && !lostSwitch) return check.settled
+    if (joined && !lostSwitch && !escalated) return check.settled
     check.reading ??= new Set()
     // A read begun before the loss can still name the stream that the switch replaced.
     if (lostSwitch) changes++
@@ -2132,7 +2153,7 @@ function startSessionPlayback({
   function endPlayback() {
     stopFollowing?.()
     cancelled = true
-    releaseDeliveryWaiters()
+    releaseDeliveryWaiters(false)
     statusCancellation.abort()
     stopStatusCheck()
     startupDeadline.end()
@@ -2382,12 +2403,6 @@ function ignoreRefusedStart() {
 
 function missesPlaybackSession(refusal: UserErrorLike | undefined): refusal is UserErrorLike {
   return refusal?.__typename === 'PlaybackSessionClosedError'
-}
-
-function loadsSubtitles({ context, frag }: ErrorData): boolean {
-  return (
-    context?.type === LoaderContextType.SUBTITLE_TRACK || frag?.type === PlaylistLevelType.SUBTITLE
-  )
 }
 
 interface StreamSource {

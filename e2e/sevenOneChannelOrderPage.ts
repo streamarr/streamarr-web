@@ -37,7 +37,7 @@ const hls: Hls = new Hls(
     // The test streams carry no subtitles.
     onSubtitleRenditionFailed: () => undefined,
     // A failed request of a file the test serves fails again, so hls.js keeps to its own limits.
-    retryPeriod: { retries: () => false },
+    retryPeriod: { failed: () => undefined, retries: () => false },
   }),
 )
 hls.on(Hls.Events.ERROR, (_, data) => {

@@ -557,7 +557,15 @@ function failTheNextSegment({ status, fatal }: { status: number; fatal: boolean 
 // hls.js asks the player's settings whether to retry a segment request that failed with `status`,
 // then reports the failure; the failure is fatal once the settings say not to retry.
 function failASegmentRequest(status: number) {
-  failTheNextSegment({ status, fatal: !hls.retries(status) })
+  const fatal = !hls.retries(status)
+  act(() =>
+    hls.emit('hlsError', {
+      fatal,
+      type: 'networkError',
+      details: 'fragLoadError',
+      response: { code: status },
+    }),
+  )
 }
 
 // hls.js loaded a segment of the stream.
@@ -596,6 +604,8 @@ function serveAStatusWithoutARealEnd(): () => number {
 // How long playback may wait for media at a playhead that does not move.
 const STALL_LIMIT_MS = 45_000
 const PLAYBACK_START_TIMEOUT_MS = 30_000
+// How long a stream retries requests that fail as they do while a server instance restarts.
+const RETRY_PERIOD_MS = 60_000
 
 // A stream with no real end plays from its first frame.
 async function playingVideo(): Promise<HTMLVideoElement> {
@@ -8335,6 +8345,42 @@ describe('Player', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 
+    it('shouldSendTheReplacementAudioTrackAgainAfterTheRetryPeriodWhenTheStreamDeliversNothing', async () => {
+      const answered = deferred()
+      let answers = 0
+      const switches = serveAudioTrackSwitch({
+        answered: answered.promise,
+        answer: () => (++answers === 1 ? missingPlaybackSession() : movedToCommentary()),
+      })
+      const { user, video } = await playHlsAt(73.25)
+      hls.destroy.mockImplementationOnce(() => video.load())
+      await pickAudio(user, 'Commentary')
+      await waitFor(() => expect(switches).toHaveLength(1))
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+      await act(async () => answered.resolve())
+      await act(async () => vi.advanceTimersByTimeAsync(RETRY_PERIOD_MS - 1))
+      expect(switches).toHaveLength(1)
+      await act(async () => vi.advanceTimersByTimeAsync(1))
+      vi.useRealTimers()
+
+      await attachedVideo(replacementStream(1).streamUrl)
+      expect(switches).toHaveLength(2)
+      expectNoCaution(audioChip())
+    })
+
+    it('shouldShowThePlaybackFailureWithoutSendingTheReplacementAudioTrackAgainWhenTheStreamFailsWhileItWaits', async () => {
+      const switches = serveAudioTrackSwitch({ answer: missingPlaybackSession })
+      const { user } = await playHlsAt(73.25)
+      await pickAudio(user, 'Commentary')
+      await waitFor(() => expect(switches).toHaveLength(1))
+
+      failTheNextSegment({ status: 500, fatal: true })
+
+      expect(await screen.findByRole('alert')).toHaveTextContent("Playback couldn't start.")
+      expect(switches).toHaveLength(1)
+    })
+
     it('shouldSendOnlyTheLatestReplacementAudioTrackOnceTheStreamDeliversAfterTheServerFoundNoPlaybackSession', async () => {
       let answers = 0
       const switches = serveAudioTrackSwitch({
@@ -10033,27 +10079,98 @@ describe('Player', () => {
       },
     )
 
+    // hls.js retries a subtitle playlist as its load policy allows.
+    function failASubtitleRequest(status: number) {
+      const retryConfig = { maxNumRetry: 2, retryDelayMs: 1_000, maxRetryDelayMs: 8_000 }
+      act(() =>
+        hls.emit('hlsError', {
+          fatal: false,
+          type: 'networkError',
+          details: 'subtitleLoadError',
+          context: { type: 'subtitleTrack', id: 0 },
+          response: { code: status },
+          errorAction: { action: 5, flags: 0, retryConfig },
+        }),
+      )
+    }
+
+    it('shouldStartNoNewPlaybackSessionWhileOnlyASubtitleRenditionFailsAsDuringARestart', async () => {
+      const created = recordCreatedSessions()
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      await showingVideoAt(1234)
+      serveStatusReads('finds no playback session')
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+      for (let elapsed = 0; elapsed < RETRY_PERIOD_MS + 10_000; elapsed += 8_000) {
+        failASubtitleRequest(503)
+        await act(async () => vi.advanceTimersByTimeAsync(8_000))
+      }
+
+      expect(created).toHaveLength(1)
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('shouldKeepThePlaybackSessionWhenTheStreamDeliversBeforeTheStatusReadAfterTheRetryPeriodAnswers', async () => {
+      const created = recordCreatedSessions()
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      await showingVideoAt(1234)
+      const read = deferred()
+      server.use(
+        graphql.query('PlaybackSession', async () => {
+          await read.promise
+          return HttpResponse.json({
+            data: { playbackSession: readyPlaybackSession({ streamSession: SESSION }) },
+          })
+        }),
+      )
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      await failSegmentRequestsFor(0, RETRY_PERIOD_MS)
+
+      deliverASegment()
+      await act(async () => read.resolve())
+      await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
+
+      expect(created).toHaveLength(1)
+      expect(hls.loadSource).toHaveBeenCalledOnce()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('shouldReadTheStatusAgainWhenTheStreamAnswersHttp404AfterAnEarlierReadNamedIt', async () => {
+      const created = recordCreatedSessions()
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      await showingVideoAt(1234)
+      let reads = 0
+      server.use(
+        graphql.query('PlaybackSession', () => {
+          reads += 1
+          const streamSession = reads === 1 ? SESSION : replacementStream(1)
+          return HttpResponse.json({
+            data: {
+              playbackSession: readyPlaybackSession({ id: 'playback-sess-1', streamSession }),
+            },
+          })
+        }),
+      )
+      failTheNextSegment({ status: 503, fatal: false })
+      await waitFor(() => expect(reads).toBe(1))
+
+      failTheNextSegment({ status: 404, fatal: false })
+
+      await attachedVideo(replacementStream(1).streamUrl)
+      expect(created).toHaveLength(1)
+    })
+
     it('shouldStartNoNewPlaybackSessionWhenASubtitleRenditionAnswersHttp404', async () => {
       const created = recordCreatedSessions()
       renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
       await showingVideoAt(1234)
       const reads = serveStatusReads('still names the stream')
-      const onError = hls.on.mock.calls.findLast(([event]) => event === 'hlsError')?.[1]
-      assert(onError)
-
-      act(() =>
-        onError('hlsError', {
-          fatal: false,
-          type: 'networkError',
-          details: 'subtitleLoadError',
-          context: { type: 'subtitleTrack', id: 0 },
-          response: { code: 404 },
-        }),
-      )
-      await waitFor(() => expect(reads()).toBe(1))
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+      failASubtitleRequest(404)
       await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
 
+      expect(reads()).toBeGreaterThan(0)
       expect(created).toHaveLength(1)
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
@@ -10132,6 +10249,42 @@ describe('Player', () => {
       await waitFor(() => expect(reports).toHaveLength(2))
       expect(reports[1]).toEqual(reports[0])
       expect(reports[0]).toMatchObject({ positionSeconds: 5, state: 'PAUSED' })
+    })
+
+    it('shouldNotReportTheMissedPauseAgainOnceALaterReportIsOnItsWay', async () => {
+      const video = await playingVideo()
+      const reports: TimelineReport[] = []
+      const playReported = deferred()
+      server.use(
+        graphql.mutation('ReportStreamSessionTimeline', async ({ variables }) => {
+          reports.push(variables as unknown as TimelineReport)
+          if (reports.length === 1)
+            return HttpResponse.json({
+              data: null,
+              errors: [{ message: 'Session not found', extensions: { code: 'SESSION_NOT_FOUND' } }],
+            })
+          if (reports.length === 2) await playReported.promise
+          return HttpResponse.json({ data: { reportStreamSessionTimeline: true } })
+        }),
+      )
+      playheadAt(video, 5)
+      act(() => video.pause())
+      await waitFor(() => expect(reports).toHaveLength(1))
+      await act(() => video.play())
+      playheadAt(video, 20)
+      await waitFor(() => expect(reports).toHaveLength(2))
+
+      deliverASegment()
+      await act(async () => playReported.resolve())
+      playheadAt(video, 25)
+      act(() => video.pause())
+
+      await waitFor(() => expect(reports).toHaveLength(3))
+      expect(reports.map(({ state, positionSeconds }) => [state, positionSeconds])).toEqual([
+        ['PAUSED', 5],
+        ['PLAYING', 20],
+        ['PAUSED', 25],
+      ])
     })
   })
 
