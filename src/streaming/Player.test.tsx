@@ -17278,7 +17278,7 @@ describe('Player', () => {
             answerTheNextSegmentWith503({ fatal: false })
             await act(() => statusRead.promise)
             await pickAudio(user, copy.name)
-            await act(async () => earlierAnswer.resolve())
+            await deliverTrackReply(earlierAnswer, 'PlaybackSession')
             expect(switches).toEqual([])
             await act(async () => statusAnswer.resolve())
             const video = await attachedVideo(nextStream.streamUrl)
