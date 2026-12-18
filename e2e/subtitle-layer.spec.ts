@@ -2,6 +2,7 @@ import { expect, test, type APIRequestContext, type Page, type Route } from '@pl
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { STUB_URL } from './ports'
+import { pick, showingTracks } from './subtitleStream'
 
 // The subtitle layer draws a picked ASS track from its original document and the stream session's
 // font, over the HLS stream and over a directly played file alike, and the track's WebVTT rendition
@@ -280,11 +281,6 @@ function subtitlesChip(page: Page) {
   return page.getByRole('button', { name: /^Subtitles/ })
 }
 
-async function pickSigns(page: Page) {
-  await page.getByRole('button', { name: /^Subtitles/ }).click()
-  await page.getByRole('menuitemradio', { name: 'Signs', exact: true }).click()
-}
-
 // Where the line's centre shows: its place in the script, over the picture that the element
 // letterboxes inside its own box.
 async function linePosition(page: Page): Promise<{ x: number; y: number }> {
@@ -329,14 +325,6 @@ async function lineColourShare(page: Page): Promise<number> {
   )
 }
 
-async function showingTracks(page: Page): Promise<string[]> {
-  return page.locator('video').evaluate((video: HTMLVideoElement) =>
-    Array.from(video.textTracks)
-      .filter((track) => track.mode === 'showing')
-      .map((track) => track.label),
-  )
-}
-
 for (const { delivery, streamSession } of [
   { delivery: 'an HLS stream session', streamSession: HLS_SESSION },
   { delivery: 'a direct-play stream session', streamSession: DIRECT_PLAY_SESSION },
@@ -350,7 +338,7 @@ for (const { delivery, streamSession } of [
     const documentRead = page.waitForRequest((call) => call.url().includes(ORIGINAL_DOCUMENT))
     const fontRead = page.waitForRequest((call) => call.url().includes(FONT))
 
-    await pickSigns(page)
+    await pick(page, /^Subtitles/, 'Signs')
 
     await documentRead
     await fontRead
@@ -370,7 +358,7 @@ test('the layer draws the line in its fallback font when the font of the stream 
   )
   const fontRead = page.waitForResponse((response) => response.url().includes(FONT))
 
-  await pickSigns(page)
+  await pick(page, /^Subtitles/, 'Signs')
 
   await fontRead
   await expect.poll(() => lineColourShare(page)).toBeGreaterThan(0.05)
@@ -389,13 +377,13 @@ test('the Subtitles caution shows when the original document cannot be read, and
     return route.fulfill({ status: 404 })
   })
 
-  await pickSigns(page)
+  await pick(page, /^Subtitles/, 'Signs')
 
   await expect(subtitlesChip(page).getByTestId('caution-badge')).toBeVisible()
   await expect(subtitlesChip(page)).toHaveAccessibleDescription(DELIVERY_FAILED)
   expect(await lineColourShare(page)).toBe(0)
 
-  await pickSigns(page)
+  await pick(page, /^Subtitles/, 'Signs')
 
   await expect.poll(() => lineColourShare(page)).toBeGreaterThan(0.05)
   await expect(subtitlesChip(page).getByTestId('caution-badge')).toHaveCount(0)
@@ -406,7 +394,7 @@ test('the layer keeps the line in its place over the picture after the window re
   request,
 }) => {
   await openPlayer(page, request, HLS_SESSION)
-  await pickSigns(page)
+  await pick(page, /^Subtitles/, 'Signs')
   await expect.poll(() => lineColourShare(page)).toBeGreaterThan(0.05)
 
   await page.setViewportSize({ width: 1000, height: 900 })
