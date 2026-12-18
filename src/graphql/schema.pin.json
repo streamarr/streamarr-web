@@ -1,6 +1,6 @@
 {
   "repository": "streamarr/streamarr-server",
-  "commit": "cb7ef4733d495662608450dd55775980fdb188f9",
+  "commit": "e7346f1fdbe95f95d938004e522e88ef76acf4d4",
   "schemaDirectory": "src/main/resources/schema",
   "openapiDocument": "docs/openapi.json",
   "liveListConformance": "contracts/live-lists.json",

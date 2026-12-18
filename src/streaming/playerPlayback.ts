@@ -496,7 +496,7 @@ function startSessionPlayback({
       .mutate({
         mutation: DestroyPlaybackSessionDocument,
         variables: { input: { playbackSessionId: id } },
-        context: { fetchOptions: { signal: controller.signal, keepalive } },
+        context: { playbackSessionId: id, fetchOptions: { signal: controller.signal, keepalive } },
       })
       .finally(() => clearTimeout(deadline))
     const payload = result.data?.destroyPlaybackSession
@@ -563,7 +563,10 @@ function startSessionPlayback({
     await client.mutate({
       mutation: ReportStreamSessionTimelineDocument,
       variables,
-      context: { fetchOptions: { signal: reportCancellation.signal } },
+      context: {
+        playbackSessionId: playbackSessionId ?? undefined,
+        fetchOptions: { signal: reportCancellation.signal },
+      },
       update: (cache, { data }) => {
         if (data?.reportStreamSessionTimeline) discardWatchedState(cache)
       },
@@ -1371,7 +1374,7 @@ function startSessionPlayback({
         mutation: ReportPlaybackFormatFailureDocument,
         variables: { input: { playbackSessionId, streamSessionId, reason } },
         fetchPolicy: 'no-cache',
-        context: { fetchOptions: { signal: statusCancellation.signal } },
+        context: { playbackSessionId, fetchOptions: { signal: statusCancellation.signal } },
       })
       if (cancelled) return
       const payload = result.data?.reportPlaybackFormatFailure
@@ -1911,13 +1914,13 @@ function startSessionPlayback({
     return !cancelled && sessionId !== null && sessionId !== streamSessionId
   }
 
-  function requestAudioTrackSwitch(input: SwitchPlaybackAudioTrackInput) {
+  function requestAudioTrackSwitch(input: SwitchPlaybackAudioTrackInput & ReplacedStreamSession) {
     return requestReplacement(async (signal) => {
       const result = await client.mutate({
         mutation: SwitchPlaybackAudioTrackDocument,
         variables: { input },
         fetchPolicy: 'no-cache',
-        context: { fetchOptions: { signal } },
+        context: { playbackSessionId: input.playbackSessionId, fetchOptions: { signal } },
       })
       const payload = result.data?.switchPlaybackAudioTrack
       if (!payload?.playbackSession && !payload?.userErrors.length)
@@ -1926,13 +1929,15 @@ function startSessionPlayback({
     })
   }
 
-  function requestSubtitleTrackSwitch(input: SwitchPlaybackSubtitleTrackInput) {
+  function requestSubtitleTrackSwitch(
+    input: SwitchPlaybackSubtitleTrackInput & ReplacedStreamSession,
+  ) {
     return requestReplacement(async (signal) => {
       const result = await client.mutate({
         mutation: SwitchPlaybackSubtitleTrackDocument,
         variables: { input },
         fetchPolicy: 'no-cache',
-        context: { fetchOptions: { signal } },
+        context: { playbackSessionId: input.playbackSessionId, fetchOptions: { signal } },
       })
       return result.data?.switchPlaybackSubtitleTrack
     })
@@ -2139,7 +2144,7 @@ function startSessionPlayback({
       fetchPolicy: 'no-cache',
       // Apollo would otherwise join an identical read already on its way, which this signal cannot
       // abort, so a read that never answers would hold every later deadline open.
-      context: { fetchOptions: { signal }, queryDeduplication: false },
+      context: { playbackSessionId: id, fetchOptions: { signal }, queryDeduplication: false },
     })
     const playback = result.data?.playbackSession
     return playback === null || isPlaybackUpdate(playback, id) ? playback : undefined

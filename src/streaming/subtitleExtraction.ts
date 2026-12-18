@@ -92,7 +92,7 @@ export function followSubtitleExtraction({
       variables: { id: playbackSessionId },
       fetchPolicy: 'no-cache',
       errorPolicy: 'all',
-      context: { queryDeduplication: false },
+      context: { playbackSessionId, queryDeduplication: false },
     })
     hear(data?.playbackSession, error, failuresBefore)
   }

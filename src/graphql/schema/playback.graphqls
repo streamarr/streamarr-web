@@ -522,6 +522,13 @@ enum PlaybackFormatFailure {
 }
 
 input CreatePlaybackSessionInput {
+    """
+    The ID of the new playback session, which the client chooses: a random UUID in its canonical lowercase form.
+    The server refuses any other form with InvalidIdError, and an ID that another playback session uses with
+    PlaybackSessionIdInUseError. The client sends the ID as the ps query parameter on this request and on every later
+    playback GraphQL request over HTTP. Every stream URL of the playback session carries it as ps too.
+    """
+    playbackSessionId: ID!
     mediaFileId: ID!
     options: StreamingOptionsInput
     "What the client's current player and display accept."
@@ -554,7 +561,7 @@ type CreatePlaybackSessionPayload {
     userErrors: [CreatePlaybackSessionError!]!
 }
 
-union CreatePlaybackSessionError = InvalidIdError | PlaybackSessionClosedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError | CapabilityValuesRequiredError | HlsAacCapabilityRequiredError | CapabilityListTooLongError | CapabilityMaximumInvalidError | CapabilityProfileMismatchError | AudioMinBlockSizeInvalidError | SubtitleTrackNotExtractedError | PlaybackStartupFailedError
+union CreatePlaybackSessionError = InvalidIdError | PlaybackSessionIdInUseError | PlaybackSessionClosedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError | CapabilityValuesRequiredError | HlsAacCapabilityRequiredError | CapabilityListTooLongError | CapabilityMaximumInvalidError | CapabilityProfileMismatchError | AudioMinBlockSizeInvalidError | SubtitleTrackNotExtractedError | PlaybackStartupFailedError
 
 input ReportPlaybackFormatFailureInput {
     playbackSessionId: ID!
@@ -609,7 +616,16 @@ type SwitchPlaybackAudioTrackPayload {
     userErrors: [SwitchPlaybackAudioTrackError!]!
 }
 
-union SwitchPlaybackAudioTrackError = InvalidIdError | PlaybackSessionClosedError | AudioRenditionNotFoundError | AudioTrackNotInFileError | AudioTrackEndedError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
+union SwitchPlaybackAudioTrackError = InvalidIdError | PlaybackSessionClosedError | StreamSessionReplacedError | AudioRenditionNotFoundError | AudioTrackNotInFileError | AudioTrackEndedError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
+
+"""
+The input's streamSessionId differs from the current format attempt's stream session ID. The switch changes
+nothing. The payload includes the current playback session.
+"""
+type StreamSessionReplacedError implements InputMutationError & MutationError {
+    message: String!
+    inputPath: [String!]!
+}
 
 "The current stream session has no selectable audio rendition with that name."
 type AudioRenditionNotFoundError implements InputMutationError & MutationError {
@@ -653,7 +669,7 @@ type SwitchPlaybackSubtitleTrackPayload {
     userErrors: [SwitchPlaybackSubtitleTrackError!]!
 }
 
-union SwitchPlaybackSubtitleTrackError = InvalidIdError | PlaybackSessionClosedError | SubtitleTrackNotExtractedError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
+union SwitchPlaybackSubtitleTrackError = InvalidIdError | PlaybackSessionClosedError | StreamSessionReplacedError | SubtitleTrackNotExtractedError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
 
 """
 The media file's stored subtitle extraction has no text track at the position that the input names, and the
@@ -677,6 +693,15 @@ union DestroyPlaybackSessionError = InvalidIdError
 
 type PlaybackSessionClosedError implements MutationError {
     message: String!
+}
+
+"""
+Another playback session on the server instance already uses the playbackSessionId that the client chose. The
+client chooses a new ID and creates the playback session again.
+"""
+type PlaybackSessionIdInUseError implements InputMutationError & MutationError {
+    message: String!
+    inputPath: [String!]!
 }
 
 type PlaybackOutputMismatchError implements MutationError {

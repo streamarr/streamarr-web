@@ -199,7 +199,7 @@ async function servePqStream(
   const played: PlayedStream = { declarations: [], mediaPlaylists: [] }
   await request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })
   await request.post(`${STUB_URL}/api/auth/refresh`)
-  await page.route('**/graphql', async (route) => {
+  await page.route('**/graphql*', async (route) => {
     const name = operationName(route.request())
     if (name === 'CreatePlaybackSession') {
       const { variables } = route.request().postDataJSON() as {
@@ -302,7 +302,7 @@ async function openQualityMenu(
 ): Promise<{ menu: Locator; toggle: Locator }> {
   await onDisplay(page, playback.displaysHdr)
   await servePqStream(page, request, PQ_ONLY_MULTIVARIANT)
-  await page.route('**/graphql', (route) =>
+  await page.route('**/graphql*', (route) =>
     operationName(route.request()) === 'CreatePlaybackSession'
       ? route.fulfill({ json: { data: sessionOf(playback) } })
       : route.fallback(),
@@ -469,7 +469,7 @@ async function turnHdrOffWhileTheServerRefusesSdr(
   await servePqStream(page, request, PQ_ONLY_MULTIVARIANT)
   const created: string[] = []
   let refusalsInHdr = refusedInHdr
-  await page.route('**/graphql', (route) => {
+  await page.route('**/graphql*', (route) => {
     if (operationName(route.request()) !== 'CreatePlaybackSession') return route.fallback()
     const { input } = (
       route.request().postDataJSON() as { variables: CreatePlaybackSessionMutationVariables }

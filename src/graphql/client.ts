@@ -15,6 +15,16 @@ import { decideAuthRoute, extractAuthContext } from './errorRouting'
 
 export type AuthRoute = '/login' | '/select-profile'
 
+declare module '@apollo/client' {
+  interface DefaultContext {
+    /**
+     * Posts the operation to `/graphql?ps=<id>`, which the gateway routes to the server instance
+     * that serves the playback session's streams.
+     */
+    playbackSessionId?: string
+  }
+}
+
 class ResponseSentBeforeStoreResetError extends Error {
   constructor() {
     super('The response belongs to the identity that was active before the store reset.')
@@ -218,7 +228,11 @@ export function createApolloClient(
   })
 
   const httpLink = new HttpLink({
-    uri: '/graphql',
+    uri: (operation) => {
+      const { playbackSessionId } = operation.getContext()
+      if (!playbackSessionId) return '/graphql'
+      return `/graphql?${new URLSearchParams({ ps: playbackSessionId }).toString()}`
+    },
     credentials: 'same-origin',
   })
 

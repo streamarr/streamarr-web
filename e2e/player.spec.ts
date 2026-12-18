@@ -110,7 +110,7 @@ async function routePlayer(
 ): Promise<void> {
   await request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })
   await request.post(`${STUB_URL}/api/auth/refresh`)
-  await page.route('**/graphql', async (route) => {
+  await page.route('**/graphql*', async (route) => {
     const data = { ...PLAYER_OPERATIONS, ...operations }[operationName(route.request())]
     return data ? route.fulfill({ json: { data } }) : route.continue()
   })
@@ -587,7 +587,7 @@ test('a resumed title asks first for the segment that holds the resume position,
 }) => {
   await routePlayer(page, request)
   let startPositionSeconds: number | undefined
-  await page.route('**/graphql', (route) => {
+  await page.route('**/graphql*', (route) => {
     if (operationName(route.request()) === 'CreatePlaybackSession') {
       startPositionSeconds = createdStartPosition(route.request())
     }
@@ -824,7 +824,7 @@ test('the Quality menu lists the choices the server offers and starts the picked
   await openPlayer(page, request)
   const calls: string[] = []
   page.on('request', (call) => {
-    if (call.url().endsWith('/graphql')) calls.push(operationName(call))
+    if (new URL(call.url()).pathname === '/graphql') calls.push(operationName(call))
   })
 
   await page.getByRole('button', { name: 'Quality: Auto' }).click()
@@ -876,7 +876,7 @@ async function answerPick(
   page: Page,
   { quality, playbackChoice, formatChange }: AnsweredPick,
 ): Promise<void> {
-  await page.route('**/graphql', async (route) => {
+  await page.route('**/graphql*', async (route) => {
     const body = route.request().postDataJSON() as {
       operationName?: string
       variables?: { input?: { options?: { quality?: string }; playbackSessionId?: string } }
@@ -1911,7 +1911,7 @@ async function openPlayerWithFrenchRendition(page: Page, request: APIRequestCont
   const switches: unknown[] = []
   const overrides: unknown[] = []
   page.on('request', (call) => {
-    if (!call.url().endsWith('/graphql')) return
+    if (new URL(call.url()).pathname !== '/graphql') return
     const operation = operationName(call)
     if (operation === 'SwitchPlaybackAudioTrack') switches.push(call.postDataJSON())
     if (operation === 'SetLanguageOverride') overrides.push(call.postDataJSON())
@@ -2025,7 +2025,7 @@ test('the Audio menu offers a replacement audio track, and a pick of it starts t
     },
   })
   const switches: SwitchPlaybackAudioTrackInput[] = []
-  await page.route('**/graphql', (route) => {
+  await page.route('**/graphql*', (route) => {
     const body = route.request().postDataJSON() as {
       operationName?: string
       variables?: { input?: SwitchPlaybackAudioTrackInput }

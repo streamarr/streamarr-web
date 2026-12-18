@@ -252,7 +252,7 @@ function usePlaybackDecision({
     // Each stream session's read stands alone: a read still out for the stream before would answer
     // for this one, and its late answer would overwrite this one's decisions in a shared cache.
     fetchPolicy: 'no-cache',
-    context: { queryDeduplication: false },
+    context: { playbackSessionId, queryDeduplication: false },
   })
   if (loading) {
     return { at: 'reading' }

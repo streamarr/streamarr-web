@@ -173,7 +173,7 @@ async function serveLadder(
       destroyPlaybackSession: { playbackSessionId: 'playback-1', userErrors: [] },
     },
   }
-  await page.route('**/graphql', async (route) => {
+  await page.route('**/graphql*', async (route) => {
     const name = operationName(route.request())
     if (name.includes('Playback') && isMutation(route.request())) ladder.mutations.push(name)
     const data = operations[name]
