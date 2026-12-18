@@ -713,10 +713,13 @@ function startSessionPlayback({
   // Before metadata the element has no position of its own, and the stream's start still stands.
   function reloadWhereTheViewerWas(reload: () => void) {
     if (video.readyState >= HTMLMediaElement.HAVE_METADATA) resume = resumePoint()
+    // Loading the stream again pauses the element, which alone holds a Play pressed before metadata.
+    const playsOn = !resume && !video.paused
     // Loading the stream again rewinds the element; the timeline must not record the rewind.
     timeline.detach()
     reload()
     timeline = trackTimeline()
+    if (playsOn) void video.play().catch(ignoreRefusedStart)
   }
 
   // A seek's wait for media before the real end is no stall, but media past it never comes.

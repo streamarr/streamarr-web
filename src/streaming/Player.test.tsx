@@ -15137,6 +15137,34 @@ describe('Player', () => {
         },
       )
 
+      it.each([
+        { pressed: 'Play', press: pressPlay, paused: false },
+        {
+          pressed: 'Play, then Pause',
+          press: (video: HTMLVideoElement) => {
+            pressPlay(video)
+            pressPause(video)
+          },
+          paused: true,
+        },
+      ])(
+        'shouldKeepWhatTheViewerPressedBeforeTheMetadataWhenTheSourceFileLoadsAgain($pressed)',
+        async ({ press, paused }) => {
+          serveDirectPlay()
+          renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+          const video = await nativeVideo(SOURCE_FILE.streamUrl)
+          press(video)
+          answerTheSourceFileWith(unavailable)
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+          await failEachLoadFor(video, 4, 10_000)
+          answerTheSourceFileWith(delivered)
+          await deliverTheNextLoad(video)
+
+          expect(video.paused).toBe(paused)
+        },
+      )
+
       it('shouldStartANewPlaybackSessionWhereTheViewerWasWhenTheSourceFileAnswersHttp404', async () => {
         const created: CreatePlaybackSessionInput[] = []
         const video = await directPlayingAt(61.5, created)
