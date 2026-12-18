@@ -52,6 +52,24 @@ function fakeHls(media: Media | null) {
   return hls
 }
 
+// A track list that, like a browser's, announces the switches of its tracks in one later `change`.
+function laterChanges() {
+  const list = new EventTarget()
+  const dispatch = list.dispatchEvent.bind(list)
+  let pending = false
+  list.dispatchEvent = (event) => {
+    if (event.type !== 'change') return dispatch(event)
+    pending = true
+    return true
+  }
+  const announce = () => {
+    if (!pending) return
+    pending = false
+    dispatch(new Event('change'))
+  }
+  return { list, announce }
+}
+
 function shown(media: Media) {
   return media.added
     .filter((track) => track.mode === 'showing')
@@ -166,6 +184,20 @@ describe('showRenditionCues', () => {
     hls.parse(0, [HELLO])
 
     media.added[0].mode = 'disabled'
+
+    expect(shown(media)).toEqual([{ label: 'English', language: 'en', cues: ['Hello'] }])
+  })
+
+  it('shouldShowTheCuesThatHlsParsesWhileTheBrowserHasTurnedTheTrackOffOnceItIsBackOn', () => {
+    const changes = laterChanges()
+    const media = scriptTextTracks(changes.list)
+    const hls = fakeHls(media)
+    hls.play(0)
+    changes.announce()
+
+    media.added[0].mode = 'disabled'
+    hls.parse(0, [HELLO])
+    changes.announce()
 
     expect(shown(media)).toEqual([{ label: 'English', language: 'en', cues: ['Hello'] }])
   })
