@@ -2791,8 +2791,25 @@ interface ElementLoad {
 type StreamAnswer = 'gone' | 'unavailable' | 'delivered' | 'refused'
 
 function elementLoadErrorListener(load: ElementLoad): () => void {
+  const { retryPeriod } = load.options
   const retry = retryingTheElementLoad(load.video, load.options, load.signal)
-  return () => void handleElementLoadError(load, retry)
+  // The server can answer again between a failed load and the question, so a delivered stream
+  // loads once more before it counts as unopenable, unless the status names a replacement or the
+  // end. Media that arrives allows another load.
+  let deliveredStreamLoadedAgain = false
+  const onUnopenable = () => {
+    if (deliveredStreamLoadedAgain) {
+      load.onUnopenable()
+      return
+    }
+    deliveredStreamLoadedAgain = true
+    load.options.onStatusRequired({ fatal: false })
+    retry()
+  }
+  return () => {
+    if (!retryPeriod.active()) deliveredStreamLoadedAgain = false
+    void handleElementLoadError({ ...load, onUnopenable }, retry)
+  }
 }
 
 // The element names neither the status nor the cause of a failed load, so the player asks the

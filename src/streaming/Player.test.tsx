@@ -2592,8 +2592,7 @@ describe('Player', () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       if (kind === 'native unsupported') {
         deliverTheNativeStream()
-        Object.defineProperty(video, 'error', { configurable: true, value: { code: 4 } })
-        fireEvent(video, new Event('error'))
+        await failEachLoadFor(video, 4, 2_000)
       }
       const onError = hls.on.mock.calls.find(([event]) => event === 'hlsError')?.[1]
       if (kind !== 'native unsupported') {
@@ -12740,6 +12739,21 @@ describe('Player', () => {
       return reports
     }
 
+    function nameTheSourceFile() {
+      server.use(
+        graphql.query('PlaybackSession', () =>
+          HttpResponse.json({
+            data: {
+              playbackSession: readyDirectPlaySession({
+                id: 'playback-1',
+                streamSession: SOURCE_FILE,
+              }),
+            },
+          }),
+        ),
+      )
+    }
+
     function failTheSourceFile(video: HTMLVideoElement, code: number) {
       Object.defineProperty(video, 'error', { configurable: true, value: { code } })
       fireEvent(video, new Event('error'))
@@ -14943,13 +14957,16 @@ describe('Player', () => {
       'shouldReportTheFormatFailureAndResumeTheHlsFallbackWhereTheSourceFileStoppedWhenTheBrowserCannotPlayIt($reason)',
       async ({ code, reason }) => {
         const reports = serveDirectPlay()
+        nameTheSourceFile()
         renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
         const video = await nativeVideo(SOURCE_FILE.streamUrl)
         loadMetadata(video)
         loadFirstFrame(video)
         playheadAt(video, 61.5)
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 
-        failTheSourceFile(video, code)
+        await failEachLoadFor(video, code, 2_000)
+        vi.useRealTimers()
 
         await attachedVideo(replacementStream(1).streamUrl)
         expect(reports).toEqual([
@@ -15222,6 +15239,32 @@ describe('Player', () => {
         },
       )
 
+      it.each([
+        { failures: 'one failure', times: 1 },
+        { failures: 'a failure after media arrived again', times: 2 },
+      ])(
+        'shouldPlayOnWhereTheViewerWasWhenTheSourceFileAnswersAgainBeforeThePlayerAsksWhyItFailed($failures)',
+        async ({ times }) => {
+          const created: CreatePlaybackSessionInput[] = []
+          const video = await directPlayingAt(61.5, created)
+          answerTheSourceFileWith(delivered)
+          nameTheSourceFile()
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+          for (let failure = 0; failure < times; failure++) {
+            failTheSourceFile(video, 4)
+            await deliverTheNextLoad(video)
+          }
+          await act(async () => vi.advanceTimersByTimeAsync(RETRY_PERIOD_MS))
+
+          expect(video.currentTime).toBe(61.5)
+          expect(video.paused).toBe(false)
+          expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
+          expect(created).toHaveLength(1)
+          expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        },
+      )
+
       it('shouldNotReportTheRewindWhenTheSourceFileLoadsAgain', async () => {
         const video = await directPlayingAt(61.5, [])
         const reports = recordTimelineReports()
@@ -15476,6 +15519,23 @@ describe('Player', () => {
       fireEvent(video, new Event('error'))
 
       await waitFor(() => expect(reads).toHaveBeenCalledOnce())
+    })
+
+    it('shouldPlayOnWhereTheViewerWasWhenTheNativeStreamAnswersAgainBeforeThePlayerAsksWhyItFailed', async () => {
+      const { video, reads } = await nativePlaying()
+      playheadAt(video, 1234)
+      deliverTheNativeStream()
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+      Object.defineProperty(video, 'error', { configurable: true, value: { code: 4 } })
+      fireEvent(video, new Event('error'))
+      await deliverTheNextLoad(video)
+      await act(async () => vi.advanceTimersByTimeAsync(RETRY_PERIOD_MS))
+
+      expect(video.currentTime).toBe(1234)
+      expect(video.paused).toBe(false)
+      expect(reads).toHaveBeenCalledOnce()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 
     it.each([2, 4])(
