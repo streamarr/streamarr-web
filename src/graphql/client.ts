@@ -38,6 +38,17 @@ class ResetCountingCache extends InMemoryCache {
 const readableNode: FieldReadFunction<Reference | null> = (node, { canRead }) =>
   canRead(node) ? node : null
 
+// Removing a series evicts it while its episodes stay; such an episode is not readable either.
+const readableWatchingNode: FieldReadFunction<Reference | null> = (
+  node,
+  { canRead, readField },
+) => {
+  if (!node || !canRead(node)) return null
+  if (readField('__typename', node) !== 'Episode') return node
+  const season = readField<Reference>('season', node)
+  return season && canRead(readField<Reference>('series', season)) ? node : null
+}
+
 function discardResponsesSentBeforeStoreReset(cache: ResetCountingCache) {
   return new ApolloLink((operation, forward) => {
     const resetsWhenSent = cache.resets
@@ -242,7 +253,7 @@ export function createApolloClient(
         },
       },
       MediaEdge: { fields: { node: { read: readableNode } } },
-      ContinueWatchingEdge: { fields: { node: { read: readableNode } } },
+      ContinueWatchingEdge: { fields: { node: { read: readableWatchingNode } } },
       // None of these types has an id, so each is stored inside its title. Merging keeps the fields
       // one query read when another query writes different ones.
       SelectedProfileState: { merge: true },

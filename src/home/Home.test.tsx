@@ -1,5 +1,9 @@
 import { selectedProfileState } from '../test/selectedProfileStateFixture'
-import { watchingConnection } from '../test/continueWatchingFixtures'
+import {
+  watchingConnection,
+  watchingEpisode,
+  watchingMovie,
+} from '../test/continueWatchingFixtures'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { graphql, http, HttpResponse } from 'msw'
@@ -618,23 +622,26 @@ describe('Home', () => {
     }
   })
 
-  it('shouldLeaveATitleRemovedInItsLibraryOffBothShelvesWhenReturningHome', async () => {
+  it('shouldLeaveTitlesRemovedInTheirLibraryOffBothShelvesWhenReturningHome', async () => {
     const resume = deferred()
     let reads = 0
     const removed = { id: 'movie-2', title: 'Grid Movie' }
+    const kept = {
+      id: 'movie-3',
+      title: 'Kept Movie',
+      files: [{ id: 'file-1' }],
+      selectedProfileState: watchingMovie({ id: 'movie-3', orderKey: null }).selectedProfileState,
+    }
+    const episode = watchingEpisode({ id: 'episode-1', orderKey: null })
     const data = homeData({
-      continueWatching: [continueWatchingEpisode(), continueWatchingMovie(removed)],
+      continueWatching: [episode, continueWatchingMovie(removed), continueWatchingMovie(kept)],
       libraries: [
         library({
           id: LIBRARY,
           items: {
             edges: [
               { __typename: 'MediaEdge', cursor: 'removed', node: recentMovie() },
-              {
-                __typename: 'MediaEdge',
-                cursor: 'kept',
-                node: recentMovie({ id: 'movie-3', title: 'Kept Movie' }),
-              },
+              { __typename: 'MediaEdge', cursor: 'kept', node: recentMovie(kept) },
             ],
           },
         }),
@@ -645,25 +652,29 @@ describe('Home', () => {
       if (reads > 2) await resume.promise
       return HttpResponse.json({ data })
     }, [{}, removed])
-    await screen.findByRole('link', { name: /Kept Movie/ })
+    await screen.findByRole('link', { name: new RegExp(episode.title) })
     await waitFor(() => expect(reads).toBe(2))
     await visit.openLibrary()
     await waitFor(() => expect(visit.socket.isLive('LibraryItemRemoved')).toBe(true))
-    visit.socket.publish('LibraryItemRemoved', {
-      data: {
-        change: {
-          __typename: 'RemovedLibraryItem',
-          libraryId: LIBRARY,
-          itemId: removed.id,
-          kind: 'MOVIE',
-        },
-      },
-    })
+    for (const [itemId, kind] of [
+      [episode.season.series.id, 'SERIES'],
+      [removed.id, 'MOVIE'],
+    ]) {
+      visit.socket.publish('LibraryItemRemoved', {
+        data: { change: { __typename: 'RemovedLibraryItem', libraryId: LIBRARY, itemId, kind } },
+      })
+    }
     await waitFor(() => expect(screen.queryByText(removed.title)).not.toBeInTheDocument())
     try {
       await visit.returnHome()
-      expect(await screen.findByRole('link', { name: /Kept Movie/ })).toBeVisible()
-      expect(screen.getByRole('link', { name: /Breakage/ })).toBeVisible()
+      expect(await screen.findByRole('link', { name: 'Resume' })).toHaveAttribute(
+        'href',
+        '/play/file-1?movie=movie-3&position=600',
+      )
+      expect(screen.getAllByRole('link', { name: /Kept Movie/ })).toHaveLength(2)
+      expect(
+        screen.queryByRole('link', { name: new RegExp(episode.title) }),
+      ).not.toBeInTheDocument()
       expect(screen.queryByText(removed.title)).not.toBeInTheDocument()
       expect(reads).toBe(2)
     } finally {
