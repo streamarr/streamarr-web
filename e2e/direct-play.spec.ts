@@ -693,7 +693,7 @@ test('the player starts a new playback session once the retry period ends when t
   request,
   browserName,
 }) => {
-  test.skip(browserName === 'webkit', 'WebKit retries a failed range itself and reports no error')
+  test.skip(browserName === 'webkit', 'WebKit retries a failed range itself and reports no error') // NOSONAR: no failure reaches the player in WebKit
   const file = await readFile(fixturePath('h264-avc1-four-seconds.mp4'))
   const created = recordCreatedSessions(page)
   const metadataOfThisLoad = await gateOnEachLoadsMetadata(page)

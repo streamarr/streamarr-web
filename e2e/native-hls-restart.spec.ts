@@ -10,13 +10,12 @@ test.describe.configure({ timeout: 120_000 })
 const HLS_TYPE = 'application/vnd.apple.mpegurl'
 
 // Without MediaSource the player leaves HLS to the element, as it does on an iPhone.
-test.beforeEach(async ({ page, request, browserName }) => {
-  test.skip(browserName !== 'webkit', 'Only WebKit plays HLS in the element')
+test.beforeEach(async ({ page, request }) => {
   const playsHls = await page.evaluate(
     (type) => document.createElement('video').canPlayType(type) !== '',
     HLS_TYPE,
   )
-  test.skip(!playsHls, 'This WebKit build cannot play HLS in the element')
+  test.skip(!playsHls, 'This WebKit build cannot play HLS in the element') // NOSONAR: Playwright's WebKit for Linux plays no HLS in the element
   await page.addInitScript(() => {
     Reflect.deleteProperty(window, 'MediaSource')
     Reflect.deleteProperty(window, 'ManagedMediaSource')
