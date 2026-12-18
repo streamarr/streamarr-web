@@ -5,17 +5,27 @@ import { isRenditionCueTrack, showRenditionCues } from './renditionCueTracks'
 
 type Listener = (event: string, data: never) => void
 
-const RENDITIONS = [
+// The CHARACTERISTICS of an SDH rendition, as the server writes them.
+const SDH =
+  'public.accessibility.transcribes-spoken-dialog,public.accessibility.describes-music-and-sound'
+
+interface Rendition {
+  name: string
+  lang: string
+  characteristics?: string
+}
+
+const RENDITIONS: Rendition[] = [
   { name: 'English', lang: 'en' },
   { name: 'Français', lang: 'fr' },
 ]
 
-const HELLO = { startTime: 0, endTime: 6, text: 'Hello' }
-const BONJOUR = { startTime: 0, endTime: 6, text: 'Bonjour' }
+const HELLO = { id: 'hello', startTime: 0, endTime: 6, text: 'Hello' }
+const BONJOUR = { id: 'bonjour', startTime: 0, endTime: 6, text: 'Bonjour' }
 
 type Media = ReturnType<typeof scriptTextTracks>
 
-// An hls.js instance that plays the renditions on `media`, which it is attached to from the start.
+// An hls.js instance that plays the renditions on `media`, which it attaches to once it is built.
 function fakeHls(media: Media | null) {
   const listeners = new Map<string, Listener[]>()
   const hls = {
@@ -38,6 +48,7 @@ function fakeHls(media: Media | null) {
     },
   }
   showRenditionCues(hls)
+  if (media) hls.emit(Hls.Events.MEDIA_ATTACHED, { media })
   return hls
 }
 
@@ -70,7 +81,7 @@ describe('showRenditionCues', () => {
     expect(shown(media)).toEqual([{ label: 'English', language: 'en', cues: [] }])
   })
 
-  it('shouldShowNoCuesWhileHlsPlaysNoRendition', () => {
+  it('shouldTurnTheTrackOffWhileHlsPlaysNoRendition', () => {
     const media = scriptTextTracks()
     const hls = fakeHls(media)
     hls.play(0)
@@ -78,7 +89,9 @@ describe('showRenditionCues', () => {
 
     hls.play(-1)
 
-    expect(shown(media)).toEqual([])
+    expect(media.added.map(({ label, mode }) => ({ label, mode }))).toEqual([
+      { label: 'English', mode: 'disabled' },
+    ])
   })
 
   it('shouldKeepTheCuesOfARenditionForWhenHlsPlaysItAgainWithoutParsingThemAgain', () => {
@@ -101,9 +114,60 @@ describe('showRenditionCues', () => {
     hls.play(0)
     hls.parse(0, [HELLO])
 
-    hls.parse(0, [{ ...HELLO }, { startTime: 6, endTime: 12, text: 'Again' }])
+    hls.parse(0, [{ ...HELLO }, { id: 'again', startTime: 6, endTime: 12, text: 'Again' }])
 
     expect(shown(media)).toEqual([{ label: 'English', language: 'en', cues: ['Hello', 'Again'] }])
+  })
+
+  it('shouldKeepCuesThatShareTimesAndTextButCarryIdsOfTheirOwn', () => {
+    const media = scriptTextTracks()
+    const hls = fakeHls(media)
+    hls.play(0)
+    const top = { ...HELLO, id: 'top' }
+    const bottom = { ...HELLO, id: 'bottom' }
+
+    hls.parse(0, [top, bottom])
+    hls.parse(0, [top, bottom])
+
+    expect(shown(media)).toEqual([{ label: 'English', language: 'en', cues: ['Hello', 'Hello'] }])
+  })
+
+  it('shouldShowAnSdhRenditionOnACaptionsTrackEvenWhereAnotherRenditionHadItsNameAndLanguage', () => {
+    const media = scriptTextTracks()
+    const earlier = fakeHls(media)
+    earlier.play(0)
+    earlier.emit(Hls.Events.MEDIA_DETACHING, {})
+    const next = fakeHls(media)
+    next.subtitleTracks = [{ ...RENDITIONS[0], characteristics: SDH }]
+
+    next.play(0)
+
+    expect(media.added.filter(({ mode }) => mode === 'showing').map(({ kind }) => kind)).toEqual([
+      'captions',
+    ])
+  })
+
+  it('shouldTurnOffAPlayerTrackThatTheBrowserShowsWhileHlsPlaysNoRendition', () => {
+    const media = scriptTextTracks()
+    const hls = fakeHls(media)
+    hls.play(0)
+    hls.parse(0, [HELLO])
+    hls.play(-1)
+
+    media.added[0].mode = 'showing'
+
+    expect(shown(media)).toEqual([])
+  })
+
+  it('shouldShowThePlayingRenditionAgainWhenTheBrowserTurnsItsTrackOff', () => {
+    const media = scriptTextTracks()
+    const hls = fakeHls(media)
+    hls.play(0)
+    hls.parse(0, [HELLO])
+
+    media.added[0].mode = 'disabled'
+
+    expect(shown(media)).toEqual([{ label: 'English', language: 'en', cues: ['Hello'] }])
   })
 
   it('shouldIgnoreCaptionsThatNoRenditionCarries', () => {
@@ -140,7 +204,7 @@ describe('showRenditionCues', () => {
 
     const next = fakeHls(media)
     next.play(0)
-    next.parse(0, [{ startTime: 6, endTime: 12, text: 'Later' }])
+    next.parse(0, [{ id: 'later', startTime: 6, endTime: 12, text: 'Later' }])
 
     expect(media.added).toHaveLength(1)
     expect(shown(media)).toEqual([{ label: 'English', language: 'en', cues: ['Later'] }])

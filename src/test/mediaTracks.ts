@@ -69,6 +69,8 @@ export function listTracks<Track extends object>(
 
 /** A cue as hls.js parses one from a WebVTT segment. */
 export interface FakeCue {
+  /** The cue's identifier, or the one hls.js derives from its times and text. */
+  id: string
   startTime: number
   endTime: number
   text: string
@@ -103,15 +105,15 @@ function scriptTextTrack(kind: TextTrackKind, label: string, language: string) {
 
 /**
  * The text tracks that scripts add to an element through `addTextTrack`: each starts hidden, and the
- * element lists it in `textTracks` when the element has that list.
+ * element lists it in `textTracks`, which announces each switch of a track.
  */
-export function scriptTextTracks(textTracks?: EventTarget) {
+export function scriptTextTracks(textTracks: EventTarget = new EventTarget()) {
   const added: FakeScriptTextTrack[] = []
   const addTextTrack = (kind: TextTrackKind, label = '', language = '') => {
     const track = scriptTextTrack(kind, label, language)
     added.push(track)
-    if (textTracks) listTracks(textTracks, [track])
+    listTracks(textTracks, [track])
     return track
   }
-  return { added, addTextTrack }
+  return { textTracks, added, addTextTrack }
 }

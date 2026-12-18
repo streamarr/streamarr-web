@@ -1,8 +1,8 @@
 import Hls, { type Events, type MediaPlaylist } from 'hls.js'
 
-type Rendition = Pick<MediaPlaylist, 'name' | 'lang'>
+type Rendition = Pick<MediaPlaylist, 'name' | 'lang' | 'characteristics'>
 
-type Cue = Pick<TextTrackCue, 'startTime' | 'endTime'> & Partial<Pick<VTTCue, 'text'>>
+type Cue = Pick<TextTrackCue, 'id' | 'startTime' | 'endTime'>
 
 interface CueTrack {
   mode: TextTrackMode
@@ -11,6 +11,7 @@ interface CueTrack {
 }
 
 interface CueMedia {
+  readonly textTracks: EventTarget
   addTextTrack(kind: TextTrackKind, label?: string, language?: string): CueTrack
 }
 
@@ -43,7 +44,7 @@ export function isSdhRendition({
 }
 
 // An element keeps every text track that a script adds to it, so each element reuses one track per
-// rendition name and language across its stream sessions.
+// rendition kind, name and language across its stream sessions.
 const tracksOfMedia = new WeakMap<CueMedia, Map<string, CueTrack>>()
 const renditionTracks = new WeakSet<object>()
 
@@ -52,16 +53,18 @@ export function isRenditionCueTrack(track: object): boolean {
   return renditionTracks.has(track)
 }
 
-function renditionTrack(media: CueMedia, { name, lang = '' }: Rendition): CueTrack {
+function renditionTrack(media: CueMedia, rendition: Rendition): CueTrack {
+  const { name, lang = '' } = rendition
+  const kind = isSdhRendition(rendition) ? 'captions' : 'subtitles'
   const tracks = tracksOfMedia.get(media) ?? new Map<string, CueTrack>()
   tracksOfMedia.set(media, tracks)
-  const key = JSON.stringify([name, lang])
+  const key = JSON.stringify([kind, name, lang])
   const listed = tracks.get(key)
   if (listed) return listed
-  const track = media.addTextTrack('subtitles', name, lang)
-  track.mode = 'disabled'
+  const track = media.addTextTrack(kind, name, lang)
   tracks.set(key, track)
   renditionTracks.add(track)
+  track.mode = 'disabled'
   return track
 }
 
@@ -70,7 +73,7 @@ function renditionTrack(media: CueMedia, { name, lang = '' }: Rendition): CueTra
  * player adds to the element, and takes the cues off once hls.js leaves the element.
  */
 export function showRenditionCues(hls: HlsRenditionCues): void {
-  // The cues that this stream session added to each track, by their times and text.
+  // The cues that this stream session added to each track, by their ids.
   const sessionCues = new Map<CueTrack, Map<string, Cue>>()
   const cuesOn = (track: CueTrack) => {
     const cues = sessionCues.get(track) ?? new Map<string, Cue>()
@@ -90,17 +93,22 @@ export function showRenditionCues(hls: HlsRenditionCues): void {
     if (!hls.media || !subtitleTrack) return
     const track = renditionTrack(hls.media, subtitleTrack)
     const added = cuesOn(track)
+    // hls.js parses a segment again when it loads the segment again, and adds a cue id only once.
     for (const cue of cues) {
-      const key = JSON.stringify([cue.startTime, cue.endTime, cue.text])
-      if (added.has(key)) continue
+      if (added.has(cue.id)) continue
       track.addCue(cue)
-      added.set(key, cue)
+      added.set(cue.id, cue)
     }
-    showPlayingRendition()
   })
   hls.on(Hls.Events.SUBTITLE_TRACK_SWITCH, showPlayingRendition)
-  hls.on(Hls.Events.MEDIA_ATTACHED, showPlayingRendition)
+  // hls.js reads the element's tracks no longer, so the player switches its own tracks back whenever
+  // the browser switches one.
+  hls.on(Hls.Events.MEDIA_ATTACHED, () => {
+    hls.media?.textTracks.addEventListener('change', showPlayingRendition)
+    showPlayingRendition()
+  })
   hls.on(Hls.Events.MEDIA_DETACHING, () => {
+    hls.media?.textTracks.removeEventListener('change', showPlayingRendition)
     for (const [track, cues] of sessionCues) {
       cues.forEach((cue) => track.removeCue(cue))
       track.mode = 'disabled'
