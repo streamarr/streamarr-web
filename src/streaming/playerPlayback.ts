@@ -802,13 +802,16 @@ function startSessionPlayback({
   }
 
   // A stall that outlasts the limit gets one final read for a missed real end or replacement.
+  // The deadline aborts only this read: a held stall keeps its controller for the next one.
   async function endStall(ended: Stall, id: string) {
-    const deadline = setTimeout(() => ended.controller.abort(), PLAYBACK_START_TIMEOUT_MS)
-    const status = await readPlaybackSession(id, ended.controller.signal).then(
+    const deadline = new AbortController()
+    const timer = setTimeout(() => deadline.abort(), PLAYBACK_START_TIMEOUT_MS)
+    const signal = AbortSignal.any([ended.controller.signal, deadline.signal])
+    const status = await readPlaybackSession(id, signal).then(
       (playback) => ({ read: true as const, playback }),
       () => ({ read: false as const }),
     )
-    clearTimeout(deadline)
+    clearTimeout(timer)
     if (stall !== ended) return
     ended.controller.abort()
     stall = undefined

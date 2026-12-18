@@ -10132,6 +10132,25 @@ describe('Player', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 
+    it('shouldShowTheFailureWhenTheFinalReadOfAStallThatOutlastedAnEarlierOneNeverAnswers', async () => {
+      const video = await playingVideo()
+      serveStatusReads('never answers')
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      stallAt(video, 100)
+      await act(async () => vi.advanceTimersByTimeAsync(46_000))
+      failASegmentRequest(0)
+      await act(async () => vi.advanceTimersByTimeAsync(2_000))
+
+      act(() => hls.emit('hlsFragLoaded', { frag: { type: 'audio' } }))
+      await act(async () =>
+        vi.advanceTimersByTimeAsync(STALL_LIMIT_MS + PLAYBACK_START_TIMEOUT_MS - 1_000),
+      )
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      await act(async () => vi.advanceTimersByTimeAsync(1_000))
+
+      expect(screen.getByRole('alert')).toHaveTextContent("This video can't be played right now.")
+    })
+
     it('shouldStartANewPlaybackSessionAtTheViewersPositionWhenNoStatusReadAnswersAfterTheRetryPeriod', async () => {
       const created = recordCreatedSessions()
       renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
