@@ -948,7 +948,7 @@ function startSessionPlayback({
   }
 
   function releaseDeliveryWaiters(sendAgain: boolean) {
-    for (const settle of [...deliveryWaiters]) settle(sendAgain)
+    for (const settle of deliveryWaiters) settle(sendAgain)
   }
 
   async function revalidatePlayback() {
