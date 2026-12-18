@@ -2360,6 +2360,53 @@ describe('Player', () => {
     },
   )
 
+  it.each([true, false])(
+    'shouldFollowTheReplacementAnEarlierReadFindsWhenTheStatusReadFails(fatal=%s)',
+    async (fatal) => {
+      serveSession()
+      readCreatedSession = false
+      const revalidationStarted = deferred()
+      const revalidation = deferred()
+      const statusStarted = deferred()
+      const statusFails = deferred()
+      const streamSession = replacementStream(1)
+      const next = readyPlaybackSession({ id: ready.id, streamSession })
+      let reads = 0
+      server.use(
+        graphql.query('PlaybackSession', async () => {
+          reads += 1
+          if (reads === 1) return HttpResponse.json({ data: { playbackSession: ready } })
+          if (reads === 2) {
+            revalidationStarted.resolve()
+            await revalidation.promise
+            return HttpResponse.json({ data: { playbackSession: next } })
+          }
+          statusStarted.resolve()
+          await statusFails.promise
+          return networkFailure()
+        }),
+      )
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      const video = await attachedVideo()
+      loadMetadata(video)
+      loadFirstFrame(video)
+      await waitFor(() => expect(reads).toBe(1))
+      act(() => {
+        window.dispatchEvent(new Event('online'))
+      })
+      await act(() => revalidationStarted.promise)
+      answerTheNextSegmentWith503({ fatal })
+      await act(() => statusStarted.promise)
+
+      await act(async () => revalidation.resolve())
+      await waitFor(() => expect(hls.loadSource).toHaveBeenLastCalledWith(streamSession.streamUrl))
+      await act(async () => statusFails.resolve())
+
+      expect(hls.loadSource).toHaveBeenLastCalledWith(streamSession.streamUrl)
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    },
+  )
+
   it.each([
     { code: 404, fatal: true },
     { code: 404, fatal: false },

@@ -874,12 +874,16 @@ function startSessionPlayback({
   async function revalidatePlayback() {
     if (!playbackSessionId || cancelled) return
     const before = changes
+    const check = statusCheck
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), PLAYBACK_START_TIMEOUT_MS)
     try {
       const signal = AbortSignal.any([statusCancellation.signal, controller.signal])
       const playback = await readPlaybackSession(playbackSessionId, signal)
-      if (!signal.aborted) receivePlayback(playback, 'query', before)
+      if (signal.aborted) return
+      // A read begun before a status read cannot tell the picks that wait on it that the stream stands.
+      if (statusCheck?.reading && statusCheck !== check && attachedStreamIn(playback)) return
+      receivePlayback(playback, 'query', before)
     } finally {
       clearTimeout(timer)
     }
@@ -1842,8 +1846,8 @@ function startSessionPlayback({
     if (statusCheck && !lostSwitch) return statusCheck.settled
     const check = statusCheck ?? startStatusCheck(fatal)
     check.reading ??= new Set()
-    // A read begun before the check can still name a stream that the server has since replaced.
-    changes++
+    // A read begun before the loss can still name the stream that the switch replaced.
+    if (lostSwitch) changes++
     const before = changes
     void readPlaybackSession(playbackSessionId, check.controller.signal).then(
       (playback) => {
