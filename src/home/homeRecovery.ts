@@ -26,10 +26,11 @@ export interface SectionFailure {
   pending: boolean
 }
 
-type Problem = { message: string; forbidden: boolean }
+type Problem = { message: string; forbidden: boolean; failed: boolean }
 
 function problemAt(error: unknown, ...path: (string | number)[]): Problem {
-  if (!CombinedGraphQLErrors.is(error)) return { message: '', forbidden: isForbidden(error) }
+  if (!CombinedGraphQLErrors.is(error))
+    return { message: '', forbidden: isForbidden(error), failed: error != null }
   const errors = error.errors.filter(
     ({ path: actual }) =>
       !actual || actual.slice(0, path.length).every((part, i) => path[i] === part),
@@ -37,6 +38,7 @@ function problemAt(error: unknown, ...path: (string | number)[]): Problem {
   return {
     message: errors.map(serverSentence).find(Boolean) ?? '',
     forbidden: errors.some((entry) => entry.extensions?.code === 'FORBIDDEN'),
+    failed: errors.length > 0,
   }
 }
 
@@ -59,6 +61,17 @@ function createRecovery(client: ApolloClient, changed: () => void) {
     if (!problem.forbidden && previous != null) return previous
     if (problem.forbidden || !problems.get(key)?.forbidden) problems.set(key, problem)
     return null
+  }
+
+  // A field error can null every title of a shelf whose connection still arrives.
+  function resolveShelf<T extends { edges?: ReadonlyArray<{ node?: unknown } | null> | null }>(
+    key: string,
+    incoming: T | null | undefined,
+    previous: T | null | undefined,
+    problem: Problem,
+  ) {
+    const lost = problem.failed && !incoming?.edges?.some((edge) => edge?.node)
+    return resolve(key, lost ? null : incoming, previous, problem)
   }
 
   function forgetShelves(libraries: NonNullable<HomeQuery['libraries']>) {
@@ -85,7 +98,7 @@ function createRecovery(client: ApolloClient, changed: () => void) {
     const byId = new Map(previous?.map((library) => [library.id, library.items]))
     return data.map((library, index) => ({
       ...library,
-      items: resolve(
+      items: resolveShelf(
         library.id,
         library.items,
         byId.get(library.id),
@@ -119,7 +132,7 @@ function createRecovery(client: ApolloClient, changed: () => void) {
       cache.writeQuery({
         ...home,
         data: {
-          continueWatching: resolve(
+          continueWatching: resolveShelf(
             watching,
             data?.continueWatching,
             previous?.continueWatching,
@@ -133,7 +146,7 @@ function createRecovery(client: ApolloClient, changed: () => void) {
     if (key === watching) {
       const { data, error } = await read(ContinueWatchingDocument, variables)
       if (signal.aborted) return
-      const continueWatching = resolve(
+      const continueWatching = resolveShelf(
         watching,
         data?.continueWatching,
         null,
@@ -153,7 +166,8 @@ function createRecovery(client: ApolloClient, changed: () => void) {
     }
     const { data, error } = await read(RecentlyAddedDocument, { libraryId: key })
     if (signal.aborted || !current()?.libraries?.some((lib) => lib.id === key)) return
-    const items = resolve(key, data?.library?.items, null, problemAt(error, 'library', 'items'))
+    const problem = problemAt(error, 'library', 'items')
+    const items = resolveShelf(key, data?.library?.items, null, problem)
     if (items && data)
       cache.writeQuery({ query: RecentlyAddedDocument, variables: { libraryId: key }, data })
   }

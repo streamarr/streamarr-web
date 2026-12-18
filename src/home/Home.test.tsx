@@ -396,6 +396,65 @@ describe('Home', () => {
     expect(card).toHaveFocus()
   })
 
+  it.each([
+    {
+      section: 'RecentlyAdded',
+      data: {
+        ...homeData(),
+        libraries: [library({ items: { edges: [{ __typename: 'MediaEdge', node: null }] } })],
+      },
+      path: ['libraries', 0, 'items', 'edges', 0, 'node', 'genres'],
+    },
+    {
+      section: 'ContinueWatching',
+      data: {
+        ...homeData({ libraries: [library()] }),
+        continueWatching: { edges: [{ __typename: 'ContinueWatchingEdge', node: null }] },
+      },
+      path: ['continueWatching', 'edges', 0, 'node', 'genres'],
+    },
+  ])('shouldOfferRetryWhenAFieldErrorRemovesTheOnlyTitleIn$section', async ({ data, path }) => {
+    server.use(
+      graphql.query('Home', () =>
+        HttpResponse.json({
+          data,
+          errors: [{ path, message: 'Genres unavailable.', extensions: { code: 'UNAVAILABLE' } }],
+        }),
+      ),
+    )
+    renderWithProviders(<Home />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Genres unavailable.')
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible()
+    expect(screen.queryByText('Nothing to watch yet.')).not.toBeInTheDocument()
+  })
+
+  it('shouldKeepTheShelfWhenAFieldErrorRemovesItsOnlyTitleOnRefresh', async () => {
+    const shelf = { edges: [{ __typename: 'MediaEdge', cursor: 'm', node: recentMovie() }] }
+    serve(homeData({ libraries: [library({ items: shelf })] }))
+    renderAppAt('/')
+    await screen.findByRole('link', { name: /Grid Movie/ })
+    server.use(
+      graphql.query('Home', () =>
+        HttpResponse.json({
+          data: homeData({
+            continueWatching: [continueWatchingMovie()],
+            libraries: [library({ items: { edges: [{ ...shelf.edges[0], node: null }] } })],
+          }),
+          errors: [
+            {
+              path: ['libraries', 0, 'items', 'edges', 0, 'node', 'genres'],
+              message: 'Genres unavailable.',
+              extensions: { code: 'UNAVAILABLE' },
+            },
+          ],
+        }),
+      ),
+    )
+    comeBackOnline()
+    await screen.findByRole('heading', { name: 'Continue watching' })
+    expect(screen.getByRole('link', { name: /Grid Movie/ })).toBeVisible()
+  })
+
   it('shouldKeepUsableTitlesWhenOptionalFieldsFailAndUseTheNamedShelfFallback', async () => {
     server.use(
       graphql.query('Home', () =>
