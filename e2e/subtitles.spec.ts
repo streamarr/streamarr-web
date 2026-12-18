@@ -6,6 +6,7 @@ import {
   operationName,
   pick,
   playhead,
+  pressControl,
   routeMedia,
   shownCues,
   showingTracks,
@@ -163,7 +164,7 @@ test('Off in the Subtitles picker hides the full cues and shows the forced cues,
   await pick(page, /^Subtitles/, 'Off')
 
   await expect.poll(() => shownCues(page)).toEqual(['Forced English line'])
-  await page.getByRole('button', { name: 'Subtitles: Off' }).click()
+  await pressControl(page.getByRole('button', { name: 'Subtitles: Off' }))
   await expect(page.getByRole('menuitemradio', { checked: true })).toHaveText('Off')
 })
 
@@ -177,7 +178,7 @@ test('the rendition that the stream session starts with shows its cues, and the 
   })
 
   await expect.poll(() => shownCues(page)).toEqual(['Full English line'])
-  await page.getByRole('button', { name: 'Subtitles: English' }).click()
+  await pressControl(page.getByRole('button', { name: 'Subtitles: English' }))
   await expect(page.getByRole('menuitemradio', { checked: true })).toHaveText('English')
 })
 
@@ -241,7 +242,7 @@ test('changing the full WebVTT subtitle language keeps the same stream session w
   })
   await expect.poll(() => shownCues(page)).toEqual(['Full English line'])
   const mute = page.getByRole('button', { name: 'Mute', exact: true })
-  if (await mute.isVisible()) await mute.click()
+  if (await mute.isVisible()) await pressControl(mute)
   const play = page.getByRole('button', { name: 'Play', exact: true })
   if (await play.isVisible()) await play.click()
   const playback = await watchPlayingVideo(page)
@@ -282,8 +283,8 @@ async function refuseTheEnglishRendition(
 const ENGLISH_PLAYLIST = /\/api\/stream\/e2e\/subtitles\/0\/stream\.m3u8/
 const ENGLISH_FIRST_SEGMENT = /\/api\/stream\/e2e\/subtitles\/0\/segment0\.vtt/
 
-// hls.js retries a missing playlist twice, gives up on a missing segment at once, and loads no
-// segment after one it cannot read.
+// hls.js retries a missing playlist twice and a segment that answers HTTP 503 six times, gives up
+// on a missing segment at once, and loads no segment after one it cannot read.
 for (const { file, path, refusal, requests } of [
   { file: 'playlist is missing', path: ENGLISH_PLAYLIST, refusal: { status: 404 }, requests: 3 },
   {
@@ -291,6 +292,12 @@ for (const { file, path, refusal, requests } of [
     path: ENGLISH_FIRST_SEGMENT,
     refusal: { status: 404 },
     requests: 1,
+  },
+  {
+    file: 'first segment answers an empty HTTP 503',
+    path: ENGLISH_FIRST_SEGMENT,
+    refusal: { status: 503, body: '' },
+    requests: 7,
   },
   {
     file: 'first segment is empty',
@@ -318,8 +325,6 @@ for (const { file, path, refusal, requests } of [
     await expect(page.getByRole('alert')).toHaveCount(0)
 
     rendition.served()
-    // The settle leaves the controls idle long enough to fade, and a key press brings them back.
-    await page.keyboard.press('Shift')
     await pick(page, /^Subtitles/, 'English')
 
     await expect.poll(() => shownCues(page)).toEqual(['Full English line'])
