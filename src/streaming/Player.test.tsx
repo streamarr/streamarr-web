@@ -17188,40 +17188,105 @@ describe('Player', () => {
             expect(hls.loadSource.mock.calls).toEqual(loads)
           },
         )
-        it('shouldSendAFilePickToTheStreamTheStatusNamesWhenAnEarlierReadAnswersFirst', async () => {
+        it.each([null, 125])(
+          'shouldSendAFilePickToTheStreamTheStatusNamesWhenAnEarlierReadAnswersFirst(media end %s)',
+          async (mediaEndSeconds) => {
+            readCreatedSession = false
+            const earlierAnswer = deferred()
+            const earlierRead = deferred()
+            const statusAnswer = deferred()
+            const statusRead = deferred()
+            const earlier = playingWith({ ...noImage, stream: { ...SESSION, mediaEndSeconds } })
+            const moved = playingWith({ ...noImage, stream: nextStream, replacements: [copy] })
+            let reads = 0
+            server.use(
+              graphql.query('PlaybackSession', async () => {
+                reads += 1
+                const [started, answer, data] =
+                  reads === 1
+                    ? [earlierRead, earlierAnswer, earlier]
+                    : [statusRead, statusAnswer, moved]
+                started.resolve()
+                await answer.promise
+                return HttpResponse.json({ data })
+              }),
+            )
+            const switches = playAfterSwitch({
+              ...noImage,
+              stream: nextStream,
+              replacements: [copy],
+            })
+            const { user } = await startOn(noImage)
+            await act(() => earlierRead.promise)
+            answerTheNextSegmentWith503({ fatal: false })
+            await act(() => statusRead.promise)
+            await pickAudio(user, copy.name)
+            await act(async () => earlierAnswer.resolve())
+            expect(switches).toEqual([])
+            await act(async () => statusAnswer.resolve())
+            const video = await attachedVideo(nextStream.streamUrl)
+            loadMetadata(video)
+            loadFirstFrame(video)
+            await waitFor(() => expect(switches).toHaveLength(1))
+            expect(switches[0]).toMatchObject({ streamSessionId: nextStream.id })
+          },
+        )
+        it('shouldReadTheStatusForTheNextSegmentFailureWhenAnEarlierReadConfirmsARenditionLate', async () => {
           readCreatedSession = false
-          const earlierAnswer = deferred()
           const earlierRead = deferred()
-          const statusAnswer = deferred()
+          const earlierAnswer = deferred()
           const statusRead = deferred()
+          const statusAnswer = deferred()
+          const confirmed = playingWith({ ...noImage, audioSelection: commentaryChoice })
           const moved = playingWith({ ...noImage, stream: nextStream, replacements: [copy] })
           let reads = 0
           server.use(
             graphql.query('PlaybackSession', async () => {
               reads += 1
+              const { playbackSession } = playingWith(noImage)
+              if (reads === 1) return HttpResponse.json({ data: { playbackSession } })
+              if (reads > 3)
+                return HttpResponse.json({ data: { playbackSession: moved.playbackSession } })
               const [started, answer, data] =
-                reads === 1
-                  ? [earlierRead, earlierAnswer, playingWith(noImage)]
-                  : [statusRead, statusAnswer, moved]
+                reads === 2
+                  ? [earlierRead, earlierAnswer, confirmed]
+                  : [statusRead, statusAnswer, null]
               started.resolve()
               await answer.promise
-              return HttpResponse.json({ data })
+              return HttpResponse.json({
+                data: { playbackSession: data?.playbackSession ?? playbackSession },
+              })
             }),
           )
-          const switches = playAfterSwitch({ ...noImage, stream: nextStream, replacements: [copy] })
+          const { reply, switches } = holdAudioSwitch(networkFailure)
           const { user } = await startOn(noImage)
+          await waitFor(() => expect(reads).toBe(1))
+          act(() => {
+            window.dispatchEvent(new Event('online'))
+          })
           await act(() => earlierRead.promise)
+          await pickAudio(user, commentary.name)
+          await waitFor(() => expect(switches).toHaveLength(1))
           answerTheNextSegmentWith503({ fatal: false })
           await act(() => statusRead.promise)
-          await pickAudio(user, copy.name)
-          await act(async () => earlierAnswer.resolve())
-          expect(switches).toEqual([])
-          await act(async () => statusAnswer.resolve())
+          await deliverTrackReply(statusAnswer, 'PlaybackSession')
+          await deliverTrackReply(earlierAnswer, 'PlaybackSession')
+          await deliverAudioReply(reply, true)
+          const fileSwitches = playAfterSwitch({
+            ...noImage,
+            stream: nextStream,
+            replacements: [copy],
+          })
+
+          answerTheNextSegmentWith503({ fatal: false })
+          await waitFor(() => expect(reads).toBe(4))
           const video = await attachedVideo(nextStream.streamUrl)
           loadMetadata(video)
           loadFirstFrame(video)
-          await waitFor(() => expect(switches).toHaveLength(1))
-          expect(switches[0]).toMatchObject({ streamSessionId: nextStream.id })
+          await pickAudio(user, copy.name)
+
+          await waitFor(() => expect(fileSwitches).toHaveLength(1))
+          expect(fileSwitches[0]).toMatchObject({ streamSessionId: nextStream.id })
         })
         it.each(['answered', 'lost'])(
           'shouldSendAFilePickToTheStreamTheStatusNamesWhenAnEarlierReadConfirmsARendition(reply $0)',
