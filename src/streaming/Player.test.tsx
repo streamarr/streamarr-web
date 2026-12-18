@@ -15179,6 +15179,49 @@ describe('Player', () => {
         },
       )
 
+      it.each([
+        { case: 'the browser pauses it after the failure', viewer: () => undefined, paused: false },
+        { case: 'the viewer paused before the failure', viewer: pressPause, paused: true },
+        {
+          case: 'the viewer presses Play, then Pause, during recovery',
+          viewer: (video: HTMLVideoElement) => {
+            pressPlay(video)
+            pressPause(video)
+          },
+          paused: true,
+        },
+      ])(
+        'shouldKeepThePlayOrPauseOfTheViewerWhenTheSourceFileLoadsAgainAfter($case)',
+        async ({ case: when, viewer, paused }) => {
+          const video = await directPlayingAt(61.5, [])
+          const reports = recordTimelineReports()
+          answerTheSourceFileWith(unavailable)
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+          const before = when.includes('before')
+          if (before) viewer(video)
+          const playing = !video.paused
+          // Chromium pauses a playing element as its load fails, and reports the pause after the error.
+          Object.defineProperty(video, 'paused', {
+            writable: true,
+            value: true,
+            configurable: true,
+          })
+          Object.defineProperty(video, 'error', { configurable: true, value: { code: 2 } })
+          fireEvent(video, new Event('error'))
+          if (playing) fireEvent(video, new Event('pause'))
+          await act(async () => vi.advanceTimersByTimeAsync(1_000))
+          if (!before) viewer(video)
+
+          answerTheSourceFileWith(delivered)
+          await deliverTheNextLoad(video)
+
+          expect(video.currentTime).toBe(61.5)
+          expect(video.paused).toBe(paused)
+          const pauses = reports.filter((report) => report.state === 'PAUSED')
+          expect(pauses.length > 0).toBe(paused)
+        },
+      )
+
       it('shouldNotReportTheRewindWhenTheSourceFileLoadsAgain', async () => {
         const video = await directPlayingAt(61.5, [])
         const reports = recordTimelineReports()

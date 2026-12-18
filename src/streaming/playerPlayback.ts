@@ -575,6 +575,10 @@ function startSessionPlayback({
   let playRequested = resumeFrom !== undefined
   // A browser reports the rewind of a load in a later task, so the reloaded metadata ends the wait.
   let awaitingReloadedMetadata = false
+  // Chromium pauses a playing element as its load fails, and reports the pause after the failure;
+  // the play or pause the element reported last still holds what the viewer chose.
+  let pauseOfTheFailureDue = false
+  let playingAsReported = false
   function trackTimeline() {
     return attachTimeline(video, {
       // Seeking before metadata is loaded is unreliable across browsers; the event is the safe point.
@@ -598,6 +602,7 @@ function startSessionPlayback({
         void element.play().catch(ignoreRefusedStart)
       },
       onPlay: (element) => {
+        playingAsReported = true
         if (resume) resume.playing = true
         playRequested = true
         if (!endedAtRealEnd) return
@@ -628,8 +633,13 @@ function startSessionPlayback({
         report('PLAYING', element.currentTime)
       },
       onPause: (element) => {
+        playingAsReported = false
         clearStallLimit()
         if (endedAtRealEnd) return
+        if (pauseOfTheFailureDue) {
+          pauseOfTheFailureDue = false
+          return
+        }
         if (resume) resume.playing = false
         // Until metadata restores a resume point or the start, the element's position is not the
         // viewer's.
@@ -725,6 +735,13 @@ function startSessionPlayback({
     awaitingReloadedMetadata = true
     reload()
     if (playsOn) void video.play().catch(ignoreRefusedStart)
+  }
+
+  function holdWhereTheViewerWas(): () => void {
+    pauseOfTheFailureDue = playingAsReported && video.paused
+    if (video.readyState >= HTMLMediaElement.HAVE_METADATA) resume = resumePoint()
+    if (resume && pauseOfTheFailureDue) resume.playing = true
+    return () => (pauseOfTheFailureDue = false)
   }
 
   // A seek's wait for media before the real end is no stall, but media past it never comes.
@@ -1252,6 +1269,7 @@ function startSessionPlayback({
         void reportFormatFailure(reason, generation)
       },
       onReload: reloadWhereTheViewerWas,
+      onLoadFailed: holdWhereTheViewerWas,
       onStatusRequired: requireStatus,
       onFatal: () => {
         if (cancelled || generation !== sourceGeneration) return
@@ -2481,6 +2499,8 @@ interface StreamSourceOptions {
   onDelivered: () => void
   /** Runs `reload`, which loads the element's stream again, and resumes where the viewer was. */
   onReload: (reload: () => void) => void
+  /** The element failed to load its stream; the returned function runs once the cause is known. */
+  onLoadFailed: () => () => void
   retryPeriod: RetryPeriod
   startupDeadline: StartupDeadline
   videoPreference: VideoSelectionOption
@@ -2777,7 +2797,16 @@ function elementLoadErrorListener(load: ElementLoad): () => void {
 
 // The element names neither the status nor the cause of a failed load, so the player asks the
 // server for the stream. Only a stream that the server delivers can count against its format.
-async function handleElementLoadError(
+async function handleElementLoadError(load: ElementLoad, retry: () => void) {
+  const answered = load.options.onLoadFailed()
+  try {
+    await classifyElementLoadError(load, retry)
+  } finally {
+    answered()
+  }
+}
+
+async function classifyElementLoadError(
   { video, url, checkHeaders, options, signal, onUnopenable, onRefused }: ElementLoad,
   retry: () => void,
 ) {

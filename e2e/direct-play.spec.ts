@@ -621,6 +621,49 @@ for (const outage of ['refused connections', 'empty HTTP 503 answers'] as const)
   })
 }
 
+test('the player plays on from where the viewer was when the rest of the source file fails while it plays', async ({
+  page,
+  request,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Firefox and WebKit play no file whose rest is held back')
+  // Chromium reads a one-second file to its end before it plays any of it.
+  const file = await readFile(fixturePath('h264-avc1-four-seconds.mp4'))
+  const half = Math.floor(file.length / 2)
+  let restarted = false
+  let failTheRest = () => {}
+  const restFails = new Promise<void>((resolve) => (failTheRest = resolve))
+  await openDirectPlay(page, request, {
+    serveSource: async (route) => {
+      if (restarted) return serveBytes(route, file, 'video/mp4')
+      // The player asks the server why the element failed while the server restarts.
+      if (route.request().resourceType() === 'fetch') {
+        restarted = true
+        return route.fulfill({ status: 503, body: '' })
+      }
+      // The server instance that stops sends the first half of the file only.
+      const { start, end } = requestedRange(route, file.length) ?? {
+        start: 0,
+        end: file.length - 1,
+      }
+      if (start < half)
+        return serveRange(route, file, 'video/mp4', { start, end: Math.min(end, half - 1) })
+      await restFails
+      return route.fulfill({ status: 503, body: '' })
+    },
+  })
+  const video = page.locator('video')
+  const currentTime = () => video.evaluate((element: HTMLVideoElement) => element.currentTime)
+  await expect.poll(currentTime).toBeGreaterThan(0.1)
+  const failedAt = await currentTime()
+
+  failTheRest()
+
+  await expect.poll(currentTime).toBeGreaterThan(failedAt + 0.3)
+  expect(restarted).toBe(true)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
 // What the player has done with a file of two audio tracks so far.
 async function twoAudioTrackPlayback(page: Page, requested: readonly string[]) {
   const enabled = await page

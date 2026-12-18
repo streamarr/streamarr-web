@@ -18,6 +18,13 @@ ffmpeg -y -hide_banner -loglevel error $source_args $common \
   -c:v libx264 -profile:v high -pix_fmt yuv420p -tag:v avc3 \
   -c:a aac -b:a 64k -movflags +faststart h264-avc3.mp4
 
+# The avc1 file at four seconds, long enough for Chromium to play it before it has read all of it.
+ffmpeg -y -hide_banner -loglevel error \
+  -f lavfi -i testsrc2=size=128x72:rate=24:duration=4 \
+  -f lavfi -i sine=frequency=440:sample_rate=48000:duration=4 $common \
+  -c:v libx264 -profile:v high -pix_fmt yuv420p -tag:v avc1 \
+  -c:a aac -b:a 64k -movflags +faststart h264-avc1-four-seconds.mp4
+
 # HEVC Main with its parameter sets in the sample entry (hvc1) and in the samples (hev1).
 ffmpeg -y -hide_banner -loglevel error $source_args $common \
   -c:v libx265 -profile:v main -pix_fmt yuv420p -x265-params log-level=error -tag:v hvc1 \
