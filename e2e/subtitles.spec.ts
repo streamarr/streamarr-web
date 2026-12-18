@@ -282,8 +282,8 @@ async function refuseTheEnglishRendition(
 const ENGLISH_PLAYLIST = /\/api\/stream\/e2e\/subtitles\/0\/stream\.m3u8/
 const ENGLISH_FIRST_SEGMENT = /\/api\/stream\/e2e\/subtitles\/0\/segment0\.vtt/
 
-// hls.js retries a missing playlist twice, gives up on a missing segment at once, and loads no
-// segment after one it cannot read.
+// hls.js retries a missing playlist twice and a segment that answers HTTP 503 six times, gives up
+// on a missing segment at once, and loads no segment after one it cannot read.
 for (const { file, path, refusal, requests } of [
   { file: 'playlist is missing', path: ENGLISH_PLAYLIST, refusal: { status: 404 }, requests: 3 },
   {
@@ -291,6 +291,12 @@ for (const { file, path, refusal, requests } of [
     path: ENGLISH_FIRST_SEGMENT,
     refusal: { status: 404 },
     requests: 1,
+  },
+  {
+    file: 'first segment answers an empty HTTP 503',
+    path: ENGLISH_FIRST_SEGMENT,
+    refusal: { status: 503, body: '' },
+    requests: 7,
   },
   {
     file: 'first segment is empty',
