@@ -1,4 +1,10 @@
 import Hls, { type MediaPlaylist } from 'hls.js'
+import {
+  type HlsRenditionCues,
+  isRenditionCueTrack,
+  isSdhRendition,
+  showRenditionCues,
+} from './renditionCueTracks'
 
 interface TrackOption {
   id: number
@@ -61,9 +67,6 @@ const HLS_TRACK_EVENTS = [
 ] as const
 
 const HLS_SUBTITLES_OFF = -1
-
-// The CHARACTERISTICS value that marks a rendition for the deaf and hard of hearing.
-const SDH_CHARACTERISTIC = 'public.accessibility.transcribes-spoken-dialog'
 
 type HlsTrack = Pick<MediaPlaylist, 'name' | 'lang' | 'characteristics'> & {
   attrs?: { NAME?: string }
@@ -179,14 +182,14 @@ function observeAudio(hls: HlsTracks, createDeadline: AudioDeadline) {
   }
 }
 
-// hls.js turns a rendition on by itself, by its DEFAULT attribute or by the element's text tracks,
-// so the source turns hls.js back to the rendition it was last asked for.
+// hls.js turns a rendition on by itself, by its DEFAULT attribute, so the source turns hls.js back to
+// the rendition it was last asked for.
 export function hlsTrackSource({
   hls,
   createDeadline,
   startingAudio = null,
 }: {
-  hls: HlsTracks
+  hls: HlsTracks & HlsRenditionCues
   createDeadline: AudioDeadline
   startingAudio?: StartingAudioTrack | null
 }): HlsTrackSource {
@@ -209,6 +212,8 @@ export function hlsTrackSource({
   hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, startOnTheFileAudioTrack)
   hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, keepChosenSubtitles)
   hls.on(Hls.Events.SUBTITLE_TRACK_SWITCH, keepChosenSubtitles)
+  // Listening after keepChosenSubtitles, it shows the rendition that hls.js was turned back to.
+  showRenditionCues(hls)
   return {
     read: unchangedUntilDifferent(() => ({
       audio: choice(
@@ -223,7 +228,7 @@ export function hlsTrackSource({
           ...hlsTrackOption(track, index),
           name: track.name,
           forced: track.forced === true,
-          sdh: track.characteristics?.split(',').includes(SDH_CHARACTERISTIC) === true,
+          sdh: isSdhRendition(track),
         })),
         chosenSubtitlesFailed ? chosenSubtitles : hls.subtitleTrack,
       ),
@@ -480,7 +485,9 @@ function audioTracksOf(video: HTMLVideoElement): ElementAudioTrack[] {
 
 function subtitleTracksOf(video: HTMLVideoElement): TextTrack[] {
   return Array.from(video.textTracks).filter(
-    (track) => track.kind === 'subtitles' || track.kind === 'captions' || isForcedOnly(track),
+    (track) =>
+      !isRenditionCueTrack(track) &&
+      (track.kind === 'subtitles' || track.kind === 'captions' || isForcedOnly(track)),
   )
 }
 

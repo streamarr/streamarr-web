@@ -5,7 +5,9 @@ import {
   type FakeTextTrack,
   giveElementTracks,
   listTracks,
+  scriptTextTracks,
 } from '../test/mediaTracks'
+import type { HlsRenditionCues } from './renditionCueTracks'
 import {
   type HlsTracks,
   NO_TRACKS,
@@ -23,7 +25,9 @@ const HLS_TRACK_EVENTS = [
   Hls.Events.SUBTITLE_TRACK_SWITCH,
 ]
 
-type FakeHls = HlsTracks & { emit: (event: string) => void }
+type FakeHls = HlsTracks & HlsRenditionCues & { emit: (event: string, data?: object) => void }
+
+type Listener = (event: string, data: never) => void
 
 const createDeadline = () => ({ end: vi.fn() })
 
@@ -40,23 +44,26 @@ function parsedRendition({ NAME, LANGUAGE }: { NAME?: string; LANGUAGE?: string 
 
 function fakeHls(
   tracks: Partial<
-    Pick<HlsTracks, 'audioTracks' | 'audioTrack' | 'subtitleTracks' | 'subtitleTrack'>
+    Pick<HlsTracks, 'audioTracks' | 'audioTrack' | 'subtitleTracks' | 'subtitleTrack'> &
+      Pick<HlsRenditionCues, 'media'>
   >,
 ): FakeHls {
-  const listeners = new Map<string, Set<() => void>>()
+  const listeners = new Map<string, Set<Listener>>()
   return {
     audioTracks: [],
     audioTrack: -1,
     subtitleTracks: [],
     subtitleTrack: -1,
+    media: null,
     ...tracks,
-    on: (event, listener) => {
+    on: (event: string, listener: Listener) => {
       listeners.set(event, (listeners.get(event) ?? new Set()).add(listener))
     },
-    off: (event, listener) => {
+    off: (event: string, listener: Listener) => {
       listeners.get(event)?.delete(listener)
     },
-    emit: (event) => listeners.get(event)?.forEach((listener) => listener()),
+    emit: (event, data) =>
+      listeners.get(event)?.forEach((listener) => listener(event, data as never)),
   }
 }
 
@@ -172,6 +179,42 @@ describe('hlsTrackSource', () => {
     hls.subtitleTrack = 0
     hls.emit(Hls.Events.SUBTITLE_TRACKS_UPDATED)
     expect(hls.subtitleTrack).toBe(-1)
+  })
+
+  describe('when hls.js parses the cues of a subtitle rendition', () => {
+    const HELLO = { startTime: 0, endTime: 6, text: 'Hello' }
+
+    function shownCues(media: ReturnType<typeof scriptTextTracks>) {
+      return media.added
+        .filter((track) => track.mode === 'showing')
+        .map(({ label, cues }) => ({ label, cues: cues.map(({ text }) => text) }))
+    }
+
+    it('shouldShowTheCuesOfTheChosenRenditionUntilSubtitlesAreTurnedOff', () => {
+      const media = scriptTextTracks()
+      const hls = fakeHls({ media, subtitleTracks: [{ name: 'English', lang: 'en' }] })
+      const source = hlsTrackSource({ hls, createDeadline })
+
+      source.selectSubtitles(0)
+      hls.emit(Hls.Events.SUBTITLE_TRACK_SWITCH)
+      hls.emit(Hls.Events.CUES_PARSED, { cues: [HELLO], subtitleTrack: hls.subtitleTracks[0] })
+      expect(shownCues(media)).toEqual([{ label: 'English', cues: ['Hello'] }])
+
+      source.selectSubtitles(null)
+      hls.emit(Hls.Events.SUBTITLE_TRACK_SWITCH)
+      expect(shownCues(media)).toEqual([])
+    })
+
+    it('shouldShowNoRenditionThatHlsTurnsOnByItself', () => {
+      const media = scriptTextTracks()
+      const hls = fakeHls({ media, subtitleTracks: [{ name: 'English Forced', lang: 'en' }] })
+      hlsTrackSource({ hls, createDeadline })
+
+      hls.subtitleTrack = 0
+      hls.emit(Hls.Events.SUBTITLE_TRACK_SWITCH)
+
+      expect(shownCues(media)).toEqual([])
+    })
   })
 
   it('shouldNameAnUnnamedTrackByItsLanguageThenByItsPlace', () => {
@@ -540,6 +583,23 @@ describe('nativeTrackSource', () => {
     listTracks(textTracks, [forced])
 
     expect(forced.mode).toBe('showing')
+  })
+
+  it('shouldLeaveOutTheTracksOnWhichAnEarlierHlsStreamShowedItsSubtitles', () => {
+    const video = document.createElement('video')
+    const { textTracks } = giveElementTracks(video, { text: [englishTrack()] })
+    Object.defineProperty(video, 'addTextTrack', {
+      value: scriptTextTracks(textTracks).addTextTrack,
+    })
+    const hls = fakeHls({ media: video, subtitleTracks: [{ name: 'Français', lang: 'fr' }] })
+    hlsTrackSource({ hls, createDeadline }).selectSubtitles(0)
+    hls.emit(Hls.Events.SUBTITLE_TRACK_SWITCH)
+    hls.emit(Hls.Events.MEDIA_DETACHING)
+
+    const subtitles = nativeTrackSource(video, STAYS_ATTACHED).read().subtitles
+
+    expect(Array.from(video.textTracks, ({ label }) => label)).toEqual(['English', 'Français'])
+    expect(subtitles.options.map(({ label }) => label)).toEqual(['English'])
   })
 
   it('shouldReadNoTracksFromAnElementWithoutTrackLists', () => {
