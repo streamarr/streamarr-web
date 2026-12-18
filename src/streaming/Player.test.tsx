@@ -8381,6 +8381,61 @@ describe('Player', () => {
       expect(switches).toHaveLength(1)
     })
 
+    it('shouldShowThePlaybackFailureWithoutWaitingForTheStreamWhenItFailedBeforeTheServerFoundNoPlaybackSession', async () => {
+      const answered = deferred()
+      const switches = serveAudioTrackSwitch({
+        answered: answered.promise,
+        answer: missingPlaybackSession,
+      })
+      const { user } = await playHlsAt(73.25)
+      await pickAudio(user, 'Commentary')
+      await waitFor(() => expect(switches).toHaveLength(1))
+      failTheNextSegment({ status: 500, fatal: true })
+
+      await act(async () => answered.resolve())
+
+      expect(await screen.findByRole('alert')).toHaveTextContent("Playback couldn't start.")
+      expect(switches).toHaveLength(1)
+    })
+
+    it.each([
+      { order: 'the server answers before playback ends', answersFirst: true },
+      { order: 'playback ends before the server answers', answersFirst: false },
+    ])(
+      'shouldNotSendTheReplacementAudioTrackAgainOncePlaybackEndedAtTheRealEnd($order)',
+      async ({ answersFirst }) => {
+        const answered = deferred()
+        const switches = serveAudioTrackSwitch({
+          answered: answered.promise,
+          answer: missingPlaybackSession,
+        })
+        const { user, video } = await playHlsAt(73.25)
+        await pickAudio(user, 'Commentary')
+        await waitFor(() => expect(switches).toHaveLength(1))
+        server.use(
+          graphql.query('PlaybackSession', () =>
+            HttpResponse.json({
+              data: {
+                playbackSession: readyPlaybackSession({
+                  streamSession: { ...SESSION, mediaEndSeconds: 76 },
+                }),
+              },
+            }),
+          ),
+        )
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        if (answersFirst) await act(async () => answered.resolve())
+        stallAt(video, 74)
+        await act(async () => vi.advanceTimersByTimeAsync(1_000))
+        expect(video.paused).toBe(true)
+        await act(async () => answered.resolve())
+
+        await act(async () => vi.advanceTimersByTimeAsync(RETRY_PERIOD_MS))
+
+        expect(switches).toHaveLength(1)
+      },
+    )
+
     it('shouldSendOnlyTheLatestReplacementAudioTrackOnceTheStreamDeliversAfterTheServerFoundNoPlaybackSession', async () => {
       let answers = 0
       const switches = serveAudioTrackSwitch({
@@ -10278,6 +10333,38 @@ describe('Player', () => {
       await waitFor(() => expect(reads).toBe(1))
 
       failTheNextSegment({ status: 404, fatal: false })
+
+      await attachedVideo(replacementStream(1).streamUrl)
+      expect(created).toHaveLength(1)
+    })
+
+    it('shouldFollowTheReplacementThatTheReadAfterHttp404NamesWhenAnEarlierReadAnswersFirst', async () => {
+      const created = recordCreatedSessions()
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      await showingVideoAt(1234)
+      const answers = [deferred(), deferred()]
+      let reads = 0
+      server.use(
+        graphql.query('PlaybackSession', async () => {
+          const read = reads++
+          await answers[read]?.promise
+          const streamSession = read === 0 ? SESSION : replacementStream(1)
+          return HttpResponse.json({
+            data: {
+              playbackSession: readyPlaybackSession({ id: 'playback-sess-1', streamSession }),
+            },
+          })
+        }),
+      )
+      failTheNextSegment({ status: 503, fatal: false })
+      await waitFor(() => expect(reads).toBe(1))
+      failTheNextSegment({ status: 404, fatal: false })
+      await waitFor(() => expect(reads).toBe(2))
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+      await act(async () => answers[0].resolve())
+      await act(async () => vi.advanceTimersByTimeAsync(100))
+      await act(async () => answers[1].resolve())
 
       await attachedVideo(replacementStream(1).streamUrl)
       expect(created).toHaveLength(1)

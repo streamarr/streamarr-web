@@ -692,6 +692,7 @@ function startSessionPlayback({
       return
     }
     endedAtRealEnd = true
+    releaseDeliveryWaiters(false)
     // Playback that ended has started; only attaching the stream again starts it anew.
     startupDeadline.end()
     stopWaitingForTheFirstFrame()
@@ -959,6 +960,7 @@ function startSessionPlayback({
   // Resolves whether to ask again: after a delivery, or once a stream that may deliver nothing more
   // has had the retry period. A source that fails, or playback that ends, settles it with false.
   function sendAgainOnceTheStreamDelivers(): Promise<boolean> {
+    if (endedAtRealEnd || pendingReplacement?.failed) return Promise.resolve(false)
     missedPlaybackSession = true
     return new Promise((resolve) => {
       const settle = (sendAgain: boolean) => {
@@ -2007,8 +2009,8 @@ function startSessionPlayback({
     check.needsNewSession ||= needsNewSession
     if (joined && !lostSwitch && !escalated) return check.settled
     check.reading ??= new Set()
-    // A read begun before the loss can still name the stream that the switch replaced.
-    if (lostSwitch) changes++
+    // A read begun before the loss or the escalation can still name a stream since replaced.
+    if (lostSwitch || escalated) changes++
     const before = changes
     void readPlaybackSession(playbackSessionId, check.controller.signal).then(
       (playback) => {
