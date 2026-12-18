@@ -1,4 +1,11 @@
-import { ApolloClient, ApolloLink, HttpLink, InMemoryCache } from '@apollo/client'
+import {
+  ApolloClient,
+  ApolloLink,
+  HttpLink,
+  InMemoryCache,
+  type FieldReadFunction,
+  type Reference,
+} from '@apollo/client'
 import { ErrorLink } from '@apollo/client/link/error'
 import { Kind, OperationTypeNode } from 'graphql'
 import { map, Observable, type Subscription, throwError } from 'rxjs'
@@ -26,6 +33,10 @@ class ResetCountingCache extends InMemoryCache {
     return super.reset(options)
   }
 }
+
+// A removal event evicts a title that other lists still reference; such an edge has no title.
+const readableNode: FieldReadFunction<Reference | null> = (node, { canRead }) =>
+  canRead(node) ? node : null
 
 function discardResponsesSentBeforeStoreReset(cache: ResetCountingCache) {
   return new ApolloLink((operation, forward) => {
@@ -230,6 +241,8 @@ export function createApolloClient(
           items: { keyArgs: ['sort', 'filter'] },
         },
       },
+      MediaEdge: { fields: { node: { read: readableNode } } },
+      ContinueWatchingEdge: { fields: { node: { read: readableNode } } },
       // Neither type has an id, so each is stored inside its title. Merging keeps the fields one
       // query read when another query writes different ones.
       SelectedProfileState: { merge: true },

@@ -145,7 +145,10 @@ function serve(data: HomeQuery) {
   )
 }
 
-function visitLibraryFromHome(home: Parameters<typeof graphql.query>[1]) {
+function visitLibraryFromHome(
+  home: Parameters<typeof graphql.query>[1],
+  titles: Parameters<typeof edge>[0][] = [{}],
+) {
   server.use(
     graphql.query('Me', () =>
       HttpResponse.json({
@@ -163,10 +166,10 @@ function visitLibraryFromHome(home: Parameters<typeof graphql.query>[1]) {
             __typename: 'Library',
             id: LIBRARY,
             name: 'Movies',
-            itemCount: 1,
+            itemCount: titles.length,
             alphabetIndex: [{ letter: 'A', count: 1 }],
             items: {
-              edges: [edge()],
+              edges: titles.map((title) => edge(title)),
               pageInfo: {
                 hasNextPage: false,
                 hasPreviousPage: false,
@@ -489,6 +492,59 @@ describe('Home', () => {
     try {
       await visit.returnHome()
       expect(await screen.findByRole('heading', { name: 'Grid Movie' })).toBeInTheDocument()
+      expect(reads).toBe(2)
+    } finally {
+      resume.resolve()
+    }
+  })
+
+  it('shouldLeaveATitleRemovedInItsLibraryOffBothShelvesWhenReturningHome', async () => {
+    const resume = deferred()
+    let reads = 0
+    const removed = { id: 'movie-2', title: 'Grid Movie' }
+    const data = homeData({
+      continueWatching: [continueWatchingEpisode(), continueWatchingMovie(removed)],
+      libraries: [
+        library({
+          id: LIBRARY,
+          items: {
+            edges: [
+              { __typename: 'MediaEdge', cursor: 'removed', node: recentMovie() },
+              {
+                __typename: 'MediaEdge',
+                cursor: 'kept',
+                node: recentMovie({ id: 'movie-3', title: 'Kept Movie' }),
+              },
+            ],
+          },
+        }),
+      ],
+    })
+    const visit = visitLibraryFromHome(async () => {
+      reads++
+      if (reads > 2) await resume.promise
+      return HttpResponse.json({ data })
+    }, [{}, removed])
+    await screen.findByRole('link', { name: /Kept Movie/ })
+    await waitFor(() => expect(reads).toBe(2))
+    await visit.openLibrary()
+    await waitFor(() => expect(visit.socket.isLive('LibraryItemRemoved')).toBe(true))
+    visit.socket.publish('LibraryItemRemoved', {
+      data: {
+        change: {
+          __typename: 'RemovedLibraryItem',
+          libraryId: LIBRARY,
+          itemId: removed.id,
+          kind: 'MOVIE',
+        },
+      },
+    })
+    await waitFor(() => expect(screen.queryByText(removed.title)).not.toBeInTheDocument())
+    try {
+      await visit.returnHome()
+      expect(await screen.findByRole('link', { name: /Kept Movie/ })).toBeVisible()
+      expect(screen.getByRole('link', { name: /Breakage/ })).toBeVisible()
+      expect(screen.queryByText(removed.title)).not.toBeInTheDocument()
       expect(reads).toBe(2)
     } finally {
       resume.resolve()
