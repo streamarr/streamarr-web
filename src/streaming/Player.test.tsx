@@ -15193,6 +15193,32 @@ describe('Player', () => {
         await waitFor(() => expect(created).toHaveLength(2))
       })
 
+      it('shouldNotLoadTheSourceFileAgainWhenTheRetryPeriodEndsBeforeTheNextLoad', async () => {
+        const created: CreatePlaybackSessionInput[] = []
+        const video = await directPlayingAt(61.5, created)
+        answerTheSourceFileWith(unavailable)
+        const statusAnswered = deferred()
+        server.use(
+          graphql.query('PlaybackSession', async () => {
+            await statusAnswered.promise
+            return HttpResponse.json({ data: { playbackSession: null } })
+          }),
+        )
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        await failEachLoadFor(video, 4, RETRY_PERIOD_MS - 10_000)
+        await act(async () => vi.advanceTimersByTimeAsync(9_000))
+        failTheSourceFile(video, 4)
+        let reloads = 0
+        video.addEventListener('emptied', () => (reloads += 1))
+
+        await act(async () => vi.advanceTimersByTimeAsync(3_000))
+
+        expect(reloads).toBe(0)
+        statusAnswered.resolve()
+        vi.useRealTimers()
+        await waitFor(() => expect(created).toHaveLength(2))
+      })
+
       it('shouldShowTheFirstFrameWhenTheSourceFileAnswersAgainAfterTheStartupDeadline', async () => {
         const created: CreatePlaybackSessionInput[] = []
         serveDirectPlay({ sourceStatus: 503, created })

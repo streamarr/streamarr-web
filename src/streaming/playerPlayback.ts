@@ -2814,10 +2814,11 @@ function retryingTheElementLoad(
   return () => {
     const { retryPeriod } = options
     retryPeriod.failed()
-    // The status read that ended the period decides what plays on.
-    if (!retryPeriod.retries()) return
     clearTimeout(timer)
-    timer = setTimeout(() => options.onReload(() => video.load()), ELEMENT_RETRY_DELAY_MS)
+    // The status read that ended the period decides what plays on, even once a load is due.
+    timer = setTimeout(() => {
+      if (retryPeriod.retries()) options.onReload(() => video.load())
+    }, ELEMENT_RETRY_DELAY_MS)
   }
 }
 
