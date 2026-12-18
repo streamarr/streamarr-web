@@ -2790,6 +2790,8 @@ async function handleElementLoadError(
     options.onFatal()
     return
   }
+  // The wait for the answer counts against the retry period, which holds startup meanwhile.
+  options.retryPeriod.failed()
   const answer = await askForStream(url, checkHeaders, signal)
   if (signal.aborted) return
   switch (answer) {
@@ -2821,7 +2823,6 @@ function retryingTheElementLoad(
   detached.addEventListener('abort', () => clearTimeout(timer), { once: true })
   return () => {
     const { retryPeriod } = options
-    retryPeriod.failed()
     clearTimeout(timer)
     // The status read that ended the period decides what plays on, even once a load is due.
     timer = setTimeout(() => {

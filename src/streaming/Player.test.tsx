@@ -15353,6 +15353,25 @@ describe('Player', () => {
         await waitFor(() => expect(created).toHaveLength(2))
       })
 
+      it('shouldShowTheFirstFrameWhenTheSourceFileFailsJustBeforeTheStartupDeadlineAndAnswersAgainWithinTheMinute', async () => {
+        const created: CreatePlaybackSessionInput[] = []
+        serveDirectPlay({ created })
+        answerTheSourceFileWith(neverAnswered)
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+        const video = await nativeVideo(SOURCE_FILE.streamUrl)
+        await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS - 7_000))
+
+        await failEachLoadFor(video, 4, 20_000)
+        answerTheSourceFileWith(delivered)
+        await deliverTheNextLoad(video)
+        await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
+
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
+        expect(created).toHaveLength(1)
+      })
+
       it('shouldShowTheFirstFrameWhenTheSourceFileAnswersAgainAfterTheStartupDeadline', async () => {
         const created: CreatePlaybackSessionInput[] = []
         serveDirectPlay({ sourceStatus: 503, created })
