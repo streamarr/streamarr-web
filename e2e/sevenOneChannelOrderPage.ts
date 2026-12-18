@@ -36,6 +36,8 @@ const hls: Hls = new Hls(
     videoPreference: { preferHDR: false, allowedVideoRanges: ['SDR'] },
     // The test streams carry no subtitles.
     onSubtitleRenditionFailed: () => undefined,
+    // A failed request of a file the test serves fails again, so hls.js keeps to its own limits.
+    retryPeriod: { failed: () => undefined, retries: () => false },
   }),
 )
 hls.on(Hls.Events.ERROR, (_, data) => {
