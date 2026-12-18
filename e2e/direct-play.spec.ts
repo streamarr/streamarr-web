@@ -10,6 +10,7 @@ import type {
   VideoSampleEntry,
 } from '../src/graphql/generated/graphql'
 import { STUB_URL } from './ports'
+import { runTheClockUntil } from './restartingServer'
 import { operationName } from './subtitleStream'
 
 // Asks each engine the declaration's real direct-play questions, then plays a real file for each
@@ -668,6 +669,52 @@ test('the player plays on from where the viewer was when the rest of the source 
   await expect.poll(currentTime).toBeGreaterThan(failedAt + 0.3)
   expect(restarted).toBe(true)
   await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+// Opens a gate at each load's metadata and closes it at the next load.
+async function gateOnEachLoadsMetadata(page: Page): Promise<() => Promise<void>> {
+  let open = () => {}
+  const closed = () => new Promise<void>((resolve) => (open = resolve))
+  let opened = closed()
+  await page.exposeFunction('loadStarted', () => {
+    opened = closed()
+  })
+  await page.exposeFunction('metadataLoaded', () => open())
+  await page.addInitScript(() => {
+    const signal = window as unknown as Record<string, () => void>
+    document.addEventListener('emptied', () => signal['loadStarted']?.(), true)
+    document.addEventListener('loadedmetadata', () => signal['metadataLoaded']?.(), true)
+  })
+  return () => opened
+}
+
+test('the player starts a new playback session once the retry period ends when the source file keeps failing where the viewer was', async ({
+  page,
+  request,
+  browserName,
+}) => {
+  test.skip(browserName === 'webkit', 'WebKit retries a failed range itself and reports no error')
+  const file = await readFile(fixturePath('h264-avc1-four-seconds.mp4'))
+  const created = recordCreatedSessions(page)
+  const metadataOfThisLoad = await gateOnEachLoadsMetadata(page)
+  let failures = 0
+  await page.clock.install({ time: 0 })
+  await openDirectPlay(page, request, {
+    playbackSessionFor: () =>
+      readyPlaybackSession({ ...DIRECT_PLAY_STREAM, startPositionSeconds: 3 }),
+    serveSource: (route) =>
+      answerUpToTheHalf(route, file, async () => {
+        // The range where the viewer was fails once each load has its metadata from its opening.
+        await metadataOfThisLoad()
+        failures += 1
+      }),
+  })
+  await expect.poll(() => failures).toBeGreaterThan(0)
+  const failedAt = await page.evaluate(() => Date.now())
+
+  await runTheClockUntil(page, () => created.length > 1)
+
+  expect(await page.evaluate(() => Date.now())).toBeLessThan(failedAt + 65_000)
 })
 
 // What the player has done with a file of two audio tracks so far.

@@ -2699,7 +2699,7 @@ function attachSourceFile(
   { streamUrl: url, audioTrackPosition, audioTracks }: SourceFile,
   options: SourceFileOptions,
 ): StreamSource {
-  const { startupDeadline, onFirstFrame, selectsAudioTrack, onChooseAudio } = options
+  const { startupDeadline, selectsAudioTrack, onChooseAudio } = options
   const detached = new AbortController()
   const onVideoError = elementLoadErrorListener({
     video,
@@ -2728,8 +2728,7 @@ function attachSourceFile(
       })
   video.addEventListener('error', onVideoError)
   video.addEventListener('loadedmetadata', startupDeadline.end)
-  video.addEventListener('loadeddata', onFirstFrame, { once: true })
-  video.addEventListener('loadeddata', options.onDelivered)
+  const stopCrediting = creditMediaWhereTheElementPlays(video, options)
   video.src = url
   return {
     detach: () => {
@@ -2738,8 +2737,7 @@ function attachSourceFile(
       video.removeEventListener('error', onVideoError)
       video.removeEventListener('loadedmetadata', startupDeadline.end)
       elementTracks.stop()
-      video.removeEventListener('loadeddata', onFirstFrame)
-      video.removeEventListener('loadeddata', options.onDelivered)
+      stopCrediting()
       releaseElementSource(video)
     },
     tracks,
@@ -2771,6 +2769,27 @@ function elementTracksStartingOn(
       },
     },
     stop: () => video.removeEventListener('loadeddata', selectTrackToPlay),
+  }
+}
+
+// The opening bytes of a load arrive before the element seeks where the viewer was, and the range
+// there can still fail, so only data at the element's position counts as delivered media.
+function creditMediaWhereTheElementPlays(
+  video: HTMLVideoElement,
+  { onFirstFrame, onDelivered }: StreamSourceOptions,
+): () => void {
+  let firstFrameCredited = false
+  const credit = () => {
+    if (video.seeking || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return
+    if (!firstFrameCredited) onFirstFrame()
+    firstFrameCredited = true
+    onDelivered()
+  }
+  video.addEventListener('loadeddata', credit)
+  video.addEventListener('seeked', credit)
+  return () => {
+    video.removeEventListener('loadeddata', credit)
+    video.removeEventListener('seeked', credit)
   }
 }
 
@@ -2946,7 +2965,7 @@ function attachNative(
   url: string,
   options: HlsSourceOptions,
 ): StreamSource {
-  const { startupDeadline, onFirstFrame, startingAudio } = options
+  const { startupDeadline, startingAudio } = options
   const detached = new AbortController()
   const elementTracks = elementTracksStartingOn(video, detached.signal, (listed) =>
     renditionOfFileAudioTrack(startingAudio, listed),
@@ -2977,8 +2996,7 @@ function attachNative(
   }
   video.addEventListener('error', onVideoError)
   video.addEventListener('loadeddata', startupDeadline.end)
-  video.addEventListener('loadeddata', onFirstFrame, { once: true })
-  video.addEventListener('loadeddata', options.onDelivered)
+  const stopCrediting = creditMediaWhereTheElementPlays(video, options)
   video.addEventListener('suspend', holdWhilePaused)
   video.addEventListener('play', rearmOutsideTheRetryPeriod)
   video.src = url
@@ -2989,8 +3007,7 @@ function attachNative(
       video.removeEventListener('error', onVideoError)
       video.removeEventListener('loadeddata', startupDeadline.end)
       elementTracks.stop()
-      video.removeEventListener('loadeddata', onFirstFrame)
-      video.removeEventListener('loadeddata', options.onDelivered)
+      stopCrediting()
       video.removeEventListener('suspend', holdWhilePaused)
       video.removeEventListener('play', rearmOutsideTheRetryPeriod)
       releaseElementSource(video)

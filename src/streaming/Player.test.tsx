@@ -15385,6 +15385,78 @@ describe('Player', () => {
         expect(created[1]?.startPositionSeconds).toBe(61.5)
       })
 
+      // Each load delivers the file's opening bytes, whose data the element reports while it seeks
+      // where the viewer was, but the range there fails with a network error.
+      async function failEachLoadWhereTheViewerWasFor(video: HTMLVideoElement, ms: number) {
+        const failWhereTheViewerWas = () =>
+          queueMicrotask(() => {
+            loadMetadata(video)
+            seekUnderway(video)
+            fireEvent(video, new Event('loadeddata'))
+            failTheSourceFile(video, 2)
+          })
+        video.addEventListener('emptied', failWhereTheViewerWas)
+        failTheSourceFile(video, 2)
+        await act(async () => vi.advanceTimersByTimeAsync(ms))
+        video.removeEventListener('emptied', failWhereTheViewerWas)
+      }
+
+      function seekUnderway(video: HTMLVideoElement) {
+        Object.defineProperty(video, 'seeking', { value: true, configurable: true })
+        fireEvent(video, new Event('seeking'))
+      }
+
+      function landTheSeek(video: HTMLVideoElement) {
+        Object.defineProperty(video, 'seeking', { value: false, configurable: true })
+        setReadyState(video, HTMLMediaElement.HAVE_FUTURE_DATA)
+        fireEvent(video, new Event('seeked'))
+      }
+
+      it('shouldStartANewPlaybackSessionWhereTheViewerWasWhenTheSourceFileFailsWhereTheViewerWasThroughoutTheRetryPeriod', async () => {
+        const created: CreatePlaybackSessionInput[] = []
+        const video = await directPlayingAt(61.5, created)
+        findNoPlaybackSession()
+        answerTheSourceFileWith(delivered)
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+        await failEachLoadWhereTheViewerWasFor(video, RETRY_PERIOD_MS + 5_000)
+        vi.useRealTimers()
+
+        await waitFor(() => expect(created).toHaveLength(2))
+        expect(created[1]?.startPositionSeconds).toBe(61.5)
+      })
+
+      it.each([
+        { viewer: 'playing', paused: false },
+        { viewer: 'paused', paused: true },
+      ])(
+        'shouldEndTheRetryPeriodWhenTheSeekWhereTheViewerWasLandsBeforeItEnds($viewer)',
+        async ({ paused }) => {
+          const created: CreatePlaybackSessionInput[] = []
+          const video = await directPlayingAt(61.5, created)
+          if (paused) pressPause(video)
+          findNoPlaybackSession()
+          answerTheSourceFileWith(delivered)
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+          await failEachLoadWhereTheViewerWasFor(video, 45_000)
+          let loaded = false
+          video.addEventListener('emptied', () => (loaded = true), { once: true })
+          await act(async () => vi.advanceTimersByTimeAsync(2_000))
+          expect(loaded).toBe(true)
+
+          loadMetadata(video)
+          seekUnderway(video)
+          fireEvent(video, new Event('loadeddata'))
+          landTheSeek(video)
+          await act(async () => vi.advanceTimersByTimeAsync(RETRY_PERIOD_MS))
+
+          expect(video.currentTime).toBe(61.5)
+          expect(video.paused).toBe(paused)
+          expect(created).toHaveLength(1)
+          expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        },
+      )
+
       it('shouldStopLoadingTheSourceFileAgainOnceTheRetryPeriodEnds', async () => {
         const created: CreatePlaybackSessionInput[] = []
         const video = await directPlayingAt(61.5, created)
