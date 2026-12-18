@@ -573,10 +573,17 @@ function startSessionPlayback({
 
   // A resume carries the viewer's own play or pause, so the start never decides it for them.
   let playRequested = resumeFrom !== undefined
+  // A browser reports the rewind of a load in a later task, so the reloaded metadata ends the wait.
+  let awaitingReloadedMetadata = false
+  // Chromium pauses a playing element as its load fails, and reports the pause after the failure;
+  // the play or pause the element reported last still holds what the viewer chose.
+  let pauseOfTheFailureDue = false
+  let playingAsReported = false
   function trackTimeline() {
     return attachTimeline(video, {
       // Seeking before metadata is loaded is unreliable across browsers; the event is the safe point.
       onLoadedMetadata: (element) => {
+        awaitingReloadedMetadata = false
         if (resume) {
           const previous = resume
           resume = undefined
@@ -595,6 +602,7 @@ function startSessionPlayback({
         void element.play().catch(ignoreRefusedStart)
       },
       onPlay: (element) => {
+        playingAsReported = true
         if (resume) resume.playing = true
         playRequested = true
         if (!endedAtRealEnd) return
@@ -610,7 +618,7 @@ function startSessionPlayback({
       },
       // The pause that ends playback reports its events after the end; the end stays the last word.
       onTimeUpdate: (element) => {
-        if (endedAtRealEnd) return
+        if (endedAtRealEnd || awaitingReloadedMetadata) return
         lastKnownPosition = element.currentTime
         if (realEnd !== null && element.currentTime >= realEnd) {
           endAtRealEnd()
@@ -626,10 +634,18 @@ function startSessionPlayback({
       },
       onPause: (element) => {
         clearStallLimit()
+        if (pauseOfTheFailureDue) {
+          pauseOfTheFailureDue = false
+          return
+        }
+        playingAsReported = false
         if (endedAtRealEnd) return
         if (resume) resume.playing = false
-        lastKnownPosition = element.currentTime
-        report('PAUSED', element.currentTime)
+        // Until metadata restores a resume point or the start, the element's position is not the
+        // viewer's.
+        lastKnownPosition =
+          resume || awaitingReloadedMetadata ? resumePoint().position : element.currentTime
+        report('PAUSED', lastKnownPosition)
       },
       // A seek starts a new wait for media, which a browser need not announce with a waiting event
       // when the seek leaves a stall.
@@ -708,6 +724,23 @@ function startSessionPlayback({
     startupDeadline.end()
     startupDeadline = createStartupDeadline(expireStartup)
     adoptPlayback(attachedPlayback)
+  }
+
+  // Before metadata the element has no position of its own, and the stream's start still stands.
+  function reloadWhereTheViewerWas(reload: () => void) {
+    if (video.readyState >= HTMLMediaElement.HAVE_METADATA) resume = resumePoint()
+    // Loading the stream again pauses the element, whose reported play alone holds a Play pressed
+    // before metadata.
+    const playsOn = !resume && playingAsReported
+    // Loading the stream again rewinds the element; the timeline must not record the rewind.
+    awaitingReloadedMetadata = true
+    reload()
+    if (playsOn) void video.play().catch(ignoreRefusedStart)
+  }
+
+  function expectThePauseOfTheFailure(): () => void {
+    pauseOfTheFailureDue = playingAsReported && video.paused
+    return () => (pauseOfTheFailureDue = false)
   }
 
   // A seek's wait for media before the real end is no stall, but media past it never comes.
@@ -1234,6 +1267,8 @@ function startSessionPlayback({
       onFormatFailure: (reason) => {
         void reportFormatFailure(reason, generation)
       },
+      onReload: reloadWhereTheViewerWas,
+      onLoadFailed: expectThePauseOfTheFailure,
       onStatusRequired: requireStatus,
       onFatal: () => {
         if (cancelled || generation !== sourceGeneration) return
@@ -1939,7 +1974,7 @@ function startSessionPlayback({
   }
 
   function currentResumePoint(): ResumePoint {
-    const playing = !playRequested || !video.paused
+    const playing = !playRequested || playingAsReported
     // No playback session starts at the end of the media, and a short copy holds nothing past its
     // real end. As the element does after its own end, playing where playback ended starts from
     // the top.
@@ -2461,6 +2496,10 @@ interface StreamSourceOptions {
   onStatusRequired: (failure: StreamFailure) => void
   /** The stream delivered a video or audio segment. */
   onDelivered: () => void
+  /** Runs `reload`, which loads the element's stream again, and resumes where the viewer was. */
+  onReload: (reload: () => void) => void
+  /** The element failed to load its stream; the returned function runs once the cause is known. */
+  onLoadFailed: () => () => void
   retryPeriod: RetryPeriod
   startupDeadline: StartupDeadline
   videoPreference: VideoSelectionOption
@@ -2624,9 +2663,12 @@ function isUnsupportedFormat(data: ErrorData): boolean {
   }
 }
 
-const SOURCE_FILE_CHECK_TIMEOUT_MS = 10_000
+const STREAM_CHECK_TIMEOUT_MS = 10_000
+// The element does not retry a failed load itself, so the player loads the stream again this often.
+const ELEMENT_RETRY_DELAY_MS = 2_000
 
 // MediaError's codes, which not every environment defines as constants.
+const MEDIA_ERR_NETWORK = 2
 const MEDIA_ERR_DECODE = 3
 const MEDIA_ERR_SRC_NOT_SUPPORTED = 4
 
@@ -2656,11 +2698,18 @@ function attachSourceFile(
   { streamUrl: url, audioTrackPosition, audioTracks }: SourceFile,
   options: SourceFileOptions,
 ): StreamSource {
-  const { startupDeadline, onFirstFrame, selectsAudioTrack, onChooseAudio } = options
+  const { startupDeadline, selectsAudioTrack, onChooseAudio } = options
   const detached = new AbortController()
-  const onVideoError = () => {
-    void handleSourceFileError({ video, url, options, signal: detached.signal })
-  }
+  const onVideoError = elementLoadErrorListener({
+    video,
+    url,
+    // The file's first byte tells a file that arrives from a refusal.
+    checkHeaders: { Range: 'bytes=0-0' },
+    options,
+    signal: detached.signal,
+    onUnopenable: () => options.onFormatFailure('UNSUPPORTED_FORMAT'),
+    onRefused: options.onFatal,
+  })
   // The element starts the file's default audio track, which can differ from the named one. It
   // lists the file's tracks in the file's order. An element that cannot switch plays the track the
   // server direct-plays the file for, so only the server's list names the others.
@@ -2678,15 +2727,16 @@ function attachSourceFile(
       })
   video.addEventListener('error', onVideoError)
   video.addEventListener('loadedmetadata', startupDeadline.end)
-  video.addEventListener('loadeddata', onFirstFrame, { once: true })
+  const stopCrediting = creditMediaWhereTheElementPlays(video, options)
   video.src = url
   return {
     detach: () => {
       detached.abort()
+      options.retryPeriod.stop()
       video.removeEventListener('error', onVideoError)
       video.removeEventListener('loadedmetadata', startupDeadline.end)
       elementTracks.stop()
-      video.removeEventListener('loadeddata', onFirstFrame)
+      stopCrediting()
       releaseElementSource(video)
     },
     tracks,
@@ -2695,78 +2745,180 @@ function attachSourceFile(
   }
 }
 
-// Only by the first frame does the element list a stream's audio tracks completely, so it selects
-// the starting track then. A track the viewer picks before the first frame stands.
+// Only by the first frame does the element list a stream's audio tracks completely, and each load
+// lists them anew, so each load's first frame selects the starting track or the viewer's pick.
 function elementTracksStartingOn(
   video: HTMLVideoElement,
   detached: AbortSignal,
   startingTrack: (listed: number) => number | null,
 ): { tracks: TrackSource; stop: () => void } {
   const elementTracks = nativeTrackSource(video, detached)
-  const selectStartingTrack = () => {
-    const id = startingTrack(elementTracks.read().audio.options.length)
+  let picked: number | null = null
+  const selectTrackToPlay = () => {
+    const id = picked ?? startingTrack(elementTracks.read().audio.options.length)
     if (id !== null) void elementTracks.selectAudio(id)
   }
-  const stop = () => video.removeEventListener('loadeddata', selectStartingTrack)
-  video.addEventListener('loadeddata', selectStartingTrack, { once: true })
+  video.addEventListener('loadeddata', selectTrackToPlay)
   return {
     tracks: {
       ...elementTracks,
       selectAudio: (id) => {
-        stop()
+        picked = id
         return elementTracks.selectAudio(id)
       },
     },
-    stop,
+    stop: () => video.removeEventListener('loadeddata', selectTrackToPlay),
   }
 }
 
-// A file the browser cannot decode, or whose format it cannot open, is a format error, after which
-// the server's next format attempt is HLS at original quality. An aborted or failed fetch says
-// nothing about the format.
-async function handleSourceFileError({
-  video,
-  url,
-  options,
-  signal,
-}: {
+// The opening bytes of a load arrive before the element seeks where the viewer was, and the range
+// there can still fail, so only data at the element's position counts as delivered media.
+function creditMediaWhereTheElementPlays(
+  video: HTMLVideoElement,
+  { onFirstFrame, onDelivered }: StreamSourceOptions,
+): () => void {
+  let firstFrameCredited = false
+  const credit = () => {
+    if (video.seeking || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return
+    if (!firstFrameCredited) onFirstFrame()
+    firstFrameCredited = true
+    onDelivered()
+  }
+  video.addEventListener('loadeddata', credit)
+  video.addEventListener('seeked', credit)
+  return () => {
+    video.removeEventListener('loadeddata', credit)
+    video.removeEventListener('seeked', credit)
+  }
+}
+
+interface ElementLoad {
   video: HTMLVideoElement
   url: string
+  /** The headers of the request that asks the server for the stream after the element fails. */
+  checkHeaders: HeadersInit
   options: StreamSourceOptions
   signal: AbortSignal
-}) {
-  switch (video.error?.code) {
-    case MEDIA_ERR_DECODE:
-      options.onFormatFailure('DECODE_ERROR')
+  /** The server delivers the stream, which the element still cannot open. */
+  onUnopenable: () => void
+  /** The server refuses the stream, as it does not while it restarts. */
+  onRefused: (code: number) => void
+}
+
+/** What the server answers for a stream that the element failed to load. */
+type StreamAnswer = 'gone' | 'unavailable' | 'delivered' | 'refused'
+
+function elementLoadErrorListener(load: ElementLoad): () => void {
+  const { retryPeriod } = load.options
+  const retry = retryingTheElementLoad(load.video, load.options, load.signal)
+  // The server can answer again between a failed load and the question, so a delivered stream
+  // loads once more before it counts as unopenable, unless the status names a replacement or the
+  // end. Media that arrives allows another load.
+  let deliveredStreamLoadedAgain = false
+  const onUnopenable = () => {
+    if (deliveredStreamLoadedAgain) {
+      load.onUnopenable()
       return
-    case MEDIA_ERR_SRC_NOT_SUPPORTED:
-      if (await isSourceFileDelivered(url, signal)) {
-        options.onFormatFailure('UNSUPPORTED_FORMAT')
-        return
-      }
-      options.onFatal()
-      return
-    default:
-      options.onFatal()
+    }
+    deliveredStreamLoadedAgain = true
+    load.options.onStatusRequired({ fatal: false })
+    retry()
+  }
+  return () => {
+    if (!retryPeriod.active()) deliveredStreamLoadedAgain = false
+    void handleElementLoadError({ ...load, onUnopenable }, retry)
   }
 }
 
-// The element calls a refused source (a 404 or a 503) unsupported too, so only a file whose first
-// byte arrives within the deadline counts against its format; headers alone prove nothing. An HTML
-// page is a gateway's sign-in or error page, but other types count: a proxy may rewrite them.
-async function isSourceFileDelivered(url: string, signal: AbortSignal): Promise<boolean> {
+// The element names neither the status nor the cause of a failed load, so the player asks the
+// server for the stream. Only a stream that the server delivers can count against its format.
+async function handleElementLoadError(load: ElementLoad, retry: () => void) {
+  const answered = load.options.onLoadFailed()
+  try {
+    await classifyElementLoadError(load, retry)
+  } finally {
+    answered()
+  }
+}
+
+async function classifyElementLoadError(
+  { video, url, checkHeaders, options, signal, onUnopenable, onRefused }: ElementLoad,
+  retry: () => void,
+) {
+  const code = video.error?.code
+  if (code === MEDIA_ERR_DECODE) {
+    options.onFormatFailure('DECODE_ERROR')
+    return
+  }
+  if (code !== MEDIA_ERR_NETWORK && code !== MEDIA_ERR_SRC_NOT_SUPPORTED) {
+    options.onFatal()
+    return
+  }
+  // The wait for the answer counts against the retry period, which holds startup meanwhile.
+  options.retryPeriod.failed()
+  const answer = await askForStream(url, checkHeaders, signal)
+  if (signal.aborted) return
+  switch (answer) {
+    case 'gone':
+      options.onStatusRequired({ fatal: true, needsNewSession: true })
+      return
+    case 'unavailable':
+      retry()
+      return
+    case 'delivered':
+      if (code === MEDIA_ERR_NETWORK) {
+        retry()
+        return
+      }
+      onUnopenable()
+      return
+    case 'refused':
+      onRefused(code)
+  }
+}
+
+// The same retry period as hls.js's own retries, and the same new playback session once it ends.
+function retryingTheElementLoad(
+  video: HTMLVideoElement,
+  options: StreamSourceOptions,
+  detached: AbortSignal,
+): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  detached.addEventListener('abort', () => clearTimeout(timer), { once: true })
+  return () => {
+    const { retryPeriod } = options
+    clearTimeout(timer)
+    // The status read that ended the period decides what plays on, even once a load is due.
+    timer = setTimeout(() => {
+      if (retryPeriod.retries()) options.onReload(() => video.load())
+    }, ELEMENT_RETRY_DELAY_MS)
+  }
+}
+
+// Only a stream whose first byte arrives within the deadline counts as delivered; headers alone
+// prove nothing. An HTML page is a gateway's sign-in or error page, but other types count: a proxy
+// may rewrite them.
+async function askForStream(
+  url: string,
+  headers: HeadersInit,
+  signal: AbortSignal,
+): Promise<StreamAnswer> {
   const check = new AbortController()
-  const deadline = setTimeout(() => check.abort(), SOURCE_FILE_CHECK_TIMEOUT_MS)
+  const deadline = setTimeout(() => check.abort(), STREAM_CHECK_TIMEOUT_MS)
   try {
     const stopped = AbortSignal.any([signal, check.signal])
     const response = await fetch(new URL(url, window.location.href), {
-      headers: { Range: 'bytes=0-0' },
+      headers,
       credentials: 'same-origin',
       signal: stopped,
     })
-    return response.ok && !isHtmlPage(response) && (await hasFirstByte(response, stopped))
+    if (response.status === 404) return 'gone'
+    if (failsDuringRestart(response.status)) return 'unavailable'
+    const delivered =
+      response.ok && !isHtmlPage(response) && (await hasFirstByte(response, stopped))
+    return delivered ? 'delivered' : 'refused'
   } catch {
-    return false
+    return 'unavailable'
   } finally {
     clearTimeout(deadline)
   }
@@ -2812,12 +2964,23 @@ function attachNative(
   url: string,
   options: HlsSourceOptions,
 ): StreamSource {
-  const { startupDeadline, onFirstFrame, startingAudio } = options
+  const { startupDeadline, startingAudio } = options
   const detached = new AbortController()
   const elementTracks = elementTracksStartingOn(video, detached.signal, (listed) =>
     renditionOfFileAudioTrack(startingAudio, listed),
   )
-  const onVideoError = () => handleVideoError(video, options)
+  // A stream the element cannot open may have ended or been replaced, which only the status names.
+  const requireStatus = () => options.onStatusRequired({ fatal: true })
+  const onVideoError = elementLoadErrorListener({
+    video,
+    url,
+    checkHeaders: {},
+    options,
+    signal: detached.signal,
+    onUnopenable: requireStatus,
+    onRefused: (code) =>
+      code === MEDIA_ERR_SRC_NOT_SUPPORTED ? requireStatus() : options.onFatal(),
+  })
   // WebKit loads metadata from the playlists alone, so startup ends on the first frame. A browser
   // may withhold that frame until the viewer presses play, so a suspend while paused holds startup
   // until then. A playing element that suspends is still owed its first frame.
@@ -2826,21 +2989,26 @@ function attachNative(
       startupDeadline.hold()
     }
   }
+  // The retry period holds startup until it ends, even when a Play falls within it.
+  const rearmOutsideTheRetryPeriod = () => {
+    if (!options.retryPeriod.active()) startupDeadline.rearm()
+  }
   video.addEventListener('error', onVideoError)
   video.addEventListener('loadeddata', startupDeadline.end)
-  video.addEventListener('loadeddata', onFirstFrame, { once: true })
+  const stopCrediting = creditMediaWhereTheElementPlays(video, options)
   video.addEventListener('suspend', holdWhilePaused)
-  video.addEventListener('play', startupDeadline.rearm)
+  video.addEventListener('play', rearmOutsideTheRetryPeriod)
   video.src = url
   return {
     detach: () => {
       detached.abort()
+      options.retryPeriod.stop()
       video.removeEventListener('error', onVideoError)
       video.removeEventListener('loadeddata', startupDeadline.end)
       elementTracks.stop()
-      video.removeEventListener('loadeddata', onFirstFrame)
+      stopCrediting()
       video.removeEventListener('suspend', holdWhilePaused)
-      video.removeEventListener('play', startupDeadline.rearm)
+      video.removeEventListener('play', rearmOutsideTheRetryPeriod)
       releaseElementSource(video)
     },
     tracks: elementTracks.tracks,
