@@ -8,8 +8,8 @@ import type {
   TypedDocumentNode,
 } from '@apollo/client'
 import {
-  LibraryCountsChangedDocument,
   LibraryItemAddedDocument,
+  LibraryItemCountChangedDocument,
   LibraryItemRemovedDocument,
   LibraryItemUpdatedDocument,
   LibraryPageDocument,
@@ -269,10 +269,10 @@ function subscribeToLibraryContents({
     const entity = entityOf(change.itemId, change.kind)
     if (entity) enqueue({ at: 'removed', entity })
   })
-  listen(LibraryCountsChangedDocument, { libraryId }, (data) => {
+  listen(LibraryItemCountChangedDocument, { libraryId }, (data) => {
     if (data.change?.id !== libraryId) return
     client.cache.writeQuery({
-      query: LibraryCountsChangedDocument,
+      query: LibraryItemCountChangedDocument,
       id: 'ROOT_SUBSCRIPTION',
       variables: { libraryId },
       data,

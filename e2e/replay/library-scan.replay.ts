@@ -32,7 +32,7 @@ test('replay a Movies scan into an empty library', async ({ page, request, brows
   const socket = await openReplay({ page, request, libraryPage: emptyLibrary })
   await page.goto(`/library/${LIBRARY}?by=TITLE&direction=ASC`)
   await expect(page.getByText('No items match this filter.')).toBeVisible()
-  await expect.poll(() => socket.isLive('LibraryCountsChanged')).toBe(true)
+  await expect.poll(() => socket.isLive('LibraryItemCountChanged')).toBe(true)
   const heap = await heapReader(page, browserName)
   const profiler =
     PROFILE_FROM > 0 && browserName === 'chromium' ? await page.context().newCDPSession(page) : null
@@ -69,7 +69,7 @@ test('replay a Movies scan into an empty library', async ({ page, request, brows
       writeFileSync('test-results/replay/profile.cpuprofile', JSON.stringify(profile))
     }
     if (loaded % COUNTS_EVERY === 0 || loaded === titles.length) {
-      await send('LibraryCountsChanged', counts(loaded, letters))
+      await send('LibraryItemCountChanged', counts(loaded, letters))
     }
     if (loaded % CHECKPOINT === 0 || loaded === titles.length) {
       checkpoints.push(await checkpoint(page, { loaded, sentAt: Date.now() - started, heap }))

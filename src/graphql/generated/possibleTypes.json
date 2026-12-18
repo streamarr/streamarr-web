@@ -148,6 +148,7 @@
       "MediaFileProbeNotReadyError",
       "NoEligibleVideoFormatError",
       "PlaybackSessionClosedError",
+      "PlaybackStartupFailedError",
       "StartPositionOutOfRangeError",
       "SubtitleTrackNotExtractedError",
       "TranscodeCapacityUnavailableError"

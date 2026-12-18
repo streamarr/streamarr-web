@@ -33,8 +33,8 @@ subscription LibraryItemRemoved($libraryId: ID!) {
   }
 }
 
-subscription LibraryCountsChanged($libraryId: ID!) {
-  change: libraryCountsChanged(libraryId: $libraryId) {
+subscription LibraryItemCountChanged($libraryId: ID!) {
+  change: libraryItemCountChanged(libraryId: $libraryId) {
     id
     itemCount
     alphabetIndex {

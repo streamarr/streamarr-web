@@ -385,7 +385,7 @@ describe('library contents', () => {
     dataset.splice(5, 0, 'Fuego')
     act(() => {
       socket.publish('LibraryItemAdded', addition({ id: 'Fuego', title: 'Fuego' }))
-      socket.publish('LibraryCountsChanged', {
+      socket.publish('LibraryItemCountChanged', {
         data: {
           change: {
             __typename: 'Library',
@@ -444,7 +444,7 @@ describe('library contents', () => {
     dataset.splice(2, 0, 'Eagle')
     act(() => {
       socket.publish('LibraryItemAdded', addition({ id: 'Eagle', title: 'Eagle' }))
-      socket.publish('LibraryCountsChanged', {
+      socket.publish('LibraryItemCountChanged', {
         data: {
           change: {
             __typename: 'Library',
@@ -704,7 +704,7 @@ describe('library contents', () => {
     await waitFor(() => expect(reads.library).toBe(2))
     act(() => socket.complete('LibraryItemAdded'))
     await screen.findByText("This library doesn't exist or was removed.")
-    await waitFor(() => expect(socket.isLive('LibraryCountsChanged')).toBe(false))
+    await waitFor(() => expect(socket.isLive('LibraryItemCountChanged')).toBe(false))
     act(() => {
       window.dispatchEvent(new Event('online'))
     })
@@ -745,7 +745,7 @@ describe('library contents', () => {
     await openWindow(socket)
     act(() => {
       socket.publish('LibraryItemAdded', addition({ id: 'z', title: 'Zulu' }))
-      socket.publish('LibraryCountsChanged', {
+      socket.publish('LibraryItemCountChanged', {
         data: {
           change: {
             __typename: 'Library',
