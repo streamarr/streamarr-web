@@ -160,6 +160,9 @@ class FakeHls {
     SUBTITLE_TRACKS_UPDATED: 'hlsSubtitleTracksUpdated',
     SUBTITLE_TRACK_SWITCH: 'hlsSubtitleTrackSwitch',
     SUBTITLE_FRAG_PROCESSED: 'hlsSubtitleFragProcessed',
+    CUES_PARSED: 'hlsCuesParsed',
+    MEDIA_ATTACHED: 'hlsMediaAttached',
+    MEDIA_DETACHING: 'hlsMediaDetaching',
   }
   static isSupported() {
     return hls.supported

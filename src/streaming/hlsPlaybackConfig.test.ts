@@ -490,6 +490,17 @@ describe('hlsPlaybackConfig', () => {
     expect(config.errorPenaltyExpireMs).toBe(60_000)
   })
 
+  it('shouldHandTheParsedSubtitleCuesToThePlayerInsteadOfAddingTracksToTheElement', () => {
+    const config = hlsPlaybackConfig({
+      ...SPARED_RENDITIONS_UNHEARD,
+      player: playerWith({ mainForwardBufferInfo: null, audioForwardBufferInfo: null }),
+      videoPreference: SDR_ONLY,
+      retryPeriod: unheardRetryPeriod(),
+    })
+
+    expect(config.renderTextTracksNatively).toBe(false)
+  })
+
   it('shouldTimeOutWhenTheBufferRunsOutAfterASeekForwardInsideIt', async () => {
     heldSegmentResponse()
     const video = playingVideo(30)

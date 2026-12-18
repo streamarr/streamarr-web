@@ -182,6 +182,53 @@ test('the rendition that the stream session starts with shows its cues, and the 
   await expect(page.getByRole('menuitemradio', { checked: true })).toHaveText('English')
 })
 
+// Each switch of a text track's mode away from `disabled` and back, as `label: mode`, in order.
+async function recordTextTrackModes(page: Page) {
+  await page.addInitScript(() => {
+    const switches: string[] = []
+    const modes = new WeakMap<TextTrack, TextTrackMode>()
+    Reflect.set(window, 'textTrackModes', switches)
+    const record = (tracks: TextTrackList) => {
+      for (const track of Array.from(tracks)) {
+        if ((modes.get(track) ?? 'disabled') === track.mode) continue
+        modes.set(track, track.mode)
+        switches.push(`${track.label}: ${track.mode}`)
+      }
+    }
+    const observe = (video: HTMLVideoElement) => {
+      for (const type of ['addtrack', 'change']) {
+        video.textTracks.addEventListener(type, () => record(video.textTracks))
+      }
+    }
+    const videosIn = (node: Node) => {
+      if (node instanceof HTMLVideoElement) return [node]
+      return node instanceof Element ? Array.from(node.querySelectorAll('video')) : []
+    }
+    new MutationObserver((changes) => {
+      const added = changes.flatMap(({ addedNodes }) => Array.from(addedNodes))
+      added.flatMap(videosIn).forEach(observe)
+    }).observe(document, { childList: true, subtree: true })
+  })
+}
+
+function textTrackModes(page: Page): Promise<unknown> {
+  return page.evaluate((): unknown => Reflect.get(window, 'textTrackModes'))
+}
+
+test('the rendition that the stream session starts with stays on and shows the first segment', async ({
+  page,
+  request,
+}) => {
+  await recordTextTrackModes(page)
+  await openPlayer(page, request, {
+    mode: 'ALWAYS',
+    startingSubtitleRendition: { name: 'English', language: 'en' },
+  })
+
+  await expect.poll(() => shownCues(page)).toEqual(['Full English line'])
+  expect(await textTrackModes(page)).toEqual(['English: showing'])
+})
+
 function watchForRestarts(page: Page) {
   const restarts: string[] = []
   const sessionChanges = new Set([
