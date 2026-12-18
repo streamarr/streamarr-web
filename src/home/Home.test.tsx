@@ -145,6 +145,62 @@ function serve(data: HomeQuery) {
   )
 }
 
+function visitLibraryFromHome(home: Parameters<typeof graphql.query>[1]) {
+  server.use(
+    graphql.query('Me', () =>
+      HttpResponse.json({
+        data: {
+          me: meFixture({ scope: 'profile', profiles: [profileFixture({ selected: true })] }),
+        },
+      }),
+    ),
+    graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
+    graphql.query('Home', home),
+    graphql.query('LibraryPage', () =>
+      HttpResponse.json({
+        data: {
+          library: {
+            __typename: 'Library',
+            id: LIBRARY,
+            name: 'Movies',
+            itemCount: 1,
+            alphabetIndex: [{ letter: 'A', count: 1 }],
+            items: {
+              edges: [edge()],
+              pageInfo: {
+                hasNextPage: false,
+                hasPreviousPage: false,
+                startCursor: 'cursor-a',
+                endCursor: 'cursor-a',
+              },
+            },
+          },
+        },
+      }),
+    ),
+  )
+  const socket = serveGraphqlSocket()
+  const { router } = renderAppAt('/')
+  return {
+    socket,
+    async openLibrary() {
+      await act(async () => {
+        await router.navigate({
+          to: '/library/$libraryId',
+          params: { libraryId: LIBRARY },
+          search: { by: 'TITLE', direction: 'ASC' },
+        })
+      })
+      await screen.findByRole('link', { name: /Alpha/ })
+    },
+    async returnHome() {
+      await act(async () => {
+        await router.navigate({ to: '/' })
+      })
+    },
+  }
+}
+
 async function expireRead(start: () => void) {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
@@ -421,63 +477,17 @@ describe('Home', () => {
         }),
       ],
     })
-    server.use(
-      graphql.query('Me', () =>
-        HttpResponse.json({
-          data: {
-            me: meFixture({
-              scope: 'profile',
-              profiles: [profileFixture({ selected: true })],
-            }),
-          },
-        }),
-      ),
-      graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-      graphql.query('Home', async () => {
-        reads++
-        if (reads > 2) await resume.promise
-        return HttpResponse.json({ data })
-      }),
-      graphql.query('LibraryPage', () =>
-        HttpResponse.json({
-          data: {
-            library: {
-              __typename: 'Library',
-              id: LIBRARY,
-              name: 'Movies',
-              itemCount: 1,
-              alphabetIndex: [{ letter: 'A', count: 1 }],
-              items: {
-                edges: [edge()],
-                pageInfo: {
-                  hasNextPage: false,
-                  hasPreviousPage: false,
-                  startCursor: 'cursor-a',
-                  endCursor: 'cursor-a',
-                },
-              },
-            },
-          },
-        }),
-      ),
-    )
-    const socket = serveGraphqlSocket()
-    const { router } = renderAppAt('/')
+    const visit = visitLibraryFromHome(async () => {
+      reads++
+      if (reads > 2) await resume.promise
+      return HttpResponse.json({ data })
+    })
     await screen.findByRole('heading', { name: 'Grid Movie' })
     await waitFor(() => expect(reads).toBe(2))
-    await act(async () => {
-      await router.navigate({
-        to: '/library/$libraryId',
-        params: { libraryId: LIBRARY },
-        search: { by: 'TITLE', direction: 'ASC' },
-      })
-    })
-    await screen.findByRole('link', { name: /Alpha/ })
-    await waitFor(() => expect(socket.isLive('LibraryItemAdded')).toBe(true))
+    await visit.openLibrary()
+    await waitFor(() => expect(visit.socket.isLive('LibraryItemAdded')).toBe(true))
     try {
-      await act(async () => {
-        await router.navigate({ to: '/' })
-      })
+      await visit.returnHome()
       expect(await screen.findByRole('heading', { name: 'Grid Movie' })).toBeInTheDocument()
       expect(reads).toBe(2)
     } finally {
