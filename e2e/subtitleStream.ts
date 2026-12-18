@@ -1,4 +1,4 @@
-import { expect, type Page, type Request } from '@playwright/test'
+import { expect, type Locator, type Page, type Request } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
 import type { SubtitleMode } from '../src/graphql/generated/graphql'
 
@@ -183,8 +183,16 @@ export async function shownCues(page: Page): Promise<string[]> {
   )
 }
 
+// During playback the player fades its controls after three seconds without pointer or key input.
+// A faded control takes no pointer events, and Playwright tests the click point before it moves
+// the mouse, so a forced hover moves the pointer first and shows the controls, as a viewer's does.
+export async function pressControl(control: Locator) {
+  await control.hover({ force: true })
+  await control.click()
+}
+
 export async function pick(page: Page, chip: RegExp, row: string) {
-  await page.getByRole('button', { name: chip }).click()
+  await pressControl(page.getByRole('button', { name: chip }))
   await page.getByRole('menuitemradio', { name: row, exact: true }).click()
 }
 

@@ -6,6 +6,7 @@ import {
   operationName,
   pick,
   playhead,
+  pressControl,
   routeMedia,
   shownCues,
   showingTracks,
@@ -163,7 +164,7 @@ test('Off in the Subtitles picker hides the full cues and shows the forced cues,
   await pick(page, /^Subtitles/, 'Off')
 
   await expect.poll(() => shownCues(page)).toEqual(['Forced English line'])
-  await page.getByRole('button', { name: 'Subtitles: Off' }).click()
+  await pressControl(page.getByRole('button', { name: 'Subtitles: Off' }))
   await expect(page.getByRole('menuitemradio', { checked: true })).toHaveText('Off')
 })
 
@@ -177,7 +178,7 @@ test('the rendition that the stream session starts with shows its cues, and the 
   })
 
   await expect.poll(() => shownCues(page)).toEqual(['Full English line'])
-  await page.getByRole('button', { name: 'Subtitles: English' }).click()
+  await pressControl(page.getByRole('button', { name: 'Subtitles: English' }))
   await expect(page.getByRole('menuitemradio', { checked: true })).toHaveText('English')
 })
 
@@ -241,7 +242,7 @@ test('changing the full WebVTT subtitle language keeps the same stream session w
   })
   await expect.poll(() => shownCues(page)).toEqual(['Full English line'])
   const mute = page.getByRole('button', { name: 'Mute', exact: true })
-  if (await mute.isVisible()) await mute.click()
+  if (await mute.isVisible()) await pressControl(mute)
   const play = page.getByRole('button', { name: 'Play', exact: true })
   if (await play.isVisible()) await play.click()
   const playback = await watchPlayingVideo(page)
@@ -324,8 +325,6 @@ for (const { file, path, refusal, requests } of [
     await expect(page.getByRole('alert')).toHaveCount(0)
 
     rendition.served()
-    // The settle leaves the controls idle long enough to fade, and a key press brings them back.
-    await page.keyboard.press('Shift')
     await pick(page, /^Subtitles/, 'English')
 
     await expect.poll(() => shownCues(page)).toEqual(['Full English line'])
