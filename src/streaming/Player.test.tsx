@@ -15411,6 +15411,24 @@ describe('Player', () => {
         expect(created[1]?.startPositionSeconds).toBe(61.5)
       })
 
+      it('shouldPlayTheNewPlaybackSessionWhenChromiumPausesTheSourceFileAsItAnswersHttp404AfterAPlayPressedBeforeTheMetadata', async () => {
+        const created: CreatePlaybackSessionInput[] = []
+        serveDirectPlay({ created })
+        renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+        const video = await nativeVideo(SOURCE_FILE.streamUrl)
+        pressPlay(video)
+        findNoPlaybackSession()
+        answerTheSourceFileWith(() => new HttpResponse(null, { status: 404 }))
+
+        failAsChromiumDoes(video, 4)
+        await waitFor(() => expect(created).toHaveLength(2))
+        answerTheSourceFileWith(delivered)
+        const replayed = await nativeVideo(SOURCE_FILE.streamUrl)
+        loadMetadata(replayed)
+
+        expect(replayed.paused).toBe(false)
+      })
+
       it('shouldStartANewPlaybackSessionWhereTheViewerWasWhenTheSourceFileFailsThroughoutTheRetryPeriod', async () => {
         const created: CreatePlaybackSessionInput[] = []
         const video = await directPlayingAt(61.5, created)

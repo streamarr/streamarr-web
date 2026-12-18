@@ -741,7 +741,6 @@ function startSessionPlayback({
   function holdWhereTheViewerWas(): () => void {
     pauseOfTheFailureDue = playingAsReported && video.paused
     if (video.readyState >= HTMLMediaElement.HAVE_METADATA) resume = resumePoint()
-    if (resume && pauseOfTheFailureDue) resume.playing = true
     return () => (pauseOfTheFailureDue = false)
   }
 
@@ -1977,7 +1976,7 @@ function startSessionPlayback({
   }
 
   function currentResumePoint(): ResumePoint {
-    const playing = !playRequested || !video.paused
+    const playing = !playRequested || playingAsReported
     // No playback session starts at the end of the media, and a short copy holds nothing past its
     // real end. As the element does after its own end, playing where playback ended starts from
     // the top.

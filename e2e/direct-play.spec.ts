@@ -594,6 +594,40 @@ test('the player starts one new playback session, then shows the failure without
   expect(reports).toEqual([])
 })
 
+test('the player plays the new playback session when the source file answers 404 after the viewer pressed Play before its metadata', async ({
+  page,
+  request,
+}) => {
+  const file = await readFile(fixturePath('h264-avc1-four-seconds.mp4'))
+  const created = recordCreatedSessions(page)
+  let pressPlay = () => {}
+  const playPressed = new Promise<void>((resolve) => (pressPlay = resolve))
+  await openDirectPlay(page, request, {
+    playbackSessionFor: () =>
+      readyPlaybackSession({ ...DIRECT_PLAY_STREAM, startPositionSeconds: 1 }),
+    serveSource: async (route) => {
+      if (created.length > 1) return serveBytes(route, file, 'video/mp4')
+      await playPressed
+      return route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found' })
+    },
+  })
+  await page.route('**/graphql', (route) =>
+    operationName(route.request()) === 'PlaybackSession'
+      ? route.fulfill({ json: { data: { playbackSession: null } } })
+      : route.fallback(),
+  )
+
+  // The viewer presses Play while the first request for the file waits for its answer.
+  await page.getByRole('button', { name: 'Play' }).click()
+  pressPlay()
+
+  const video = page.locator('video')
+  await expect
+    .poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime))
+    .toBeGreaterThan(1.3)
+  expect(created).toHaveLength(2)
+})
+
 for (const outage of ['refused connections', 'empty HTTP 503 answers'] as const) {
   test(`the player loads the source file again on its own after its first loads get ${outage}`, async ({
     page,
