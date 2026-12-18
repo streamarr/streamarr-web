@@ -66,3 +66,52 @@ export function listTracks<Track extends object>(
     list.dispatchEvent(Object.assign(new Event('addtrack'), { track }))
   }
 }
+
+/** A cue as hls.js parses one from a WebVTT segment. */
+export interface FakeCue {
+  startTime: number
+  endTime: number
+  text: string
+}
+
+/** A text track that a script added to an element, which holds the cues it is given. */
+export interface FakeScriptTextTrack extends FakeTextTrack {
+  readonly cues: readonly FakeCue[]
+  addCue: (cue: FakeCue) => void
+  removeCue: (cue: FakeCue) => void
+}
+
+function scriptTextTrack(kind: TextTrackKind, label: string, language: string) {
+  const cues: FakeCue[] = []
+  const track: FakeScriptTextTrack = {
+    kind,
+    label,
+    language,
+    mode: 'hidden',
+    cues,
+    addCue: (cue) => {
+      cues.push(cue)
+    },
+    removeCue: (cue) => {
+      const at = cues.indexOf(cue)
+      if (at < 0) throw new DOMException('The cue is not on this track.', 'NotFoundError')
+      cues.splice(at, 1)
+    },
+  }
+  return track
+}
+
+/**
+ * The text tracks that scripts add to an element through `addTextTrack`: each starts hidden, and the
+ * element lists it in `textTracks` when the element has that list.
+ */
+export function scriptTextTracks(textTracks?: EventTarget) {
+  const added: FakeScriptTextTrack[] = []
+  const addTextTrack = (kind: TextTrackKind, label = '', language = '') => {
+    const track = scriptTextTrack(kind, label, language)
+    added.push(track)
+    if (textTracks) listTracks(textTracks, [track])
+    return track
+  }
+  return { added, addTextTrack }
+}

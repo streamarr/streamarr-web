@@ -182,6 +182,52 @@ test('the rendition that the stream session starts with shows its cues, and the 
   await expect(page.getByRole('menuitemradio', { checked: true })).toHaveText('English')
 })
 
+// The label of each subtitle track that the element stops showing after it showed the track.
+async function recordSubtitlesTurnedOff(page: Page) {
+  await page.addInitScript(() => {
+    const turnedOff: string[] = []
+    const shown = new WeakSet<TextTrack>()
+    Reflect.set(window, 'subtitlesTurnedOff', turnedOff)
+    const check = (tracks: TextTrackList) => {
+      for (const track of Array.from(tracks)) {
+        if (track.mode === 'showing') shown.add(track)
+        else if (shown.delete(track)) turnedOff.push(track.label)
+      }
+    }
+    const observe = (video: HTMLVideoElement) => {
+      for (const type of ['addtrack', 'change']) {
+        video.textTracks.addEventListener(type, () => check(video.textTracks))
+      }
+    }
+    const videosIn = (node: Node) => {
+      if (node instanceof HTMLVideoElement) return [node]
+      return node instanceof Element ? Array.from(node.querySelectorAll('video')) : []
+    }
+    new MutationObserver((changes) => {
+      const added = changes.flatMap(({ addedNodes }) => Array.from(addedNodes))
+      added.flatMap(videosIn).forEach(observe)
+    }).observe(document, { childList: true, subtree: true })
+  })
+}
+
+function subtitlesTurnedOff(page: Page): Promise<unknown> {
+  return page.evaluate((): unknown => Reflect.get(window, 'subtitlesTurnedOff'))
+}
+
+test('the rendition that the stream session starts with stays on and shows the first segment', async ({
+  page,
+  request,
+}) => {
+  await recordSubtitlesTurnedOff(page)
+  await openPlayer(page, request, {
+    mode: 'ALWAYS',
+    startingSubtitleRendition: { name: 'English', language: 'en' },
+  })
+
+  await expect.poll(() => shownCues(page)).toEqual(['Full English line'])
+  expect(await subtitlesTurnedOff(page)).toEqual([])
+})
+
 function watchForRestarts(page: Page) {
   const restarts: string[] = []
   const sessionChanges = new Set([

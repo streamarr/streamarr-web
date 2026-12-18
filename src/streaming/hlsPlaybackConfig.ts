@@ -52,6 +52,9 @@ export function hlsPlaybackConfig({
     errorPenaltyExpireMs: FAILED_VARIANT_PENALTY_MS,
     videoPreference,
     errorController: errorControllerSparingPlayback(onSubtitleRenditionFailed),
+    // WebKit turns off the track that hls.js shows when hls.js adds its <track> elements, and hls.js
+    // drops the cues it parses meanwhile, so the player shows the cues itself (`showRenditionCues`).
+    renderTextTracksNatively: false,
   }
 }
 
