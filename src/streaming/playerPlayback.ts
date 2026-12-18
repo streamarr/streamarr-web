@@ -2725,29 +2725,29 @@ function attachSourceFile(
   }
 }
 
-// Only by the first frame does the element list a stream's audio tracks completely, so it selects
-// the starting track then. A track the viewer picks before the first frame stands.
+// Only by the first frame does the element list a stream's audio tracks completely, and each load
+// lists them anew, so each load's first frame selects the starting track or the viewer's pick.
 function elementTracksStartingOn(
   video: HTMLVideoElement,
   detached: AbortSignal,
   startingTrack: (listed: number) => number | null,
 ): { tracks: TrackSource; stop: () => void } {
   const elementTracks = nativeTrackSource(video, detached)
-  const selectStartingTrack = () => {
-    const id = startingTrack(elementTracks.read().audio.options.length)
+  let picked: number | null = null
+  const selectTrackToPlay = () => {
+    const id = picked ?? startingTrack(elementTracks.read().audio.options.length)
     if (id !== null) void elementTracks.selectAudio(id)
   }
-  const stop = () => video.removeEventListener('loadeddata', selectStartingTrack)
-  video.addEventListener('loadeddata', selectStartingTrack, { once: true })
+  video.addEventListener('loadeddata', selectTrackToPlay)
   return {
     tracks: {
       ...elementTracks,
       selectAudio: (id) => {
-        stop()
+        picked = id
         return elementTracks.selectAudio(id)
       },
     },
-    stop,
+    stop: () => video.removeEventListener('loadeddata', selectTrackToPlay),
   }
 }
 

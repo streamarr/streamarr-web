@@ -29,6 +29,7 @@ import {
 import {
   type FakeAudioTrack,
   type FakeTextTrack,
+  forgetTracks,
   giveElementTracks,
   listTracks,
 } from '../test/mediaTracks'
@@ -15137,6 +15138,47 @@ describe('Player', () => {
         },
       )
 
+      it.each([
+        { playing: 'the track the stream decision names', audioTrackPosition: 1, picked: null },
+        { playing: 'the track the viewer picked', audioTrackPosition: 0, picked: 'French' },
+      ])(
+        'shouldPlayTheAudioTrackItPlayedWhenTheSourceFileLoadsAgain($playing)',
+        async ({ audioTrackPosition, picked }) => {
+          serveDirectPlay({ audioTrackPosition })
+          const { user } = renderWithProviders(
+            <Player playbackPlatform={selectingAudioTracks} mediaFileId="abcd" />,
+          )
+          const { audioTracks } = giveElementTracks(renderedVideo(), {})
+          const video = await nativeVideo(SOURCE_FILE.streamUrl)
+          const fileTracks = (): FakeAudioTrack[] => [
+            { label: '', language: 'en', enabled: true },
+            { label: '', language: 'fr', enabled: false },
+          ]
+          loadMetadata(video)
+          act(() => listTracks(audioTracks, fileTracks()))
+          loadFirstFrame(video)
+          if (picked) {
+            await user.click(screen.getByRole('button', { name: 'Audio: English' }))
+            await user.click(screen.getByRole('menuitemradio', { name: picked }))
+          }
+          answerTheSourceFileWith(unavailable)
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+          await failEachLoadFor(video, 2, 10_000)
+          const reloaded = fileTracks()
+          const listAgain = () => {
+            forgetTracks(audioTracks)
+            listTracks(audioTracks, reloaded)
+          }
+          video.addEventListener('emptied', listAgain, { once: true })
+
+          answerTheSourceFileWith(delivered)
+          await deliverTheNextLoad(video)
+
+          expect(reloaded.map((track) => track.enabled)).toEqual([false, true])
+          expect(screen.getByRole('button', { name: 'Audio: French' })).toBeInTheDocument()
+        },
+      )
+
       it('shouldNotReportTheRewindWhenTheSourceFileLoadsAgain', async () => {
         const video = await directPlayingAt(61.5, [])
         const reports = recordTimelineReports()
@@ -15352,6 +15394,39 @@ describe('Player', () => {
         expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       },
     )
+
+    it('shouldPlayTheAudioTrackTheViewerPickedWhenTheNativeStreamLoadsAgain', async () => {
+      hls.supported = false
+      recordCreatedSessions()
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+      )
+      const { audioTracks } = giveElementTracks(renderedVideo(), {})
+      const video = await nativeVideo()
+      const renditions = (): FakeAudioTrack[] => [
+        { label: '', language: 'en', enabled: true },
+        { label: '', language: 'fr', enabled: false },
+      ]
+      loadMetadata(video)
+      act(() => listTracks(audioTracks, renditions()))
+      loadFirstFrame(video)
+      await user.click(screen.getByRole('button', { name: 'Audio: English' }))
+      await user.click(screen.getByRole('menuitemradio', { name: 'French' }))
+      answerTheStreamWith(unavailable)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      await failEachLoadFor(video, 2, 10_000)
+      const reloaded = renditions()
+      const listAgain = () => {
+        forgetTracks(audioTracks)
+        listTracks(audioTracks, reloaded)
+      }
+      video.addEventListener('emptied', listAgain, { once: true })
+
+      deliverTheNativeStream()
+      await deliverTheNextLoad(video)
+
+      expect(reloaded.map((track) => track.enabled)).toEqual([false, true])
+    })
 
     it('shouldShowTheFirstFrameWhenTheNativeStreamAnswersAgainAfterTheStartupDeadline', async () => {
       hls.supported = false
