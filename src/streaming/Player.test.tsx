@@ -15219,6 +15219,30 @@ describe('Player', () => {
         expect(video.paused).toBe(true)
       })
 
+      it('shouldReportTheStartPositionWhenTheViewerPausesBeforeTheMetadataOfTheSourceFileLoadedAgain', async () => {
+        serveDirectPlay({ startPositionSeconds: 61 })
+        const reports = recordTimelineReports()
+        renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+        const video = await nativeVideo(SOURCE_FILE.streamUrl)
+        answerTheSourceFileWith(unavailable)
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        await failEachLoadFor(video, 4, 10_000)
+        const playThenPause = () => {
+          pressPlay(video)
+          pressPause(video)
+        }
+        video.addEventListener('emptied', () => setTimeout(playThenPause), { once: true })
+
+        answerTheSourceFileWith(delivered)
+        await deliverTheNextLoad(video)
+        await act(async () => vi.advanceTimersByTimeAsync(1_000))
+
+        expect(reports).toContainEqual(
+          expect.objectContaining({ state: 'PAUSED', positionSeconds: 61 }),
+        )
+        expect(reports.map((report) => report.positionSeconds)).not.toContain(0)
+      })
+
       it.each([
         { pressed: 'Play', press: pressPlay, paused: false },
         {

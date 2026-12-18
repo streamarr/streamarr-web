@@ -631,8 +631,10 @@ function startSessionPlayback({
         clearStallLimit()
         if (endedAtRealEnd) return
         if (resume) resume.playing = false
-        // Until metadata restores a resume point, the element's position is not the viewer's.
-        lastKnownPosition = resume?.position ?? element.currentTime
+        // Until metadata restores a resume point or the start, the element's position is not the
+        // viewer's.
+        lastKnownPosition =
+          resume || awaitingReloadedMetadata ? resumePoint().position : element.currentTime
         report('PAUSED', lastKnownPosition)
       },
       // A seek starts a new wait for media, which a browser need not announce with a waiting event
