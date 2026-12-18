@@ -1,6 +1,6 @@
 import type { ApolloCache } from '@apollo/client'
 import {
-  HomeDocument,
+  ContinueWatchingDocument,
   type ContinueWatchingEdgeFieldsFragment,
   type WatchStateChangedSubscription,
 } from '../graphql/generated/graphql'
@@ -67,8 +67,8 @@ function applyToContinueWatching(
     return
   }
   const variables = { continueWatchingFirst: CONTINUE_WATCHING_LIMIT }
-  cache.updateQuery({ query: HomeDocument, variables }, (data) => {
-    if (!data) return undefined
+  cache.updateQuery({ query: ContinueWatchingDocument, variables }, (data) => {
+    if (!data?.continueWatching) return undefined
     let edges: ShelfEdge[] = []
     for (const edge of definedEdges(data.continueWatching.edges)) {
       edges = placeOrderedEdge(edges, { itemId: edge.node.id, edge })

@@ -15,7 +15,7 @@ export function requestFailureMessage(error: unknown, fallback: string): string 
   return error.errors.map(serverSentence).find((sentence) => sentence !== null) ?? fallback
 }
 
-function serverSentence(error: GraphQLFormattedError): string | null {
+export function serverSentence(error: GraphQLFormattedError): string | null {
   const code = error.extensions?.code
   if (typeof code !== 'string' || code === UNDESCRIBED_CODE) {
     return null

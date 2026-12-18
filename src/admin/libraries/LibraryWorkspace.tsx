@@ -111,7 +111,8 @@ export function LibraryWorkspace({
   const { liveStop } = query
   const [notice, setNotice] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
-  const libraries = query.data?.libraries
+  const libraries = query.data?.libraries ?? undefined
+  const stale = !!query.error || query.data?.libraries === null
   const empty = libraries?.length === 0
   // After the last removal the empty state takes focus instead.
   useEffect(() => {
@@ -140,7 +141,7 @@ export function LibraryWorkspace({
           {LIVE_INVENTORY_STOP_MESSAGES[liveStop]}
         </Alert>
       )}
-      {query.error && (
+      {stale && (
         <FailureRow className={styles.failureRow} onRetry={query.refetch}>
           {requestFailureMessage(query.error, "Couldn't load the latest library state.")}
         </FailureRow>
@@ -148,7 +149,7 @@ export function LibraryWorkspace({
       <LibraryInventory
         libraries={libraries}
         selectedId={selectedId}
-        stale={!!query.error}
+        stale={stale}
         focusEmptyHeading={!!notice}
         onSelect={(id) => {
           setNotice('')

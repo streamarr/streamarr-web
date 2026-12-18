@@ -1,14 +1,7 @@
-import { useApolloClient, useQuery } from '@apollo/client/react'
 import { Center, Loader, Text } from '@mantine/core'
-import { useEffect } from 'react'
-import { HomeDocument, type HomeQuery } from '../graphql/generated/graphql'
 import { requestFailureMessage } from '../graphql/requestErrors'
 import { definedEdges } from '../media/edges'
-import {
-  billboardFromContinueWatching,
-  billboardFromRecentlyAdded,
-  type BillboardContent,
-} from './billboardContent'
+import { billboardFromContinueWatching, billboardFromRecentlyAdded } from './billboardContent'
 import { BillboardHero } from './BillboardHero'
 import { ContinueWatchingShelf } from './ContinueWatchingShelf'
 import styles from './Home.module.css'
@@ -17,51 +10,140 @@ import { useMe } from '../identity/useMe'
 import { canManageServer } from '../admin/access'
 import { EmptyLibraries } from '../admin/libraries/EmptyLibraries'
 import { FailurePanel, FailureRow } from '../ui/Failure'
-import { CONTINUE_WATCHING_LIMIT, showContinueWatching } from '../media/watchStateLists'
+import { HomePosition, LIBRARY_LIST_ORDER } from './HomePosition'
+import { useHomeRecovery, type SectionFailure } from './homeRecovery'
+
+interface Failure extends SectionFailure {
+  title: string
+  fallback: string
+}
+
+function Row({
+  failure,
+  retry,
+}: Readonly<{ failure: Failure; retry: (keys: string[]) => Promise<unknown> }>) {
+  return (
+    <fieldset className={styles.failureGroup} aria-label={failure.title}>
+      <FailureRow retryPending={failure.pending} onRetry={() => retry([failure.key])}>
+        {failure.message || failure.fallback}
+      </FailureRow>
+    </fieldset>
+  )
+}
 
 export function Home() {
-  const { data, loading, error, refetch } = useQuery(HomeDocument, {
-    variables: { continueWatchingFirst: CONTINUE_WATCHING_LIMIT },
-  })
-  const { cache } = useApolloClient()
-  useEffect(() => showContinueWatching(cache), [cache])
+  const content = useHomeContent()
+  return <HomePosition>{content}</HomePosition>
+}
 
-  if (loading && !data) {
-    return (
-      <Center h={200}>
-        <Loader />
-      </Center>
-    )
-  }
-
-  if (error || !data) {
-    return (
-      <FailurePanel onRetry={refetch}>
-        {requestFailureMessage(error, "Couldn't load your library.")}
-      </FailurePanel>
-    )
-  }
-
-  const billboard = billboardContentFor(data)
-  if (!billboard) {
-    return <EmptyHome hasLibraries={data.libraries.length > 0} />
-  }
-
-  const libraries = data.libraries.filter(
-    (library) => library.type === 'MOVIE' || library.type === 'SERIES',
+function useHomeContent() {
+  const { data, retry, failure } = useHomeRecovery()
+  const items = definedEdges(data?.continueWatching?.edges).map((edge) => edge.node)
+  const resume =
+    data?.continueWatching === null
+      ? {
+          ...failure('continueWatching'),
+          title: 'Continue watching',
+          fallback: "Couldn't load Continue watching.",
+        }
+      : undefined
+  const list =
+    data?.libraries === null
+      ? {
+          ...failure('libraries'),
+          title: 'Libraries',
+          fallback: "Couldn't load your libraries.",
+        }
+      : undefined
+  const sections = (data?.libraries ?? [])
+    .filter((lib) => lib.type === 'MOVIE' || lib.type === 'SERIES')
+    .map((library) => {
+      const name = library.name ?? 'Library'
+      return {
+        library,
+        head: definedEdges(library.items?.edges)[0]?.node,
+        failed:
+          library.items === null
+            ? {
+                ...failure(library.id),
+                title: `Recently added in ${name}`,
+                fallback: `Couldn't load recently added titles in ${name}.`,
+              }
+            : undefined,
+      }
+    })
+  const recent = sections.flatMap((section) => (section.head ? [section.head] : []))
+  const failures = [resume, list, ...sections.map((section) => section.failed)].filter(
+    (f) => f !== undefined,
   )
 
+  if (!items.length && !recent.length) {
+    const missing =
+      data?.continueWatching === undefined ||
+      data.libraries === undefined ||
+      sections.some((s) => s.library.items === undefined)
+    if (missing) {
+      return (
+        <Center h={200}>
+          <Loader role="status" aria-label="Loading Home" />
+        </Center>
+      )
+    }
+    if (!failures.length) return <EmptyHome hasLibraries={!!data.libraries?.length} />
+    return (
+      <fieldset
+        className={styles.failureGroup}
+        aria-label={failures.map((f) => f.title).join(', ')}
+      >
+        <FailurePanel
+          retryPending={failures.some((f) => f.pending)}
+          onRetry={() => retry(failures.map((f) => f.key))}
+        >
+          {failures.find((f) => f.message)?.message || "Couldn't load Home."}
+        </FailurePanel>
+      </fieldset>
+    )
+  }
+
+  const newest = recent.reduce((a, b) => (a.createdOn > b.createdOn ? a : b), recent[0])
+  const billboard = items[0]
+    ? billboardFromContinueWatching(items[0])
+    : newest && billboardFromRecentlyAdded(newest)
   return (
     <div className={styles.home}>
-      <BillboardHero content={billboard} />
-      <ContinueWatchingShelf
-        items={definedEdges(data.continueWatching.edges).map((edge) => edge.node)}
-      />
-      {libraries.length > 0 && (
+      {billboard && <BillboardHero content={billboard} />}
+      {(resume || items.length > 0) && (
+        <div data-home-order={0}>
+          {resume ? (
+            <Row failure={resume} retry={retry} />
+          ) : (
+            <ContinueWatchingShelf items={items} />
+          )}
+        </div>
+      )}
+      {list && (
+        <div data-home-order={LIBRARY_LIST_ORDER}>
+          <Row failure={list} retry={retry} />
+        </div>
+      )}
+      {sections.some((section) => section.head || section.failed) && (
         <div className={styles.recentlyAdded}>
-          {libraries.map((library) => (
-            <RecentlyAddedRail key={library.id} library={library} />
-          ))}
+          {sections.map(
+            ({ library, head, failed }, index) =>
+              (head || failed) && (
+                <div
+                  key={library.id}
+                  data-home-library={library.id}
+                  data-home-order={LIBRARY_LIST_ORDER + index + 1}
+                >
+                  {failed ? (
+                    <Row failure={failed} retry={retry} />
+                  ) : (
+                    <RecentlyAddedRail library={library} />
+                  )}
+                </div>
+              ),
+          )}
         </div>
       )}
     </div>
@@ -97,24 +179,4 @@ function EmptyHome({ hasLibraries }: Readonly<{ hasLibraries: boolean }>) {
       {requestFailureMessage(error, "Couldn't load your account.")}
     </FailureRow>
   )
-}
-
-// The billboard fallback reuses data Home already fetched (no second query): when nobody has
-// started anything, the newest of the Recently Added rails' head items stands in.
-function billboardContentFor(data: HomeQuery): BillboardContent | null {
-  const first = definedEdges(data.continueWatching.edges)[0]
-  if (first) return billboardFromContinueWatching(first.node)
-
-  const candidates = data.libraries
-    .filter((library) => library.type === 'MOVIE' || library.type === 'SERIES')
-    .flatMap((library) =>
-      definedEdges(library.items.edges)
-        .slice(0, 1)
-        .map((edge) => edge.node),
-    )
-  if (candidates.length === 0) {
-    return null
-  }
-  const newest = candidates.reduce((a, b) => (a.createdOn > b.createdOn ? a : b), candidates[0])
-  return billboardFromRecentlyAdded(newest)
 }

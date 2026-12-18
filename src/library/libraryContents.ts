@@ -23,7 +23,7 @@ import { responsePathHasError } from '../graphql/responseErrors'
 import { retainLibraryItemsConnection } from '../media/watchedState'
 import { modifyLoadedItems, writeTitle, type StoredEdge, type StoredItems } from './storedItems'
 
-type Items = LibraryPageQuery['library']['items']
+type Items = NonNullable<LibraryPageQuery['library']['items']>
 type View = {
   variables: LibraryPageQueryVariables & { libraryId: string }
   onItemsChanged: (previous: Items, next: Items) => void
@@ -226,13 +226,13 @@ function subscribeToLibraryContents({
 
   function placeEdges(cache: ApolloCache, changes: readonly LiveChange[]) {
     const previous = cache.readQuery({ query: LibraryPageDocument, variables })
-    if (!previous) return
+    if (!previous?.library.items) return
     expandBounds(bounds, previous.library.items)
     modifyLoadedItems(cache, variables, (stored, toReference) =>
       changes.reduce((items, change) => placeEdge(items, change, bounds, toReference), stored),
     )
     const next = cache.readQuery({ query: LibraryPageDocument, variables })
-    if (!next) return
+    if (!next?.library.items) return
     loadedTitles = next.library.items.edges?.length ?? 0
     onItemsChanged(previous.library.items, next.library.items)
   }
@@ -253,7 +253,7 @@ function subscribeToLibraryContents({
   subscriptions.push(
     windowQuery.subscribe({
       next: (result) => {
-        if (!stopped && result.dataState === 'complete')
+        if (!stopped && result.dataState === 'complete' && result.data.library.items)
           expandBounds(bounds, result.data.library.items)
       },
       error: () => {},

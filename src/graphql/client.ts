@@ -1,6 +1,13 @@
-import { ApolloClient, ApolloLink, HttpLink, InMemoryCache } from '@apollo/client'
+import {
+  ApolloClient,
+  ApolloLink,
+  HttpLink,
+  InMemoryCache,
+  type FieldReadFunction,
+  type Reference,
+} from '@apollo/client'
 import { ErrorLink } from '@apollo/client/link/error'
-import { OperationTypeNode } from 'graphql'
+import { Kind, OperationTypeNode } from 'graphql'
 import { map, Observable, type Subscription, throwError } from 'rxjs'
 import { csrfHeaders, isCsrfRejection } from '../auth/csrf'
 import generatedIntrospection from './generated/possibleTypes.json'
@@ -25,6 +32,21 @@ class ResetCountingCache extends InMemoryCache {
     this.resets += 1
     return super.reset(options)
   }
+}
+
+// A removal event evicts a title that other lists still reference; such an edge has no title.
+const readableNode: FieldReadFunction<Reference | null> = (node, { canRead }) =>
+  canRead(node) ? node : null
+
+// Removing a series evicts it while its episodes stay; such an episode is not readable either.
+const readableWatchingNode: FieldReadFunction<Reference | null> = (
+  node,
+  { canRead, readField },
+) => {
+  if (!node || !canRead(node)) return null
+  if (readField('__typename', node) !== 'Episode') return node
+  const season = readField<Reference>('season', node)
+  return season && canRead(readField<Reference>('series', season)) ? node : null
 }
 
 function discardResponsesSentBeforeStoreReset(cache: ResetCountingCache) {
@@ -205,6 +227,22 @@ export function createApolloClient(
   const cache = new ResetCountingCache({
     possibleTypes: generatedIntrospection.possibleTypes,
     typePolicies: {
+      // Navigation can load names even when Home's list fails. A names-only response must
+      // never supply Home's membership or replace its order while its shelves recover.
+      Query: {
+        fields: {
+          libraries: {
+            keyArgs: (_, { field }) =>
+              field?.selectionSet?.selections.some(
+                (selection) =>
+                  selection.kind === Kind.FRAGMENT_SPREAD &&
+                  selection.name.value === 'RecentlyAddedShelf',
+              )
+                ? 'libraries:home'
+                : false,
+          },
+        },
+      },
       // One Me per session, which screens read in parts: each part adds to it, never replaces it.
       Me: { merge: true },
       Library: {
@@ -214,10 +252,13 @@ export function createApolloClient(
           items: { keyArgs: ['sort', 'filter'] },
         },
       },
-      // Neither type has an id, so each is stored inside its title. Merging keeps the fields one
-      // query read when another query writes different ones.
+      MediaEdge: { fields: { node: { read: readableNode } } },
+      ContinueWatchingEdge: { fields: { node: { read: readableWatchingNode } } },
+      // None of these types has an id, so each is stored inside its title. Merging keeps the fields
+      // one query read when another query writes different ones.
       SelectedProfileState: { merge: true },
       WatchState: { merge: true },
+      WatchProgress: { merge: true },
     },
   })
 

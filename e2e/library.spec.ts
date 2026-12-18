@@ -27,7 +27,12 @@ function movie(index: number, perLetter: number) {
   }
 }
 
-function libraryPage(variables: LibraryPageQueryVariables, library = movies): LibraryPageQuery {
+function libraryPage(
+  variables: LibraryPageQueryVariables,
+  library = movies,
+): LibraryPageQuery & {
+  library: { items: NonNullable<LibraryPageQuery['library']['items']> }
+} {
   const perLetter = library.length / 26
   const start = variables.before
     ? Math.max(0, Number(variables.before) - (variables.last ?? 48))

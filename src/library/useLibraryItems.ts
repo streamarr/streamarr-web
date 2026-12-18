@@ -17,6 +17,7 @@ import {
   type MediaSort,
   type SortDirection,
 } from '../graphql/generated/graphql'
+import { isForbidden } from '../graphql/errorRouting'
 import { definedEdges } from '../media/edges'
 import { alphabetLetterFromTitle } from '../media/alphabetLetter'
 import { trackLibraryItemsConnection } from '../media/watchedState'
@@ -57,7 +58,13 @@ function windowsFor(client: ApolloClient) {
   client.onResetStore(clear)
   return windows
 }
-type LibraryItems = LibraryPageQuery['library']['items']
+type LibraryItems = NonNullable<LibraryPageQuery['library']['items']>
+type LoadedPage = LibraryPageQuery & { library: { items: LibraryItems } }
+
+function hasItems(page: LibraryPageQuery | undefined): page is LoadedPage {
+  return !!page?.library.items
+}
+
 type RequestScope = {
   query: string
   active: boolean
@@ -96,11 +103,20 @@ export function useLibraryItems({
   // Once its first titles are unloaded, a window is read again from its first kept title. The
   // cached window is keyed by sort and filter alone, so the cursor does not split it.
   const readAfter = windows.get(queryKey)?.firstKept?.after
-  const { data, previousData, loading, error, refetch } = useQuery(LibraryPageDocument, {
+  const {
+    data: result,
+    previousData: previous,
+    loading,
+    error,
+    refetch,
+  } = useQuery(LibraryPageDocument, {
     variables: { libraryId, first, sort, filter, after: readAfter },
     skip: removed || first === null,
   })
 
+  const data = hasItems(result) ? result : undefined
+  const failedSeek = useFailedSeekInSameList({ libraryId, sort, filter, data, error })
+  const previousData = (loading || data || failedSeek) && hasItems(previous) ? previous : undefined
   useEffect(
     function trackWatchDependentConnection() {
       if (!data) return
@@ -243,7 +259,8 @@ export function useLibraryItems({
       fetchPolicy: 'no-cache',
     })
     // A page answered after its view was left would overwrite the current view's titles.
-    if (!page || !scope.active) return undefined
+    if (!scope.active) return undefined
+    if (!hasItems(page)) throw new Error('Missing library items.')
     // Only the page's own titles are written; the loaded ones keep their stored edges.
     const { items, ...library } = page.library
     client.cache.batch({
@@ -467,7 +484,7 @@ function placeLoadedTitles({
   savedWindow,
   direction,
 }: {
-  data: LibraryPageQuery | undefined
+  data: LoadedPage | undefined
   letter: string | null
   savedWindow: LibraryWindow | undefined
   direction: SortDirection
@@ -513,6 +530,27 @@ function placeLoadedTitles({
 }
 
 // A letter is shown once the titles before it have loaded, so its row arrives full.
+// A failed letter seek leaves the viewer in the same list (ADR 0023).
+function useFailedSeekInSameList({
+  libraryId,
+  sort,
+  filter,
+  data,
+  error,
+}: {
+  libraryId: string
+  sort: MediaSort
+  filter: MediaFilter
+  data: LoadedPage | undefined
+  error: unknown
+}) {
+  const list = JSON.stringify({ libraryId, sort, filter: { ...filter, startLetter: undefined } })
+  const [previousList, setPreviousList] = useState<string | null>(null)
+  if (data && previousList !== list) setPreviousList(list)
+  if (!filter.startLetter || !error || isForbidden(error)) return false
+  return previousList === list
+}
+
 function useLetterHold({
   queryKey,
   data,
@@ -522,7 +560,7 @@ function useLetterHold({
   pageFailure,
 }: {
   queryKey: string
-  data: LibraryPageQuery | undefined
+  data: LoadedPage | undefined
   letter: string | null
   pageInfo: LibraryItems['pageInfo'] | undefined
   before: number
@@ -554,8 +592,8 @@ function useRenderedResult({
   restoringWindow,
 }: {
   queryKey: string
-  data: LibraryPageQuery | undefined
-  previousData: LibraryPageQuery | undefined
+  data: LoadedPage | undefined
+  previousData: LoadedPage | undefined
   firstPosition: number
   staged: boolean
   holdingLetter: boolean
@@ -563,7 +601,7 @@ function useRenderedResult({
 }) {
   const [completeResult, setCompleteResult] = useState<{
     key: string
-    data: LibraryPageQuery
+    data: LoadedPage
     firstPosition: number
   } | null>(null)
   if (data && !staged && !holdingLetter && !restoringWindow && completeResult?.data !== data) {

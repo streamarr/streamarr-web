@@ -256,7 +256,7 @@ describe('subscribeToWatchStateChanges', () => {
       })
       await settle()
       expect(
-        client.cache.readQuery(query)?.continueWatching.edges.map((edge) => edge?.node?.id),
+        client.cache.readQuery(query)?.continueWatching?.edges.map((edge) => edge?.node?.id),
       ).toEqual(outcome === 'nonmember' ? [] : ['m1'])
       expect(watchStatusOf('m1')).toBe('IN_PROGRESS')
       release()
@@ -316,7 +316,7 @@ describe('subscribeToWatchStateChanges', () => {
     await settle()
     expect(watchStatusOf('movie-1')).toBe('WATCHED')
     expect(
-      client.cache.readQuery(query)?.continueWatching.edges.map((edge) => edge?.node?.id),
+      client.cache.readQuery(query)?.continueWatching?.edges.map((edge) => edge?.node?.id),
     ).toEqual(scenario.expected)
     release()
   })

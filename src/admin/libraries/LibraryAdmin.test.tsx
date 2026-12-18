@@ -285,22 +285,21 @@ describe('library administration', () => {
     )
   })
 
-  it('shouldDistinguishInventoryFailureFromAnEmptyServerAndRetry', async () => {
-    serve([])
-    server.use(
-      graphql.query('AdminLibraries', () =>
-        HttpResponse.json({ errors: [{ message: 'offline' }] }),
-      ),
-    )
-    const { user } = renderAppAt(SETTINGS)
-    await screen.findByRole('alert')
-    expect(screen.queryByRole('link', { name: 'Add library' })).not.toBeInTheDocument()
-    server.use(
-      graphql.query('AdminLibraries', () => HttpResponse.json({ data: { libraries: [] } })),
-    )
-    await user.click(screen.getByRole('button', { name: 'Retry' }))
-    await screen.findByRole('link', { name: 'Add library' })
-  })
+  it.each([{ errors: [{ message: 'offline' }] }, { data: { libraries: null } }])(
+    'shouldDistinguishInventoryFailureFromAnEmptyServerAndRetry',
+    async (result) => {
+      serve([])
+      server.use(graphql.query('AdminLibraries', () => HttpResponse.json(result)))
+      const { user } = renderAppAt(SETTINGS)
+      await screen.findByRole('alert')
+      expect(screen.queryByRole('link', { name: 'Add library' })).not.toBeInTheDocument()
+      server.use(
+        graphql.query('AdminLibraries', () => HttpResponse.json({ data: { libraries: [] } })),
+      )
+      await user.click(screen.getByRole('button', { name: 'Retry' }))
+      await screen.findByRole('link', { name: 'Add library' })
+    },
+  )
 
   it('shouldPreserveRejectedDraftAndSelectCreatedLibraryInsideSettings', async () => {
     const state = serve([])

@@ -1,5 +1,22 @@
-import type { ApolloClient, ObservableQuery } from '@apollo/client'
+import type { ApolloClient, ObservableQuery, OperationVariables } from '@apollo/client'
 import { isForbidden } from './errorRouting'
+
+interface Revalidation {
+  refresh: () => Promise<unknown>
+  pending: () => boolean
+}
+const recovery = new WeakMap<object, Revalidation>()
+
+/** A cache-only view whose network reads must handle partial results before Apollo writes them. */
+export function registerRevalidation<T, V extends OperationVariables>(
+  query: ObservableQuery<T, V>,
+  handler: Revalidation,
+) {
+  recovery.set(query, handler)
+  return () => {
+    recovery.delete(query)
+  }
+}
 
 // A read beside a query leaves the query's own status alone, so the reads in flight are counted
 // here for callers that must wait for them.
@@ -32,7 +49,9 @@ function isReadingAgain(query: ObservableQuery): boolean {
 
 /** Whether `query` has a read in flight, its own or one beside it. A refetch would join that read. */
 export function isReading(query: ObservableQuery): boolean {
-  return query.getCurrentResult().loading || isReadingAgain(query)
+  return (
+    query.getCurrentResult().loading || isReadingAgain(query) || !!recovery.get(query)?.pending()
+  )
 }
 
 async function readAgain(client: ApolloClient, query: ObservableQuery): Promise<unknown> {
@@ -49,6 +68,7 @@ async function readKeepingTheLastResult(
   client: ApolloClient,
   query: ObservableQuery,
 ): Promise<unknown> {
+  if (query.options.fetchPolicy === 'cache-only') return recovery.get(query)?.refresh()
   // A screen that already shows its failure has nothing to keep, and an answer equal to the
   // cache would never reach it through the cache.
   if (query.getCurrentResult().error) return query.refetch()
