@@ -99,8 +99,11 @@ function fixturePath(file: string): string {
 // Answers byte-range requests as the server's source file endpoint does, so each engine reads the
 // file the way it reads one there.
 async function serveFile(route: Route, path: string, contentType: string): Promise<void> {
-  const body = await readFile(path)
-  const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers()['range'] ?? '')
+  return serveBytes(route, await readFile(path), contentType)
+}
+
+function serveBytes(route: Route, body: Buffer, contentType: string): Promise<void> {
+  const range = requestedRange(route, body.length)
   if (!range) {
     return route.fulfill({
       status: 200,
@@ -108,8 +111,29 @@ async function serveFile(route: Route, path: string, contentType: string): Promi
       headers: { 'content-type': contentType, 'accept-ranges': 'bytes' },
     })
   }
-  const start = Number(range[1])
-  const end = Math.min(range[2] ? Number(range[2]) : body.length - 1, body.length - 1)
+  return serveRange(route, body, contentType, range)
+}
+
+interface ByteRange {
+  start: number
+  end: number
+}
+
+function requestedRange(route: Route, length: number): ByteRange | null {
+  const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers()['range'] ?? '')
+  if (!range) return null
+  return {
+    start: Number(range[1]),
+    end: Math.min(range[2] ? Number(range[2]) : length - 1, length - 1),
+  }
+}
+
+function serveRange(
+  route: Route,
+  body: Buffer,
+  contentType: string,
+  { start, end }: ByteRange,
+): Promise<void> {
   return route.fulfill({
     status: 206,
     body: body.subarray(start, end + 1),
