@@ -621,6 +621,21 @@ for (const outage of ['refused connections', 'empty HTTP 503 answers'] as const)
   })
 }
 
+// A server instance that stops mid-file sends the first half of the file, then fails each request
+// for the rest with an empty 503 once `failing` settles.
+async function answerUpToTheHalf(
+  route: Route,
+  file: Buffer,
+  failing: () => Promise<void>,
+): Promise<void> {
+  const half = Math.floor(file.length / 2)
+  const { start, end } = requestedRange(route, file.length) ?? { start: 0, end: file.length - 1 }
+  if (start < half)
+    return serveRange(route, file, 'video/mp4', { start, end: Math.min(end, half - 1) })
+  await failing()
+  return route.fulfill({ status: 503, body: '' })
+}
+
 test('the player plays on from where the viewer was when the rest of the source file fails while it plays', async ({
   page,
   request,
@@ -629,27 +644,18 @@ test('the player plays on from where the viewer was when the rest of the source 
   test.skip(browserName !== 'chromium', 'Firefox and WebKit play no file whose rest is held back')
   // Chromium reads a one-second file to its end before it plays any of it.
   const file = await readFile(fixturePath('h264-avc1-four-seconds.mp4'))
-  const half = Math.floor(file.length / 2)
   let restarted = false
   let failTheRest = () => {}
   const restFails = new Promise<void>((resolve) => (failTheRest = resolve))
   await openDirectPlay(page, request, {
-    serveSource: async (route) => {
+    serveSource: (route) => {
       if (restarted) return serveBytes(route, file, 'video/mp4')
       // The player asks the server why the element failed while the server restarts.
       if (route.request().resourceType() === 'fetch') {
         restarted = true
         return route.fulfill({ status: 503, body: '' })
       }
-      // The server instance that stops sends the first half of the file only.
-      const { start, end } = requestedRange(route, file.length) ?? {
-        start: 0,
-        end: file.length - 1,
-      }
-      if (start < half)
-        return serveRange(route, file, 'video/mp4', { start, end: Math.min(end, half - 1) })
-      await restFails
-      return route.fulfill({ status: 503, body: '' })
+      return answerUpToTheHalf(route, file, () => restFails)
     },
   })
   const video = page.locator('video')
