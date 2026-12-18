@@ -10,6 +10,7 @@ import type {
   VideoSampleEntry,
 } from '../src/graphql/generated/graphql'
 import { STUB_URL } from './ports'
+import { operationName } from './subtitleStream'
 
 // Asks each engine the declaration's real direct-play questions, then plays a real file for each
 // container and sample entry, so a value an engine declares but cannot play fails here. The files
@@ -544,18 +545,57 @@ test('the player reports a source file it cannot open and starts the HLS fallbac
   ])
 })
 
-test('the player shows the failure without a format attempt when the source file answers 404', async ({
+// Each playback session the player asks for.
+function recordCreatedSessions(page: Page): number[] {
+  const created: number[] = []
+  page.on('request', (sent) => {
+    if (operationName(sent) === 'CreatePlaybackSession') created.push(created.length + 1)
+  })
+  return created
+}
+
+test('the player starts one new playback session, then shows the failure without a format attempt, when the source file answers 404', async ({
   page,
   request,
 }) => {
+  const created = recordCreatedSessions(page)
   const reports = await openDirectPlay(page, request, {
     serveSource: (route) =>
       route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found' }),
   })
 
   await expect(page.getByRole('alert')).toContainText("Playback couldn't start.")
+  expect(created).toHaveLength(2)
   expect(reports).toEqual([])
 })
+
+for (const outage of ['refused connections', 'empty HTTP 503 answers'] as const) {
+  test(`the player loads the source file again on its own after its first loads get ${outage}`, async ({
+    page,
+    request,
+  }) => {
+    const created = recordCreatedSessions(page)
+    let loads = 0
+    const reports = await openDirectPlay(page, request, {
+      serveSource: (route) => {
+        // The player asks for the file's first byte to learn why the element failed.
+        if (route.request().headers()['range'] !== 'bytes=0-0') loads += 1
+        if (loads > 2) return serveFile(route, fixturePath('h264-avc1.mp4'), 'video/mp4')
+        if (outage === 'refused connections') return route.abort('connectionrefused')
+        return route.fulfill({ status: 503, body: '' })
+      },
+    })
+
+    const video = page.locator('video')
+    await expect
+      .poll(() => video.evaluate((element: HTMLVideoElement) => element.readyState))
+      .toBeGreaterThanOrEqual(2)
+    expect(loads).toBeGreaterThan(2)
+    expect(created).toHaveLength(1)
+    expect(reports).toEqual([])
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+}
 
 // What the player has done with a file of two audio tracks so far.
 async function twoAudioTrackPlayback(page: Page, requested: readonly string[]) {

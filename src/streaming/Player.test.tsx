@@ -838,6 +838,44 @@ async function nativeVideo(streamUrl = STREAM_URL): Promise<HTMLVideoElement> {
   return videoWhen((video) => expect(video).toHaveAttribute('src', streamUrl))
 }
 
+// The server delivers the multivariant playlist of a stream that the element failed to open.
+function deliverTheNativeStream() {
+  server.use(
+    http.get(
+      '/api/stream/abcd/multivariant.m3u8',
+      () =>
+        new HttpResponse('#EXTM3U\n', {
+          headers: { 'Content-Type': 'application/vnd.apple.mpegurl' },
+        }),
+    ),
+  )
+}
+
+// The element fails to load its stream with `code`, then fails each load the player asks for, for
+// `ms`. A browser reports the next failure as a later task.
+async function failEachLoadFor(video: HTMLVideoElement, code: number, ms: number) {
+  const fail = () => {
+    Object.defineProperty(video, 'error', { configurable: true, value: { code } })
+    fireEvent(video, new Event('error'))
+  }
+  const failAgain = () => queueMicrotask(fail)
+  video.addEventListener('emptied', failAgain)
+  fail()
+  await act(async () => vi.advanceTimersByTimeAsync(ms))
+  video.removeEventListener('emptied', failAgain)
+}
+
+// The stream answers again: within a check's 10 s and the 2 s before the next load, the element
+// loads it again, and that load delivers.
+async function deliverTheNextLoad(video: HTMLVideoElement) {
+  let loaded = false
+  video.addEventListener('emptied', () => (loaded = true), { once: true })
+  await act(async () => vi.advanceTimersByTimeAsync(12_000))
+  expect(loaded).toBe(true)
+  loadMetadata(video)
+  loadFirstFrame(video)
+}
+
 // Testing Library's waitFor stalls under faked timers; vi.waitFor advances them while it polls.
 async function videoWhen(
   expectation: (video: HTMLVideoElement) => void,
@@ -2552,6 +2590,7 @@ describe('Player', () => {
       loadFirstFrame(video)
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       if (kind === 'native unsupported') {
+        deliverTheNativeStream()
         Object.defineProperty(video, 'error', { configurable: true, value: { code: 4 } })
         fireEvent(video, new Event('error'))
       }
@@ -12640,11 +12679,14 @@ describe('Player', () => {
       startPositionSeconds = null,
       audioTrackPosition = 0,
       audioTracks = [],
+      created = [],
     }: {
       sourceStatus?: number
       startPositionSeconds?: number | null
       audioTrackPosition?: number | null
       audioTracks?: DirectPlayAudioTrack[]
+      /** Receives each playback session the player asks for. */
+      created?: CreatePlaybackSessionInput[]
     } = {}): ReportPlaybackFormatFailureInput[] {
       const reports: ReportPlaybackFormatFailureInput[] = []
       server.use(
@@ -12656,8 +12698,9 @@ describe('Player', () => {
               headers: { 'Content-Type': 'video/mp4', 'Content-Range': 'bytes 0-0/1' },
             }),
         ),
-        graphql.mutation('CreatePlaybackSession', () =>
-          HttpResponse.json({
+        graphql.mutation('CreatePlaybackSession', ({ variables }) => {
+          created.push((variables as { input: CreatePlaybackSessionInput }).input)
+          return HttpResponse.json({
             data: {
               createPlaybackSession: {
                 playbackSession: readyDirectPlaySession({
@@ -12672,8 +12715,8 @@ describe('Player', () => {
                 userErrors: [],
               },
             },
-          }),
-        ),
+          })
+        }),
         graphql.mutation('ReportPlaybackFormatFailure', ({ variables }) => {
           const { input } = variables as { input: ReportPlaybackFormatFailureInput }
           reports.push(input)
@@ -14364,7 +14407,7 @@ describe('Player', () => {
       })
 
       it('shouldShowThePlaybackFailureWhenTheSourceFileFailsAndTheServerRefusesTheSwitch', async () => {
-        serveDirectPlay({ audioTracks: TWO_TRACKS })
+        serveDirectPlay({ audioTracks: TWO_TRACKS, sourceStatus: 500 })
         const answered = deferred()
         serveAudioTrackSwitch({
           answered: answered.promise,
@@ -14599,7 +14642,7 @@ describe('Player', () => {
       })
 
       it('shouldShowThePlaybackFailureWhenTheSourceFileFailsAndTheStatusStillNamesItAfterALostSwitch', async () => {
-        serveDirectPlay({ audioTracks: TWO_TRACKS })
+        serveDirectPlay({ audioTracks: TWO_TRACKS, sourceStatus: 500 })
         const statusAsked = deferred()
         server.use(
           graphql.mutation('SwitchPlaybackAudioTrack', () => HttpResponse.error()),
@@ -14919,24 +14962,21 @@ describe('Player', () => {
       },
     )
 
-    it.each([1, 2])(
-      'shouldShowThePlaybackFailureWithoutReportingAFormatWhenTheSourceFileFailsWithMediaErrorCode%s',
-      async (code) => {
-        const reports = serveDirectPlay()
-        renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
-        const video = await nativeVideo(SOURCE_FILE.streamUrl)
-        loadMetadata(video)
+    it('shouldShowThePlaybackFailureWithoutReportingAFormatWhenTheBrowserAbortsTheSourceFile', async () => {
+      const reports = serveDirectPlay()
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      const video = await nativeVideo(SOURCE_FILE.streamUrl)
+      loadMetadata(video)
 
-        failTheSourceFile(video, code)
+      failTheSourceFile(video, 1)
 
-        expect(await screen.findByRole('alert')).toHaveTextContent("Playback couldn't start.")
-        expect(reports).toEqual([])
-        expect(video).not.toHaveAttribute('src')
-      },
-    )
+      expect(await screen.findByRole('alert')).toHaveTextContent("Playback couldn't start.")
+      expect(reports).toEqual([])
+      expect(video).not.toHaveAttribute('src')
+    })
 
-    it.each([404, 503])(
-      'shouldShowThePlaybackFailureWithoutReportingAFormatWhenTheSourceFileAnswers%sBeforeTheBrowserCallsItUnsupported',
+    it.each([403, 500])(
+      'shouldShowThePlaybackFailureWithoutReportingAFormatWhenTheSourceFileAnswers%sAfterTheBrowserFailsIt',
       async (sourceStatus) => {
         const reports = serveDirectPlay({ sourceStatus })
         renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
@@ -14972,71 +15012,22 @@ describe('Player', () => {
       expect(hls.loadSource).not.toHaveBeenCalled()
     })
 
-    it('shouldShowThePlaybackFailureWithoutReportingAFormatWhenTheSourceFileCannotBeReachedAfterTheBrowserCallsItUnsupported', async () => {
+    it('shouldShowThePlaybackFailureWithoutReportingAFormatWhenTheSourceFileAnswers206ButItsBodyIsEmpty', async () => {
       const reports = serveDirectPlay()
-      server.use(http.get('/api/stream/abcd/source.mp4', () => HttpResponse.error()))
-      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
-      const video = await nativeVideo(SOURCE_FILE.streamUrl)
-
-      failTheSourceFile(video, 4)
-
-      expect(await screen.findByRole('alert')).toHaveTextContent("Playback couldn't start.")
-      expect(reports).toEqual([])
-    })
-
-    it('shouldShowThePlaybackFailureWithoutReportingAFormatWhenTheSourceFileCheckGetsNoAnswerWithinTenSeconds', async () => {
-      const reports = serveDirectPlay()
-      const checked = deferred()
       server.use(
-        http.get('/api/stream/abcd/source.mp4', () => {
-          checked.resolve()
-          return new Promise<never>(() => undefined)
-        }),
+        http.get(
+          '/api/stream/abcd/source.mp4',
+          () => new HttpResponse(null, { status: 206, headers: { 'Content-Type': 'video/mp4' } }),
+        ),
       )
       renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
       const video = await nativeVideo(SOURCE_FILE.streamUrl)
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 
       failTheSourceFile(video, 4)
-      await checked.promise
-      await act(async () => vi.advanceTimersByTimeAsync(9_999))
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-      await act(async () => vi.advanceTimersByTimeAsync(1))
-      vi.useRealTimers()
 
       expect(await screen.findByRole('alert')).toHaveTextContent("Playback couldn't start.")
       expect(reports).toEqual([])
     })
-
-    it.each([
-      { body: 'is empty', stream: () => null },
-      {
-        body: 'fails',
-        stream: () =>
-          new ReadableStream<Uint8Array>({
-            start: (controller) => controller.error(new Error('connection reset')),
-          }),
-      },
-    ])(
-      'shouldShowThePlaybackFailureWithoutReportingAFormatWhenTheSourceFileAnswers206ButItsBody$body',
-      async ({ stream }) => {
-        const reports = serveDirectPlay()
-        server.use(
-          http.get(
-            '/api/stream/abcd/source.mp4',
-            () =>
-              new HttpResponse(stream(), { status: 206, headers: { 'Content-Type': 'video/mp4' } }),
-          ),
-        )
-        renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
-        const video = await nativeVideo(SOURCE_FILE.streamUrl)
-
-        failTheSourceFile(video, 4)
-
-        expect(await screen.findByRole('alert')).toHaveTextContent("Playback couldn't start.")
-        expect(reports).toEqual([])
-      },
-    )
 
     it('shouldShowThePlaybackFailureWithoutReportingAFormatWhenTheSourceFileBodyStallsBeforeItsFirstByteForTenSeconds', async () => {
       const reports = serveDirectPlay()
@@ -15077,6 +15068,234 @@ describe('Player', () => {
 
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
+    })
+
+    describe('when the server restarts', () => {
+      const unavailable = () => new HttpResponse(null, { status: 503 })
+      const unanswered = () => HttpResponse.error()
+      const neverAnswered = () => new Promise<never>(() => undefined)
+      const brokenOff = () =>
+        new HttpResponse(
+          new ReadableStream<Uint8Array>({
+            start: (controller) => controller.error(new Error('connection reset')),
+          }),
+          { status: 206, headers: { 'Content-Type': 'video/mp4' } },
+        )
+      const delivered = () =>
+        new HttpResponse(new Uint8Array([0]), {
+          status: 206,
+          headers: { 'Content-Type': 'video/mp4', 'Content-Range': 'bytes 0-0/1' },
+        })
+
+      function answerTheSourceFileWith(answer: () => Response | Promise<Response>) {
+        server.use(http.get('/api/stream/abcd/source.mp4', answer))
+      }
+
+      function findNoPlaybackSession() {
+        server.use(
+          graphql.query('PlaybackSession', () =>
+            HttpResponse.json({ data: { playbackSession: null } }),
+          ),
+        )
+      }
+
+      async function directPlayingAt(seconds: number, created: CreatePlaybackSessionInput[]) {
+        serveDirectPlay({ created })
+        renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+        const video = await nativeVideo(SOURCE_FILE.streamUrl)
+        loadMetadata(video)
+        loadFirstFrame(video)
+        playheadAt(video, seconds)
+        return video
+      }
+
+      it.each([
+        { failure: 'an empty HTTP 503', code: 4, answer: unavailable },
+        { failure: 'no answer', code: 4, answer: unanswered },
+        { failure: 'no answer within ten seconds', code: 4, answer: neverAnswered },
+        { failure: 'a file that breaks off', code: 4, answer: brokenOff },
+        { failure: 'a network error', code: 2, answer: unanswered },
+        { failure: 'a network error while the file arrives', code: 2, answer: delivered },
+      ])(
+        'shouldPlayOnWhereTheViewerWasWhenTheSourceFileLoadsAgainAfter($failure)',
+        async ({ code, answer }) => {
+          const created: CreatePlaybackSessionInput[] = []
+          const video = await directPlayingAt(61.5, created)
+          answerTheSourceFileWith(answer)
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+          await failEachLoadFor(video, code, 45_000)
+          answerTheSourceFileWith(delivered)
+          await deliverTheNextLoad(video)
+          await act(async () => vi.advanceTimersByTimeAsync(RETRY_PERIOD_MS))
+
+          expect(video.currentTime).toBe(61.5)
+          expect(video.paused).toBe(false)
+          expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
+          expect(created).toHaveLength(1)
+          expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        },
+      )
+
+      it('shouldStartANewPlaybackSessionWhereTheViewerWasWhenTheSourceFileAnswersHttp404', async () => {
+        const created: CreatePlaybackSessionInput[] = []
+        const video = await directPlayingAt(61.5, created)
+        findNoPlaybackSession()
+        answerTheSourceFileWith(() => new HttpResponse(null, { status: 404 }))
+
+        failTheSourceFile(video, 4)
+
+        await waitFor(() => expect(created).toHaveLength(2))
+        expect(created[1]?.startPositionSeconds).toBe(61.5)
+      })
+
+      it('shouldStartANewPlaybackSessionWhereTheViewerWasWhenTheSourceFileFailsThroughoutTheRetryPeriod', async () => {
+        const created: CreatePlaybackSessionInput[] = []
+        const video = await directPlayingAt(61.5, created)
+        findNoPlaybackSession()
+        answerTheSourceFileWith(unavailable)
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+        await failEachLoadFor(video, 4, RETRY_PERIOD_MS - 5_000)
+        expect(created).toHaveLength(1)
+        await failEachLoadFor(video, 4, 10_000)
+        vi.useRealTimers()
+
+        await waitFor(() => expect(created).toHaveLength(2))
+        expect(created[1]?.startPositionSeconds).toBe(61.5)
+      })
+
+      it('shouldStopLoadingTheSourceFileAgainOnceTheRetryPeriodEnds', async () => {
+        const created: CreatePlaybackSessionInput[] = []
+        const video = await directPlayingAt(61.5, created)
+        answerTheSourceFileWith(unavailable)
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        await failEachLoadFor(video, 4, RETRY_PERIOD_MS - 5_000)
+        const statusAsked = deferred()
+        const statusAnswered = deferred()
+        server.use(
+          graphql.query('PlaybackSession', async () => {
+            statusAsked.resolve()
+            await statusAnswered.promise
+            return HttpResponse.json({ data: { playbackSession: null } })
+          }),
+        )
+        await failEachLoadFor(video, 4, 7_000)
+        await statusAsked.promise
+        let reloads = 0
+        video.addEventListener('emptied', () => (reloads += 1))
+
+        await failEachLoadFor(video, 4, 10_000)
+        expect(reloads).toBe(0)
+        statusAnswered.resolve()
+        vi.useRealTimers()
+
+        await waitFor(() => expect(created).toHaveLength(2))
+      })
+
+      it('shouldShowTheFirstFrameWhenTheSourceFileAnswersAgainAfterTheStartupDeadline', async () => {
+        const created: CreatePlaybackSessionInput[] = []
+        serveDirectPlay({ sourceStatus: 503, created })
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+        const video = await nativeVideo(SOURCE_FILE.streamUrl)
+
+        await failEachLoadFor(video, 4, PLAYBACK_START_TIMEOUT_MS + 15_000)
+        answerTheSourceFileWith(delivered)
+        await deliverTheNextLoad(video)
+        await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
+
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        expect(video).toHaveAttribute('src', SOURCE_FILE.streamUrl)
+        expect(created).toHaveLength(1)
+      })
+    })
+  })
+
+  describe('native HLS when the server restarts', () => {
+    const unavailable = () => new HttpResponse(null, { status: 503 })
+
+    function answerTheStreamWith(answer: () => Response) {
+      server.use(http.get('/api/stream/abcd/multivariant.m3u8', answer))
+    }
+
+    async function nativePlaying() {
+      hls.supported = false
+      recordCreatedSessions()
+      const reads = vi.fn((): Response =>
+        HttpResponse.json({
+          data: { playbackSession: readyPlaybackSession({ streamSession: SESSION }) },
+        }),
+      )
+      server.use(graphql.query('PlaybackSession', reads))
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      const video = await nativeVideo()
+      loadMetadata(video)
+      loadFirstFrame(video)
+      return { video, reads }
+    }
+
+    it('shouldShowThePlaybackFailureWithoutReadingTheStatusWhenTheServerRefusesTheNativeStreamAfterANetworkError', async () => {
+      const { video, reads } = await nativePlaying()
+      answerTheStreamWith(() => new HttpResponse(null, { status: 403 }))
+
+      Object.defineProperty(video, 'error', { configurable: true, value: { code: 2 } })
+      fireEvent(video, new Event('error'))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent("Playback couldn't start.")
+      expect(reads).not.toHaveBeenCalled()
+    })
+
+    it('shouldReadTheStatusWhenTheServerRefusesTheNativeStreamThatTheElementCannotOpen', async () => {
+      const { video, reads } = await nativePlaying()
+      answerTheStreamWith(() => new HttpResponse(null, { status: 403 }))
+
+      Object.defineProperty(video, 'error', { configurable: true, value: { code: 4 } })
+      fireEvent(video, new Event('error'))
+
+      await waitFor(() => expect(reads).toHaveBeenCalledOnce())
+    })
+
+    it.each([2, 4])(
+      'shouldPlayOnWhereTheViewerWasWhenTheNativeStreamLoadsAgainAfterMediaErrorCode%s',
+      async (code) => {
+        hls.supported = false
+        const created = recordCreatedSessions()
+        renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+        const video = await nativeVideo()
+        loadMetadata(video)
+        loadFirstFrame(video)
+        playheadAt(video, 1234)
+        answerTheStreamWith(unavailable)
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+        await failEachLoadFor(video, code, 45_000)
+        deliverTheNativeStream()
+        await deliverTheNextLoad(video)
+        await act(async () => vi.advanceTimersByTimeAsync(RETRY_PERIOD_MS))
+
+        expect(video.currentTime).toBe(1234)
+        expect(video.paused).toBe(false)
+        expect(created).toHaveLength(1)
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      },
+    )
+
+    it('shouldShowTheFirstFrameWhenTheNativeStreamAnswersAgainAfterTheStartupDeadline', async () => {
+      hls.supported = false
+      const created = recordCreatedSessions()
+      answerTheStreamWith(unavailable)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      const video = await nativeVideo()
+
+      await failEachLoadFor(video, 4, PLAYBACK_START_TIMEOUT_MS + 15_000)
+      deliverTheNativeStream()
+      await deliverTheNextLoad(video)
+      await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(created).toHaveLength(1)
     })
   })
 
@@ -17275,6 +17494,7 @@ describe('Player', () => {
             if (via === 'push') await publishPlayback(result.playbackSession)
             if (via === 'read') {
               void serveStatus(result)
+              deliverTheNativeStream()
               Object.defineProperty(video, 'error', { configurable: true, value: { code: 4 } })
               fireEvent(video, new Event('error'))
             }
