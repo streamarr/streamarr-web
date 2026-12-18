@@ -456,6 +456,47 @@ describe('/library/$libraryId', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it('shouldShowTheFailurePanelWhenBackFromAnEmptyFilterRestoresALetterThatFails', async () => {
+    const letterReads: string[] = []
+    server.use(
+      graphql.query('Me', () => HttpResponse.json({ data: { me: ME } })),
+      graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
+      graphql.query<GraphQLQuery, LibraryPageQueryVariables>('LibraryPage', ({ variables }) => {
+        if (variables.filter?.watchStatus) return HttpResponse.json({ data: titlePage([]) })
+        if (variables.filter?.startLetter !== 'N')
+          return HttpResponse.json({ data: titlePage([titleCard('m-a', 'Alright')]) })
+        letterReads.push('N')
+        if (letterReads.length === 1)
+          return HttpResponse.json({ data: titlePage([titleCard('m-n', 'Northern Line')]) })
+        return HttpResponse.json({
+          data: { library: { ...titlePage([]).library, items: null } },
+          errors: [
+            {
+              path: ['library', 'items'],
+              message: 'Titles unavailable.',
+              extensions: { code: 'UNAVAILABLE' },
+            },
+          ],
+        })
+      }),
+    )
+    const { user, router } = renderAppAt(`/library/${LIBRARY_ID}?by=TITLE&direction=ASC`)
+    await screen.findByRole('link', { name: /Alright/ })
+    await user.click(screen.getByRole('button', { name: 'N' }))
+    await screen.findByRole('link', { name: /Northern Line/ })
+    await user.click(screen.getByRole('button', { name: 'Unwatched' }))
+    await screen.findByText('No items match this filter.')
+
+    await act(async () => {
+      router.history.back()
+    })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Titles unavailable.')
+    expect(letterReads).toHaveLength(2)
+    expect(screen.queryByText('No items match this filter.')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible()
+  })
+
   it('shouldKeepTheGridWithoutAFailureWhenReadingItAgainFails', async () => {
     // The Libraries read of the same revalidation answers only after the failed one, so the
     // library it adds to the top bar shows once the failure has reached the screen.

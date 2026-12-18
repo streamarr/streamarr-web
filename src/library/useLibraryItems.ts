@@ -116,8 +116,10 @@ export function useLibraryItems({
 
   const data = hasItems(result) ? result : undefined
   // A failed letter seek leaves the viewer in the same list (ADR 0023).
-  const failedSeek =
-    filter.startLetter && error && !isForbidden(error) && previous?.library.id === libraryId
+  const list = JSON.stringify({ libraryId, sort, filter: { ...filter, startLetter: undefined } })
+  const [previousList, setPreviousList] = useState<string | null>(null)
+  if (data && previousList !== list) setPreviousList(list)
+  const failedSeek = filter.startLetter && error && !isForbidden(error) && previousList === list
   const previousData = (loading || data || failedSeek) && hasItems(previous) ? previous : undefined
   useEffect(
     function trackWatchDependentConnection() {
