@@ -1,5 +1,10 @@
 import Hls, { type MediaPlaylist } from 'hls.js'
-import { type HlsRenditionCues, isRenditionCueTrack, showRenditionCues } from './renditionCueTracks'
+import {
+  type HlsRenditionCues,
+  isRenditionCueTrack,
+  isSdhRendition,
+  showRenditionCues,
+} from './renditionCueTracks'
 
 interface TrackOption {
   id: number
@@ -62,9 +67,6 @@ const HLS_TRACK_EVENTS = [
 ] as const
 
 const HLS_SUBTITLES_OFF = -1
-
-// The CHARACTERISTICS value that marks a rendition for the deaf and hard of hearing.
-const SDH_CHARACTERISTIC = 'public.accessibility.transcribes-spoken-dialog'
 
 type HlsTrack = Pick<MediaPlaylist, 'name' | 'lang' | 'characteristics'> & {
   attrs?: { NAME?: string }
@@ -226,7 +228,7 @@ export function hlsTrackSource({
           ...hlsTrackOption(track, index),
           name: track.name,
           forced: track.forced === true,
-          sdh: track.characteristics?.split(',').includes(SDH_CHARACTERISTIC) === true,
+          sdh: isSdhRendition(track),
         })),
         chosenSubtitlesFailed ? chosenSubtitles : hls.subtitleTrack,
       ),

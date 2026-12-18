@@ -32,6 +32,16 @@ export interface HlsRenditionCues {
   ): void
 }
 
+// The CHARACTERISTICS value that marks a rendition for the deaf and hard of hearing.
+const SDH_CHARACTERISTIC = 'public.accessibility.transcribes-spoken-dialog'
+
+/** Whether the rendition's CHARACTERISTICS mark it for the deaf and hard of hearing. */
+export function isSdhRendition({
+  characteristics,
+}: Pick<MediaPlaylist, 'characteristics'>): boolean {
+  return characteristics?.split(',').includes(SDH_CHARACTERISTIC) === true
+}
+
 // An element keeps every text track that a script adds to it, so each element reuses one track per
 // rendition name and language across its stream sessions.
 const tracksOfMedia = new WeakMap<CueMedia, Map<string, CueTrack>>()
