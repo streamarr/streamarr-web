@@ -880,7 +880,8 @@ function startSessionPlayback({
     try {
       const signal = AbortSignal.any([statusCancellation.signal, controller.signal])
       const playback = await readPlaybackSession(playbackSessionId, signal)
-      if (!signal.aborted) receivePlayback(playback, 'query', before, statusCheck !== check)
+      if (!signal.aborted)
+        receivePlayback(playback, 'query', { before, askedBeforeTheCheck: statusCheck !== check })
     } finally {
       clearTimeout(timer)
     }
@@ -920,8 +921,7 @@ function startSessionPlayback({
   function receivePlayback(
     playback: PlaybackSessionFieldsFragment | null | undefined,
     from: 'subscription' | 'query' | 'mutation',
-    before = changes,
-    askedBeforeTheCheck = false,
+    { before = changes, askedBeforeTheCheck = false } = {},
   ) {
     if (cancelled) return
     if (changes !== before && !confirmsPreparation(playback)) return
@@ -1202,7 +1202,7 @@ function startSessionPlayback({
       if (cancelled) return
       const payload = result.data?.reportPlaybackFormatFailure
       if (payload?.playbackSession)
-        return receivePlayback(payload.playbackSession, 'mutation', before)
+        return receivePlayback(payload.playbackSession, 'mutation', { before })
       if (changes === before) showFailure(refusalMessage(payload))
     } catch {
       // A lost reply can follow adoption. Keep listening until the original handover deadline.
@@ -1853,7 +1853,7 @@ function startSessionPlayback({
     const before = changes
     void readPlaybackSession(playbackSessionId, check.controller.signal).then(
       (playback) => {
-        if (statusCheck === check) receivePlayback(playback, 'query', before)
+        if (statusCheck === check) receivePlayback(playback, 'query', { before })
       },
       () => {
         if (statusCheck !== check || changes !== before) return
