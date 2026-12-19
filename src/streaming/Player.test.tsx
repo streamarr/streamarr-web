@@ -111,6 +111,7 @@ const FIXED_QUALITY_CONVERTED: Partial<PlaybackChoices> = {
 const SESSION = { id: 'sess-1', streamUrl: STREAM_URL, transcodeMode: 'REMUX' } as const
 const DECLARATION_REFUSAL = 'capabilities.video[0].maxWidth must be above zero.'
 const CAPACITY_REFUSAL = 'Every transcode slot is busy. Try again in a moment.'
+const ID_IN_USE = 'Another playback session already uses this ID. Start playback again.'
 const INVALID_PLAN =
   "This video can't be played right now. Ask your server admin to check the server logs."
 const FAILED_ATTEMPT_ERRORS = [
@@ -10789,6 +10790,19 @@ describe('Player', () => {
             },
           }),
         message: CAPACITY_REFUSAL,
+      },
+      {
+        answer: 'an in-use refusal of the chosen ID',
+        reply: () =>
+          HttpResponse.json({
+            data: {
+              createPlaybackSession: {
+                playbackSession: null,
+                userErrors: [{ __typename: 'PlaybackSessionIdInUseError', message: ID_IN_USE }],
+              },
+            },
+          }),
+        message: ID_IN_USE,
       },
       {
         answer: 'an error',
