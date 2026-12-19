@@ -13,6 +13,11 @@ describe('decideIntercept', () => {
     expect(decideIntercept(`${ORIGIN}/graphql`, ORIGIN)).toBe('intercept')
   })
 
+  it('shouldInterceptGraphqlFetchWhenItCarriesAPlaybackSessionIdInPs', () => {
+    const ps = 'f47ac10b-58cc-4372-a567-0e02b2c3d479'
+    expect(decideIntercept(`${ORIGIN}/graphql?ps=${ps}`, ORIGIN)).toBe('intercept')
+  })
+
   it('shouldInterceptApiFetches', () => {
     expect(decideIntercept(`${ORIGIN}/api/auth/select-profile`, ORIGIN)).toBe('intercept')
     expect(decideIntercept(`${ORIGIN}/api/images/123`, ORIGIN)).toBe('intercept')

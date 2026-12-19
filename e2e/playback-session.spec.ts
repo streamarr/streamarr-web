@@ -34,7 +34,7 @@ test('the shared socket starts pending playback, then recovers a missed replacem
   let current: unknown = pending
   const reads: unknown[] = []
   const loads: string[] = []
-  await page.route('**/graphql', async (route) => {
+  await page.route('**/graphql*', async (route) => {
     const name = operationName(route.request())
     if (name === 'CreatePlaybackSession') {
       return route.fulfill({

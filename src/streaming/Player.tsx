@@ -491,9 +491,12 @@ export function Player({
       }),
       createPlaybackSession: ({ capabilities, startPositionSeconds }) => {
         playedPick.current = latestPickedSubtitles.current
+        const playbackSessionId = crypto.randomUUID()
         return createPlaybackSession({
+          context: { playbackSessionId },
           variables: {
             input: {
+              playbackSessionId,
               mediaFileId,
               capabilities,
               startPositionSeconds,

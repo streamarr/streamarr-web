@@ -159,6 +159,13 @@ export type CreatePlaybackSessionInput = {
   mediaFileId: string | number;
   options?: StreamingOptionsInput | null | undefined;
   /**
+   * The ID of the new playback session, which the client chooses: a random UUID in its canonical lowercase form.
+   * The server refuses any other form with InvalidIdError, and an ID that another playback session uses with
+   * PlaybackSessionIdInUseError. The client sends the ID as the ps query parameter on this request and on every later
+   * playback GraphQL request over HTTP. Every stream URL of the playback session carries it as ps too.
+   */
+  playbackSessionId: string | number;
+  /**
    * Where playback starts, in seconds from the start of the media, such as the viewer's resume position.
    * It must be 0 or more. The server refuses a value before 0 with StartPositionOutOfRangeError, and so
    * does direct play for a value at or past the media's end. An HLS stream session at or past its media
@@ -1860,6 +1867,7 @@ export type CreatePlaybackSessionMutation = { createPlaybackSession: { playbackS
       | { __typename: 'MediaFileProbeNotReadyError', message: string }
       | { __typename: 'NoEligibleVideoFormatError', message: string }
       | { __typename: 'PlaybackSessionClosedError', message: string }
+      | { __typename: 'PlaybackSessionIdInUseError', message: string }
       | { __typename: 'PlaybackStartupFailedError', message: string }
       | { __typename: 'StartPositionOutOfRangeError', message: string }
       | { __typename: 'SubtitleTrackNotExtractedError', message: string }
@@ -2093,6 +2101,7 @@ export type SwitchPlaybackAudioTrackMutation = { switchPlaybackAudioTrack: { pla
       | { __typename: 'PlaybackSessionClosedError', message: string }
       | { __typename: 'PlaybackStartupFailedError', message: string }
       | { __typename: 'StartPositionOutOfRangeError', message: string }
+      | { __typename: 'StreamSessionReplacedError', message: string }
       | { __typename: 'TranscodeCapacityUnavailableError', message: string }
     > } | null };
 
@@ -2137,6 +2146,7 @@ export type SwitchPlaybackSubtitleTrackMutation = { switchPlaybackSubtitleTrack:
       | { __typename: 'PlaybackSessionClosedError', message: string }
       | { __typename: 'PlaybackStartupFailedError', message: string }
       | { __typename: 'StartPositionOutOfRangeError', message: string }
+      | { __typename: 'StreamSessionReplacedError', message: string }
       | { __typename: 'SubtitleTrackNotExtractedError', message: string }
       | { __typename: 'TranscodeCapacityUnavailableError', message: string }
     > } | null };

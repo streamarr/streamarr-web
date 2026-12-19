@@ -108,7 +108,7 @@ async function openPlayer(page: Page, request: APIRequestContext, start: PlayerS
   await request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })
   await request.post(`${STUB_URL}/api/auth/refresh`)
   const operations = playerOperations(start)
-  await page.route('**/graphql', async (route) => {
+  await page.route('**/graphql*', async (route) => {
     const data = operations[operationName(route.request())]
     return data ? route.fulfill({ json: { data } }) : route.continue()
   })

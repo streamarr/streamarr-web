@@ -111,6 +111,7 @@ const FIXED_QUALITY_CONVERTED: Partial<PlaybackChoices> = {
 const SESSION = { id: 'sess-1', streamUrl: STREAM_URL, transcodeMode: 'REMUX' } as const
 const DECLARATION_REFUSAL = 'capabilities.video[0].maxWidth must be above zero.'
 const CAPACITY_REFUSAL = 'Every transcode slot is busy. Try again in a moment.'
+const ID_IN_USE = 'Another playback session already uses this ID. Start playback again.'
 const INVALID_PLAN =
   "This video can't be played right now. Ask your server admin to check the server logs."
 const FAILED_ATTEMPT_ERRORS = [
@@ -716,6 +717,40 @@ function recordCreatedSessions(): CreatePlaybackSessionInput[] {
   )
   recordTimelineReports()
   return created
+}
+
+// The server creates each playback session under the ID that the player chose, on SESSION with
+// `choices`; returns the chosen IDs.
+function serveSessionsUnderTheirChosenIds(
+  choices: Omit<Parameters<typeof readyPlaybackSession>[0], 'id' | 'streamSession'> = {},
+): string[] {
+  const chosen: string[] = []
+  server.use(
+    graphql.mutation('CreatePlaybackSession', ({ variables }) => {
+      const { playbackSessionId } = (variables as { input: CreatePlaybackSessionInput }).input
+      const id = String(playbackSessionId)
+      chosen.push(id)
+      const playbackSession = readyPlaybackSession({ id, streamSession: SESSION, ...choices })
+      return HttpResponse.json({
+        data: { createPlaybackSession: { playbackSession, userErrors: [] } },
+      })
+    }),
+  )
+  recordTimelineReports()
+  return chosen
+}
+
+// The `ps` values that each operation's GraphQL requests over HTTP carried, null for none.
+function recordPsOfEachOperation(): Map<string, Set<string | null>> {
+  const psOfEachOperation = new Map<string, Set<string | null>>()
+  server.events.on('request:start', async ({ request }) => {
+    const url = new URL(request.url)
+    if (url.pathname !== '/graphql') return
+    const { operationName } = (await request.clone().json()) as { operationName: string }
+    const carried = psOfEachOperation.get(operationName) ?? new Set()
+    psOfEachOperation.set(operationName, carried.add(url.searchParams.get('ps')))
+  })
+  return psOfEachOperation
 }
 
 interface ClosedSession {
@@ -1374,7 +1409,7 @@ describe('Player', () => {
     readCreatedSession = true
     registrationRead = undefined
     server.events.on('response:mocked', async ({ request, response }) => {
-      if (!readCreatedSession || !request.url.endsWith('/graphql')) return
+      if (!readCreatedSession || new URL(request.url).pathname !== '/graphql') return
       const { operationName } = (await request.clone().json()) as { operationName: string }
       if (operationName !== 'CreatePlaybackSession' || !response.ok) return
       const result = (await response.clone().json()) as {
@@ -1474,6 +1509,7 @@ describe('Player', () => {
     expect(created).toEqual([
       {
         input: {
+          playbackSessionId: expect.any(String) as string,
           mediaFileId: 'abcd',
           capabilities: { ...MINIMAL_DECLARATION, subtitleLayerFormats: [] },
           options: { quality: 'AUTO' },
@@ -3647,6 +3683,7 @@ describe('Player', () => {
     expect(hls.attachMedia).toHaveBeenCalledOnce()
     expect(variables).toEqual({
       input: {
+        playbackSessionId: expect.any(String) as string,
         mediaFileId: 'abcd',
         capabilities: { ...MINIMAL_DECLARATION, subtitleLayerFormats: [] },
         options: { quality: 'AUTO' },
@@ -4551,6 +4588,129 @@ describe('Player', () => {
         state: 'STOPPED',
       }),
     )
+  })
+
+  describe('playback session ID', () => {
+    const CANONICAL_LOWERCASE_UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/
+    const IMAGE_TRACK: ImageSubtitleTrack = {
+      position: 4,
+      name: 'English · PGS',
+      format: 'PGS',
+      language: 'eng',
+      forced: false,
+      hearingImpaired: false,
+    }
+
+    it('shouldCreateThePlaybackSessionUnderACanonicalLowercaseUuid', async () => {
+      const chosen = serveSessionsUnderTheirChosenIds()
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+
+      await attachedVideo()
+
+      expect(chosen).toEqual([expect.stringMatching(CANONICAL_LOWERCASE_UUID)])
+    })
+
+    it('shouldSendEachPlaybackOperationAndNoOtherOperationWithThePlaybackSessionIdInPs', async () => {
+      const chosen = serveSessionsUnderTheirChosenIds({ imageSubtitleTracks: [IMAGE_TRACK] })
+      const psOfEachOperation = recordPsOfEachOperation()
+      const sent = (operationName: string) =>
+        waitFor(() => expect(psOfEachOperation.has(operationName)).toBe(true))
+      serveOverrideStores()
+      replaceTheRefusedStream({})
+      server.use(
+        graphql.mutation('SwitchPlaybackSubtitleTrack', ({ variables }) => {
+          const { playbackSessionId } = (variables as { input: SwitchPlaybackSubtitleTrackInput })
+            .input
+          const playbackSession = readyPlaybackSession({
+            id: String(playbackSessionId),
+            streamSession: SESSION,
+            imageSubtitleTracks: [IMAGE_TRACK],
+          })
+          return HttpResponse.json({
+            data: { switchPlaybackSubtitleTrack: { playbackSession, userErrors: [] } },
+          })
+        }),
+        graphql.query('PlaybackDecisions', ({ variables }) =>
+          HttpResponse.json({
+            data: {
+              playbackSession: {
+                __typename: 'PlaybackSession',
+                id: String(variables.id),
+                decisions: [],
+              },
+            },
+          }),
+        ),
+      )
+      const { user, unmount } = renderWithProviders(
+        <Player
+          playbackPlatform={withoutDecodingInfo}
+          mediaFileId="abcd"
+          mediaTitle={{ kind: 'episode', id: 'e1' }}
+        />,
+      )
+      const video = await showingVideo(STREAM_URL)
+      await sent('PlaybackSession')
+      await sent('PlaybackSubtitleExtraction')
+
+      pressPause(video)
+      await sent('ReportStreamSessionTimeline')
+      offerHlsTracks({
+        audio: [
+          { name: 'English', lang: 'en' },
+          { name: 'Français', lang: 'fr' },
+        ],
+        audioTrack: 0,
+      })
+      await pickAudio(user, 'Français')
+      await sent('SwitchPlaybackAudioTrack')
+      const subtitles = await openPicker(user, subtitlesChip())
+      await user.click(within(subtitles).getByRole('menuitemradio', { name: IMAGE_TRACK.name }))
+      await sent('SwitchPlaybackSubtitleTrack')
+      const settings = await openPicker(user, screen.getByRole('button', { name: 'Settings' }))
+      await user.click(within(settings).getByRole('menuitemradio', { name: 'Playback data' }))
+      await sent('PlaybackDecisions')
+      refuseTheStreamsFormat()
+      await attachedVideo(replacementStream(1).streamUrl)
+      unmount()
+      await sent('DestroyPlaybackSession')
+
+      const [id] = chosen
+      expect(psOfEachOperation).toEqual(
+        new Map<string, Set<string | null>>([
+          ['CreatePlaybackSession', new Set([id])],
+          ['PlaybackSession', new Set([id])],
+          ['PlaybackSubtitleExtraction', new Set([id])],
+          ['ReportStreamSessionTimeline', new Set([id])],
+          ['SwitchPlaybackAudioTrack', new Set([id])],
+          ['SwitchPlaybackSubtitleTrack', new Set([id])],
+          ['PlaybackDecisions', new Set([id])],
+          ['ReportPlaybackFormatFailure', new Set([id])],
+          ['DestroyPlaybackSession', new Set([id])],
+          ['PlayerSubtitleModes', new Set([null])],
+          ['SetLanguageOverride', new Set([null])],
+        ]),
+      )
+    })
+
+    it('shouldCreateTheNewPlaybackSessionUnderANewIdWhenTheViewerPicksAnotherQuality', async () => {
+      const chosen = serveSessionsUnderTheirChosenIds()
+      const psOfEachOperation = recordPsOfEachOperation()
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+      )
+      await showingVideo(STREAM_URL)
+
+      await pickQuality(user, '720p')
+
+      await waitFor(() => expect(chosen).toHaveLength(2))
+      const [first, second] = chosen
+      expect(second).not.toBe(first)
+      await waitFor(() =>
+        expect(psOfEachOperation.get('CreatePlaybackSession')).toEqual(new Set([first, second])),
+      )
+      expect(psOfEachOperation.get('DestroyPlaybackSession')).toEqual(new Set([first]))
+    })
   })
 
   describe('when the viewer leaves the page', () => {
@@ -8712,6 +8872,24 @@ describe('Player', () => {
       })
     })
 
+    it('shouldCautionInTheServersWordsWhenTheServerRefusesTheAudioSwitchForAReplacedStreamSession', async () => {
+      const replaced = 'The stream session was replaced. Switch on the current stream session.'
+      serveAudioTrackSwitch({
+        answer: () => ({
+          playbackSession: readyPlaybackSession({
+            id: 'playback-sess-1',
+            streamSession: replacementStream(1),
+          }),
+          userErrors: [{ __typename: 'StreamSessionReplacedError', message: replaced }],
+        }),
+      })
+      const { user } = await playHlsAt(30)
+
+      await pickAudio(user, 'Commentary')
+
+      await waitFor(() => expectCaution(audioChip(), replaced))
+    })
+
     it('shouldClearTheAudioCautionWhenTheServerMovesToAReplacementAudioTrackAfterARefusal', async () => {
       const answers = [commentaryEnded, movedToCommentary]
       serveAudioTrackSwitch({ answer: () => (answers.shift() ?? movedToCommentary)() })
@@ -10548,6 +10726,41 @@ describe('Player', () => {
       },
     )
 
+    it.each([
+      {
+        recovery: 'the stream answers HTTP 404',
+        failure: async () => {
+          failTheNextSegment({ status: 404, fatal: true })
+          await waitFor(() => expect(hls.loadSource).toHaveBeenCalledTimes(2))
+        },
+      },
+      {
+        recovery: 'the retry period ends',
+        failure: async () => {
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+          await failSegmentRequestsFor(0, RETRY_PERIOD_MS)
+          await act(async () => vi.advanceTimersByTimeAsync(1_000))
+          vi.useRealTimers()
+        },
+      },
+    ])('shouldCreateTheNewPlaybackSessionUnderANewIdWhen($recovery)', async ({ failure }) => {
+      const chosen = serveSessionsUnderTheirChosenIds()
+      const psOfEachOperation = recordPsOfEachOperation()
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      await showingVideoAt(1234)
+      serveStatusReads('finds no playback session')
+
+      await failure()
+
+      await waitFor(() => expect(chosen).toHaveLength(2))
+      const [first, second] = chosen
+      expect(second).not.toBe(first)
+      await waitFor(() =>
+        expect(psOfEachOperation.get('PlaybackSession')).toEqual(new Set([first, second])),
+      )
+      expect(psOfEachOperation.get('CreatePlaybackSession')).toEqual(new Set([first, second]))
+    })
+
     it('shouldShowTheFailureWhenTheNewPlaybackSessionsStreamIsGoneBeforeItsFirstFrame', async () => {
       const created = recordCreatedSessions()
       renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
@@ -10577,6 +10790,19 @@ describe('Player', () => {
             },
           }),
         message: CAPACITY_REFUSAL,
+      },
+      {
+        answer: 'an in-use refusal of the chosen ID',
+        reply: () =>
+          HttpResponse.json({
+            data: {
+              createPlaybackSession: {
+                playbackSession: null,
+                userErrors: [{ __typename: 'PlaybackSessionIdInUseError', message: ID_IN_USE }],
+              },
+            },
+          }),
+        message: ID_IN_USE,
       },
       {
         answer: 'an error',

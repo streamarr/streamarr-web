@@ -48,7 +48,7 @@ function playbackOf({ playbackSessionId, streamSessionId }: typeof FIRST) {
 
 // The first create starts the playback session that restarts; a later one starts the replacement.
 async function serveTheServer(page: Page, server: RestartingServer) {
-  await page.route('**/graphql', async (route) => {
+  await page.route('**/graphql*', async (route) => {
     const name = operationName(route.request())
     if (name === 'CreatePlaybackSession') {
       const { variables } = route.request().postDataJSON() as {

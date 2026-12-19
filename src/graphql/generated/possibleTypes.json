@@ -148,6 +148,7 @@
       "MediaFileProbeNotReadyError",
       "NoEligibleVideoFormatError",
       "PlaybackSessionClosedError",
+      "PlaybackSessionIdInUseError",
       "PlaybackStartupFailedError",
       "StartPositionOutOfRangeError",
       "SubtitleTrackNotExtractedError",
@@ -283,6 +284,7 @@
       "MediaFileNotFoundError",
       "NotAManagerError",
       "OfferInvalidatedError",
+      "PlaybackSessionIdInUseError",
       "ProfileAlreadyLinkedError",
       "ProfileAlreadySharedError",
       "ProfileManagerNotEligibleError",
@@ -303,6 +305,7 @@
       "ShareNotFoundError",
       "ShareNotPendingError",
       "StartPositionOutOfRangeError",
+      "StreamSessionReplacedError",
       "SubtitleTrackNotExtractedError",
       "TooManyAudioLanguagesError",
       "UnknownEncoderPresetError"
@@ -427,6 +430,7 @@
       "PlaybackInvalidSpecificationError",
       "PlaybackOutputMismatchError",
       "PlaybackSessionClosedError",
+      "PlaybackSessionIdInUseError",
       "PlaybackStartupFailedError",
       "ProfileAlreadyLinkedError",
       "ProfileAlreadySharedError",
@@ -456,6 +460,7 @@
       "ShareNotFoundError",
       "ShareNotPendingError",
       "StartPositionOutOfRangeError",
+      "StreamSessionReplacedError",
       "SubtitleTrackNotExtractedError",
       "TooManyAudioLanguagesError",
       "TranscodeCapacityUnavailableError",
@@ -621,6 +626,7 @@
       "PlaybackSessionClosedError",
       "PlaybackStartupFailedError",
       "StartPositionOutOfRangeError",
+      "StreamSessionReplacedError",
       "TranscodeCapacityUnavailableError"
     ],
     "SwitchPlaybackSubtitleTrackError": [
@@ -638,6 +644,7 @@
       "PlaybackSessionClosedError",
       "PlaybackStartupFailedError",
       "StartPositionOutOfRangeError",
+      "StreamSessionReplacedError",
       "SubtitleTrackNotExtractedError",
       "TranscodeCapacityUnavailableError"
     ],

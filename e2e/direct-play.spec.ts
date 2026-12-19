@@ -476,7 +476,7 @@ async function openDirectPlay(
   const reports: ReportPlaybackFormatFailureInput[] = []
   await request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })
   await request.post(`${STUB_URL}/api/auth/refresh`)
-  await page.route('**/graphql', async (route) => {
+  await page.route('**/graphql*', async (route) => {
     const body = route.request().postDataJSON() as {
       operationName?: string
       variables?: {
@@ -613,7 +613,7 @@ test('the player plays the new playback session when the source file answers 404
       return route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found' })
     },
   })
-  await page.route('**/graphql', (route) =>
+  await page.route('**/graphql*', (route) =>
     operationName(route.request()) === 'PlaybackSession'
       ? route.fulfill({ json: { data: { playbackSession: null } } })
       : route.fallback(),

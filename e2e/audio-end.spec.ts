@@ -49,7 +49,7 @@ for (const codec of ['aac', 'flac']) {
       test.skip(!supported, `${codec} is unavailable in this engine's MediaSource`) // NOSONAR: the engine's MediaSource decides which codecs can run
       await request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })
       await request.post(`${STUB_URL}/api/auth/refresh`)
-      await page.route('**/graphql', (route) => {
+      await page.route('**/graphql*', (route) => {
         const body = route.request().postDataJSON() as {
           operationName: string
           variables: ReportStreamSessionTimelineMutationVariables
@@ -203,7 +203,7 @@ for (const startPosition of [18, 21]) {
     let mediaRequests = 0
     await request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })
     await request.post(`${STUB_URL}/api/auth/refresh`)
-    await page.route('**/graphql', (route) => {
+    await page.route('**/graphql*', (route) => {
       const body = route.request().postDataJSON() as { operationName: string; variables: unknown }
       if (body.operationName === 'CreatePlaybackSession') {
         const variables = body.variables as CreatePlaybackSessionMutationVariables

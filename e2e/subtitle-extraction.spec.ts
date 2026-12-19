@@ -78,7 +78,7 @@ async function openPlayer(
   await request.post(`${STUB_URL}/api/auth/refresh`)
   const operations = playerOperations(start)
   const switches: unknown[] = []
-  await page.route('**/graphql', async (route) => {
+  await page.route('**/graphql*', async (route) => {
     const name = operationName(route.request())
     if (name === 'SwitchPlaybackSubtitleTrack') {
       const body = route.request().postDataJSON() as { variables: { input: unknown } }
