@@ -69,7 +69,12 @@ runs:
         docker build --provenance=false --label "org.opencontainers.image.revision=$REVISION" \
           --label "org.opencontainers.image.version=$VERSION" -t "$WEB_IMAGE" .
         bash e2e/image/check.sh
-        (cd "$SERVER_DIR" && ./mvnw -B -DskipTests -Djacoco.skip=true package)
+        (cd "$SERVER_DIR"
+          LC_ALL=C MVNW_VERBOSE=true timeout 90s ./mvnw --version 2>&1 | awk '
+            /^HTTP request sent/ && $6 ~ /^[1-5][0-9][0-9]$/ { print "Maven bootstrap HTTP", $6 }
+            /unable to resolve host/ { print "Maven bootstrap DNS failure" }
+            /^ERROR: .*certificate|^Unable to establish SSL connection/ { print "Maven bootstrap TLS failure" }'
+          ./mvnw -B -DskipTests -Djacoco.skip=true package)
         docker build --provenance=false --label "org.opencontainers.image.revision=$SERVER_REVISION" \
           -t "$SERVER_IMAGE" -f e2e/image/server.Dockerfile "$SERVER_DIR/target"
         bash e2e/image/check-server.sh

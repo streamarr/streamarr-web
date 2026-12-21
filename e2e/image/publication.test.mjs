@@ -127,7 +127,7 @@ const authorized = (sha) => ({ needs: { authorize_preview: { outputs: { revision
 function fixture(t) {
   const cwd = fs.mkdtempSync(join(tmpdir(), 'web-publish-'))
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }))
-  for (const name of ['bash', 'jq', 'tar', 'cat', 'cp', 'sha256sum', 'node']) {
+  for (const name of ['bash', 'jq', 'tar', 'cat', 'cp', 'sha256sum', 'node', 'timeout', 'awk']) {
     fs.symlinkSync(execFileSync('which', [name], { encoding: 'utf8' }).trim(), join(cwd, name))
   }
   const file = (name) => join(cwd, name)
@@ -630,6 +630,16 @@ function imageBuild(t) {
   fake('e2e/image/check-server.sh', 'exit 0')
   return { fake, file, put, json, check }
 }
+
+test('a failed Maven bootstrap reports only the HTTP status and stops before packaging', (t) => {
+  const { fake, check } = imageBuild(t)
+  fake('e2e/image/check.sh', 'exit 0')
+  const request = '[[ $* == --version && $MVNW_VERBOSE == true ]] || exit 9'
+  const status = 'HTTP request sent, awaiting response... 429 synthetic-private-text'
+  fake('pinned-server/mvnw', `${request}; echo "Loaded CA certificate\n${status}" >&2; exit 1`)
+  const stdout = Buffer.from('Maven bootstrap HTTP 429\n')
+  assert.throws(() => check('0.1.0'), { status: 1, stdout, stderr: Buffer.alloc(0) })
+})
 
 test('the tested image and published output use the initial or next patch snapshot without changing the package', (t) => {
   const { fake, file, put, json, check } = imageBuild(t)
