@@ -1,47 +1,82 @@
 import { Alert, Anchor, Button, PasswordInput, Stack, Text, TextInput } from '@mantine/core'
 import { useState } from 'react'
 import { AuthTitle } from '../ui/AuthShell'
-import { AuthApiError, redeemPasswordReset } from './api'
+import { AuthApiError, redeemPasswordReset, redeemRecoveryCode } from './api'
+import { retryMessage } from './retryMessage'
+import { SaveRecoveryCode } from './SaveRecoveryCode'
+import { useDiscardOnPageHide } from './useDiscardOnPageHide'
 
-// Redemption deliberately signs nobody in. Reset codes are opaque tokens, so this is a
-// pasteable field — never the PIN/TV code input.
+type Method = 'admin' | 'offline'
+type Step = { at: 'reset' } | { at: 'save'; code: string } | { at: 'done' }
 
 // The server's validation 400 carries no sentence of its own.
 const UNUSABLE_PASSWORD_MESSAGE = 'That password cannot be used. Choose a different one.'
 const FALLBACK_MESSAGE = 'Something went wrong. Please try again.'
 
-export function ResetPasswordScreen({ initialCode }: Readonly<{ initialCode?: string }>) {
-  const [code, setCode] = useState(initialCode ?? '')
+export function ResetPasswordScreen({ method = 'admin' }: Readonly<{ method?: Method }>) {
+  const [step, setStep] = useState<Step>({ at: 'reset' })
+
+  if (step.at === 'reset') return <ResetForm method={method} onChanged={setStep} />
+
+  return (
+    <Stack>
+      <AuthTitle>Password changed</AuthTitle>
+      {step.at === 'save' ? (
+        <>
+          <Text>Save your new recovery code. The old one no longer works.</Text>
+          <SaveRecoveryCode code={step.code} onSaved={() => setStep({ at: 'done' })} />
+        </>
+      ) : (
+        <>
+          <Text id="sign-in-after-reset">
+            Sign in now in this browser with your email and new password. You can skip the sign-in
+            wait for one attempt during the first five minutes after the reset.
+          </Text>
+          <Anchor
+            href="/login"
+            aria-describedby="sign-in-after-reset"
+            ref={(link) => link?.focus()}
+          >
+            Sign in
+          </Anchor>
+        </>
+      )}
+    </Stack>
+  )
+}
+
+function ResetForm({
+  method,
+  onChanged,
+}: Readonly<{ method: Method; onChanged: (step: Step) => void }>) {
+  const [code, setCode] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [failure, setFailure] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [done, setDone] = useState(false)
+
+  useDiscardOnPageHide(() => {
+    setCode('')
+    setNewPassword('')
+    setConfirm('')
+  })
 
   async function redeem(event: React.SubmitEvent) {
     event.preventDefault()
     setFailure(null)
     setBusy(true)
     try {
+      if (method === 'offline') {
+        onChanged({ at: 'save', code: await redeemRecoveryCode(code, newPassword) })
+        return
+      }
       await redeemPasswordReset(code, newPassword)
-      setDone(true)
+      onChanged({ at: 'done' })
     } catch (error) {
       setFailure(refusalMessage(error))
     } finally {
       setBusy(false)
     }
-  }
-
-  if (done) {
-    return (
-      <Stack maw={480}>
-        <AuthTitle>Password changed</AuthTitle>
-        <Text>
-          Every signed-in session was signed out. <Anchor href="/login">Sign in</Anchor> with your
-          new password.
-        </Text>
-      </Stack>
-    )
   }
 
   return (
@@ -54,21 +89,24 @@ export function ResetPasswordScreen({ initialCode }: Readonly<{ initialCode?: st
           </Alert>
         )}
         <TextInput
-          label="Reset code"
+          label={method === 'offline' ? 'Offline recovery code' : 'Reset code'}
           value={code}
           onChange={(event) => setCode(event.currentTarget.value.trim())}
-          autoFocus={!initialCode}
+          type="password"
+          autoComplete="off"
+          autoFocus
           required
         />
         <PasswordInput
           label="New password"
           value={newPassword}
           onChange={(event) => setNewPassword(event.currentTarget.value)}
-          autoFocus={Boolean(initialCode)}
+          autoComplete="new-password"
           required
         />
         <PasswordInput
           label="Confirm password"
+          autoComplete="new-password"
           value={confirm}
           onChange={(event) => setConfirm(event.currentTarget.value)}
           error={
@@ -82,7 +120,10 @@ export function ResetPasswordScreen({ initialCode }: Readonly<{ initialCode?: st
           </Button>
         </div>
         <Text size="sm" c="dimmed">
-          This code works once.
+          This code works once.{' '}
+          <Anchor href="/login" size="sm">
+            Back to sign in
+          </Anchor>
         </Text>
       </Stack>
     </form>
@@ -94,11 +135,9 @@ function refusalMessage(error: unknown): string {
   if (!(error instanceof AuthApiError)) {
     return FALLBACK_MESSAGE
   }
-  if (error.retryAfterSeconds) {
-    return `Too many attempts. Try again in ${error.retryAfterSeconds} seconds.`
-  }
-  if (error.serverMessage) {
-    return error.serverMessage
-  }
-  return error.status === 400 ? UNUSABLE_PASSWORD_MESSAGE : FALLBACK_MESSAGE
+  return (
+    retryMessage(error) ??
+    error.serverMessage ??
+    (error.status === 400 ? UNUSABLE_PASSWORD_MESSAGE : FALLBACK_MESSAGE)
+  )
 }

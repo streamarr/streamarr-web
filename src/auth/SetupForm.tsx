@@ -3,6 +3,8 @@ import { useState } from 'react'
 import { AuthTitle } from '../ui/AuthShell'
 import { AuthApiError, type AuthTokens } from './api'
 import { useAuth } from './AuthProvider'
+import { SaveRecoveryCode } from './SaveRecoveryCode'
+import { useDiscardOnPageHide } from './useDiscardOnPageHide'
 
 const ALREADY_SET_UP_MESSAGE = 'This server has already been set up.'
 const SIGN_IN_INSTEAD = 'Sign in instead.'
@@ -19,8 +21,12 @@ export function SetupForm({
     householdName: '',
     profileName: '',
   })
+  const [created, setCreated] = useState<{ tokens: AuthTokens; code: string | null } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+
+  const clearPassword = () => setFields((current) => ({ ...current, password: '' }))
+  useDiscardOnPageHide(clearPassword)
 
   const bind = (key: keyof typeof fields) => ({
     value: fields[key],
@@ -36,12 +42,34 @@ export function SetupForm({
     setError(null)
     setSubmitting(true)
     try {
-      onAuthenticated(await setup(fields))
+      const { recoveryCode, scope, accessTokenExpiresAt } = await setup(fields)
+      clearPassword()
+      setCreated({ tokens: { scope, accessTokenExpiresAt }, code: recoveryCode })
     } catch (setupError) {
       setError(refusalMessage(setupError))
     } finally {
       setSubmitting(false)
     }
+  }
+
+  if (created) {
+    const discard = () => setCreated({ tokens: created.tokens, code: null })
+    const proceed = () => {
+      discard()
+      onAuthenticated(created.tokens)
+    }
+    return (
+      <Stack>
+        <AuthTitle>
+          {created.code === null ? 'Setup complete' : 'Save your recovery code'}
+        </AuthTitle>
+        {created.code === null ? (
+          <Button onClick={proceed}>Continue</Button>
+        ) : (
+          <SaveRecoveryCode code={created.code} onDiscard={discard} onSaved={proceed} />
+        )}
+      </Stack>
+    )
   }
 
   return (

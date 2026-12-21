@@ -30,7 +30,7 @@ describe('auth api', () => {
     },
   )
 
-  it('shouldReturnTokensAndRequestCookieModeOnLogin', async () => {
+  it('shouldSendOnlyOrdinaryLoginFieldsWhenGivenExtraRecoveryData', async () => {
     let sentBody: unknown
     server.use(
       http.post('/api/auth/login', async ({ request }) => {
@@ -39,16 +39,19 @@ describe('auth api', () => {
       }),
     )
 
-    const result = await login({
+    const input = {
       email: 'a@b.com',
       password: 'pw',
       deviceName: 'web',
-    })
+      loginProof: 'native-only',
+    }
+    const result = await login(input)
 
     expect(result).toEqual(TOKENS)
-    expect(sentBody).toMatchObject({
+    expect(sentBody).toEqual({
       email: 'a@b.com',
       password: 'pw',
+      deviceName: 'web',
       cookieMode: true,
     })
   })
@@ -90,7 +93,7 @@ describe('auth api', () => {
     server.use(
       http.post('/api/auth/setup', ({ request }) => {
         header = request.headers.get('X-XSRF-TOKEN')
-        return HttpResponse.json(TOKENS, { status: 201 })
+        return HttpResponse.json({ ...TOKENS, recoveryCode: 'setup-example' }, { status: 201 })
       }),
     )
 

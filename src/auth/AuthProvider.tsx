@@ -12,6 +12,7 @@ import {
   setup as apiSetup,
   type LoginInput,
   type SetupInput,
+  type SetupResult,
 } from './api'
 import { beginIdentitySwitch } from '../graphql/client'
 import type { SubscriptionTransport } from '../graphql/subscriptionTransport'
@@ -27,7 +28,7 @@ export interface Session {
 interface AuthContextValue {
   session: Session | null
   login: (input: LoginInput) => Promise<AuthTokens>
-  setup: (input: SetupInput) => Promise<AuthTokens>
+  setup: (input: SetupInput) => Promise<SetupResult>
   acceptInvitation: (input: AcceptInvitationInput) => Promise<AuthTokens>
   selectHousehold: (householdId: string) => Promise<AuthTokens>
   selectProfile: (profileId: string, pin?: string) => Promise<AuthTokens>
@@ -79,7 +80,12 @@ export function AuthProvider({
     [adoptNewIdentity],
   )
   const setup = useCallback(
-    (input: SetupInput) => apiSetup(input).then(adoptNewIdentity),
+    async (input: SetupInput) => {
+      const result = await apiSetup(input)
+      const { scope, accessTokenExpiresAt } = result
+      await adoptNewIdentity({ scope, accessTokenExpiresAt })
+      return result
+    },
     [adoptNewIdentity],
   )
   const acceptInvitation = useCallback(

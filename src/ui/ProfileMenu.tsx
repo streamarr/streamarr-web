@@ -26,6 +26,7 @@ export function ProfileMenu({
   onSignedOut,
   onUnauthenticated,
   onServerSettings,
+  onAccountSettings,
   onProfileSettings,
   onHouseholdSettings,
 }: Readonly<{
@@ -35,6 +36,7 @@ export function ProfileMenu({
   onUnauthenticated: () => void
   /** Opens the integrated settings route; only exposed for eligible account sessions. */
   onServerSettings?: () => void
+  onAccountSettings?: () => void
   /** Opens the selected Profile's settings; offered only while a Profile is selected. */
   onProfileSettings?: () => void
   /** Opens the Household's settings; offered only to its admins in an account session. */
@@ -182,6 +184,19 @@ export function ProfileMenu({
             >
               <Icon name="settings" size={20} />
               <span>Profile settings</span>
+            </button>
+          )}
+          {!me.deviceBound && onAccountSettings && (
+            <button
+              type="button"
+              className={styles.profileMenuRow}
+              onClick={() => {
+                close()
+                onAccountSettings()
+              }}
+            >
+              <Icon name="settings" size={20} />
+              <span>Account settings</span>
             </button>
           )}
           {canManageHousehold(me) && onHouseholdSettings && (

@@ -1,19 +1,21 @@
 import { AuthShell } from '../ui/AuthShell'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 import { ResetPasswordScreen } from '../auth/ResetPasswordScreen'
 
 export const Route = createFileRoute('/reset')({
-  validateSearch: (search: Record<string, unknown>): { code?: string } => ({
-    code: typeof search.code === 'string' && search.code.length > 0 ? search.code : undefined,
-  }),
+  validateSearch: (search: Record<string, unknown>): { method?: 'offline' } =>
+    search.method === 'offline' ? { method: 'offline' } : {},
+  beforeLoad: ({ location }) => {
+    if ('code' in location.search) throw redirect({ to: '/reset', replace: true })
+  },
   component: Reset,
 })
 
 function Reset() {
-  const { code } = Route.useSearch()
+  const { method = 'admin' } = Route.useSearch()
   return (
     <AuthShell>
-      <ResetPasswordScreen initialCode={code} />
+      <ResetPasswordScreen key={method} method={method} />
     </AuthShell>
   )
 }

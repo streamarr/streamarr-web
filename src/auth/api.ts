@@ -9,6 +9,9 @@ type SelectHouseholdRequest = RequestBody<'/api/auth/select-household', 'post'>
 type SelectProfileRequest = RequestBody<'/api/auth/select-profile', 'post'>
 type AcceptInvitationRequest = RequestBody<'/api/auth/invitation/accept', 'post'>
 type RedeemPasswordResetRequest = RequestBody<'/api/auth/password-reset/redeem', 'post'>
+type IssueRecoveryCodeRequest = RequestBody<'/api/auth/recovery-code', 'post'>
+type RedeemRecoveryCodeRequest = RequestBody<'/api/auth/recovery-code/redeem', 'post'>
+type SavedCode = Required<Pick<Schema<'RecoveryResponse'>, 'recoveryCode'>>
 type InvitationCodeRequest = Schema<'InvitationCodeRequest'>
 type InvitationLookup = Response2xx<'/api/auth/invitation/lookup', 'post'>
 
@@ -18,7 +21,10 @@ export type AuthTokens = Required<
   Pick<Schema<'AuthTokensResponse'>, 'accessTokenExpiresAt' | 'scope'>
 >
 
-export type LoginInput = Omit<LoginRequest, 'cookieMode'>
+export type LoginInput = Pick<LoginRequest, 'email' | 'password' | 'deviceName'>
+
+export type SetupResult = AuthTokens &
+  Required<Pick<Response2xx<'/api/auth/setup', 'post'>, 'recoveryCode'>>
 
 export type SetupInput = Omit<SetupRequest, 'cookieMode'>
 
@@ -47,15 +53,17 @@ export async function getSetupStatus(): Promise<ServerStatus> {
 
 // A stale access cookie or CSRF marker rides along with sign-in, and the server's CSRF matcher
 // covers unsafe requests carrying either — so sign-in must echo the token like any other call.
-export function login(input: LoginInput): Promise<AuthTokens> {
+export function login({ email, password, deviceName }: LoginInput): Promise<AuthTokens> {
   return postJson<AuthTokens>('/api/auth/login', {
-    ...input,
+    email,
+    password,
+    deviceName,
     cookieMode: true,
   } satisfies LoginRequest)
 }
 
-export function setup(input: SetupInput): Promise<AuthTokens> {
-  return postJson<AuthTokens>('/api/auth/setup', {
+export function setup(input: SetupInput): Promise<SetupResult> {
+  return postJson<SetupResult>('/api/auth/setup', {
     ...input,
     cookieMode: true,
   } satisfies SetupRequest)
@@ -117,11 +125,27 @@ export async function declineInvitation(code: string): Promise<void> {
   })
 }
 
+export async function issueRecoveryCode(currentPassword: string): Promise<string> {
+  const result = await postJson<SavedCode>('/api/auth/recovery-code', {
+    currentPassword,
+  } satisfies IssueRecoveryCodeRequest)
+  return result.recoveryCode
+}
+
+export async function redeemRecoveryCode(code: string, newPassword: string): Promise<string> {
+  const result = await postJson<SavedCode>('/api/auth/recovery-code/redeem', {
+    code,
+    newPassword,
+    cookieMode: true,
+  } satisfies RedeemRecoveryCodeRequest)
+  return result.recoveryCode
+}
+
 // Redemption deliberately creates no session: the person signs in fresh.
 export async function redeemPasswordReset(code: string, newPassword: string): Promise<void> {
-  await request('/api/auth/password-reset/redeem', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code, newPassword } satisfies RedeemPasswordResetRequest),
-  })
+  await postJson('/api/auth/password-reset/redeem', {
+    code,
+    newPassword,
+    cookieMode: true,
+  } satisfies RedeemPasswordResetRequest)
 }

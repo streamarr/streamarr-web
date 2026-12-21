@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { renderWithProviders } from '../test/render'
@@ -65,6 +65,22 @@ describe('LoginForm', () => {
     expect(onAuthenticated).not.toHaveBeenCalled()
   })
 
+  it('shouldAnnounceTheServerWaitWhenSignInIsThrottled', async () => {
+    server.use(
+      http.post('/api/auth/login', () =>
+        HttpResponse.json(
+          { code: 'TOO_MANY_ATTEMPTS', message: 'Too many attempts. Try again later.' },
+          { status: 429, headers: { 'Retry-After': '37' } },
+        ),
+      ),
+    )
+    const { user } = renderWithProviders(<LoginForm onAuthenticated={vi.fn()} />)
+
+    await fillAndSubmit(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Try again in 37 seconds.')
+  })
+
   it('shouldShowTheServersThrottleSentenceOnTooManyAttempts', async () => {
     server.use(
       http.post('/api/auth/login', () =>
@@ -102,5 +118,15 @@ describe('LoginForm', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Your session security check failed. Reload the page and try again.',
     )
+  })
+
+  it('shouldClearThePasswordWhenTheBrowserSuspendsSignIn', async () => {
+    const { user } = renderWithProviders(<LoginForm onAuthenticated={vi.fn()} />)
+    const password = screen.getByLabelText(/^password/i)
+    await user.type(password, 'example')
+
+    fireEvent(window, new PageTransitionEvent('pagehide', { persisted: true }))
+
+    expect(password).toHaveValue('')
   })
 })
