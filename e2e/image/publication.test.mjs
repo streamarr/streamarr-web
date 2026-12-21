@@ -6,10 +6,11 @@ import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Lexer, Parser, Evaluator, data } from '@actions/expressions'
-import { parse } from 'yaml'
+import { parse, parseDocument } from 'yaml'
 
 const read = (file) => fs.readFileSync(file, 'utf8')
-const imageSteps = parse(read('.github/actions/check-image/action.yml')).runs.steps
+const actionYaml = read('.github/actions/check-image/action.yml')
+const imageSteps = parse(actionYaml).runs.steps
 const imageStep = (id) => imageSteps.find((s) => s.id === id)
 const expand = (value, context) =>
   value.replace(/\$\{\{[^}]+\}\}/g, (part) => expression(part, context))
@@ -184,33 +185,33 @@ test('each native archive records the tested bytes and the exact server manifest
 
 test('required CI and validated releases run the same two native compatibility jobs', () => {
   const ci = workflow('ci').jobs
-  const release = workflow('release').jobs
   assert.ok(ci.build.needs.includes('image'))
   assert.equal(ci.image.uses, './.github/workflows/check-image.yml')
-  assert.equal(release.image.uses, ci.image.uses)
-  const checked = { version: '0.1.0', revision }
-  const needs = { validate_release: { outputs: checked } }
-  for (const key of Object.keys(checked))
-    assert.equal(expression(release.image.with[key], { needs }), checked[key])
+  const job = workflow('release').jobs.image
+  assert.equal(job.uses, ci.image.uses)
+  const tag = { version: '0.1.0', revision }
+  const needs = { validate_release: { outputs: tag } }
+  for (const key of Object.keys(tag)) assert.equal(expression(job.with[key], { needs }), tag[key])
   const { check } = workflow('check-image').jobs
-  const targets = check.strategy.matrix.include
-  assert.deepEqual(targets, [
+  assert.deepEqual(check.strategy.matrix.include, [
     { architecture: 'amd64', runner: 'ubuntu-24.04' },
     { architecture: 'arm64', runner: 'ubuntu-24.04-arm' },
   ])
   const { steps } = check
+  const image = parseDocument(actionYaml).getIn(['inputs', 'image'])
+  assert.equal(image.get('default'), 'streamarr-web:test')
+  assert.ok(!image.flow || image.get('default', true).type !== 'PLAIN', 'Quote tags in flow YAML')
   const verify = steps.findIndex((s) => s.uses === './.github/actions/check-image')
   assert.ok(verify > 0)
-  assert.equal(expression(steps[0].with.ref, { inputs: checked }), revision)
+  assert.equal(expression(steps[0].with.ref, { inputs: tag }), revision)
   assert.equal(check['continue-on-error'], undefined)
   assert.equal(steps[verify].if, undefined)
   assert.equal(steps[verify]['continue-on-error'], undefined)
   const [archive, receipt] = steps.slice(verify + 1)
   assert.equal(archive.with.path, 'web.tar')
   assert.equal(expression(archive.if, { github: { event_name: 'pull_request' } }), 'false')
-  for (const event_name of ['release', 'push', 'workflow_dispatch']) {
+  for (const event_name of ['release', 'push', 'workflow_dispatch'])
     assert.equal(expression(archive.if, { github: { event_name } }), 'true')
-  }
   for (const architecture of ['amd64', 'arm64']) {
     const ctx = { matrix: { architecture } }
     assert.equal(expression(steps[verify].with.architecture, ctx), architecture)

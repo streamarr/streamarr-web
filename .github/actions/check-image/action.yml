@@ -3,7 +3,7 @@ description: Run the same container, browser and pinned server checks on pull re
 
 inputs:
   directory: { description: Web source checkout relative to the workspace, default: . }
-  image: { description: Local name of the tested image, default: streamarr-web:test }
+  image: { description: Local name of the tested image, default: 'streamarr-web:test' }
   version: { description: Release or preview version. Empty selects a snapshot., default: '' }
   architecture: { description: Native platform to archive. Empty for previews., default: '' }
 outputs:
