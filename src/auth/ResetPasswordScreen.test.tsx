@@ -8,11 +8,11 @@ import { ResetPasswordScreen } from './ResetPasswordScreen'
 
 const CODE = 'reset-1234.super-secret'
 
-function redeemAnswers(
-  body: JsonBodyType,
-  init: ResponseInit,
+function redeemAnswers({
+  body,
   path = '/api/auth/password-reset/redeem',
-) {
+  ...init
+}: ResponseInit & { body: JsonBodyType; path?: string }) {
   server.use(http.post(path, () => HttpResponse.json(body, init)))
 }
 
@@ -59,11 +59,11 @@ describe('ResetPasswordScreen', () => {
   ] as const)(
     'shouldOfferAnotherWayBackWhenTheCodeIsInvalid($method)',
     async ({ method, path }) => {
-      redeemAnswers(
-        { code: 'INVALID_CODE', message: 'That code is not redeemable.' },
-        { status: 404 },
+      redeemAnswers({
         path,
-      )
+        status: 404,
+        body: { code: 'INVALID_CODE', message: 'That code is not redeemable.' },
+      })
       const { user } = renderWithProviders(<ResetPasswordScreen method={method} />)
 
       await submitNewPassword(user)
@@ -76,14 +76,14 @@ describe('ResetPasswordScreen', () => {
     },
   )
 
-  it('shouldShowTheServersThrottleSentenceOnTooManyAttempts', async () => {
-    redeemAnswers(
-      {
+  it('shouldShowTheServerMessageWhenTheThrottleOmitsRetryAfter', async () => {
+    redeemAnswers({
+      status: 429,
+      body: {
         code: 'TOO_MANY_ATTEMPTS',
         message: 'Too many failed credential attempts. Try again later.',
       },
-      { status: 429 },
-    )
+    })
     const { user } = renderWithProviders(<ResetPasswordScreen />)
 
     await submitNewPassword(user)
@@ -99,14 +99,15 @@ describe('ResetPasswordScreen', () => {
   ] as const)(
     'shouldSayHowLongToWaitWhenTheThrottleCarriesRetryAfter($method)',
     async ({ method, path, seconds, wait }) => {
-      redeemAnswers(
-        {
+      redeemAnswers({
+        path,
+        status: 429,
+        headers: { 'Retry-After': seconds },
+        body: {
           code: 'TOO_MANY_ATTEMPTS',
           message: 'Too many failed credential attempts. Try again later.',
         },
-        { status: 429, headers: { 'Retry-After': seconds } },
-        path,
-      )
+      })
       const { user } = renderWithProviders(<ResetPasswordScreen method={method} />)
 
       await submitNewPassword(user)
@@ -118,7 +119,7 @@ describe('ResetPasswordScreen', () => {
   )
 
   it('shouldExplainThatThePasswordCannotBeUsedWhenValidationRefusesIt', async () => {
-    redeemAnswers({ errors: [{ field: 'newPassword' }] }, { status: 400 })
+    redeemAnswers({ status: 400, body: { errors: [{ field: 'newPassword' }] } })
     const { user } = renderWithProviders(<ResetPasswordScreen />)
 
     await submitNewPassword(user)
@@ -128,8 +129,33 @@ describe('ResetPasswordScreen', () => {
     )
   })
 
-  it('shouldFallBackToAGenericSentenceWhenTheServerSaysNothing', async () => {
-    redeemAnswers({}, { status: 503 })
+  it('shouldExplainHowToReplaceTheMissingCodeWhenTheOfflineResetAnswerIsLost', async () => {
+    server.use(http.post('/api/auth/recovery-code/redeem', () => HttpResponse.error()))
+    const { user } = renderWithProviders(<ResetPasswordScreen method="offline" />)
+
+    await submitNewPassword(user)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/password may already have changed/i)
+    expect(alert).toHaveTextContent(/sign in with your new password/i)
+    expect(alert).toHaveTextContent(/account settings.*generate and save a new recovery code/i)
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login')
+    expect(screen.queryByLabelText(/^offline recovery code/i)).not.toBeInTheDocument()
+    expect(screen.queryByText('Password changed')).not.toBeInTheDocument()
+  })
+
+  it('shouldTreatTheResetAsUnconfirmedWhenTheServerIsUnavailable', async () => {
+    redeemAnswers({ status: 503, body: {} })
+    const { user } = renderWithProviders(<ResetPasswordScreen />)
+
+    await submitNewPassword(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/password may already have changed/i)
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login')
+  })
+
+  it('shouldFallBackToAGenericSentenceWhenTheServerRefusesWithoutAMessage', async () => {
+    redeemAnswers({ status: 403, body: {} })
     const { user } = renderWithProviders(<ResetPasswordScreen />)
 
     await submitNewPassword(user)
@@ -145,6 +171,25 @@ describe('ResetPasswordScreen', () => {
     const code = screen.getByLabelText(/^reset code/i)
     expect(code).toHaveAttribute('type', 'password')
     expect(code).toHaveAttribute('autocomplete', 'off')
+  })
+
+  it('shouldRevealAndHideOnlyTheCodeWhenCheckingAnOfflineRecoveryCode', async () => {
+    const { user } = renderWithProviders(<ResetPasswordScreen method="offline" />)
+    const code = screen.getByLabelText(/^offline recovery code/i)
+    expect(code).toHaveAttribute('type', 'password')
+    expect(code).toHaveAttribute('autocomplete', 'off')
+    await user.type(code, CODE)
+
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Show offline recovery code' })).toHaveFocus()
+    await user.keyboard(' ')
+
+    expect(code).toHaveAttribute('type', 'text')
+    expect(code).toHaveValue(CODE)
+    expect(screen.getByLabelText(/^new password/i)).toHaveAttribute('type', 'password')
+    expect(screen.getByRole('button', { name: 'Hide offline recovery code' })).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(code).toHaveAttribute('type', 'password')
   })
 
   it('shouldOfferSignInOnlyAfterSavingTheReplacementWhenRecoveringOffline', async () => {
@@ -185,12 +230,15 @@ describe('ResetPasswordScreen', () => {
     const password = screen.getByLabelText(/^new password/i)
     const confirm = screen.getByLabelText(/^confirm password/i)
     await user.type(code, CODE)
+    await user.click(screen.getByRole('button', { name: 'Show offline recovery code' }))
+    expect(code).toHaveAttribute('type', 'text')
     await user.type(password, 'example')
     await user.type(confirm, 'example')
 
     fireEvent(window, new PageTransitionEvent('pagehide', { persisted: true }))
 
     expect(code).toHaveValue('')
+    expect(code).toHaveAttribute('type', 'password')
     expect(password).toHaveValue('')
     expect(confirm).toHaveValue('')
   })

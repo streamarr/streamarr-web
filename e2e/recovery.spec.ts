@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type PlaywrightTestArgs } from '@playwright/test'
 import { STUB_URL } from './ports'
 
 test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'off' })
@@ -9,51 +9,81 @@ for (const offline of [true, false]) {
     page,
     request,
   }) => {
-    await request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })
-    const endpoint = offline ? 'recovery-code' : 'password-reset'
-    await page.route(`**/api/auth/${endpoint}/redeem`, (route) =>
-      route.fulfill({
-        headers: {
-          'Set-Cookie': 'example=verified; Path=/api/auth/login; HttpOnly; Secure; SameSite=Strict',
-        },
-        json: offline ? { recoveryCode: 'Example only' } : {},
-      }),
-    )
-    await page.route('**/api/auth/login', async (route) => {
-      const cookie = await route.request().headerValue('cookie')
-      if (!cookie?.includes('example=verified')) {
-        return route.fulfill({ status: 429, json: { code: 'TOO_MANY_ATTEMPTS' } })
-      }
-      await request.post(`${STUB_URL}/api/auth/refresh`)
-      await route.fulfill({
-        json: { scope: 'profile', accessTokenExpiresAt: '2099-01-01T00:00:00Z' },
-      })
-    })
-
-    await page.goto('/login')
-    const choice = offline ? /saved recovery code/i : /reset code from a server admin/i
-    await page.getByRole('link', { name: choice }).press('Enter')
-    await page.getByLabel(/^(offline recovery|reset) code/i).fill('Example only')
-    await page.getByLabel(/^new password/i).fill('Example password')
-    await page.getByLabel(/^confirm password/i).fill('Example password')
-    await page.keyboard.press('Enter')
-
-    if (offline) {
-      await expect(page.getByRole('textbox', { name: 'Offline recovery code' })).toBeFocused()
-      await page.keyboard.press('Tab')
-      await page.keyboard.press('Space')
-      await page.keyboard.press('Tab')
-      await page.keyboard.press('Enter')
-    }
-    await expect(page.getByRole('link', { name: 'Sign in' })).toBeFocused()
-    await page.keyboard.press('Enter')
-    await expect(page).toHaveURL('/login')
-    await page.getByLabel(/^email/i).fill('owner@example.com')
-    await page.getByLabel(/^password/i).fill('Example password')
-    await page.keyboard.press('Enter')
-
-    await expect(page.getByText('Nothing to watch yet.')).toBeVisible()
+    await recoverAndSignIn({ page, request, offline })
   })
+}
+
+test.describe('With service worker control', () => {
+  test.use({ serviceWorkers: 'allow' })
+
+  test('the scoped cookie reaches ordinary sign-in after offline recovery', async ({
+    page,
+    request,
+  }) => {
+    await recoverAndSignIn({ page, request, offline: true, worker: true })
+  })
+})
+
+async function recoverAndSignIn({
+  page,
+  request,
+  offline,
+  worker = false,
+}: Pick<PlaywrightTestArgs, 'page' | 'request'> & { offline: boolean; worker?: boolean }) {
+  await request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })
+  const endpoint = offline ? 'recovery-code' : 'password-reset'
+  await page.context().route(`**/api/auth/${endpoint}/redeem`, (route) =>
+    route.fulfill({
+      headers: {
+        'Set-Cookie': 'example=verified; Path=/api/auth/login; HttpOnly; Secure; SameSite=Strict',
+      },
+      json: offline ? { recoveryCode: 'Example only' } : {},
+    }),
+  )
+  await page.context().route('**/api/auth/login', async (route) => {
+    const cookie = await route.request().headerValue('cookie')
+    if (!cookie?.includes('example=verified') || (worker && !route.request().serviceWorker())) {
+      return route.fulfill({ status: 429, json: { code: 'TOO_MANY_ATTEMPTS' } })
+    }
+    await request.post(`${STUB_URL}/api/auth/refresh`)
+    await route.fulfill({
+      json: { scope: 'profile', accessTokenExpiresAt: '2099-01-01T00:00:00Z' },
+    })
+  })
+
+  await page.goto('/login')
+  if (worker) {
+    await page.evaluate(async () => {
+      if (navigator.serviceWorker.controller) return
+      await new Promise<void>((resolve) =>
+        navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), {
+          once: true,
+        }),
+      )
+    })
+  }
+  const choice = offline ? /saved recovery code/i : /reset code from a server admin/i
+  await page.getByRole('link', { name: choice }).press('Enter')
+  await page.getByLabel(/^(offline recovery|reset) code/i).fill('Example only')
+  await page.getByLabel(/^new password/i).fill('Example password')
+  await page.getByLabel(/^confirm password/i).fill('Example password')
+  await page.keyboard.press('Enter')
+
+  if (offline) {
+    await expect(page.getByRole('textbox', { name: 'Offline recovery code' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Space')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+  }
+  await expect(page.getByRole('link', { name: 'Sign in' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL('/login')
+  await page.getByLabel(/^email/i).fill('owner@example.com')
+  await page.getByLabel(/^password/i).fill('Example password')
+  await page.keyboard.press('Enter')
+
+  await expect(page.getByText('Nothing to watch yet.')).toBeVisible()
 }
 
 test('the whole recovery code is selectable on a narrow screen during setup and replacement', async ({

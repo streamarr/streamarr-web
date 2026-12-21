@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, PasswordInput, Stack, Text, TextInput } from '@mantine/core'
+import { Alert, Anchor, Button, PasswordInput, Stack, Text } from '@mantine/core'
 import { useState } from 'react'
 import { AuthTitle } from '../ui/AuthShell'
 import { AuthApiError, redeemPasswordReset, redeemRecoveryCode } from './api'
@@ -7,7 +7,7 @@ import { SaveRecoveryCode } from './SaveRecoveryCode'
 import { useDiscardOnPageHide } from './useDiscardOnPageHide'
 
 type Method = 'admin' | 'offline'
-type Step = { at: 'reset' } | { at: 'save'; code: string } | { at: 'done' }
+type Step = { at: 'reset' } | { at: 'save'; code: string } | { at: 'done' } | { at: 'unconfirmed' }
 
 // The server's validation 400 carries no sentence of its own.
 const UNUSABLE_PASSWORD_MESSAGE = 'That password cannot be used. Choose a different one.'
@@ -16,40 +16,49 @@ const FALLBACK_MESSAGE = 'Something went wrong. Please try again.'
 export function ResetPasswordScreen({ method = 'admin' }: Readonly<{ method?: Method }>) {
   const [step, setStep] = useState<Step>({ at: 'reset' })
 
-  if (step.at === 'reset') return <ResetForm method={method} onChanged={setStep} />
+  if (step.at === 'reset') return <ResetForm method={method} onOutcome={setStep} />
+
+  if (step.at === 'save') {
+    return (
+      <Stack>
+        <AuthTitle>Password changed</AuthTitle>
+        <Text>Save your new recovery code. The old one no longer works.</Text>
+        <SaveRecoveryCode code={step.code} onSaved={() => setStep({ at: 'done' })} />
+      </Stack>
+    )
+  }
 
   return (
     <Stack>
-      <AuthTitle>Password changed</AuthTitle>
-      {step.at === 'save' ? (
-        <>
-          <Text>Save your new recovery code. The old one no longer works.</Text>
-          <SaveRecoveryCode code={step.code} onSaved={() => setStep({ at: 'done' })} />
-        </>
+      <AuthTitle>
+        {step.at === 'done' ? 'Password changed' : 'Couldn’t confirm the password change'}
+      </AuthTitle>
+      {step.at === 'unconfirmed' ? (
+        <Alert id="sign-in-after-reset" color="yellow" role="alert">
+          Your password may already have changed. Try to sign in with your new password.
+          {method === 'offline' &&
+            ' After signing in, open Account settings to generate and save a new recovery code.'}
+        </Alert>
       ) : (
-        <>
-          <Text id="sign-in-after-reset">
-            Sign in now in this browser with your email and new password. You can skip the sign-in
-            wait for one attempt during the first five minutes after the reset.
-          </Text>
-          <Anchor
-            href="/login"
-            aria-describedby="sign-in-after-reset"
-            ref={(link) => link?.focus()}
-          >
-            Sign in
-          </Anchor>
-        </>
+        <Text id="sign-in-after-reset">
+          Sign in now in this browser with your email and new password. You can skip the sign-in
+          wait for one attempt during the first five minutes after the reset.
+        </Text>
       )}
+      <Anchor href="/login" aria-describedby="sign-in-after-reset" ref={(link) => link?.focus()}>
+        Sign in
+      </Anchor>
     </Stack>
   )
 }
 
 function ResetForm({
   method,
-  onChanged,
-}: Readonly<{ method: Method; onChanged: (step: Step) => void }>) {
+  onOutcome,
+}: Readonly<{ method: Method; onOutcome: (step: Step) => void }>) {
+  const codeLabel = method === 'offline' ? 'Offline recovery code' : 'Reset code'
   const [code, setCode] = useState('')
+  const [codeVisible, setCodeVisible] = useState(false)
   const [newPassword, setNewPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [failure, setFailure] = useState<string | null>(null)
@@ -57,6 +66,7 @@ function ResetForm({
 
   useDiscardOnPageHide(() => {
     setCode('')
+    setCodeVisible(false)
     setNewPassword('')
     setConfirm('')
   })
@@ -67,12 +77,16 @@ function ResetForm({
     setBusy(true)
     try {
       if (method === 'offline') {
-        onChanged({ at: 'save', code: await redeemRecoveryCode(code, newPassword) })
+        onOutcome({ at: 'save', code: await redeemRecoveryCode(code, newPassword) })
         return
       }
       await redeemPasswordReset(code, newPassword)
-      onChanged({ at: 'done' })
+      onOutcome({ at: 'done' })
     } catch (error) {
+      if (!(error instanceof AuthApiError) || error.status >= 500) {
+        onOutcome({ at: 'unconfirmed' })
+        return
+      }
       setFailure(refusalMessage(error))
     } finally {
       setBusy(false)
@@ -88,12 +102,20 @@ function ResetForm({
             {failure}
           </Alert>
         )}
-        <TextInput
-          label={method === 'offline' ? 'Offline recovery code' : 'Reset code'}
+        <PasswordInput
+          label={codeLabel}
           value={code}
           onChange={(event) => setCode(event.currentTarget.value.trim())}
-          type="password"
+          visible={codeVisible}
+          onVisibilityChange={setCodeVisible}
+          visibilityToggleFocusable
+          visibilityToggleButtonProps={{
+            'aria-label': `${codeVisible ? 'Hide' : 'Show'} ${codeLabel.toLowerCase()}`,
+            'aria-pressed': undefined,
+          }}
           autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
           autoFocus
           required
         />
@@ -131,10 +153,7 @@ function ResetForm({
 }
 
 /** The server's sentence, except that only Retry-After can say how long a throttle lasts. */
-function refusalMessage(error: unknown): string {
-  if (!(error instanceof AuthApiError)) {
-    return FALLBACK_MESSAGE
-  }
+function refusalMessage(error: AuthApiError): string {
   return (
     retryMessage(error) ??
     error.serverMessage ??

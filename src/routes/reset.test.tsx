@@ -6,12 +6,45 @@ import { server } from '../test/server'
 import { signIn } from '../test/signIn'
 
 describe('Password recovery', () => {
-  it('shouldOpenTheResetFormWhenUsingACodeFromAServerAdmin', async () => {
+  it('shouldAllowKeyboardReviewWhenEnteringACodeFromAServerAdmin', async () => {
     const { user } = renderAppAt('/login')
 
     await user.click(await screen.findByRole('link', { name: /reset code from a server admin/i }))
 
-    expect(await screen.findByLabelText(/^reset code/i)).toHaveFocus()
+    const code = await screen.findByLabelText(/^reset code/i)
+    expect(code).toHaveFocus()
+    await user.type(code, 'example')
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Show reset code' })).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(code).toHaveAttribute('type', 'text')
+    expect(screen.getByRole('button', { name: 'Hide reset code' })).toHaveFocus()
+    await user.keyboard(' ')
+    expect(code).toHaveAttribute('type', 'password')
+    expect(code).toHaveValue('example')
+  })
+
+  it('shouldOfferSignInWithTheNewPasswordWhenTheAdminResetAnswerIsLost', async () => {
+    server.use(
+      http.post('/api/auth/password-reset/redeem', () => HttpResponse.error(), { once: true }),
+      http.post('/api/auth/password-reset/redeem', () =>
+        HttpResponse.json({ code: 'INVALID_CODE', message: 'Already used.' }, { status: 404 }),
+      ),
+    )
+    const { user } = renderAppAt('/reset')
+    await user.type(await screen.findByLabelText(/^reset code/i), 'example')
+    await user.type(screen.getByLabelText(/^new password/i), 'new passphrase')
+    await user.type(screen.getByLabelText(/^confirm password/i), 'new passphrase')
+    await user.keyboard('{Enter}')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/password may already have changed/i)
+    expect(alert).not.toHaveTextContent(/recovery code/i)
+    const link = screen.getByRole('link', { name: 'Sign in' })
+    expect(link).toHaveAccessibleDescription(/sign in with your new password/i)
+    expect(link).toHaveAttribute('href', '/login')
+    expect(link).toHaveFocus()
+    expect(screen.queryByLabelText(/^new password/i)).not.toBeInTheDocument()
   })
 
   it('shouldDiscardUntrustedCodeParametersWhenOpeningReset', async () => {

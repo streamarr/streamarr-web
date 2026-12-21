@@ -87,7 +87,7 @@ describe('auth api', () => {
     expect(header).toBe('csrf-login')
   })
 
-  it('shouldAttachCsrfHeaderOnSetup', async () => {
+  it('shouldAttachTheCsrfHeaderWhenSettingUpTheServer', async () => {
     document.cookie = 'XSRF-TOKEN=csrf-setup'
     let header: string | null = null
     server.use(

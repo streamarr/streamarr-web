@@ -3,6 +3,7 @@ import { fireEvent, screen } from '@testing-library/react'
 import { graphql, http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { watchingConnection } from '../test/continueWatchingFixtures'
+import { deferred } from '../test/deferred'
 import { meFixture } from '../test/meFixture'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
@@ -92,6 +93,53 @@ describe('Account settings', () => {
       ).not.toBeInTheDocument()
     },
   )
+
+  it('shouldPreventAnotherSubmissionWhenCodeGenerationIsPending', async () => {
+    signedIn()
+    const pending = deferred()
+    server.use(
+      http.post(
+        '/api/auth/recovery-code',
+        async () => {
+          await pending.promise
+          return HttpResponse.json({ recoveryCode: 'first-example' })
+        },
+        { once: true },
+      ),
+      http.post('/api/auth/recovery-code', () =>
+        HttpResponse.json({ recoveryCode: 'replacement-example' }),
+      ),
+    )
+    const { user } = renderAppAt('/settings/account')
+    await generateCode(user)
+
+    try {
+      const submit = screen.getByRole('button', { name: /generate new code/i })
+      expect(submit).toBeDisabled()
+      await user.click(screen.getByLabelText(/^current password/i))
+      await user.keyboard('{Enter}')
+      expect(submit).toBeDisabled()
+      expect(screen.queryByLabelText(/^offline recovery code/i)).not.toBeInTheDocument()
+    } finally {
+      pending.resolve()
+    }
+
+    expect(await screen.findByLabelText(/^offline recovery code/i)).toHaveValue('first-example')
+  })
+
+  it('shouldWarnThatTheCodeMayHaveChangedWhenTheIssuanceAnswerIsLost', async () => {
+    signedIn()
+    server.use(http.post('/api/auth/recovery-code', () => HttpResponse.error()))
+    const { user } = renderAppAt('/settings/account')
+
+    await generateCode(user)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/couldn’t confirm whether the code changed/i)
+    expect(alert).toHaveTextContent(/generate a new one before relying on it/i)
+    expect(screen.getByLabelText(/^current password/i)).toHaveValue('')
+    expect(screen.queryByLabelText(/^offline recovery code/i)).not.toBeInTheDocument()
+  })
 
   it('shouldKeepTheCodeVisibleWhenLeavingWithoutSavingIsCancelled', async () => {
     signedIn()

@@ -79,7 +79,7 @@ describe('/setup-server', () => {
   })
 
   it.each(['/', '/setup-server'])(
-    'shouldOpenTheAppOnceSetupSignsInWithAProfile(%s)',
+    'shouldOpenTheAppWhenSetupSignsInWithAProfile(%s)',
     async (path) => {
       serverCreatesTheFirstAccount('profile')
       const { router, user } = renderAppAt(path)
@@ -91,7 +91,7 @@ describe('/setup-server', () => {
     },
   )
 
-  it('shouldAskForAProfileOnceSetupSignsInWithoutOne', async () => {
+  it('shouldAskForAProfileWhenSetupSignsInWithoutOne', async () => {
     serverCreatesTheFirstAccount('account')
     const { router, user } = renderAppAt('/setup-server')
 

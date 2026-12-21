@@ -81,7 +81,7 @@ describe('LoginForm', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Try again in 37 seconds.')
   })
 
-  it('shouldShowTheServersThrottleSentenceOnTooManyAttempts', async () => {
+  it('shouldShowTheServerMessageWhenTheThrottleOmitsRetryAfter', async () => {
     server.use(
       http.post('/api/auth/login', () =>
         HttpResponse.json(
