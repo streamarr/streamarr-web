@@ -140,7 +140,7 @@ DEPLOYMENT_ORIGIN=https://streamarr.example.test \
 ```
 
 For a local image, use the same build and run the following from the repository root.
-The container checks require Docker, jq, tar, sha256sum, awk and timeout. They create temporary certificates
+The container checks require Docker, jq, tar, sha256sum and awk. They create temporary certificates
 and use loopback ports.
 
 ```sh
@@ -151,8 +151,9 @@ bash e2e/image/check.sh
 
 The [image checks](.github/actions/check-image/action.yml) also build the pinned server with
 Java 25 and run `bash e2e/image/check-server.sh` with `WEB_IMAGE` and `SERVER_IMAGE`.
-The pinned Maven wrapper has 90 seconds to bootstrap before packaging. Only the HTTP
-status or a DNS or TLS failure classification is logged from the verbose bootstrap.
+The image action uses `timeout` to bound the pinned Maven bootstrap at 90 seconds. A failure reports
+the exit code, identifies a timeout at 124 and stops the build. The diagnostic filter
+allows HTTP status codes and DNS or TLS error categories. Raw wrapper output stays private.
 The required CI build includes both architectures. Each `web-compatibility-<arch>` artifact
 records the web revision, tested archive checksum, pinned server revision and that platform's
 test server manifest. The release record uses the amd64 manifest for `serverManifest`.

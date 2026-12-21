@@ -116,7 +116,7 @@ const authorized = (sha) => ({ needs: { authorize_preview: { outputs: { revision
 function fixture(t) {
   const cwd = fs.mkdtempSync(join(tmpdir(), 'web-publish-'))
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }))
-  for (const name of ['bash', 'jq', 'tar', 'cat', 'cp', 'sha256sum', 'node', 'timeout', 'awk']) {
+  for (const name of ['bash', 'jq', 'tar', 'cat', 'cp', 'sha256sum', 'node', 'awk']) {
     fs.symlinkSync(execFileSync('which', [name], { encoding: 'utf8' }).trim(), join(cwd, name))
   }
   const file = (name) => join(cwd, name)
@@ -129,6 +129,7 @@ function fixture(t) {
       cwd,
       env: { PATH: cwd, GITHUB_REPOSITORY: repo, GITHUB_OUTPUT: file('output'), ...env },
       stdio: 'pipe',
+      timeout: 10_000,
     })
   const docker = (script) => fake('docker', script)
   const gh = (script) => fake('gh', script)
@@ -606,17 +607,34 @@ function imageBuild(t) {
   const env = { ...images, SERVER_DIR: file('pinned-server') }
   const check = (version) => run(imageStep('build').run, { ...env, VERSION: version })
   fake('e2e/image/check-server.sh', 'exit 0')
+  fake('timeout', 'shift; exec "$@"')
   return { fake, file, put, json, check }
 }
 
-test('a failed Maven bootstrap reports only the HTTP status and stops before packaging', (t) => {
-  const { fake, check } = imageBuild(t)
+test('Maven bootstrap failures report safe details and only a successful bootstrap allows one package', (t) => {
+  const { fake, check, file } = imageBuild(t)
   fake('e2e/image/check.sh', 'exit 0')
-  const request = '[[ $* == --version && $MVNW_VERBOSE == true ]] || exit 9'
-  const status = 'HTTP request sent, awaiting response... 429 synthetic-private-text'
-  fake('pinned-server/mvnw', `${request}; echo "Loaded CA certificate\n${status}" >&2; exit 1`)
-  const stdout = Buffer.from('Maven bootstrap HTTP 429\n')
-  assert.throws(() => check('0.1.0'), { status: 1, stdout, stderr: Buffer.alloc(0) })
+  const limit = '[[ $* == "90s ./mvnw --version" && $MVNW_VERBOSE == true ]] || exit 9'
+  fake('pinned-server/mvnw', '[[ $* == *package ]] || exit 9; echo jar >> artifacts')
+  const http =
+    'Loaded CA certificate\nHTTP request sent, awaiting response... 429 synthetic-private'
+  for (const [text, status, detail] of [
+    ['', 124, ''],
+    ['synthetic-private', 37, ''],
+    ['wget: unable to resolve host address synthetic-private', 1, 'DNS failure'],
+    ['ERROR: cannot verify synthetic-private certificate', 1, 'TLS failure'],
+    [http, 1, 'HTTP 429'],
+  ]) {
+    fake('timeout', `${limit}; printf %s '${text}' >&2; exit ${status}`)
+    const stdout = Buffer.from(detail ? `Maven bootstrap ${detail}\n` : '')
+    const reason = status === 124 ? 'timed out' : 'failed'
+    const stderr = Buffer.from(`Maven bootstrap ${reason} (exit ${status})\n`)
+    assert.throws(() => check('0.1.0'), { status, stdout, stderr })
+  }
+  assert.ok(!fs.existsSync(file('pinned-server/artifacts')))
+  fake('timeout', `${limit}; echo "Loaded CA certificate"; echo installed >> artifacts`)
+  assert.equal(check('0.1.0').length, 0)
+  assert.equal(read(file('pinned-server/artifacts')), 'installed\njar\n')
 })
 
 test('the tested image and published output use the initial or next patch snapshot without changing the package', (t) => {

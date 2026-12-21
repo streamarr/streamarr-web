@@ -73,7 +73,12 @@ runs:
           LC_ALL=C MVNW_VERBOSE=true timeout 90s ./mvnw --version 2>&1 | awk '
             /^HTTP request sent/ && $6 ~ /^[1-5][0-9][0-9]$/ { print "Maven bootstrap HTTP", $6 }
             /unable to resolve host/ { print "Maven bootstrap DNS failure" }
-            /^ERROR: .*certificate|^Unable to establish SSL connection/ { print "Maven bootstrap TLS failure" }'
+            /^ERROR: .*certificate|^Unable to establish SSL connection/ { print "Maven bootstrap TLS failure" }' || {
+            status=$? reason=failed
+            if (( status == 124 )); then reason='timed out'; fi
+            echo "Maven bootstrap $reason (exit $status)" >&2
+            exit "$status"
+          }
           ./mvnw -B -DskipTests -Djacoco.skip=true package)
         docker build --provenance=false --label "org.opencontainers.image.revision=$SERVER_REVISION" \
           -t "$SERVER_IMAGE" -f e2e/image/server.Dockerfile "$SERVER_DIR/target"
