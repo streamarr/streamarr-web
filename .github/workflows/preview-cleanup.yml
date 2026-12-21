@@ -8,7 +8,8 @@ permissions: {}
 
 jobs:
   delete_preview_tag:
-    uses: streamarr/streamarr-workflows/.github/workflows/preview-cleanup.yml@5ced0feee53b0113a459c12dd966d49ebc1ecc07 # main
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    uses: streamarr/streamarr-workflows/.github/workflows/preview-cleanup.yml@a2d3de00dbec5f1dc9fc319490b24513fb4e4f19 # main
     secrets:
       dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
       dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}

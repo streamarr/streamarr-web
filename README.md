@@ -168,7 +168,9 @@ The test server stays local to the build.
   CI also uses `ORG_SONAR_TOKEN` and `STREAMARR_UX_TOKEN`. Never commit secret values.
 - [Release Please](.github/workflows/release-please.yml) maintains one Node release PR on
   `main`. The initial version is `0.1.0`. The starting manifest value `0.0.0` means no
-  previous release. Subsequent versions follow commit history. Review the package and lockfile
+  previous release. The first changelog starts after the last pre-CSP commit on main,
+  `b9b1ffe076b132a2c4bd346bbb891519018eb127`. Add earlier milestones to the draft by hand
+  if useful. Subsequent versions follow commit history. Review the package and lockfile
   versions and generated changelog, then squash-merge the current release PR after checks pass.
 - Release Please creates a tag and **draft** release. Curate the draft notes, then publish
   the stable release. Only `release.released` and an explicit retry start the
@@ -177,21 +179,62 @@ The test server stays local to the build.
   and pinned-server tests. Isolated jobs load the verified archives, publish their immutable
   receipts through [streamarr-workflows](https://github.com/streamarr/streamarr-workflows)
   and attach `images.json`. Only the current stable release moves `latest`.
-- If the attachment is absent after a failure, run **Release Publisher** from `main` with
-  the same published `vX.Y.Z` tag. A retry reruns validation and both native suites.
-  An existing `images.json` stops publication before any push. Investigate conflicting
-  evidence and use a new release for changed bytes. After the first release, verify the
-  recorded digest pulls anonymously on both platforms.
+- If Release Please creates the tag without its draft, confirm the tag resolves to the
+  merged release PR. Create a draft for that existing tag using the approved changelog,
+  rerun Release Please to adopt it, and curate the notes before publication.
+- After the first release, verify the recorded digest pulls anonymously on both platforms.
+  Keep the publisher as the only writer of stable tags. A release and its retries share
+  one queue. The preflight checks the GitHub assets, the
+  [public repository](https://docs.docker.com/reference/api/hub/latest/operations/GetRepository/)
+  and the [exact version tag](https://docs.docker.com/reference/api/hub/latest/operations/headV2NamespacesByNamespaceRepositoriesByRepositoryTagsByTag/).
+  Publication requires a readable repository, HTTP 404 for that tag and no `images.json`.
 
-Successful `main` pushes publish `sha-<full commit>` and a current-main `X.Y.Z-SNAPSHOT`
-derived from the package version without changing it. An owner, member or collaborator can
-comment exactly `/deploy-preview` on a pull request. A read-only job verifies its head on
-Linux amd64. The shared publisher takes the archive without checking out PR code, reacts
-and posts a pull command for `streamarr/streamarr-web:pr-<number>`. Closing the PR removes
-that preview tag. Cleanup needs a Docker Hub user token with deletion rights and an event
-that receives repository secrets. Fork PRs normally lack those secrets. Retry the whole
-preview including the build, since the archive name inside Docker includes the run attempt.
-Tags and drafts alone never publish stable images.
+Successful `main` pushes publish `sha-<full commit>` and a moving snapshot. With manifest
+`0.0.0` the snapshot uses the configured initial version (`0.1.0-SNAPSHOT`). After the
+release PR records `0.1.0`, it uses `0.1.1-SNAPSHOT`. This next-patch label leaves the
+package unchanged. Release Please chooses the next stable version. Tags and drafts alone
+never publish stable images.
+
+### Recover a failed release
+
+- **No stable tag or record exists.** Resolve any access or service failure first. Start
+  a fresh **Release Publisher** run from `main` with the same published `vX.Y.Z` tag.
+  It validates the release again and tests both platforms before publication.
+- **The index succeeded and only the attachment failed.** Check that the original run's
+  `published-image-<revision>` and both `web-compatibility-<arch>` artifacts still exist.
+  Verify the version tag still points to the recorded index. If `images.json` is absent,
+  [rerun only the original `record` job](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs#re-running-a-specific-job-in-a-workflow)
+  with `gh run rerun --repo streamarr/streamarr-web --job RECORD_JOB_ID` within GitHub's
+  rerun window. That job uses the original validation and publication outputs, compares the
+  index receipt and both server receipts, and uploads without replacement. It has no build
+  steps or Docker Hub credentials.
+- **A tag exists and publication is incomplete or uncertain.** Do not rerun the publisher
+  or move the version or `latest`. Inspect the original evidence. If the attachment
+  already exists, compare all four fields. Stop on conflicts, missing or expired evidence,
+  an incomplete index job or any uncertainty about which bytes shipped. Document the
+  incomplete release and cut a new version.
+
+### Preview a pull request
+
+An owner, member or collaborator with write access or higher can comment exactly
+`/deploy-preview` on an open pull request from this repository. A shared read-only job
+checks the command, permission and source repository, then returns the full head SHA.
+Forks and read-only commenters cannot start a build.
+
+The Linux amd64 runner checks out the approved SHA under `web` and the default branch's
+image action at the event revision under `trusted`. It builds and tests the PR code and
+its pinned server with read-only repository access and no Docker Hub credentials.
+Preview and release image jobs use no Actions caches, including automatic npm caching.
+The build runs code supplied by repository writers on a disposable runner. Review the
+head before requesting a preview. A revision label records which head was built and
+cannot establish that the code is trustworthy.
+
+The shared publisher loads the archive without checking out PR code. It rechecks the
+open PR and its head against the image's revision label before publishing only
+`streamarr/streamarr-web:pr-<number>`, then posts the pull command. If the head moved,
+request a new preview. Retry the entire run because the archive's image name includes
+the run attempt. Closing a same-repository PR removes its preview tag. Cleanup skips
+fork closures and needs a Docker Hub token with deletion rights.
 
 ## Development
 

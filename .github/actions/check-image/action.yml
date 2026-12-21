@@ -2,6 +2,9 @@ name: Test the web image
 description: Run the same container, browser and pinned server checks on pull requests and releases.
 
 inputs:
+  directory:
+    description: Web source checkout relative to the workspace
+    default: .
   image:
     description: Local name of the tested image
     default: streamarr-web:test
@@ -19,17 +22,22 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: ./.github/actions/install
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: ${{ inputs.directory }}/.nvmrc
+        package-manager-cache: false
     - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
       with:
         distribution: temurin
         java-version: '25'
     - shell: bash
       id: contract
+      working-directory: ${{ inputs.directory }}
       run: |
-        echo "revision=$(jq -er .commit src/graphql/schema.pin.json)" >> "$GITHUB_OUTPUT"
-        echo "web=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        server=$(jq -esr 'select(length == 1) | .[0].commit | select(test("\\A[0-9a-f]{40}\\z"))' src/graphql/schema.pin.json)
+        web=$(git rev-parse HEAD)
+        printf 'revision=%s\nweb=%s\n' "$server" "$web" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         repository: streamarr/streamarr-server
         ref: ${{ steps.contract.outputs.revision }}
@@ -37,27 +45,43 @@ runs:
         path: pinned-server
     - id: build
       shell: bash
+      working-directory: ${{ inputs.directory }}
       env:
+        SERVER_DIR: ${{ github.workspace }}/pinned-server
         WEB_IMAGE: ${{ inputs.image }}
         VERSION: ${{ inputs.version }}
         REVISION: ${{ steps.contract.outputs.web }}
         SERVER_IMAGE: streamarr-server:test
         SERVER_REVISION: ${{ steps.contract.outputs.revision }}
       run: |
-        test "$(git -C pinned-server rev-parse HEAD)" = "$SERVER_REVISION"
+        test "$(git -C "$SERVER_DIR" rev-parse HEAD)" = "$SERVER_REVISION"
+        if [[ -z "$VERSION" ]]; then
+          VERSION=$(node <<'NODE'
+        const initial = require('./release-please-config.json').packages['.']['initial-version']
+        const last = require('./.release-please-manifest.json')['.']
+        const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+        const first = last === '0.0.0'
+        if (![initial, last].every(v => typeof v === 'string' && stable.test(v)) ||
+            require('./package.json').version !== (first ? initial : last)) {
+          throw new Error('Expected matching stable package and Release Please versions')
+        }
+        const [major, minor, patch] = last.split('.')
+        const next = first ? initial : [major, minor, BigInt(patch) + 1n].join('.')
+        console.log(next + '-SNAPSHOT')
+        NODE
+          )
+        fi
+        npm ci --ignore-scripts
         node_modules/.bin/playwright install --with-deps chromium
         sudo apt-get install --yes --no-install-recommends libnss3-tools
         npm run build
-        if [[ -z "$VERSION" ]]; then
-          VERSION="$(jq -er .version package.json)-SNAPSHOT"
-        fi
         echo "version=$VERSION" >> "$GITHUB_OUTPUT"
         docker build --provenance=false --label "org.opencontainers.image.revision=$REVISION" \
           --label "org.opencontainers.image.version=$VERSION" -t "$WEB_IMAGE" .
         bash e2e/image/check.sh
-        (cd pinned-server && ./mvnw -B -DskipTests -Djacoco.skip=true package)
+        (cd "$SERVER_DIR" && ./mvnw -B -DskipTests -Djacoco.skip=true package)
         docker build --provenance=false --label "org.opencontainers.image.revision=$SERVER_REVISION" \
-          -t "$SERVER_IMAGE" -f e2e/image/server.Dockerfile pinned-server/target
+          -t "$SERVER_IMAGE" -f e2e/image/server.Dockerfile "$SERVER_DIR/target"
         bash e2e/image/check-server.sh
     - id: archive
       if: inputs.architecture != ''

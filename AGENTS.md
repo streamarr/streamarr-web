@@ -28,7 +28,7 @@
 - `npm run tokens:check` — CI drift gate: fail if the committed tokens differ from streamarr-ux
 - `TOKENS_REF` pins the streamarr-ux commit the tokens come from; `npm run tokens` is the only way
   `src/styles/tokens.generated.css` changes — never edit it by hand
-- CI (`.github/workflows/ci.yml`) runs its jobs side by side, and each installs with `npm ci --ignore-scripts` — no dependency needs its lifecycle scripts. One job runs `format:check`, `lint`, `typecheck` and `build`. One runs `codegen:check` and `tokens:check`. One runs `test:coverage` and the SonarCloud analysis. Two share `test:e2e` in Chromium between them with `--shard`. One runs the capability specs in Firefox, WebKit and Chrome. Chromium shard one and the capability job also check the production bundle. The image job runs both Caddy and pinned-server checks, shared with the release workflow. The last job, `build`, is the check `main` requires, and it fails unless every other job succeeded
+- CI (`.github/workflows/ci.yml`) runs its jobs side by side, and each installs with `npm ci --ignore-scripts` — no dependency needs its lifecycle scripts. One job runs `format:check`, `lint`, `typecheck` and `build`. One runs `codegen:check` and `tokens:check`. One runs `test:coverage` and the SonarCloud analysis. Two share `test:e2e` in Chromium between them with `--shard`. One runs the capability specs in Firefox, WebKit and Chrome. Chromium shard one and the capability job also check the production bundle. The image job runs both Caddy and pinned-server checks, shared with the release workflow. The required `build` job fails unless every check succeeded. Only a successful `main` build proceeds to snapshot publication.
 
 ## Engineering Philosophy
 
@@ -205,7 +205,17 @@ race. Re-check the generation — or the `isCurrent()` callback a caller was han
 The required CI image job checks Linux amd64 and arm64 natively. The same workflow verifies
 release images against the server pin. Preserve both compatibility receipts and publish the
 tested archives through the pinned shared workflows. See [maintainer setup](README.md#maintainer-setup-and-publication)
-for the release record, Docker Hub tags and credential boundaries.
+for the release record, Docker Hub tags and credential boundaries. The initial snapshot uses
+the configured first version. Later snapshots advance the manifest patch. Preserve the
+release queue and retry only the original record job after a completed index publication.
+
+Only the shared [preview authorization](README.md#preview-a-pull-request) may select the HEAD
+of an open same-repository PR for an exact `/deploy-preview` request by a writer. The build
+runs the event revision's image action from `trusted` against the approved SHA in `web`.
+Keep PR-local actions, publishing secrets and Actions caches out of the preview build. Disable
+automatic package caching for both preview and release images. Only the shared publisher may
+publish a preview after it rechecks the head. Skip fork cleanup.
+
 - The server contract is pinned to an exact streamarr-server commit in `src/graphql/schema.pin.json`;
   the one pin covers both the SDL (`schemaDirectory`) and the REST document (`openapiDocument`,
   the server's `docs/openapi.json`). Bumping it is a deliberate, reviewed change.

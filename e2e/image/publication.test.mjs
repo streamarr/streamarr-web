@@ -2,28 +2,25 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-  symlinkSync,
-} from 'node:fs'
+import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Lexer, Parser, Evaluator, data } from '@actions/expressions'
 import { parse } from 'yaml'
 
-const read = (file) => readFileSync(file, 'utf8')
+const read = (file) => fs.readFileSync(file, 'utf8')
+const imageSteps = parse(read('.github/actions/check-image/action.yml')).runs.steps
+const imageStep = (id) => imageSteps.find((s) => s.id === id)
+const expand = (value, context) =>
+  value.replace(/\$\{\{[^}]+\}\}/g, (part) => expression(part, context))
 const workflow = (name) => parse(read('.github/workflows/' + name + '.yml'))
 
 test('Release Please starts at v0.1.0 and leaves later Node releases to the commit history', () => {
   const config = JSON.parse(read('release-please-config.json'))
+  assert.equal(config['bootstrap-sha'], 'b9b1ffe076b132a2c4bd346bbb891519018eb127')
   const project = config.packages['.']
   const last = JSON.parse(read('.release-please-manifest.json'))['.']
-  if (!existsSync('CHANGELOG.md')) assert.equal(last, '0.0.0')
+  if (!fs.existsSync('CHANGELOG.md')) assert.equal(last, '0.0.0')
   assert.equal(project['release-type'], 'node')
   assert.equal(project['initial-version'], '0.1.0')
   assert.equal(config['release-as'] ?? project['release-as'], undefined)
@@ -89,34 +86,47 @@ const revision = 'a'.repeat(40)
 const server = JSON.parse(read('src/graphql/schema.pin.json')).commit
 const digest = (bytes) => 'sha256:' + createHash('sha256').update(bytes).digest('hex')
 const repo = 'streamarr/streamarr-web'
+const images = {
+  WEB_IMAGE: 'web',
+  SERVER_IMAGE: 'server',
+  REVISION: revision,
+  SERVER_REVISION: server,
+}
 
 function fixture(t) {
-  const cwd = mkdtempSync(join(tmpdir(), 'web-publish-'))
-  t.after(() => rmSync(cwd, { recursive: true, force: true }))
-  for (const name of ['bash', 'jq', 'tar', 'cat', 'cp', 'sha256sum']) {
-    symlinkSync(execFileSync('which', [name], { encoding: 'utf8' }).trim(), join(cwd, name))
+  const cwd = fs.mkdtempSync(join(tmpdir(), 'web-publish-'))
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }))
+  for (const name of ['bash', 'jq', 'tar', 'cat', 'cp', 'sha256sum', 'node']) {
+    fs.symlinkSync(execFileSync('which', [name], { encoding: 'utf8' }).trim(), join(cwd, name))
   }
   const file = (name) => join(cwd, name)
   const json = (name) => JSON.parse(read(file(name)))
-  const put = (name, value) => writeFileSync(file(name), JSON.stringify(value))
+  const put = (name, value) => fs.writeFileSync(file(name), JSON.stringify(value))
   const fake = (name, code) =>
-    writeFileSync(file(name), '#!/bin/bash\nset -eu\n' + code, { mode: 0o700 })
+    fs.writeFileSync(file(name), '#!/bin/bash\nset -eu\n' + code, { mode: 0o700 })
   const run = (command, env) =>
     execFileSync('/bin/bash', ['-eo', 'pipefail', '-c', command], {
       cwd,
       env: { PATH: cwd, GITHUB_REPOSITORY: repo, GITHUB_OUTPUT: file('output'), ...env },
       stdio: 'pipe',
     })
-  return { file, json, put, fake, run }
+  const command = (name) => (code) => fake(name, code)
+  return {
+    file,
+    json,
+    put,
+    fake,
+    run,
+    docker: command('docker'),
+    gh: command('gh'),
+    curl: command('curl'),
+  }
 }
 
 test('each native archive records the tested bytes and the exact server manifest', (t) => {
-  const { put, json, run, fake, file } = fixture(t)
-  const action = parse(read('.github/actions/check-image/action.yml'))
-  const save = action.runs.steps.find((step) => step.id === 'archive')
-  fake(
-    'docker',
-    `
+  const { put, json, run, docker, file } = fixture(t)
+  const save = imageStep('archive')
+  docker(`
     case "$*" in
       *inspect*web) echo "linux/$HOST:$REVISION" ;;
       *inspect*server) echo "linux/$SERVER_HOST:$SERVER_REVISION" ;;
@@ -124,17 +134,13 @@ test('each native archive records the tested bytes and the exact server manifest
       "save server") tar -cf - index.json ;;
       *) exit 9 ;;
     esac
-  `,
-  )
+  `)
   for (const arch of ['amd64', 'arm64']) {
     const manifest = digest(arch)
     put('index.json', { manifests: [{ digest: manifest }] })
     const archive = ({ host = arch, serverHost = arch } = {}) =>
       run(save.run, {
-        WEB_IMAGE: 'web',
-        SERVER_IMAGE: 'server',
-        REVISION: revision,
-        SERVER_REVISION: server,
+        ...images,
         ARCHITECTURE: arch,
         HOST: host,
         SERVER_HOST: serverHost,
@@ -168,15 +174,14 @@ test('required CI and validated releases run the same two native compatibility j
   for (const key of Object.keys(checked))
     assert.equal(expression(release.image.with[key], { needs }), checked[key])
   const { jobs } = workflow('check-image')
+  const targets = jobs.check.strategy.matrix.include
   assert.deepEqual(
-    jobs.check.strategy.matrix.include.map(({ architecture, runner }) => [
-      architecture,
-      runner.endsWith('-arm'),
-    ]),
-    [
-      ['amd64', false],
-      ['arm64', true],
-    ],
+    targets.map((t) => t.architecture),
+    ['amd64', 'arm64'],
+  )
+  assert.deepEqual(
+    targets.map((t) => t.runner.endsWith('-arm')),
+    [false, true],
   )
   const steps = jobs.check.steps
   const verify = steps.findIndex((s) => s.uses === './.github/actions/check-image')
@@ -192,26 +197,19 @@ test('required CI and validated releases run the same two native compatibility j
     assert.equal(expression(archive.if, { github: { event_name } }), 'true')
   }
   for (const architecture of ['amd64', 'arm64']) {
-    assert.equal(
-      expression(steps[verify].with.architecture, { matrix: { architecture } }),
-      architecture,
-    )
-    assert.equal(
-      receipt.with.path.replace('${{ matrix.architecture }}', architecture),
-      architecture + '-compatibility.json',
-    )
+    const ctx = { matrix: { architecture } }
+    assert.equal(expression(steps[verify].with.architecture, ctx), architecture)
+    assert.equal(expand(receipt.with.path, ctx), architecture + '-compatibility.json')
   }
 })
 
 test('only tested native bytes reach Docker Hub and the shared publisher receives immutable receipts', (t) => {
-  const { run, fake, put, file, json } = fixture(t)
+  const { run, docker, put, file, json } = fixture(t)
   const { native } = workflow('publish-web').jobs
   const [verify, push] = native.steps.filter((step) => step.run)
   assert.deepEqual(native.strategy.matrix.architecture, ['amd64', 'arm64'])
   assert.ok(native.steps.every((step) => !step.uses?.startsWith('actions/checkout')))
-  fake(
-    'docker',
-    `
+  docker(`
     case "$*" in
       "load -i web.tar") cp web.tar loaded ;;
       *inspect*streamarr-web:test) echo "linux/$ARCHITECTURE:$REVISION:$LABEL" ;;
@@ -220,8 +218,7 @@ test('only tested native bytes reach Docker Hub and the shared publisher receive
       *inspect*) echo "streamarr/streamarr-web@$DIGEST" ;;
       *) exit 9 ;;
     esac
-  `,
-  )
+  `)
   for (const architecture of ['amd64', 'arm64']) {
     const bytes = 'tested ' + architecture
     const env = {
@@ -234,9 +231,9 @@ test('only tested native bytes reach Docker Hub and the shared publisher receive
     const receipt = { sourceRevision: revision, architecture, archive: digest(bytes) }
     const name = architecture + '-compatibility.json'
     put(name, receipt)
-    writeFileSync(file('web.tar'), 'changed')
+    fs.writeFileSync(file('web.tar'), 'changed')
     assert.throws(() => run(verify.run, env))
-    writeFileSync(file('web.tar'), bytes)
+    fs.writeFileSync(file('web.tar'), bytes)
     for (const invalid of [{ architecture: 'other' }, { sourceRevision: 'b'.repeat(40) }]) {
       put(name, { ...receipt, ...invalid })
       assert.throws(() => run(verify.run, env))
@@ -260,7 +257,8 @@ test('only a reviewed main push publishes a snapshot and only validated releases
   const ci = workflow('ci').jobs
   const release = workflow('release').jobs
   const publish = workflow('publish-web').jobs
-  const main = { repository: repo, ref: 'refs/heads/main', event_name: 'push', sha: revision }
+  const push = { repository: repo, event_name: 'push', sha: revision }
+  const main = { ...push, ref: 'refs/heads/main', run_attempt: '1' }
   const snapshot = { kind: 'snapshot', revision, version: '0.1.0-SNAPSHOT' }
   const stable = { kind: 'release', revision, version: '0.1.0' }
   const allows = (github, inputs) => expression(publish.native.if, { github, inputs })
@@ -287,7 +285,12 @@ test('only a reviewed main push publishes a snapshot and only validated releases
   assert.deepEqual(ci.publish_snapshot.needs.sort(), ['build', 'image'])
   assert.deepEqual(release.publish.needs.sort(), ['image', 'validate_release'])
   assert.equal(release.publish.if, undefined)
-  assert.equal(publish.index.if, undefined)
+  const retry = { ...main, event_name: 'workflow_dispatch', run_attempt: '2' }
+  assert.equal(allows(retry, stable), 'false')
+  const index = (inputs, github) => expression(publish.index.if ?? 'true', { inputs, github })
+  assert.equal(index(stable, retry), 'false')
+  assert.equal(index(stable, { ...retry, run_attempt: '1' }), 'true')
+  assert.equal(index(snapshot, main), 'true')
   assert.equal(ci.publish_snapshot.uses, release.publish.uses)
   for (const [job, inputs] of [
     [ci.publish_snapshot, snapshot],
@@ -307,56 +310,93 @@ test('only a reviewed main push publishes a snapshot and only validated releases
   assert.equal(publish.index.with['artifact-pattern'], 'web-native-*')
 })
 
-test('a retry with an existing compatibility record stops before either native image can change', (t) => {
-  const { run, fake, put } = fixture(t)
+test('releases and retries share a queue while new pushes cannot cancel a running main snapshot', () => {
+  const release = workflow('release').concurrency
+  assert.equal(release.group, 'publish-release')
+  assert.equal(release.queue, 'max')
+  assert.equal(release['cancel-in-progress'], false)
+  const cancel = (ref) =>
+    expression(String(workflow('ci').concurrency['cancel-in-progress']), { github: { ref } })
+  assert.equal(cancel('refs/heads/main'), 'false')
+  assert.equal(cancel('refs/pull/42/merge'), 'true')
+})
+
+test('fresh releases and manual retries require an accessible public repository, an absent stable tag and no record', (t) => {
+  const { run, gh, curl, put } = fixture(t)
   const jobs = workflow('release').jobs
   const preflight = jobs.check_asset
   assert.equal(preflight.needs, 'validate_release')
   assert.ok(jobs.image.needs.includes('check_asset'))
-  fake(
-    'gh',
-    `
+  gh(`
     [[ $1 == release && $2 == view && $3 == v0.1.0 ]] || exit 9
     cat release
-  `,
-  )
-  const check = () => run(preflight.steps[0].run, { VERSION: '0.1.0' })
+  `)
+  curl(`
+    hub=https://hub.docker.com/v2/namespaces/streamarr/repositories/streamarr-web
+    case "$*" in
+      *" $hub") [[ $REPOSITORY == 200 ]] || exit 22; cat repository ;;
+      *" $hub/tags/0.1.0") [[ "$*" == *--head* ]] || exit 9; printf %s "$TAG" ;;
+      *) exit 9 ;;
+    esac
+  `)
+  const check = ({ tag = '404', repository = '200' } = {}) =>
+    run(preflight.steps[0].run, { VERSION: '0.1.0', TAG: tag, REPOSITORY: repository })
   put('release', { assets: [{ name: 'notes.md' }] })
+  const available = { namespace: 'streamarr', name: 'streamarr-web', is_private: false }
+  put('repository', available)
   check()
-  put('release', { assets: [{ name: 'images.json' }] })
-  assert.throws(check)
-  put('release', {})
-  assert.throws(check)
+  for (const tag of ['200', '401', '403', '429', '500', '', '404 invalid'])
+    assert.throws(() => check({ tag }), tag)
+  for (const repository of ['401', '403', '404', '500']) assert.throws(() => check({ repository }))
+  for (const invalid of [{ name: null }, { is_private: true }, { name: 'another-repo' }]) {
+    put('repository', { ...available, ...invalid })
+    assert.throws(() => check())
+  }
+  put('repository', available)
+  for (const assets of [[{ name: 'images.json' }], undefined, {}]) {
+    put('release', { assets })
+    assert.throws(check)
+  }
 })
 
 test('the stable release carries the immutable index and canonical amd64 server manifest from matching evidence', (t) => {
-  const { run, put, fake, json, file } = fixture(t)
+  const { run, put, gh, json, file } = fixture(t)
   const record = workflow('release').jobs.record
   assert.deepEqual(record.needs.sort(), ['publish', 'validate_release'])
   assert.equal(record.permissions.contents, 'write')
-  const upload = record.steps.find((step) => step.run)
+  const [evidenceFiles, indexFile, upload] = record.steps
+  assert.equal(evidenceFiles.with.pattern, 'web-compatibility-*')
+  const context = { needs: { validate_release: { outputs: { revision } } } }
+  assert.equal(expand(indexFile.with.name, context), 'published-image-' + revision)
   const webImage = repo + '@' + digest('tested index')
-  const save = ({ image = webImage, webRevision = revision } = {}) =>
-    run(upload.run, { VERSION: '0.1.0', WEB_IMAGE: image, REVISION: webRevision })
-  fake(
-    'gh',
-    `
+  const receipt = { sourceRevision: revision, version: '0.1.0', image: webImage }
+  const save = ({ image = webImage, webRevision = revision, offline = false } = {}) => {
+    const needs = {
+      validate_release: { outputs: { revision: webRevision, version: '0.1.0' } },
+      publish: { outputs: { image } },
+    }
+    return run(upload.run, {
+      VERSION: expression(upload.env.VERSION, { needs }),
+      WEB_IMAGE: expression(upload.env.WEB_IMAGE, { needs }),
+      REVISION: expression(upload.env.REVISION, { needs }),
+      OFFLINE: String(offline),
+    })
+  }
+  put('image.json', receipt)
+  gh(`
     [[ "$*" == "release upload v0.1.0 images.json --repo streamarr/streamarr-web" ]] || exit 9
+    [[ $OFFLINE == false ]] || exit 22
     [[ ! -e attached ]] || exit 10
     cp images.json attached
-  `,
-  )
-  const evidence = (architecture) => ({
-    sourceRevision: revision,
-    serverRevision: server,
-    architecture,
-    serverManifest: digest(architecture),
-  })
+  `)
+  const pin = { sourceRevision: revision, serverRevision: server }
+  const evidence = (arch) => ({ ...pin, architecture: arch, serverManifest: digest(arch) })
   put('amd64-compatibility.json', evidence('amd64'))
   assert.throws(() => save())
   for (const invalid of [
     { serverRevision: 'b'.repeat(40) },
     { serverManifest: 'latest' },
+    { serverManifest: digest('invalid') + '\n' },
     { architecture: 'amd64' },
     { sourceRevision: 'HEAD' },
   ]) {
@@ -369,10 +409,24 @@ test('the stable release carries the immutable index and canonical amd64 server 
     repo + ':latest',
     'other/image@' + digest('other'),
     repo + '@sha256:bad',
-  ])
+    webImage + '\n',
+  ]) {
+    put('image.json', { ...receipt, image })
     assert.throws(() => save({ image }))
+  }
+  put('image.json', receipt)
   assert.throws(() => save({ webRevision: 'HEAD' }))
-  assert.equal(existsSync(file('attached')), false)
+  assert.throws(() => save({ offline: true }))
+  for (const conflict of [
+    { version: '0.1.1' },
+    { sourceRevision: 'b'.repeat(40) },
+    { image: repo + '@' + digest('rebuilt') },
+  ]) {
+    put('image.json', { ...receipt, ...conflict })
+    assert.throws(() => save())
+  }
+  assert.equal(fs.existsSync(file('attached')), false)
+  put('image.json', receipt)
   save()
   assert.deepEqual(json('attached'), {
     webRevision: revision,
@@ -380,115 +434,217 @@ test('the stable release carries the immutable index and canonical amd64 server 
     webImage,
     serverManifest: digest('amd64'),
   })
+  assert.throws(() => save())
   assert.throws(() => save({ image: repo + '@' + digest('rebuilt') }))
   assert.equal(json('attached').webImage, webImage)
 })
 
-test('only an authorized PR comment can hand one verified amd64 archive to the trusted preview publisher', (t) => {
+test('preview builds require the shared authorization result and use only that immutable head', (t) => {
   const { on, jobs } = workflow('preview')
   assert.deepEqual(on, { issue_comment: { types: ['created'] } })
+  const gate = jobs.authorize_preview
   const build = jobs.build_preview
-  const { run, fake, file } = fixture(t)
-  const permits = ({ role = 'OWNER', body = '/deploy-preview', pr = true } = {}) => {
-    const github = {
-      event: {
-        issue: pr ? { pull_request: { url: 'fixture' }, number: 42 } : {},
-        comment: { author_association: role, body },
-      },
-    }
-    if (expression(build.if, { github }) !== 'true') return false
-    const [gate] = build.steps
-    try {
-      run(gate.run, { COMMAND: expression(gate.env.COMMAND, { github }) })
-      return true
-    } catch {
-      return false
-    }
+  assert.equal(build.needs, 'authorize_preview')
+  assert.equal(build['continue-on-error'], undefined)
+  assert.deepEqual(gate.permissions, { 'pull-requests': 'read' })
+  assert.equal(
+    gate.uses.split('@')[0],
+    'streamarr/streamarr-workflows/.github/workflows/authorize-preview.yml',
+  )
+  assert.equal(gate.secrets, undefined)
+  assert.equal(gate.with, undefined)
+  const eligible = ({ role = 'OWNER', body = '/deploy-preview', pr = true } = {}) => {
+    const issue = pr ? { pull_request: { url: 'fixture' } } : {}
+    const event = { issue, comment: { author_association: role, body } }
+    return expression('!!(' + gate.if + ')', { github: { event } })
   }
-  for (const role of ['OWNER', 'MEMBER', 'COLLABORATOR'])
-    assert.equal(permits({ role }), true, role)
-  for (const deny of [
-    { pr: false },
-    { role: 'CONTRIBUTOR' },
-    { body: '/deploy-preview now' },
-    { body: '/DEPLOY-PREVIEW' },
-    { body: ' /deploy-preview' },
-  ]) {
-    assert.equal(permits(deny), false, JSON.stringify(deny))
+  for (const role of ['OWNER', 'MEMBER', 'COLLABORATOR']) assert.equal(eligible({ role }), 'true')
+  assert.equal(eligible({ pr: false }), 'false')
+  assert.equal(eligible({ role: 'CONTRIBUTOR' }), 'false')
+  assert.equal(eligible({ body: '/deploy-preview now' }), 'false')
+  assert.equal(eligible({ body: ' /deploy-preview' }), 'false')
+  const authorized = (sha) => ({ needs: { authorize_preview: { outputs: { revision: sha } } } })
+  assert.equal(expression(build.if, authorized('')), 'false')
+  assert.equal(expression(build.if, authorized(revision)), 'true')
+  const { run } = fixture(t)
+  const [guard] = build.steps
+  const validate = (sha) =>
+    run(guard.run, { REVISION: expression(guard.env.REVISION, authorized(sha)) })
+  validate(revision)
+  for (const invalid of ['', 'refs/pull/42/head', 'main', revision.slice(1)])
+    assert.throws(() => validate(invalid))
+  const source = build.steps.find((s) => s.with?.path === 'web')
+  assert.ok(source.uses.startsWith('actions/checkout@'))
+  assert.equal(expression(source.with.ref, authorized(revision)), revision)
+  assert.equal(source.with['persist-credentials'], false)
+})
+
+test('the image build checks out only the server commit pinned by the selected web revision', (t) => {
+  const { run, file, fake, put } = fixture(t)
+  const contract = imageStep('contract')
+  const checkout = imageSteps.find((s) => s.uses?.startsWith('actions/checkout@'))
+  assert.equal(checkout.with.repository, 'streamarr/streamarr-server')
+  assert.equal(checkout.with['persist-credentials'], false)
+  fs.mkdirSync(file('src/graphql'), { recursive: true })
+  fake('git', 'echo "$WEB_SHA"')
+  const resolve = (commit) => {
+    put('src/graphql/schema.pin.json', { commit })
+    run(contract.run, { WEB_SHA: revision })
   }
+  for (const bad of [undefined, '', 'main', server + '\nweb=another-head'])
+    assert.throws(() => resolve(bad))
+  resolve(server)
+  const lines = read(file('output')).trim().split('\n')
+  const outputs = Object.fromEntries(lines.map((line) => line.split('=')))
+  const context = { steps: { contract: { outputs } } }
+  assert.equal(expression(checkout.with.ref, context), server)
+  const build = imageStep('build')
+  assert.equal(expression(build.env.REVISION, context), revision)
+  assert.equal(expression(build.env.SERVER_REVISION, context), server)
+})
+
+test('preview and release images are built without restoring or saving Actions caches', () => {
+  const setup = imageSteps.find((s) => s.uses?.startsWith('actions/setup-node@'))
+  const preview = workflow('preview').jobs.build_preview.steps
+  const native = workflow('check-image').jobs.check.steps
+  const actions = [...preview, ...native, ...imageSteps].filter((s) => s.uses)
+  for (const { uses, with: options } of actions) {
+    assert.ok(!uses.startsWith('actions/cache'))
+    if (uses.startsWith('actions/setup-node@'))
+      assert.equal(options['package-manager-cache'], false)
+    assert.equal(options?.cache, undefined)
+  }
+  const local = (steps) => steps.map((s) => s.uses).filter((id) => id?.startsWith('./'))
+  assert.deepEqual(local(imageSteps), [])
+  assert.deepEqual(local(preview), ['./trusted/.github/actions/check-image'])
+  assert.deepEqual(local(native), ['./.github/actions/check-image'])
+  const contract = imageStep('contract')
+  const build = imageStep('build')
+  for (const directory of ['web', '.']) {
+    const ctx = { inputs: { directory } }
+    for (const step of [contract, build])
+      assert.equal(expression(step['working-directory'], ctx), directory)
+    assert.equal(expand(setup.with['node-version-file'], ctx), directory + '/.nvmrc')
+  }
+})
+
+test('only the verified amd64 archive reaches the trusted preview publisher', (t) => {
+  const { jobs } = workflow('preview')
+  const build = jobs.build_preview
+  const { run, docker, file } = fixture(t)
   assert.deepEqual(build.permissions, { contents: 'read' })
   assert.equal(build.secrets, undefined)
-  const [, checkout, verify, save, upload] = build.steps
-  assert.equal(checkout.with.ref, 'refs/pull/${{ github.event.issue.number }}/head')
-  assert.equal(checkout.with['persist-credentials'], false)
-  assert.equal(verify.uses, './.github/actions/check-image')
+  const [, trusted, checkout, verify, save, upload] = build.steps
+  assert.equal(trusted.with.path, 'trusted')
+  assert.equal(trusted.with['sparse-checkout'], '.github/actions/check-image')
+  const github = { repository: repo, run_id: 123, run_attempt: 2, sha: 'c'.repeat(40) }
+  assert.equal(expression(trusted.with.ref, { github }), github.sha)
+  assert.equal(trusted.with['persist-credentials'], false)
+  assert.equal(checkout.with.path, 'web')
+  assert.equal(verify.uses, './trusted/.github/actions/check-image')
+  assert.equal(verify.with.directory, checkout.with.path)
+  const issue = { github: { event: { issue: { number: 42 } } } }
+  assert.equal(expand(verify.with.version, issue), 'pr-42')
   assert.equal(verify.if, undefined)
   assert.equal(save.env.WEB_IMAGE, verify.with.image)
-  const github = { repository: repo, run_id: 123, run_attempt: 2 }
-  const buildImage = build.env.BUILD_IMAGE.replace(/\$\{\{[^}]+\}\}/g, (part) =>
-    expression(part, { github }),
-  )
-  fake(
-    'docker',
-    `
+  const buildImage = expand(build.env.BUILD_IMAGE, { github })
+  docker(`
+    if [[ $1 == image && $2 == inspect ]]; then echo "linux/amd64:$LABEL"; exit; fi
     [[ "$1" == save && "$2" == index.docker.io/streamarr/streamarr-web:build-123-2-x86_64 && "$3" == -o ]] || exit 9
     printf 'tested preview' > "$4"
-  `,
-  )
-  run(save.run, { WEB_IMAGE: buildImage, RUNNER_TEMP: file('.') })
+  `)
+  const archive = (label) =>
+    run(save.run, {
+      WEB_IMAGE: buildImage,
+      RUNNER_TEMP: file('.'),
+      REVISION: expression(save.env.REVISION, {
+        needs: { authorize_preview: { outputs: { revision } } },
+      }),
+      LABEL: label,
+    })
+  for (const label of ['', 'b'.repeat(40)]) assert.throws(() => archive(label))
+  assert.equal(fs.existsSync(file('preview-image.tar')), false)
+  archive(revision)
   assert.equal(read(file('preview-image.tar')), 'tested preview')
   assert.equal(upload.with.name, 'preview-image')
   assert.equal(upload.with.path, '${{ runner.temp }}/preview-image.tar')
   assert.equal(jobs.publish_preview.needs, 'build_preview')
   assert.deepEqual(jobs.publish_preview.permissions, { 'pull-requests': 'write' })
   assert.equal(jobs.publish_preview.steps, undefined)
+})
+
+test('preview cleanup skips fork closures before passing any secrets', () => {
+  const jobs = workflow('preview').jobs
   const cleanup = workflow('preview-cleanup')
   assert.deepEqual(cleanup.on, { pull_request: { types: ['closed'] } })
   assert.deepEqual(cleanup.permissions, {})
-  assert.equal(cleanup.jobs.delete_preview_tag.steps, undefined)
+  const remove = cleanup.jobs.delete_preview_tag
+  const enabled = (full_name) =>
+    expression(remove.if ?? 'true', {
+      github: { repository: repo, event: { pull_request: { head: { repo: { full_name } } } } },
+    })
+  assert.equal(enabled(repo), 'true')
+  assert.equal(enabled('fixture/streamarr-web'), 'false')
+  assert.equal(enabled(''), 'false')
+  assert.equal(remove.steps, undefined)
   for (const job of [jobs.publish_preview, cleanup.jobs.delete_preview_tag]) {
     assert.deepEqual(Object.keys(job.secrets).sort(), ['dockerhub-token', 'dockerhub-username'])
     assert.equal(job.with, undefined)
   }
 })
 
-test('snapshot labels follow package.json and failed image checks stop before the server build', (t) => {
-  const { fake, file, run, put, json } = fixture(t)
-  const action = parse(read('.github/actions/check-image/action.yml'))
-  const build = action.runs.steps.find((step) => step.id === 'build')
-  put('package.json', { version: '1.2.3' })
+test('the tested image and published output use the initial or next patch snapshot without changing the package', (t) => {
+  const { fake, docker, file, run, put, json } = fixture(t)
+  const build = imageStep('build')
+  const versions = ({ manifest, version, initial = '0.1.0' }) => {
+    put('package.json', { version })
+    put('.release-please-manifest.json', { '.': manifest })
+    put('release-please-config.json', { packages: { '.': { 'initial-version': initial } } })
+  }
+  versions({ manifest: '0.0.0', version: '0.1.0' })
   for (const dir of ['pinned-server', 'e2e/image', 'node_modules/.bin'])
-    mkdirSync(file(dir), { recursive: true })
+    fs.mkdirSync(file(dir), { recursive: true })
   for (const tool of ['npm', 'sudo', 'pinned-server/mvnw', 'node_modules/.bin/playwright'])
     fake(tool, 'exit 0')
   fake('git', 'echo "$SERVER_REVISION"')
-  fake(
-    'docker',
-    `
+  docker(`
     case "$*" in
       *"web ."*) printf %s "$*" > web ;;
       *"pinned-server/target"*) echo ok > server ;;
       *) exit 9 ;;
     esac
-  `,
-  )
+  `)
   const check = (version) =>
-    run(build.run, {
-      VERSION: version,
-      REVISION: revision,
-      SERVER_REVISION: server,
-      WEB_IMAGE: 'web',
-      SERVER_IMAGE: 'server',
-    })
+    run(build.run, { ...images, VERSION: version, SERVER_DIR: file('pinned-server') })
   fake('e2e/image/check.sh', 'exit 2')
   fake('e2e/image/check-server.sh', 'exit 0')
   assert.throws(() => check(''))
-  assert.equal(existsSync(file('server')), false)
+  assert.equal(fs.existsSync(file('server')), false)
   fake('e2e/image/check.sh', 'exit 0')
-  check('')
-  assert.ok(read(file('web')).includes('org.opencontainers.image.version=1.2.3-SNAPSHOT '))
+  for (const { manifest, version, expected } of [
+    { manifest: '0.0.0', version: '0.1.0', expected: '0.1.0-SNAPSHOT' },
+    { manifest: '0.1.0', version: '0.1.0', expected: '0.1.1-SNAPSHOT' },
+    { manifest: '0.1.1', version: '0.1.1', expected: '0.1.2-SNAPSHOT' },
+    { manifest: '1.2.9', version: '1.2.9', expected: '1.2.10-SNAPSHOT' },
+  ]) {
+    versions({ manifest, version })
+    check('')
+    const label = 'org.opencontainers.image.version=' + expected + ' '
+    assert.ok(read(file('web')).includes(label), manifest)
+    assert.equal(read(file('output')).trim().split('\n').at(-1), 'version=' + expected)
+    assert.equal(json('package.json').version, version)
+  }
+  const reject = (fields) => {
+    versions(fields)
+    assert.throws(() => check(''))
+  }
+  reject({ manifest: '0.0.0', version: '0.1.1' })
+  reject({ manifest: '0.1.0', version: '0.2.0' })
+  reject({ manifest: '0.0.0', initial: '0.1.0-beta', version: '0.1.0-beta' })
+  for (const version of ['', '0.1.01', '0.1.0-SNAPSHOT', '1.2.3\n', 'latest', null])
+    reject({ manifest: version, version })
+  versions({ manifest: '1.2.3', version: '1.2.3' })
   assert.ok(read(file('web')).includes('org.opencontainers.image.revision=' + revision))
-  assert.equal(json('package.json').version, '1.2.3')
   check('1.2.3')
   assert.ok(read(file('web')).includes('org.opencontainers.image.version=1.2.3 '))
   fake('e2e/image/check-server.sh', 'exit 3')

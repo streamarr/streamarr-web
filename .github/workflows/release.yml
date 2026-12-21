@@ -15,6 +15,7 @@ permissions: {}
 concurrency:
   group: publish-release
   cancel-in-progress: false
+  queue: max
 
 jobs:
   validate_release:
@@ -24,7 +25,7 @@ jobs:
       || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.tag != '')
     permissions:
       contents: read
-    uses: streamarr/streamarr-workflows/.github/workflows/validate-release.yml@5ced0feee53b0113a459c12dd966d49ebc1ecc07 # main
+    uses: streamarr/streamarr-workflows/.github/workflows/validate-release.yml@a2d3de00dbec5f1dc9fc319490b24513fb4e4f19 # main
     with:
       project-type: node
       tag: ${{ inputs.tag || '' }}
@@ -42,10 +43,21 @@ jobs:
         shell: bash
         run: |
           gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets |
-            jq -e 'all(.assets[]; .name != "images.json")' || {
+            jq -es 'length == 1 and (.[0].assets | type == "array" and
+              all(.[]; (.name | type == "string") and .name != "images.json"))' || {
               echo "::error::Cannot verify that images.json is absent. Check the release before retrying."
               exit 1
             }
+          hub=https://hub.docker.com/v2/namespaces/streamarr/repositories/streamarr-web
+          curl --fail --silent --show-error --max-time 30 "$hub" |
+            jq -es 'length == 1 and (.[0] | .namespace == "streamarr" and
+              .name == "streamarr-web" and .is_private == false)'
+          status=$(curl --silent --show-error --max-time 30 --head --output /dev/null \
+            --write-out '%{http_code}' "$hub/tags/$VERSION")
+          if [[ "$status" != 404 ]]; then
+            echo "::error::Expected an unused Docker Hub tag for $VERSION (received HTTP $status). Check the original release run."
+            exit 1
+          fi
 
   image:
     needs: [validate_release, check_asset]
@@ -79,6 +91,9 @@ jobs:
         with:
           pattern: web-compatibility-*
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: published-image-${{ needs.validate_release.outputs.revision }}
       - name: Attach the tested release pair
         shell: bash
         env:
@@ -87,14 +102,17 @@ jobs:
           REVISION: ${{ needs.validate_release.outputs.revision }}
           WEB_IMAGE: ${{ needs.publish.outputs.image }}
         run: |
+          jq -es --arg revision "$REVISION" --arg image "$WEB_IMAGE" --arg version "$VERSION" '
+            length == 1 and (.[0] | .image == $image and .sourceRevision == $revision and .version == $version)
+          ' image.json
           jq -es --arg revision "$REVISION" --arg image "$WEB_IMAGE" '
-            select($image | test("^streamarr/streamarr-web@sha256:[0-9a-f]{64}$")) |
-            select($revision | test("^[0-9a-f]{40}$")) |
+            select($image | test("\\Astreamarr/streamarr-web@sha256:[0-9a-f]{64}\\z")) |
+            select($revision | test("\\A[0-9a-f]{40}\\z")) |
             select(map(.architecture) == ["amd64", "arm64"]) |
             select(.[0].serverRevision == .[1].serverRevision) |
             select(all(.[]; .sourceRevision == $revision and
-              (.serverRevision | test("^[0-9a-f]{40}$")) and
-              (.serverManifest | test("^sha256:[0-9a-f]{64}$")))) |
+              (.serverRevision | test("\\A[0-9a-f]{40}\\z")) and
+              (.serverManifest | test("\\Asha256:[0-9a-f]{64}\\z")))) |
             {webRevision: $revision, serverRevision: .[0].serverRevision,
               webImage: $image, serverManifest: .[0].serverManifest}
           ' amd64-compatibility.json arm64-compatibility.json > images.json

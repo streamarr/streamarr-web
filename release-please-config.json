@@ -1,5 +1,6 @@
 {
-  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/v17.11.2/schemas/config.json",
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/v17.6.0/schemas/config.json",
+  "bootstrap-sha": "b9b1ffe076b132a2c4bd346bbb891519018eb127",
   "always-update": true,
   "commit-search-depth": 1500,
   "separate-pull-requests": false,
