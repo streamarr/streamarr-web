@@ -24,6 +24,31 @@ describe('Password recovery', () => {
     expect(code).toHaveValue('example')
   })
 
+  it('shouldAllowRetryWithoutRetypingWhenAnotherChangeBlocksOfflineRecovery', async () => {
+    const path = '/api/auth/recovery-code/redeem'
+    const message = 'Another change is in progress. Try again shortly.'
+    server.use(
+      http.post(
+        path,
+        () => HttpResponse.json({ code: 'RESOURCE_BUSY', message }, { status: 503 }),
+        { once: true },
+      ),
+      http.post(path, () => HttpResponse.json({ recoveryCode: 'replacement-example' })),
+    )
+    const { user } = renderAppAt('/reset?method=offline')
+    await user.type(await screen.findByLabelText(/^offline recovery code/i), 'example')
+    await user.type(screen.getByLabelText(/^new password/i), 'new passphrase')
+    await user.type(screen.getByLabelText(/^confirm password/i), 'new passphrase')
+    await user.keyboard('{Enter}')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    await user.click(screen.getByRole('button', { name: 'Set new password' }))
+
+    expect(await screen.findByRole('textbox', { name: /offline recovery code/i })).toHaveValue(
+      'replacement-example',
+    )
+  })
+
   it('shouldOfferSignInWithTheNewPasswordWhenTheAdminResetAnswerIsLost', async () => {
     server.use(
       http.post('/api/auth/password-reset/redeem', () => HttpResponse.error(), { once: true }),

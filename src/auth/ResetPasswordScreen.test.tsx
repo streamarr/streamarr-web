@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { fireEvent, screen } from '@testing-library/react'
 import { http, HttpResponse, type JsonBodyType } from 'msw'
 import { describe, expect, it } from 'vitest'
+import { deferred } from '../test/deferred'
 import { renderWithProviders } from '../test/render'
 import { server } from '../test/server'
 import { ResetPasswordScreen } from './ResetPasswordScreen'
@@ -40,6 +41,39 @@ async function submitNewPassword(
 }
 
 describe('ResetPasswordScreen', () => {
+  it('shouldPreventAnotherSubmissionWhenRedemptionIsPending', async () => {
+    const path = '/api/auth/password-reset/redeem'
+    const pending = deferred()
+    server.use(
+      http.post(
+        path,
+        async () => {
+          await pending.promise
+          return HttpResponse.json({})
+        },
+        { once: true },
+      ),
+      http.post(path, () =>
+        HttpResponse.json({ code: 'INVALID_CODE', message: 'Already used.' }, { status: 404 }),
+      ),
+    )
+    const { user } = renderWithProviders(<ResetPasswordScreen />)
+    await submitNewPassword(user)
+
+    try {
+      const submit = screen.getByRole('button', { name: 'Set new password' })
+      expect(submit).toBeDisabled()
+      await user.click(screen.getByLabelText(/^confirm password/i))
+      await user.keyboard('{Enter}')
+      expect(submit).toBeDisabled()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    } finally {
+      pending.resolve()
+    }
+
+    expect(await screen.findByRole('link', { name: 'Sign in' })).toHaveFocus()
+  })
+
   it('shouldOfferSignInWhenTheServerAdminResetCompletesInCookieMode', async () => {
     acceptCode('/api/auth/password-reset/redeem', {})
     const { user } = renderWithProviders(<ResetPasswordScreen />)
@@ -144,15 +178,46 @@ describe('ResetPasswordScreen', () => {
     expect(screen.queryByText('Password changed')).not.toBeInTheDocument()
   })
 
-  it('shouldTreatTheResetAsUnconfirmedWhenTheServerIsUnavailable', async () => {
-    redeemAnswers({ status: 503, body: {} })
-    const { user } = renderWithProviders(<ResetPasswordScreen />)
+  it.each([
+    {
+      status: 503,
+      code: 'CREDENTIAL_VERIFICATION_UNAVAILABLE',
+      message: 'Credential verification is temporarily unavailable.',
+    },
+    { status: 500, code: 'INTERNAL_ERROR', message: 'The request could not be completed.' },
+  ])(
+    'shouldKeepTheResetFormWhenTheServerRefusesTheChange($code)',
+    async ({ status, code, message }) => {
+      redeemAnswers({ status, body: { code, message } })
+      const { user } = renderWithProviders(<ResetPasswordScreen />)
 
-    await submitNewPassword(user)
+      await submitNewPassword(user)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/password may already have changed/i)
-    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login')
-  })
+      expect(await screen.findByRole('alert')).toHaveTextContent(message)
+      expect(screen.getByLabelText(/^reset code/i)).toHaveValue(CODE)
+      expect(screen.getByRole('button', { name: 'Set new password' })).toBeEnabled()
+    },
+  )
+
+  it.each([
+    { status: 503, body: {} },
+    { status: 503, body: { message: 'Credential verification is temporarily unavailable.' } },
+    { status: 500, body: { code: 'UPSTREAM_ERROR', message: 'Please try again.' } },
+    { status: 502, body: { code: 'INTERNAL_ERROR', message: 'Bad gateway.' } },
+  ])(
+    'shouldTreatTheResetAsUnconfirmedWhenTheResponseIsIndeterminate($status, $body)',
+    async ({ status, body }) => {
+      redeemAnswers({ status, body })
+      const { user } = renderWithProviders(<ResetPasswordScreen />)
+
+      await submitNewPassword(user)
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /password may already have changed/i,
+      )
+      expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login')
+    },
+  )
 
   it('shouldFallBackToAGenericSentenceWhenTheServerRefusesWithoutAMessage', async () => {
     redeemAnswers({ status: 403, body: {} })

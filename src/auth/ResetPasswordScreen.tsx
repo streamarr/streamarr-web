@@ -83,7 +83,7 @@ function ResetForm({
       await redeemPasswordReset(code, newPassword)
       onOutcome({ at: 'done' })
     } catch (error) {
-      if (!(error instanceof AuthApiError) || error.status >= 500) {
+      if (!isResetRefusal(error)) {
         onOutcome({ at: 'unconfirmed' })
         return
       }
@@ -150,6 +150,15 @@ function ResetForm({
       </Stack>
     </form>
   )
+}
+
+function isResetRefusal(error: unknown): error is AuthApiError {
+  if (!(error instanceof AuthApiError)) return false
+  if (error.status === 500) return error.code === 'INTERNAL_ERROR'
+  if (error.status === 503) {
+    return error.code === 'RESOURCE_BUSY' || error.code === 'CREDENTIAL_VERIFICATION_UNAVAILABLE'
+  }
+  return error.status < 500
 }
 
 /** The server's sentence, except that only Retry-After can say how long a throttle lasts. */
