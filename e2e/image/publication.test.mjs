@@ -321,6 +321,24 @@ test('releases and retries share a queue while new pushes cannot cancel a runnin
   assert.equal(cancel('refs/pull/42/merge'), 'true')
 })
 
+test('skipping publication or the record fails the release but a recovered attachment succeeds', (t) => {
+  const { complete } = workflow('release').jobs
+  const { run } = fixture(t)
+  const finish = ({ publish = 'success', record = 'success' } = {}) => {
+    const needs = { publish: { result: publish }, record: { result: record } }
+    const [gate] = complete.steps
+    if (expression(gate.if, { needs }) === 'true') run(gate.run, {})
+  }
+  assert.throws(() => finish({ publish: 'skipped', record: 'skipped' }))
+  assert.throws(() => finish({ publish: 'skipped' }))
+  assert.throws(() => finish({ record: 'skipped' }))
+  assert.throws(() => finish({ record: 'failure' }))
+  assert.throws(() => finish({ publish: 'cancelled' }))
+  finish()
+  assert.equal(complete.if, 'always()')
+  assert.deepEqual(complete.needs.sort(), ['publish', 'record'])
+})
+
 test('fresh releases and manual retries require an accessible public repository, an absent stable tag and no record', (t) => {
   const { run, gh, curl, put } = fixture(t)
   const jobs = workflow('release').jobs

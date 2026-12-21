@@ -202,12 +202,17 @@ never publish stable images.
   It validates the release again and tests both platforms before publication.
 - **The index succeeded and only the attachment failed.** Check that the original run's
   `published-image-<revision>` and both `web-compatibility-<arch>` artifacts still exist.
-  Verify the version tag still points to the recorded index. If `images.json` is absent,
+  Verify the version tag still points to the recorded index. If a failed upload left a
+  [zero-byte asset in the `starter` state](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset),
+  a maintainer can delete that incomplete `images.json` after checking both its size and
+  state. Leave any completed or nonempty asset untouched. When `images.json` is absent,
   [rerun only the original `record` job](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs#re-running-a-specific-job-in-a-workflow)
   with `gh run rerun --repo streamarr/streamarr-web --job RECORD_JOB_ID` within GitHub's
   rerun window. That job uses the original validation and publication outputs, compares the
   index receipt and both server receipts, and uploads without replacement. It has no build
-  steps or Docker Hub credentials.
+  steps or Docker Hub credentials. Do not choose **Re-run all jobs**. Its preflight
+  will reject the existing tag and the resulting attempt may lack the earlier outputs
+  needed for recovery. A skipped publisher or record fails the final `complete` check.
 - **A tag exists and publication is incomplete or uncertain.** Do not rerun the publisher
   or move the version or `latest`. Inspect the original evidence. If the attachment
   already exists, compare all four fields. Stop on conflicts, missing or expired evidence,

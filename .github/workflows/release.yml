@@ -117,3 +117,13 @@ jobs:
               webImage: $image, serverManifest: .[0].serverManifest}
           ' amd64-compatibility.json arm64-compatibility.json > images.json
           gh release upload "v$VERSION" images.json --repo "$GITHUB_REPOSITORY"
+
+  complete:
+    needs: [publish, record]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - if: needs.publish.result != 'success' || needs.record.result != 'success'
+        run: |
+          echo "::error::Incomplete release. See README recovery instructions. If only the attachment failed, rerun the original record job. Start a fresh dispatch only if the tag and record are absent."
+          exit 1
