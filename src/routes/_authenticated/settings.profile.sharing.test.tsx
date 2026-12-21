@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import { graphql, http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { shareCodeLink } from '../../identity/shareCode'
@@ -128,5 +128,34 @@ describe('/settings/profile/sharing', () => {
     expect(await screen.findByRole('heading', { name: 'Offer Alex to Cabin?' })).toBeVisible()
     expect(asked.lookUps).toEqual([{ input: { code: SENT_SHARE_CODE } }])
     await waitFor(() => expect(router.state.location.searchStr).toBe(''))
+  })
+
+  it('shouldGoBackToThePageBeforeTheLinkWhenThePersonHadToSignIn', async () => {
+    server.use(
+      http.post('/graphql', () =>
+        HttpResponse.json({ code: 'AUTHENTICATION_REQUIRED' }, { status: 401 }),
+      ),
+    )
+    const { router, user } = renderAppAt('/invite')
+    await screen.findByLabelText(/^invitation code/i)
+    act(() => router.history.push(ARRIVAL))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+    serveSharing()
+    server.use(
+      http.post('/api/auth/login', () =>
+        HttpResponse.json({ accessTokenExpiresAt: '2026-08-05T12:00:00Z', scope: 'account' }),
+      ),
+    )
+    await signIn(user)
+    await screen.findByRole('heading', { name: 'Offer Alex to Cabin?' })
+    await waitFor(() => expect(router.state.location.searchStr).toBe(''))
+
+    const visited: string[] = []
+    router.history.subscribe(({ location }) => visited.push(location.href))
+    act(() => router.history.back())
+
+    expect(await screen.findByLabelText(/^invitation code/i)).toBeVisible()
+    // The address of the sign-in page holds the code in ?redirect=, so Back must not visit it.
+    expect(visited).toEqual(['/invite'])
   })
 })
