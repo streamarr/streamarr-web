@@ -33,13 +33,9 @@ jobs:
 
   image:
     name: Check the Caddy image with the pinned server
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/check-image
+    uses: ./.github/workflows/check-image.yml
+    with:
+      revision: ${{ github.sha }}
 
   contracts:
     name: Verify the server contract and the design tokens
@@ -220,3 +216,15 @@ jobs:
       - uses: streamarr/streamarr-workflows/.github/actions/require-jobs@76cd4dd76bce93283d0ccb7ba08429248b6f18f1 # main
         with:
           jobs: ${{ toJSON(needs) }}
+
+  publish_snapshot:
+    if: github.repository == 'streamarr/streamarr-web' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build, image]
+    uses: ./.github/workflows/publish-web.yml
+    with:
+      kind: snapshot
+      revision: ${{ github.sha }}
+      version: ${{ needs.image.outputs.version }}
+    secrets:
+      dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+      dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}

@@ -1,61 +1,101 @@
-name: Publish the web image
+name: Release Publisher
 
 on:
   release:
-    types: [published]
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable GitHub release tag to retry (vX.Y.Z)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: publish-release
+  cancel-in-progress: false
 
 jobs:
-  test:
-    if: '${{ !github.event.release.draft && !github.event.release.prerelease }}'
+  validate_release:
+    if: >-
+      (github.event_name == 'release' && github.event.action == 'released'
+      && !github.event.release.draft && !github.event.release.prerelease)
+      || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.tag != '')
     permissions:
       contents: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    uses: streamarr/streamarr-workflows/.github/workflows/validate-release.yml@5ced0feee53b0113a459c12dd966d49ebc1ecc07 # main
+    with:
+      project-type: node
+      tag: ${{ inputs.tag || '' }}
+
+  check_asset:
+    needs: validate_release
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: ./.github/actions/check-image
-      - name: Save the tested web image and the server manifest digest
+      - name: Refuse a second publication for a recorded release
+        env:
+          VERSION: ${{ needs.validate_release.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          mkdir tested
-          docker save streamarr-web:test -o tested/web.tar
-          docker save streamarr-server:test | tar -xOf - index.json | jq -er '.manifests | select(length == 1) | .[0].digest' > tested/server.digest
-          jq -er .commit src/graphql/schema.pin.json > tested/server.revision
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: tested-web
-          path: tested
-          if-no-files-found: error
-          retention-days: 1
+          gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets |
+            jq -e 'all(.assets[]; .name != "images.json")' || {
+              echo "::error::Cannot verify that images.json is absent. Check the release before retrying."
+              exit 1
+            }
+
+  image:
+    needs: [validate_release, check_asset]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/check-image.yml
+    with:
+      revision: ${{ needs.validate_release.outputs.revision }}
+      version: ${{ needs.validate_release.outputs.version }}
 
   publish:
-    needs: test
+    needs: [validate_release, image]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/publish-web.yml
+    with:
+      kind: release
+      revision: ${{ needs.validate_release.outputs.revision }}
+      version: ${{ needs.validate_release.outputs.version }}
+    secrets:
+      dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+      dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
+
+  record:
+    needs: [validate_release, publish]
     permissions:
       contents: write
-      packages: write
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: tested-web
-          path: tested
-      - name: Publish the tested archive and attach its immutable reference
-        working-directory: tested
+          pattern: web-compatibility-*
+          merge-multiple: true
+      - name: Attach the tested release pair
+        shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.validate_release.outputs.version }}
+          REVISION: ${{ needs.validate_release.outputs.revision }}
+          WEB_IMAGE: ${{ needs.publish.outputs.image }}
         run: |
-          [[ "$TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]] || exit 1
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends skopeo
-          printf '%s' "$GH_TOKEN" | skopeo login -u "$GITHUB_ACTOR" --password-stdin ghcr.io
-          skopeo copy --digestfile web.digest docker-archive:web.tar "docker://ghcr.io/streamarr/streamarr-web:$TAG"
-          bash ../scripts/image-record.sh > images.json
-          gh release upload "$TAG" images.json --repo "$GITHUB_REPOSITORY"
+          jq -es --arg revision "$REVISION" --arg image "$WEB_IMAGE" '
+            select($image | test("^streamarr/streamarr-web@sha256:[0-9a-f]{64}$")) |
+            select($revision | test("^[0-9a-f]{40}$")) |
+            select(map(.architecture) == ["amd64", "arm64"]) |
+            select(.[0].serverRevision == .[1].serverRevision) |
+            select(all(.[]; .sourceRevision == $revision and
+              (.serverRevision | test("^[0-9a-f]{40}$")) and
+              (.serverManifest | test("^sha256:[0-9a-f]{64}$")))) |
+            {webRevision: $revision, serverRevision: .[0].serverRevision,
+              webImage: $image, serverManifest: .[0].serverManifest}
+          ' amd64-compatibility.json arm64-compatibility.json > images.json
+          gh release upload "v$VERSION" images.json --repo "$GITHUB_REPOSITORY"

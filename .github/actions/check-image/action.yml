@@ -1,6 +1,21 @@
 name: Test the web image
 description: Run the same container, browser and pinned server checks on pull requests and releases.
 
+inputs:
+  image:
+    description: Local name of the tested image
+    default: streamarr-web:test
+  version:
+    description: Validated release version or preview revision. Defaults to a package snapshot.
+    default: ''
+  architecture:
+    description: Native platform to archive after both test suites pass. Empty for previews.
+    default: ''
+outputs:
+  version:
+    description: Image version tested
+    value: ${{ steps.build.outputs.version }}
+
 runs:
   using: composite
   steps:
@@ -11,16 +26,21 @@ runs:
         java-version: '25'
     - shell: bash
       id: contract
-      run: echo "revision=$(jq -er .commit src/graphql/schema.pin.json)" >> "$GITHUB_OUTPUT"
+      run: |
+        echo "revision=$(jq -er .commit src/graphql/schema.pin.json)" >> "$GITHUB_OUTPUT"
+        echo "web=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       with:
         repository: streamarr/streamarr-server
         ref: ${{ steps.contract.outputs.revision }}
         persist-credentials: false
         path: pinned-server
-    - shell: bash
+    - id: build
+      shell: bash
       env:
-        WEB_IMAGE: streamarr-web:test
+        WEB_IMAGE: ${{ inputs.image }}
+        VERSION: ${{ inputs.version }}
+        REVISION: ${{ steps.contract.outputs.web }}
         SERVER_IMAGE: streamarr-server:test
         SERVER_REVISION: ${{ steps.contract.outputs.revision }}
       run: |
@@ -28,8 +48,36 @@ runs:
         node_modules/.bin/playwright install --with-deps chromium
         sudo apt-get install --yes --no-install-recommends libnss3-tools
         npm run build
-        docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$WEB_IMAGE" .
+        if [[ -z "$VERSION" ]]; then
+          VERSION="$(jq -er .version package.json)-SNAPSHOT"
+        fi
+        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+        docker build --provenance=false --label "org.opencontainers.image.revision=$REVISION" \
+          --label "org.opencontainers.image.version=$VERSION" -t "$WEB_IMAGE" .
         bash e2e/image/check.sh
         (cd pinned-server && ./mvnw -B -DskipTests -Djacoco.skip=true package)
-        docker build -t "$SERVER_IMAGE" -f e2e/image/server.Dockerfile pinned-server/target
+        docker build --provenance=false --label "org.opencontainers.image.revision=$SERVER_REVISION" \
+          -t "$SERVER_IMAGE" -f e2e/image/server.Dockerfile pinned-server/target
         bash e2e/image/check-server.sh
+    - id: archive
+      if: inputs.architecture != ''
+      shell: bash
+      env:
+        WEB_IMAGE: ${{ inputs.image }}
+        SERVER_IMAGE: streamarr-server:test
+        REVISION: ${{ steps.contract.outputs.web }}
+        SERVER_REVISION: ${{ steps.contract.outputs.revision }}
+        ARCHITECTURE: ${{ inputs.architecture }}
+      run: |
+        format='{{.Os}}/{{.Architecture}}:{{index .Config.Labels "org.opencontainers.image.revision"}}'
+        test "$(docker image inspect --format "$format" "$WEB_IMAGE")" = "linux/$ARCHITECTURE:$REVISION"
+        test "$(docker image inspect --format "$format" "$SERVER_IMAGE")" = "linux/$ARCHITECTURE:$SERVER_REVISION"
+        docker save "$WEB_IMAGE" -o web.tar
+        manifest=$(docker save "$SERVER_IMAGE" | tar -xOf - index.json |
+          jq -er '.manifests | select(length == 1) | .[0].digest | select(test("^sha256:[a-f0-9]{64}$"))')
+        checksum=$(sha256sum web.tar)
+        jq -n --arg sourceRevision "$REVISION" --arg architecture "$ARCHITECTURE" \
+          --arg serverRevision "$SERVER_REVISION" --arg serverManifest "$manifest" \
+          --arg archive "sha256:${checksum%% *}" \
+          '{sourceRevision: $sourceRevision, architecture: $architecture, serverRevision: $serverRevision,
+            serverManifest: $serverManifest, archive: $archive}' > "$ARCHITECTURE-compatibility.json"

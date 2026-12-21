@@ -17,6 +17,7 @@
 - `npm run build` — production bundle (Vite)
 - `npx playwright test -c e2e/playwright.production.config.ts` — build the app and check the Content Security Policy under Vite preview. The Chromium, Firefox and WebKit runs cover the HTTP header, static HTML fallback, session worker, WebSocket, artwork, fonts and playback.
 - `WEB_IMAGE=streamarr-web:local bash e2e/image/check.sh` — after `npm run build` and `docker build -t streamarr-web:local .`, check the restricted Caddy image, its proxy with the API stub, production Chromium, rollback and the release gate.
+- `node --test e2e/image/publication.test.mjs` — run the workflow event, receipt and retry checks with command fakes. Requires Bash, jq, tar and sha256sum. Use only isolated fixtures. Never trigger a release or a preview to run these tests.
 - `WEB_IMAGE=streamarr-web:local SERVER_IMAGE=streamarr-server:local bash e2e/image/check-server.sh` — run the HTTPS deployment suite with disposable containers. Build the test server from the revision in `src/graphql/schema.pin.json` with Java 25 as in [check-image](.github/actions/check-image/action.yml).
 - `bash e2e/image/deployment.sh` — run the same Chromium cases against a supplied disposable `DEPLOYMENT_ORIGIN` with `NODE_EXTRA_CA_CERTS` and `DEPLOYMENT_LIBRARY`. Follow the [deployment prerequisites](README.md#test-a-deployment-or-prepare-a-release) for Linux, NSS, the test CA and server settings. This starts neither Vite nor the stub.
 - `npm run schema:pull` — refresh `src/graphql/schema/` (the server's `.graphqls` files + `PROVENANCE`) from the pinned server commit
@@ -200,6 +201,11 @@ race. Re-check the generation — or the `isCurrent()` callback a caller was han
 - Nothing enforces import direction — these rules are upheld by review and tests
 
 ## Server Contract
+
+The required CI image job checks Linux amd64 and arm64 natively. The same workflow verifies
+release images against the server pin. Preserve both compatibility receipts and publish the
+tested archives through the pinned shared workflows. See [maintainer setup](README.md#maintainer-setup-and-publication)
+for the release record, Docker Hub tags and credential boundaries.
 - The server contract is pinned to an exact streamarr-server commit in `src/graphql/schema.pin.json`;
   the one pin covers both the SDL (`schemaDirectory`) and the REST document (`openapiDocument`,
   the server's `docs/openapi.json`). Bumping it is a deliberate, reviewed change.

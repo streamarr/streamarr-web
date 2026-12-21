@@ -1,0 +1,14 @@
+name: Preview Image Cleanup
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  delete_preview_tag:
+    uses: streamarr/streamarr-workflows/.github/workflows/preview-cleanup.yml@5ced0feee53b0113a459c12dd966d49ebc1ecc07 # main
+    secrets:
+      dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+      dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}

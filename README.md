@@ -61,21 +61,24 @@ The delivery and recovery contract is [ADR 0042](https://github.com/streamarr/st
 
 ## Serve the web app
 
-For a published web release, download `images.json` from its
-[release assets](https://github.com/streamarr/streamarr-web/releases). The version tag selects
-a release. Deploy the digest in the record so an update or rollback selects the exact files,
-Caddy configuration and Content Security Policy tested together. Docker verifies the digest on pull.
+Select a published web release in [GitHub Releases](https://github.com/streamarr/streamarr-web/releases)
+and set `VERSION` to its Git tag, including the leading `v`. Download its `images.json` in a
+fresh directory. The Docker Hub repository is `streamarr/streamarr-web`. A Git tag
+`vX.Y.Z` maps to image tag `X.Y.Z`. Deploy the recorded index digest so the client, Caddy
+configuration and policy change together. Docker verifies the digest on pull.
 
 ```sh
 gh release download "$VERSION" -R streamarr/streamarr-web -p images.json
-WEB_IMAGE=$(jq -er .webImage images.json)
+WEB_IMAGE=$(jq -er '.webImage | select(test("^streamarr/streamarr-web@sha256:[0-9a-f]{64}$"))' images.json)
 docker pull "$WEB_IMAGE"
 docker image inspect "$WEB_IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'
 jq -r '.webRevision, .serverRevision' images.json
 ```
 
 Check the revision label against `webRevision` and check API compatibility with `serverRevision`.
-The release targets Linux amd64. It requires no Node installation on the host.
+The index contains native Linux amd64 and arm64 images. The host needs no Node installation.
+Use the same `webImage` for Compose and Kubernetes. Keep snapshot, preview and moving
+`latest` tags out of deployment pins.
 Keep the previous record. Replace the container with the next digest to update or the previous
 digest to roll back. Reload open tabs if a previous page still needs a removed chunk.
 
@@ -137,7 +140,8 @@ DEPLOYMENT_ORIGIN=https://streamarr.example.test \
 ```
 
 For a local image, use the same build and run the following from the repository root.
-The container checks require Docker. They create temporary certificates and use loopback ports.
+The container checks require Docker, jq, tar and sha256sum. They create temporary certificates
+and use loopback ports.
 
 ```sh
 export WEB_IMAGE=streamarr-web:local
@@ -147,16 +151,47 @@ bash e2e/image/check.sh
 
 The [image checks](.github/actions/check-image/action.yml) also build the pinned server with
 Java 25 and run `bash e2e/image/check-server.sh` with `WEB_IMAGE` and `SERVER_IMAGE`.
-`serverManifest` identifies the test server's OCI manifest in the Docker export.
-The web project does not distribute that server image.
+The required CI build includes both architectures. Each `web-compatibility-<arch>` artifact
+records the web revision, tested archive checksum, pinned server revision and that platform's
+test server manifest. The release record uses the amd64 manifest for `serverManifest`.
+The test server stays local to the build.
 
-To publish, the repository must allow Actions to write its GHCR package and release assets.
-Publish a stable release directly with a new Docker-compatible tag. The
-[publication workflow](.github/workflows/release.yml) listens only for a published release
-and skips drafts and prereleases. Use a fresh release for a stable image after a prerelease.
-The workflow tests the tagged build before uploading that same archive to GHCR and attaching
-`images.json` to the release. After the first publication, verify the package is public and
-the digest can be pulled without signing in.
+### Maintainer setup and publication
+
+- Install the organization release GitHub App on `streamarr/streamarr-web` with write access
+  to contents, issues and pull requests. Keep branch rules in force, including an up-to-date
+  release PR and the required `build` check. Grant the repository access to
+  `ORG_STREAMARR_RELEASE_CLIENT_ID` and `ORG_STREAMARR_RELEASE_PRIVATE_KEY`.
+- Create the public `streamarr/streamarr-web` Docker Hub repository. Configure
+  `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` for publishing and preview tag cleanup.
+  Allow Actions to attach release assets and to react and comment on preview requests.
+  CI also uses `ORG_SONAR_TOKEN` and `STREAMARR_UX_TOKEN`. Never commit secret values.
+- [Release Please](.github/workflows/release-please.yml) maintains one Node release PR on
+  `main`. The initial version is `0.1.0`. The starting manifest value `0.0.0` means no
+  previous release. Subsequent versions follow commit history. Review the package and lockfile
+  versions and generated changelog, then squash-merge the current release PR after checks pass.
+- Release Please creates a tag and **draft** release. Curate the draft notes, then publish
+  the stable release. Only `release.released` and an explicit retry start the
+  [stable publisher](.github/workflows/release.yml). Shared validation checks the published
+  stable tag, its revision on `main` and the package version. Both native builds run the image
+  and pinned-server tests. Isolated jobs load the verified archives, publish their immutable
+  receipts through [streamarr-workflows](https://github.com/streamarr/streamarr-workflows)
+  and attach `images.json`. Only the current stable release moves `latest`.
+- If the attachment is absent after a failure, run **Release Publisher** from `main` with
+  the same published `vX.Y.Z` tag. A retry reruns validation and both native suites.
+  An existing `images.json` stops publication before any push. Investigate conflicting
+  evidence and use a new release for changed bytes. After the first release, verify the
+  recorded digest pulls anonymously on both platforms.
+
+Successful `main` pushes publish `sha-<full commit>` and a current-main `X.Y.Z-SNAPSHOT`
+derived from the package version without changing it. An owner, member or collaborator can
+comment exactly `/deploy-preview` on a pull request. A read-only job verifies its head on
+Linux amd64. The shared publisher takes the archive without checking out PR code, reacts
+and posts a pull command for `streamarr/streamarr-web:pr-<number>`. Closing the PR removes
+that preview tag. Cleanup needs a Docker Hub user token with deletion rights and an event
+that receives repository secrets. Fork PRs normally lack those secrets. Retry the whole
+preview including the build, since the archive name inside Docker includes the run attempt.
+Tags and drafts alone never publish stable images.
 
 ## Development
 

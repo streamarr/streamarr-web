@@ -61,6 +61,7 @@
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
+    "@actions/expressions": "^0.3.62",
     "@eslint/css": "^2.0.1",
     "@eslint/js": "^10.0.1",
     "@graphql-codegen/cli": "^7.2.0",
