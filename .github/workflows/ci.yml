@@ -31,6 +31,16 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
 
+  image:
+    name: Check the Caddy image with the pinned server
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/check-image
+
   contracts:
     name: Verify the server contract and the design tokens
     runs-on: ubuntu-latest
@@ -202,7 +212,7 @@ jobs:
   # the required check.
   build:
     name: build
-    needs: [static, contracts, unit, browser, decoding-info]
+    needs: [static, image, contracts, unit, browser, decoding-info]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

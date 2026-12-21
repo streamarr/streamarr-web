@@ -1,0 +1,61 @@
+name: Publish the web image
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  test:
+    if: '${{ !github.event.release.draft && !github.event.release.prerelease }}'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/check-image
+      - name: Save the tested web image and the server manifest digest
+        run: |
+          mkdir tested
+          docker save streamarr-web:test -o tested/web.tar
+          docker save streamarr-server:test | tar -xOf - index.json | jq -er '.manifests | select(length == 1) | .[0].digest' > tested/server.digest
+          jq -er .commit src/graphql/schema.pin.json > tested/server.revision
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tested-web
+          path: tested
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: test
+    permissions:
+      contents: write
+      packages: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tested-web
+          path: tested
+      - name: Publish the tested archive and attach its immutable reference
+        working-directory: tested
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          [[ "$TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends skopeo
+          printf '%s' "$GH_TOKEN" | skopeo login -u "$GITHUB_ACTOR" --password-stdin ghcr.io
+          skopeo copy --digestfile web.digest docker-archive:web.tar "docker://ghcr.io/streamarr/streamarr-web:$TAG"
+          bash ../scripts/image-record.sh > images.json
+          gh release upload "$TAG" images.json --repo "$GITHUB_REPOSITORY"

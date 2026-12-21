@@ -61,43 +61,97 @@ The delivery and recovery contract is [ADR 0042](https://github.com/streamarr/st
 
 ## Serve the web app
 
-Serve the contents of `dist/` over HTTPS. Return `index.html` for app routes such as
-`/login` and `/link`. Proxy `/api` and `/graphql` on the same origin, including WebSocket
-upgrades on `/graphql`.
+For a published web release, download `images.json` from its
+[release assets](https://github.com/streamarr/streamarr-web/releases). The version tag selects
+a release. Deploy the digest in the record so an update or rollback selects the exact files,
+Caddy configuration and Content Security Policy tested together. Docker verifies the digest on pull.
 
-The build writes the [ADR 0068](https://github.com/streamarr/streamarr-adr/blob/main/adr/0068-each-client-carries-session-tokens-the-way-it-can-protect-them.adoc)
-Content Security Policy to `dist/_headers`. If your host does not read `_headers`, configure
-the host or reverse proxy to send the file's `Content-Security-Policy` header on every web
-response, including fallback routes and worker scripts. Check the response headers on
-`/link` and `/sw.js` after deploying. The HTML also enforces the page policy on its own.
-Only the response header can prevent other pages from framing the app and set the policy
-inside workers served as separate files. Update the header with every release. Browsers
-apply both policies, so an older header can still block a resource the new HTML allows.
-
-For example, with [Caddy](https://caddyserver.com/docs/caddyfile/patterns), set
-`STREAMARR_CSP` to the value after `Content-Security-Policy:` in the current build’s
-`_headers` file and reload Caddy when you deploy. The reverse proxy handles the
-[WebSocket upgrade](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#streaming).
-
-```caddyfile
-streamarr.example.com {
-    @api path /api /api/* /graphql
-    handle @api {
-        reverse_proxy localhost:8080
-    }
-    handle {
-        root * /srv/streamarr/dist
-        header Content-Security-Policy "{$STREAMARR_CSP}"
-        try_files {path} /index.html
-        file_server
-    }
-}
+```sh
+gh release download "$VERSION" -R streamarr/streamarr-web -p images.json
+WEB_IMAGE=$(jq -er .webImage images.json)
+docker pull "$WEB_IMAGE"
+docker image inspect "$WEB_IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'
+jq -r '.webRevision, .serverRevision' images.json
 ```
 
-The policy allows inline CSS for Mantine and WebAssembly for subtitles. It blocks inline
-JavaScript. Vite's development server keeps hot reload separate from the production policy.
-Run `npx playwright test -c e2e/playwright.production.config.ts` to check the built app
-with the header in Vite preview and the HTML fallback on its own.
+Check the revision label against `webRevision` and check API compatibility with `serverRevision`.
+The release targets Linux amd64. It requires no Node installation on the host.
+Keep the previous record. Replace the container with the next digest to update or the previous
+digest to roll back. Reload open tabs if a previous page still needs a removed chunk.
+
+### HTTPS with Caddy
+
+Use a private Docker network shared with the server. Set `STREAMARR_BASE_URL` on the server
+to the public HTTPS origin, including any nonstandard port. Leave off the default port 443.
+The certificate must cover the public host and chain to a CA your clients trust. Mount the PEM
+chain and matching unencrypted key read-only, readable by UID or GID 1000. Restart after rotation.
+
+```sh
+docker run --rm --network streamarr --read-only --cap-drop ALL \
+  --security-opt no-new-privileges -p 443:8443 \
+  -v "$PWD/fullchain.pem:/tls/tls.crt:ro" -v "$PWD/key.pem:/tls/tls.key:ro" \
+  -e API_UPSTREAM=streamarr-server:8080 "$WEB_IMAGE"
+```
+
+Caddy defaults to HTTPS on 8443 and the upstream above. It forwards `/api` and descendants,
+`/graphql` (HTTP and WebSocket), `/.well-known/jwks.json` and `/actuator/health` and descendants.
+Other management endpoints stay private. Check `/link`, `/sw.js` and `/renewal-worker.js` for
+the full `Content-Security-Policy` header. The image generates it from the build's `dist/_headers`.
+Keep the HTTP policy and the embedded page policy together. A second proxy policy can block
+resources the app requires.
+
+### Terminate TLS before Caddy
+
+- Use `WEB_MODE=http` for a private proxy listener on 8080. Omit the certificate mounts and
+  forward only from a trusted HTTPS proxy. Preserve Host (including the public port), Origin,
+  cookies, requests and WebSocket upgrades. Caddy sends the public scheme as HTTPS. Keep this
+  private port off the public network.
+- Use `WEB_MODE=static` on 8080 behind Istio. No upstream or certificate is needed. Route the
+  public server paths listed above directly to the server instances, preserving playback
+  affinity by `ps`. Caddy rejects the four server namespaces in this mode.
+
+Keep request URLs, queries and cookies out of gateway logs. Caddy access logging is off and
+HTTP error logs that contain requests are excluded. Run as 1000:1000, drop every capability,
+use the runtime default seccomp profile and disallow privilege escalation.
+
+### Test a deployment or prepare a release
+
+Use a clean checkout at `webRevision` on Linux with Node 24, OpenSSL, Chromium and NSS tools
+(`libnss3-tools` on Ubuntu). Use a **disposable, empty** deployment. The suite creates its first
+ServerAdmin, adds one Library and pairs a synthetic device. Discard the database afterwards.
+Set `AUTH_ACCESS_TOKEN_TTL=45s` for the test so the normal worker renews during the run. Supply
+an empty, readable directory under the server's media root on all instances. Use the same
+public origin as `STREAMARR_BASE_URL` and a matching test certificate. The runner trusts the PEM
+CA in a temporary browser profile and in Node. It starts neither Vite nor the API stub.
+
+```sh
+nvm use
+npm ci --ignore-scripts
+npm run build
+npx playwright install --with-deps chromium
+DEPLOYMENT_ORIGIN=https://streamarr.example.test \
+  NODE_EXTRA_CA_CERTS="$PWD/test-ca.pem" DEPLOYMENT_LIBRARY=/media/test \
+  bash e2e/image/deployment.sh
+```
+
+For a local image, use the same build and run the following from the repository root.
+The container checks require Docker. They create temporary certificates and use loopback ports.
+
+```sh
+export WEB_IMAGE=streamarr-web:local
+docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" -t "$WEB_IMAGE" .
+bash e2e/image/check.sh
+```
+
+The [image checks](.github/actions/check-image/action.yml) also build the pinned server with
+Java 25 and run `bash e2e/image/check-server.sh` with `WEB_IMAGE` and `SERVER_IMAGE`.
+`serverManifest` identifies the test server's OCI manifest in the Docker export.
+The web project does not distribute that server image.
+
+To publish, the repository must allow Actions to write its GHCR package and release assets.
+Use a new Docker-compatible release tag. Only a published, non-prerelease GitHub release runs
+the [publication workflow](.github/workflows/release.yml). The workflow tests the tagged build
+before uploading that same archive to GHCR and attaching `images.json` to the release.
 
 ## Development
 

@@ -106,10 +106,11 @@ test('a controlled page can renew an expired session and read the signed-in acco
   expect(result).toMatchObject({ data: { me: { scope: 'profile' } } })
 })
 
-testWithViolation(
-  'the static web app blocks inline scripts even on a host without response headers',
-  async ({ page }) => {
-    await page.route('/login', (route) => route.fulfill({ path: 'dist/index.html' }))
+for (const host of ['with the HTTP policy', 'with only the HTML policy']) {
+  testWithViolation(`the static web app blocks inline scripts ${host}`, async ({ page }) => {
+    if (host === 'with only the HTML policy') {
+      await page.route('/login', (route) => route.fulfill({ path: 'dist/index.html' }))
+    }
     await page.goto('/login')
     await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
 
@@ -120,5 +121,5 @@ testWithViolation(
       return document.title
     })
     expect(title).not.toBe('Inline script ran')
-  },
-)
+  })
+}
