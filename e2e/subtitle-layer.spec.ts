@@ -1,4 +1,5 @@
-import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test'
+import { expect, type APIRequestContext, type Page, type Route } from '@playwright/test'
+import { test } from './policyTest'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { STUB_URL } from './ports'

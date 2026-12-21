@@ -15,6 +15,7 @@
 - `npm run lint` — ESLint: type-checked typescript-eslint and React Hooks rules, and the comment limit in script and CSS (`eslint.config.js`)
 - `npm run typecheck` — TypeScript, no emit, for both the app and the `tsconfig.e2e.json` project
 - `npm run build` — production bundle (Vite)
+- `npx playwright test -c e2e/playwright.production.config.ts` — build the app and check the Content Security Policy under Vite preview. The Chromium, Firefox and WebKit runs cover the HTTP header, static HTML fallback, session worker, WebSocket, artwork, fonts and playback.
 - `npm run schema:pull` — refresh `src/graphql/schema/` (the server's `.graphqls` files + `PROVENANCE`) from the pinned server commit
 - `npm run openapi:pull` — refresh `src/api/openapi.json` (the server's OpenAPI document) from the same pinned commit
 - `npm run codegen` — regenerate `src/graphql/generated/` from the schema and `.graphql` documents, and `src/api/generated/` from the OpenAPI document
@@ -23,7 +24,7 @@
 - `npm run tokens:check` — CI drift gate: fail if the committed tokens differ from streamarr-ux
 - `TOKENS_REF` pins the streamarr-ux commit the tokens come from; `npm run tokens` is the only way
   `src/styles/tokens.generated.css` changes — never edit it by hand
-- CI (`.github/workflows/ci.yml`) runs its jobs side by side, and each installs with `npm ci --ignore-scripts` — no dependency needs its lifecycle scripts. One job runs `format:check`, `lint`, `typecheck` and `build`. One runs `codegen:check` and `tokens:check`. One runs `test:coverage` and the SonarCloud analysis. Two share `test:e2e` in Chromium between them with `--shard`. One runs the capability specs in Firefox and WebKit. The last job, `build`, is the check `main` requires, and it fails unless every other job succeeded
+- CI (`.github/workflows/ci.yml`) runs its jobs side by side, and each installs with `npm ci --ignore-scripts` — no dependency needs its lifecycle scripts. One job runs `format:check`, `lint`, `typecheck` and `build`. One runs `codegen:check` and `tokens:check`. One runs `test:coverage` and the SonarCloud analysis. Two share `test:e2e` in Chromium between them with `--shard`. One runs the capability specs in Firefox and WebKit. Chromium shard one and the Firefox and WebKit job also check the production bundle. The last job, `build`, is the check `main` requires, and it fails unless every other job succeeded
 
 ## Engineering Philosophy
 
@@ -249,7 +250,7 @@ race. Re-check the generation — or the `isCurrent()` callback a caller was han
     - **Module tests with injected fakes** for stateful logic — a fake `fetch`, `now`, port, or worker scope passed through the dependencies object, with fake timers for schedulers
     - **Component and route tests** (Testing Library + MSW): `renderWithProviders` for a screen, `renderAppAt(path)` for the routed app. MSW fakes the network at the boundary, and `onUnhandledRequest: 'error'` fails any request a test did not declare
     - **Contract tests** (`src/graphql/contract.test.ts`) validate every `.graphql` document against the pinned schema
-    - **Browser tests** (Playwright) only for what jsdom cannot prove: service-worker control, renewal and replay, responsive layout. They run against `vite dev` on purpose — service-worker scope and proxy wiring differ from the build — with the API stub in `e2e/stub-server.mjs`
+    - **Browser tests** (Playwright) only for what jsdom cannot prove: service-worker control, renewal and replay, responsive layout. The default suite checks Vite development behavior. The production suite checks the built app with its policy enforced. Both use the API stub in `e2e/stub-server.mjs`. Use the `policyTest` fixture for pages that should load without CSP violations.
 
 ### Hard Rules
 - No `vi.mock` of first-party modules — inject the collaborator instead. The one module mock is `hls.js`, which jsdom cannot run

@@ -122,8 +122,10 @@ jobs:
           sha256: ${{ env.FFMPEG_SHA256 }}
       - run: npm run test:e2e -- --project=chromium --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - name: Check the production Content Security Policy in Chromium
-        if: matrix.shard == 1
-        run: npm run test:e2e -- -c e2e/playwright.production.config.ts --project=chromium --reporter=list --output=test-results/production
+        if: ${{ !cancelled() && matrix.shard == 1 }}
+        run: npm run test:e2e -- -c e2e/playwright.production.config.ts --project=chromium --output=test-results/production
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/production
       - name: Upload browser test output
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -166,7 +168,10 @@ jobs:
       # WebKit stalled Opus streams under PulseAudio in a local container, so it runs before it starts.
       - run: npm run test:e2e -- --project=webkit --project=chrome
       - name: Check the production Content Security Policy in WebKit
-        run: npm run test:e2e -- -c e2e/playwright.production.config.ts --project=webkit --reporter=list --output=test-results/production-webkit
+        if: ${{ !cancelled() }}
+        run: npm run test:e2e -- -c e2e/playwright.production.config.ts --project=webkit --output=test-results/production-webkit
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/production-webkit
       # Firefox runs no audio graph without an audio server; PulseAudio gives it a null sink.
       - name: Start PulseAudio
         if: ${{ !cancelled() }}
@@ -178,7 +183,10 @@ jobs:
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/firefox
       - name: Check the production Content Security Policy in Firefox
-        run: npm run test:e2e -- -c e2e/playwright.production.config.ts --project=firefox --reporter=list --output=test-results/production-firefox
+        if: ${{ !cancelled() }}
+        run: npm run test:e2e -- -c e2e/playwright.production.config.ts --project=firefox --output=test-results/production-firefox
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/production-firefox
       - name: Upload the decodingInfo answers
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -1,4 +1,5 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import { test } from './policyTest'
 import { STUB_URL } from './ports'
 
 // Proves the app keeps sessions alive: the service worker takes control of the page,
@@ -33,22 +34,30 @@ test('the service worker takes control of the page', async ({ page }) => {
   await expectServiceWorkerControl(page)
 })
 
-test('an expired session renews and replays into the signed-in shell', async ({ page }) => {
-  await navigateUnderServiceWorkerControl(page)
+test(
+  'an expired session renews and replays into the signed-in shell',
+  { tag: '@worker-navigation' },
+  async ({ page }) => {
+    await navigateUnderServiceWorkerControl(page)
 
-  await expect(page.getByText('Nothing to watch yet.')).toBeVisible()
-  await expect(
-    page
-      .getByRole('navigation', { name: 'Primary' })
-      .getByRole('link', { name: 'Movies', exact: true }),
-  ).toBeVisible()
-  await expect(page.getByRole('alert')).toHaveCount(0)
-})
+    await expect(page.getByText('Nothing to watch yet.')).toBeVisible()
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Primary' })
+        .getByRole('link', { name: 'Movies', exact: true }),
+    ).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  },
+)
 
-test('a dead refresh session lands on sign-in instead of wedging', async ({ page, request }) => {
-  await setStubMode(request, 'rejected')
+test(
+  'a dead refresh session lands on sign-in instead of wedging',
+  { tag: '@worker-navigation' },
+  async ({ page, request }) => {
+    await setStubMode(request, 'rejected')
 
-  await navigateUnderServiceWorkerControl(page)
+    await navigateUnderServiceWorkerControl(page)
 
-  await expect(page).toHaveURL(/\/login/)
-})
+    await expect(page).toHaveURL(/\/login/)
+  },
+)

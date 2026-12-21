@@ -16,8 +16,9 @@ export default defineConfig({
   ],
   projects: [
     { name: 'chromium', use: devices['Desktop Chrome'] },
-    // Firefox also fails the expired-session replay without a policy on the production bundle.
-    { name: 'firefox', use: devices['Desktop Firefox'], testIgnore: 'session-renewal.spec.ts' },
+    // Playwright Firefox loses the controller when the worker passes a navigation through.
+    // https://github.com/microsoft/playwright/issues/37012. First-page renewal still runs.
+    { name: 'firefox', use: devices['Desktop Firefox'], grepInvert: /@worker-navigation/ },
     { name: 'webkit', use: devices['Desktop Safari'] },
   ],
   webServer: [
@@ -25,6 +26,7 @@ export default defineConfig({
     {
       ...dev,
       name: 'production bundle',
+      timeout: 300_000,
       cwd: process.cwd(),
       command: `npm run build && npx vite preview --port ${APP_PORT} --strictPort`,
     },

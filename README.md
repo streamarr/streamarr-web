@@ -71,7 +71,28 @@ the host or reverse proxy to send the file's `Content-Security-Policy` header on
 response, including fallback routes and worker scripts. Check the response headers on
 `/link` and `/sw.js` after deploying. The HTML also enforces the page policy on its own.
 Only the response header can prevent other pages from framing the app and set the policy
-inside workers served as separate files.
+inside workers served as separate files. Update the header with every release. Browsers
+apply both policies, so an older header can still block a resource the new HTML allows.
+
+For example, with [Caddy](https://caddyserver.com/docs/caddyfile/patterns), set
+`STREAMARR_CSP` to the value after `Content-Security-Policy:` in the current build’s
+`_headers` file and reload Caddy when you deploy. The reverse proxy handles the
+[WebSocket upgrade](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#streaming).
+
+```caddyfile
+streamarr.example.com {
+    @api path /api /api/* /graphql
+    handle @api {
+        reverse_proxy localhost:8080
+    }
+    handle {
+        root * /srv/streamarr/dist
+        header Content-Security-Policy "{$STREAMARR_CSP}"
+        try_files {path} /index.html
+        file_server
+    }
+}
+```
 
 The policy allows inline CSS for Mantine and WebAssembly for subtitles. It blocks inline
 JavaScript. Vite's development server keeps hot reload separate from the production policy.
