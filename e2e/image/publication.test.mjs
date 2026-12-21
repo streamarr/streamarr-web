@@ -93,6 +93,8 @@ const images = {
   SERVER_REVISION: server,
 }
 
+const authorized = (sha) => ({ needs: { authorize_preview: { outputs: { revision: sha } } } })
+
 function fixture(t) {
   const cwd = fs.mkdtempSync(join(tmpdir(), 'web-publish-'))
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }))
@@ -110,17 +112,10 @@ function fixture(t) {
       env: { PATH: cwd, GITHUB_REPOSITORY: repo, GITHUB_OUTPUT: file('output'), ...env },
       stdio: 'pipe',
     })
-  const command = (name) => (code) => fake(name, code)
-  return {
-    file,
-    json,
-    put,
-    fake,
-    run,
-    docker: command('docker'),
-    gh: command('gh'),
-    curl: command('curl'),
-  }
+  const docker = (script) => fake('docker', script)
+  const gh = (script) => fake('gh', script)
+  const curl = (script) => fake('curl', script)
+  return { file, json, put, fake, run, docker, gh, curl }
 }
 
 test('each native archive records the tested bytes and the exact server manifest', (t) => {
@@ -138,15 +133,10 @@ test('each native archive records the tested bytes and the exact server manifest
   for (const arch of ['amd64', 'arm64']) {
     const manifest = digest(arch)
     put('index.json', { manifests: [{ digest: manifest }] })
-    const archive = ({ host = arch, serverHost = arch } = {}) =>
-      run(save.run, {
-        ...images,
-        ARCHITECTURE: arch,
-        HOST: host,
-        SERVER_HOST: serverHost,
-      })
-    assert.throws(() => archive({ host: 'wrong' }))
-    assert.throws(() => archive({ serverHost: 'wrong' }))
+    const env = { ...images, ARCHITECTURE: arch, HOST: arch, SERVER_HOST: arch }
+    const archive = (changes) => run(save.run, { ...env, ...changes })
+    assert.throws(() => archive({ HOST: 'wrong' }))
+    assert.throws(() => archive({ SERVER_HOST: 'wrong' }))
     archive()
     assert.equal(read(file('web.tar')), 'tested ' + arch)
     assert.deepEqual(json(arch + '-compatibility.json'), {
@@ -173,21 +163,17 @@ test('required CI and validated releases run the same two native compatibility j
   const needs = { validate_release: { outputs: checked } }
   for (const key of Object.keys(checked))
     assert.equal(expression(release.image.with[key], { needs }), checked[key])
-  const { jobs } = workflow('check-image')
-  const targets = jobs.check.strategy.matrix.include
-  assert.deepEqual(
-    targets.map((t) => t.architecture),
-    ['amd64', 'arm64'],
-  )
-  assert.deepEqual(
-    targets.map((t) => t.runner.endsWith('-arm')),
-    [false, true],
-  )
-  const steps = jobs.check.steps
+  const { check } = workflow('check-image').jobs
+  const targets = check.strategy.matrix.include
+  assert.deepEqual(targets, [
+    { architecture: 'amd64', runner: 'ubuntu-24.04' },
+    { architecture: 'arm64', runner: 'ubuntu-24.04-arm' },
+  ])
+  const { steps } = check
   const verify = steps.findIndex((s) => s.uses === './.github/actions/check-image')
   assert.ok(verify > 0)
   assert.equal(expression(steps[0].with.ref, { inputs: checked }), revision)
-  assert.equal(jobs.check['continue-on-error'], undefined)
+  assert.equal(check['continue-on-error'], undefined)
   assert.equal(steps[verify].if, undefined)
   assert.equal(steps[verify]['continue-on-error'], undefined)
   const [archive, receipt] = steps.slice(verify + 1)
@@ -219,15 +205,10 @@ test('only tested native bytes reach Docker Hub and the shared publisher receive
       *) exit 9 ;;
     esac
   `)
+  const version = { VERSION: '0.1.0', LABEL: '0.1.0', REVISION: revision }
   for (const architecture of ['amd64', 'arm64']) {
     const bytes = 'tested ' + architecture
-    const env = {
-      ARCHITECTURE: architecture,
-      REVISION: revision,
-      VERSION: '0.1.0',
-      LABEL: '0.1.0',
-      DIGEST: digest(architecture),
-    }
+    const env = { ...version, ARCHITECTURE: architecture, DIGEST: digest(architecture) }
     const receipt = { sourceRevision: revision, architecture, archive: digest(bytes) }
     const name = architecture + '-compatibility.json'
     put(name, receipt)
@@ -481,7 +462,6 @@ test('preview builds require the shared authorization result and use only that i
   assert.equal(eligible({ role: 'CONTRIBUTOR' }), 'false')
   assert.equal(eligible({ body: '/deploy-preview now' }), 'false')
   assert.equal(eligible({ body: ' /deploy-preview' }), 'false')
-  const authorized = (sha) => ({ needs: { authorize_preview: { outputs: { revision: sha } } } })
   assert.equal(expression(build.if, authorized('')), 'false')
   assert.equal(expression(build.if, authorized(revision)), 'true')
   const { run } = fixture(t)
@@ -575,9 +555,7 @@ test('only the verified amd64 archive reaches the trusted preview publisher', (t
     run(save.run, {
       WEB_IMAGE: buildImage,
       RUNNER_TEMP: file('.'),
-      REVISION: expression(save.env.REVISION, {
-        needs: { authorize_preview: { outputs: { revision } } },
-      }),
+      REVISION: expression(save.env.REVISION, authorized(revision)),
       LABEL: label,
     })
   for (const label of ['', 'b'.repeat(40)]) assert.throws(() => archive(label))

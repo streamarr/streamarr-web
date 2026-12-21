@@ -3,18 +3,13 @@ name: Check native web images
 on:
   workflow_call:
     inputs:
-      revision:
-        required: true
-        type: string
-      version:
-        type: string
-        default: ''
+      revision: { required: true, type: string }
+      version: { type: string, default: '' }
     outputs:
       version:
         value: ${{ jobs.check.outputs.version }}
 
-permissions:
-  contents: read
+permissions: { contents: read }
 
 jobs:
   check:

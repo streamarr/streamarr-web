@@ -6,23 +6,14 @@ on:
       image:
         value: ${{ jobs.index.outputs.image }}
     inputs:
-      revision:
-        type: string
-        required: true
-      version:
-        type: string
-        required: true
-      kind:
-        type: string
-        required: true
+      revision: { type: string, required: true }
+      version: { type: string, required: true }
+      kind: { type: string, required: true }
     secrets:
-      dockerhub-username:
-        required: true
-      dockerhub-token:
-        required: true
+      dockerhub-username: { required: true }
+      dockerhub-token: { required: true }
 
-permissions:
-  contents: read
+permissions: { contents: read }
 
 jobs:
   native:

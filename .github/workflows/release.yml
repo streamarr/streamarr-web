@@ -23,8 +23,7 @@ jobs:
       (github.event_name == 'release' && github.event.action == 'released'
       && !github.event.release.draft && !github.event.release.prerelease)
       || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.tag != '')
-    permissions:
-      contents: read
+    permissions: { contents: read }
     uses: streamarr/streamarr-workflows/.github/workflows/validate-release.yml@a2d3de00dbec5f1dc9fc319490b24513fb4e4f19 # main
     with:
       project-type: node
@@ -32,8 +31,7 @@ jobs:
 
   check_asset:
     needs: validate_release
-    permissions:
-      contents: read
+    permissions: { contents: read }
     runs-on: ubuntu-24.04
     steps:
       - name: Refuse a second publication for a recorded release
@@ -61,8 +59,7 @@ jobs:
 
   image:
     needs: [validate_release, check_asset]
-    permissions:
-      contents: read
+    permissions: { contents: read }
     uses: ./.github/workflows/check-image.yml
     with:
       revision: ${{ needs.validate_release.outputs.revision }}
@@ -70,8 +67,7 @@ jobs:
 
   publish:
     needs: [validate_release, image]
-    permissions:
-      contents: read
+    permissions: { contents: read }
     uses: ./.github/workflows/publish-web.yml
     with:
       kind: release
@@ -83,8 +79,7 @@ jobs:
 
   record:
     needs: [validate_release, publish]
-    permissions:
-      contents: write
+    permissions: { contents: write }
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

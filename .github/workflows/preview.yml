@@ -12,8 +12,7 @@ jobs:
       github.event.issue.pull_request
       && github.event.comment.body == '/deploy-preview'
       && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
-    permissions:
-      pull-requests: read
+    permissions: { pull-requests: read }
     uses: streamarr/streamarr-workflows/.github/workflows/authorize-preview.yml@a2d3de00dbec5f1dc9fc319490b24513fb4e4f19 # main
 
   build_preview:
@@ -21,8 +20,7 @@ jobs:
     if: needs.authorize_preview.outputs.revision != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: read
+    permissions: { contents: read }
     env:
       BUILD_IMAGE: index.docker.io/${{ github.repository }}:build-${{ github.run_id }}-${{ github.run_attempt }}-x86_64
     steps:
@@ -66,8 +64,7 @@ jobs:
 
   publish_preview:
     needs: build_preview
-    permissions:
-      pull-requests: write
+    permissions: { pull-requests: write }
     uses: streamarr/streamarr-workflows/.github/workflows/publish-preview.yml@a2d3de00dbec5f1dc9fc319490b24513fb4e4f19 # main
     secrets:
       dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
