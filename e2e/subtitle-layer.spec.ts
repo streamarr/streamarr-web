@@ -303,9 +303,9 @@ async function lineColourShare(page: Page): Promise<number> {
   const clip = { x: Math.round(x - 60), y: Math.round(y - 30), width: 120, height: 60 }
   const png = await page.screenshot({ clip })
   return page.evaluate(
-    async ({ base64, colour }) => {
-      const response = await fetch(`data:image/png;base64,${base64}`)
-      const bitmap = await createImageBitmap(await response.blob())
+    async ({ bytes, colour }) => {
+      const image = new Blob([new Uint8Array(bytes)], { type: 'image/png' })
+      const bitmap = await createImageBitmap(image)
       const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
       const context = canvas.getContext('2d')
       if (!context) return 0
@@ -321,7 +321,7 @@ async function lineColourShare(page: Page): Promise<number> {
       }
       return matching / (data.length / 4)
     },
-    { base64: png.toString('base64'), colour: MAGENTA },
+    { bytes: [...png], colour: MAGENTA },
   )
 }
 

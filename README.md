@@ -59,6 +59,25 @@ backfill read, as proposed in [ADR 0046](https://github.com/streamarr/streamarr-
 Successful watched/unwatched actions retain their explicit detail reread; refused actions do not.
 The delivery and recovery contract is [ADR 0042](https://github.com/streamarr/streamarr-adr/blob/main/adr/0042-graphql-subscriptions-run-over-websocket-until-token-expiry.adoc).
 
+## Serve the web app
+
+Serve the contents of `dist/` over HTTPS. Return `index.html` for app routes such as
+`/login` and `/link`. Proxy `/api` and `/graphql` on the same origin, including WebSocket
+upgrades on `/graphql`.
+
+The build writes the [ADR 0068](https://github.com/streamarr/streamarr-adr/blob/main/adr/0068-each-client-carries-session-tokens-the-way-it-can-protect-them.adoc)
+Content Security Policy to `dist/_headers`. If your host does not read `_headers`, configure
+the host or reverse proxy to send the file's `Content-Security-Policy` header on every web
+response, including fallback routes and worker scripts. Check the response headers on
+`/link` and `/sw.js` after deploying. The HTML also enforces the page policy on its own.
+Only the response header can prevent other pages from framing the app and set the policy
+inside workers served as separate files.
+
+The policy allows inline CSS for Mantine and WebAssembly for subtitles. It blocks inline
+JavaScript. Vite's development server keeps hot reload separate from the production policy.
+Run `npx playwright test -c e2e/playwright.production.config.ts` to check the built app
+with the header in Vite preview and the HTML fallback on its own.
+
 ## Development
 
 Requires the server running on :8080 (`docker compose up -d && ./mvnw spring-boot:run`).

@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { STUB_URL } from './ports'
 
-// Proves the dev-served app keeps sessions alive: the service worker takes control of the page,
+// Proves the app keeps sessions alive: the service worker takes control of the page,
 // renews an expired access token transparently, and sends a dead session to sign-in.
 
 async function setStubMode(request: APIRequestContext, mode: 'renewable' | 'rejected') {
@@ -28,7 +28,7 @@ test.beforeEach(async ({ request }) => {
   await setStubMode(request, 'renewable')
 })
 
-test('the service worker takes control of the dev-served app', async ({ page }) => {
+test('the service worker takes control of the page', async ({ page }) => {
   await page.goto('/')
   await expectServiceWorkerControl(page)
 })
