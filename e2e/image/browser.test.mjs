@@ -3,6 +3,21 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { serve, stub } from './container.mjs'
 
+test('the deployment runner rejects HTTP and non-root URLs before visiting the origin', () => {
+  for (const origin of ['http://viewer.example', 'https://viewer.example/path']) {
+    const result = spawnSync(
+      'node_modules/.bin/playwright',
+      ['test', '-c', 'e2e/playwright.deployment.config.ts', '--list'],
+      { encoding: 'utf8', env: { ...process.env, DEPLOYMENT_ORIGIN: origin } },
+    )
+    assert.equal(result.status, 1, origin)
+    assert.match(
+      result.stderr,
+      /Set DEPLOYMENT_ORIGIN to the root of a disposable HTTPS deployment/,
+    )
+  }
+})
+
 test('the production browser checks pass through the image and its API proxy', async (t) => {
   const { args, port } = stub(t)
   const { origin } = await serve(t, { mode: 'http', args })
