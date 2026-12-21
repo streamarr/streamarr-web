@@ -523,9 +523,8 @@ test('the image build checks out only the server commit pinned by the selected w
   const outputs = Object.fromEntries(lines.map((line) => line.split('=')))
   const context = { steps: { contract: { outputs } } }
   assert.equal(expression(checkout.with.ref, context), server)
-  const build = imageStep('build')
-  assert.equal(expression(build.env.REVISION, context), revision)
-  assert.equal(expression(build.env.SERVER_REVISION, context), server)
+  assert.equal(expression(imageStep('build').env.REVISION, context), revision)
+  assert.equal(expression(imageStep('build').env.SERVER_REVISION, context), server)
 })
 
 test('preview and release images are built without restoring or saving Actions caches', () => {
@@ -543,12 +542,10 @@ test('preview and release images are built without restoring or saving Actions c
   assert.deepEqual(local(imageSteps), [])
   assert.deepEqual(local(preview), ['./trusted/.github/actions/check-image'])
   assert.deepEqual(local(native), ['./.github/actions/check-image'])
-  const contract = imageStep('contract')
-  const build = imageStep('build')
   for (const directory of ['web', '.']) {
     const ctx = { inputs: { directory } }
-    for (const step of [contract, build])
-      assert.equal(expression(step['working-directory'], ctx), directory)
+    for (const id of ['contract', 'build'])
+      assert.equal(expression(imageStep(id)['working-directory'], ctx), directory)
     assert.equal(expand(setup.with['node-version-file'], ctx), directory + '/.nvmrc')
   }
 })
@@ -614,15 +611,8 @@ test('preview cleanup skips fork closures before passing any secrets', () => {
   }
 })
 
-test('the tested image and published output use the initial or next patch snapshot without changing the package', (t) => {
+function imageBuild(t) {
   const { fake, docker, file, run, put, json } = fixture(t)
-  const build = imageStep('build')
-  const versions = ({ manifest, version, initial = '0.1.0' }) => {
-    put('package.json', { version })
-    put('.release-please-manifest.json', { '.': manifest })
-    put('release-please-config.json', { packages: { '.': { 'initial-version': initial } } })
-  }
-  versions({ manifest: '0.0.0', version: '0.1.0' })
   for (const dir of ['pinned-server', 'e2e/image', 'node_modules/.bin'])
     fs.mkdirSync(file(dir), { recursive: true })
   for (const tool of ['npm', 'sudo', 'pinned-server/mvnw', 'node_modules/.bin/playwright'])
@@ -635,10 +625,21 @@ test('the tested image and published output use the initial or next patch snapsh
       *) exit 9 ;;
     esac
   `)
-  const check = (version) =>
-    run(build.run, { ...images, VERSION: version, SERVER_DIR: file('pinned-server') })
-  fake('e2e/image/check.sh', 'exit 2')
+  const env = { ...images, SERVER_DIR: file('pinned-server') }
+  const check = (version) => run(imageStep('build').run, { ...env, VERSION: version })
   fake('e2e/image/check-server.sh', 'exit 0')
+  return { fake, file, put, json, check }
+}
+
+test('the tested image and published output use the initial or next patch snapshot without changing the package', (t) => {
+  const { fake, file, put, json, check } = imageBuild(t)
+  const versions = ({ manifest, version, initial = '0.1.0' }) => {
+    put('package.json', { version })
+    put('.release-please-manifest.json', { '.': manifest })
+    put('release-please-config.json', { packages: { '.': { 'initial-version': initial } } })
+  }
+  versions({ manifest: '0.0.0', version: '0.1.0' })
+  fake('e2e/image/check.sh', 'exit 2')
   assert.throws(() => check(''))
   assert.equal(fs.existsSync(file('server')), false)
   fake('e2e/image/check.sh', 'exit 0')

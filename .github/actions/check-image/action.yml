@@ -2,18 +2,10 @@ name: Test the web image
 description: Run the same container, browser and pinned server checks on pull requests and releases.
 
 inputs:
-  directory:
-    description: Web source checkout relative to the workspace
-    default: .
-  image:
-    description: Local name of the tested image
-    default: streamarr-web:test
-  version:
-    description: Validated release version or preview revision. Defaults to a package snapshot.
-    default: ''
-  architecture:
-    description: Native platform to archive after both test suites pass. Empty for previews.
-    default: ''
+  directory: { description: Web source checkout relative to the workspace, default: . }
+  image: { description: Local name of the tested image, default: streamarr-web:test }
+  version: { description: Release or preview version. Empty selects a snapshot., default: '' }
+  architecture: { description: Native platform to archive. Empty for previews., default: '' }
 outputs:
   version:
     description: Image version tested
@@ -27,9 +19,7 @@ runs:
         node-version-file: ${{ inputs.directory }}/.nvmrc
         package-manager-cache: false
     - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-      with:
-        distribution: temurin
-        java-version: '25'
+      with: { distribution: temurin, java-version: '25' }
     - shell: bash
       id: contract
       working-directory: ${{ inputs.directory }}
