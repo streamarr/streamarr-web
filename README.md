@@ -151,9 +151,12 @@ Java 25 and run `bash e2e/image/check-server.sh` with `WEB_IMAGE` and `SERVER_IM
 The web project does not distribute that server image.
 
 To publish, the repository must allow Actions to write its GHCR package and release assets.
-Use a new Docker-compatible release tag. Only a published, non-prerelease GitHub release runs
-the [publication workflow](.github/workflows/release.yml). The workflow tests the tagged build
-before uploading that same archive to GHCR and attaching `images.json` to the release.
+Publish a stable release directly with a new Docker-compatible tag. The
+[publication workflow](.github/workflows/release.yml) listens only for a published release
+and skips drafts and prereleases. Use a fresh release for a stable image after a prerelease.
+The workflow tests the tagged build before uploading that same archive to GHCR and attaching
+`images.json` to the release. After the first publication, verify the package is public and
+the digest can be pulled without signing in.
 
 ## Development
 

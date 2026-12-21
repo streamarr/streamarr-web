@@ -52,7 +52,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
-          [[ "$TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]
+          [[ "$TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]] || exit 1
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends skopeo
           printf '%s' "$GH_TOKEN" | skopeo login -u "$GITHUB_ACTOR" --password-stdin ghcr.io

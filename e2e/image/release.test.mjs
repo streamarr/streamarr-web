@@ -9,6 +9,7 @@ import {
   mkdirSync,
   symlinkSync,
   copyFileSync,
+  existsSync,
 } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
@@ -72,14 +73,14 @@ test('release metadata identifies both tested revisions and immutable manifests'
   const pin = JSON.parse(readFileSync('src/graphql/schema.pin.json')).commit
   writeFileSync(join(tested, 'server.revision'), pin)
   const publish = workflow().jobs.publish.steps.find((step) => step.run)
-  const record = (digest) =>
+  const record = ({ webDigest = web, tag = 'fixture', webRevision = revision } = {}) =>
     execFileSync('/bin/bash', ['-eo', 'pipefail', '-c', publish.run], {
       cwd: join(dir, publish['working-directory']),
       env: {
         PATH: dir,
-        DIGEST: digest,
-        GITHUB_SHA: revision,
-        TAG: 'fixture',
+        DIGEST: webDigest,
+        GITHUB_SHA: webRevision,
+        TAG: tag,
         GITHUB_ACTOR: 'test',
         GH_TOKEN: '',
         GITHUB_REPOSITORY: 'streamarr/streamarr-web',
@@ -87,7 +88,9 @@ test('release metadata identifies both tested revisions and immutable manifests'
       encoding: 'utf8',
       stdio: 'pipe',
     })
-  assert.deepEqual(JSON.parse(record(web)), {
+  assert.throws(() => record({ tag: 'invalid/tag' }))
+  assert.equal(existsSync(join(tested, 'registry')), false)
+  assert.deepEqual(JSON.parse(record()), {
     webRevision: revision,
     serverRevision: pin,
     webImage: 'ghcr.io/streamarr/streamarr-web@' + web,
@@ -98,5 +101,11 @@ test('release metadata identifies both tested revisions and immutable manifests'
     readFileSync(join(tested, 'destination'), 'utf8'),
     'docker://ghcr.io/streamarr/streamarr-web:fixture',
   )
-  assert.throws(() => record(''))
+  assert.throws(() => record({ webDigest: '' }))
+  assert.throws(() => record({ webRevision: 'HEAD' }))
+  writeFileSync(join(tested, 'server.digest'), 'latest')
+  assert.throws(() => record())
+  writeFileSync(join(tested, 'server.digest'), server)
+  writeFileSync(join(tested, 'server.revision'), 'main')
+  assert.throws(() => record())
 })
