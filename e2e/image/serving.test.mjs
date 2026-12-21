@@ -43,6 +43,13 @@ test('only app routes fall back to HTML on an isolated static host', async (t) =
   }
 })
 
+test('a missing chunk cannot leave a cached 404 for a later release', async (t) => {
+  const { origin } = await serve(t)
+  const missing = await fetch(origin + '/assets/main-00000000.js', { redirect: 'manual' })
+  assert.equal(missing.status, 404)
+  assert.equal(missing.headers.get('cache-control'), 'no-store')
+})
+
 test('HTML and workers ignore prior validators and only hashed assets are immutable', async (t) => {
   const { origin } = await serve(t)
   for (const path of ['/', '/link', '/index.html', '/sw.js', '/renewal-worker.js']) {

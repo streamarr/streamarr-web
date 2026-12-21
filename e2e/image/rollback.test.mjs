@@ -43,7 +43,6 @@ test('one cached browser follows the HTML, policy, chunks and workers through up
   let port
   for (const { image, read, chunk, version } of [a, b, a]) {
     const { id, origin } = await serve(t, { image, port })
-    port = new URL(origin).port
     const page = await context.newPage()
     const loaded = new Set()
     page.on('response', (response) => loaded.add(response.url()))
@@ -53,6 +52,11 @@ test('one cached browser follows the HTML, policy, chunks and workers through up
     assert.ok(policy.endsWith('report-to release-' + version))
     assert.ok(loaded.has(origin + '/' + chunk))
     assert.equal(await page.locator('html').getAttribute('data-release'), version)
+    if (!port) {
+      const status = await page.evaluate(async (path) => (await fetch(path)).status, '/' + b.chunk)
+      assert.equal(status, 404)
+    }
+    port = new URL(origin).port
     for (const worker of workers) {
       const result = await page.evaluate(async (path) => {
         const response = await fetch(path)
