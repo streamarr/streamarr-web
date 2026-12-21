@@ -204,6 +204,35 @@ test('required CI and validated releases run the same two native compatibility j
   }
 })
 
+test('native and preview builds upload only a failed synthetic trace before deployment', () => {
+  const uploads = imageSteps.filter((step) => step.uses?.startsWith('actions/upload-artifact@'))
+  assert.equal(uploads.length, 1, 'Only failed Caddy traces can leave the image check')
+  const [upload] = uploads
+  const native = workflow('check-image').jobs.check.steps
+  assert.equal(upload.uses, native.find((step) => step.with?.path === 'web.tar').uses)
+  assert.equal(imageSteps[imageSteps.indexOf(upload) - 1].id, 'caddy')
+  assert.equal(imageSteps[imageSteps.indexOf(upload) + 1].id, 'server')
+  for (const step of [imageStep('caddy'), imageStep('server')]) {
+    assert.equal(step['continue-on-error'], undefined)
+    assert.equal(step.if, undefined)
+    assert.equal(expression(step.env.WEB_IMAGE, { inputs: { image: 'fixture' } }), 'fixture')
+  }
+  assert.ok(upload.if.includes('failure()'), 'Override the implicit success condition')
+  for (const outcome of ['success', 'failure', 'skipped']) {
+    const condition = upload.if.replace('failure()', String(outcome !== 'success'))
+    const steps = { caddy: { outcome } }
+    assert.equal(expression(condition, { steps }), String(outcome === 'failure'))
+  }
+  for (const architecture of ['amd64', 'arm64', '']) {
+    const directory = architecture ? '.' : 'web'
+    const ctx = { inputs: { directory, architecture }, github: { run_attempt: 2 } }
+    assert.equal(expand(upload.with.name, ctx), `caddy-traces-${architecture || 'amd64'}-2`)
+    assert.equal(expand(upload.with.path, ctx), directory + '/e2e/test-results/caddy/*/trace.zip')
+  }
+  assert.equal(upload.with['retention-days'], 3)
+  assert.equal(upload.with['if-no-files-found'], 'ignore')
+})
+
 test('only tested native bytes reach Docker Hub and the shared publisher receives immutable receipts', (t) => {
   const { run, docker, put, file, json } = fixture(t)
   const { native } = workflow('publish-web').jobs
@@ -525,7 +554,7 @@ test('preview and release images are built without restoring or saving Actions c
   assert.deepEqual(local(native), ['./.github/actions/check-image'])
   for (const directory of ['web', '.']) {
     const ctx = { inputs: { directory } }
-    for (const id of ['contract', 'build'])
+    for (const id of ['contract', 'build', 'caddy', 'server'])
       assert.equal(expression(imageStep(id)['working-directory'], ctx), directory)
     assert.equal(expand(setup.with['node-version-file'], ctx), directory + '/.nvmrc')
   }
@@ -605,7 +634,11 @@ function imageBuild(t) {
     echo ok > server
   `)
   const env = { ...images, SERVER_DIR: file('pinned-server') }
-  const check = (version) => run(imageStep('build').run, { ...env, VERSION: version })
+  const check = (version) => {
+    run(imageStep('build').run, { ...env, VERSION: version })
+    run(imageStep('caddy').run, env)
+    return run(imageStep('server').run, env)
+  }
   fake('e2e/image/check-server.sh', 'exit 0')
   fake('timeout', 'shift; exec "$@"')
   return { fake, file, put, json, check }

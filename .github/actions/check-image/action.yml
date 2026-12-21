@@ -41,7 +41,6 @@ runs:
         WEB_IMAGE: ${{ inputs.image }}
         VERSION: ${{ inputs.version }}
         REVISION: ${{ steps.contract.outputs.web }}
-        SERVER_IMAGE: streamarr-server:test
         SERVER_REVISION: ${{ steps.contract.outputs.revision }}
       run: |
         test "$(git -C "$SERVER_DIR" rev-parse HEAD)" = "$SERVER_REVISION"
@@ -68,7 +67,28 @@ runs:
         echo "version=$VERSION" >> "$GITHUB_OUTPUT"
         docker build --provenance=false --label "org.opencontainers.image.revision=$REVISION" \
           --label "org.opencontainers.image.version=$VERSION" -t "$WEB_IMAGE" .
-        bash e2e/image/check.sh
+    - id: caddy
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      env:
+        WEB_IMAGE: ${{ inputs.image }}
+      run: bash e2e/image/check.sh
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: failure() && steps.caddy.outcome == 'failure'
+      with:
+        name: caddy-traces-${{ inputs.architecture || 'amd64' }}-${{ github.run_attempt }}
+        path: ${{ inputs.directory }}/e2e/test-results/caddy/*/trace.zip
+        retention-days: 3
+        if-no-files-found: ignore
+    - id: server
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      env:
+        SERVER_DIR: ${{ github.workspace }}/pinned-server
+        WEB_IMAGE: ${{ inputs.image }}
+        SERVER_IMAGE: streamarr-server:test
+        SERVER_REVISION: ${{ steps.contract.outputs.revision }}
+      run: |
         (cd "$SERVER_DIR"
           LC_ALL=C MVNW_VERBOSE=true timeout 90s ./mvnw --version 2>&1 | awk '
             /^HTTP request sent/ && $6 ~ /^[1-5][0-9][0-9]$/ { print "Maven bootstrap HTTP", $6 }

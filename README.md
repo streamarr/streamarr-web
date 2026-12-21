@@ -149,6 +149,14 @@ docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" -
 bash e2e/image/check.sh
 ```
 
+The stub-backed Caddy Chromium suite runs once with no retries. Each failed case keeps a
+trace under `e2e/test-results/caddy/`. Open one locally with
+`npx playwright show-trace e2e/test-results/caddy/<case>/trace.zip` after replacing `<case>`
+with the failing test directory. The next Caddy run clears that directory. Native and preview
+image jobs upload only those trace ZIPs as `caddy-traces-<arch>-<attempt>` for three days.
+This step runs before the pinned server starts. The separate HTTPS deployment suite disables
+tracing because it handles authentication and pairing. Keep its output private.
+
 The [image checks](.github/actions/check-image/action.yml) also build the pinned server with
 Java 25 and run `bash e2e/image/check-server.sh` with `WEB_IMAGE` and `SERVER_IMAGE`.
 The image action uses `timeout` to bound the pinned Maven bootstrap at 90 seconds. A failure reports
