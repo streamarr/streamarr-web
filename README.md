@@ -93,7 +93,8 @@ docker run --rm --network streamarr --read-only --cap-drop ALL \
   -e API_UPSTREAM=streamarr-server:8080 "$WEB_IMAGE"
 ```
 
-Caddy defaults to HTTPS on 8443 and the upstream above. It forwards `/api` and descendants,
+Caddy defaults to HTTPS over TCP on 8443 (HTTP/1.1 and HTTP/2) and the upstream above.
+It forwards `/api` and descendants,
 `/graphql` (HTTP and WebSocket), `/.well-known/jwks.json` and `/actuator/health` and descendants.
 Other management endpoints stay private. Check `/link`, `/sw.js` and `/renewal-worker.js` for
 the full `Content-Security-Policy` header. The image generates it from the build's `dist/_headers`.
@@ -110,8 +111,9 @@ resources the app requires.
   public server paths listed above directly to the server instances, preserving playback
   affinity by `ps`. Caddy rejects the four server namespaces in this mode.
 
-Keep request URLs, queries and cookies out of gateway logs. Caddy access logging is off and
-HTTP error logs that contain requests are excluded. Run as 1000:1000, drop every capability,
+Keep request URLs, queries and cookies out of gateway logs. Caddy access logging is off.
+The image excludes HTTP request logs and reverse proxy logs, including warnings for interrupted
+streams. Run as 1000:1000, drop every capability,
 use the runtime default seccomp profile and disallow privilege escalation.
 
 ### Test a deployment or prepare a release

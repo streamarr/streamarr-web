@@ -180,6 +180,12 @@ function route(request, response, raw) {
     response.writeHead(204).end()
     return
   }
+  if (request.url === '/api/interrupt' && rangeResponse) {
+    rangeResponse.destroy()
+    rangeResponse = undefined
+    response.writeHead(204).end()
+    return
+  }
   const { pathname } = new URL(request.url, `http://localhost:${port}`)
 
   if (request.headers['x-image-probe'] === 'echo') {

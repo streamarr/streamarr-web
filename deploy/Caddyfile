@@ -2,8 +2,11 @@
 	admin off
 	persist_config off
 	auto_https off
+	servers {
+		protocols h1 h2
+	}
 	log default {
-		exclude http.log
+		exclude http.log http.handlers.reverse_proxy
 	}
 }
 
