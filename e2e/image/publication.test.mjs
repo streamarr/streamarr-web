@@ -623,6 +623,7 @@ test('Maven bootstrap failures report safe details and only a successful bootstr
     ['synthetic-private', 37, ''],
     ['wget: unable to resolve host address synthetic-private', 1, 'DNS failure'],
     ['ERROR: cannot verify synthetic-private certificate', 1, 'TLS failure'],
+    ['Unable to establish SSL connection. synthetic-private', 1, 'TLS failure'],
     [http, 1, 'HTTP 429'],
   ]) {
     fake('timeout', `${limit}; printf %s '${text}' >&2; exit ${status}`)
