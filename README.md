@@ -162,7 +162,8 @@ The test server stays local to the build.
   to contents, issues and pull requests. Keep branch rules in force, including an up-to-date
   release PR and the required `build` check. Grant the repository access to
   `ORG_STREAMARR_RELEASE_CLIENT_ID` and `ORG_STREAMARR_RELEASE_PRIVATE_KEY`.
-- Create the public `streamarr/streamarr-web` Docker Hub repository. Configure
+- Ensure the public `streamarr/streamarr-web` Docker Hub repository is readable
+  anonymously. A repository-level 404 blocks publication, even on the first release. Configure
   `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` for publishing and preview tag cleanup.
   Allow Actions to attach release assets and to react and comment on preview requests.
   CI also uses `ORG_SONAR_TOKEN` and `STREAMARR_UX_TOKEN`. Never commit secret values.
@@ -178,7 +179,10 @@ The test server stays local to the build.
   stable tag, its revision on `main` and the package version. Both native builds run the image
   and pinned-server tests. Isolated jobs load the verified archives, publish their immutable
   receipts through [streamarr-workflows](https://github.com/streamarr/streamarr-workflows)
-  and attach `images.json`. Only the current stable release moves `latest`.
+  and attach `images.json`. Only the index digest crosses the publication job boundary.
+  The record job constructs `streamarr/streamarr-web@sha256:…` and checks the full image,
+  revision and version against `image.json` from this run's `published-image-<revision>`
+  artifact. Only the current stable release moves `latest`.
 - If Release Please creates the tag without its draft, confirm the tag resolves to the
   merged release PR. Create a draft for that existing tag using the approved changelog,
   rerun Release Please to adopt it, and curate the notes before publication.

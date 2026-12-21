@@ -3,8 +3,8 @@ name: Publish verified web images
 on:
   workflow_call:
     outputs:
-      image:
-        value: ${{ jobs.index.outputs.image }}
+      digest:
+        value: ${{ jobs.index.outputs.digest }}
     inputs:
       revision: { type: string, required: true }
       version: { type: string, required: true }
@@ -75,7 +75,7 @@ jobs:
   index:
     needs: native
     if: inputs.kind == 'snapshot' || github.run_attempt == '1'
-    uses: streamarr/streamarr-workflows/.github/workflows/publish-image.yml@a2d3de00dbec5f1dc9fc319490b24513fb4e4f19 # main
+    uses: streamarr/streamarr-workflows/.github/workflows/publish-image.yml@a2938ac010d25133bcf1893160bc5ed104e6d8a7 # main
     with:
       image-repository: streamarr/streamarr-web
       source-revision: ${{ inputs.revision }}

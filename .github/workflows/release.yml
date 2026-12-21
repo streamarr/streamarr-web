@@ -24,7 +24,7 @@ jobs:
       && !github.event.release.draft && !github.event.release.prerelease)
       || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.tag != '')
     permissions: { contents: read }
-    uses: streamarr/streamarr-workflows/.github/workflows/validate-release.yml@a2d3de00dbec5f1dc9fc319490b24513fb4e4f19 # main
+    uses: streamarr/streamarr-workflows/.github/workflows/validate-release.yml@a2938ac010d25133bcf1893160bc5ed104e6d8a7 # main
     with:
       project-type: node
       tag: ${{ inputs.tag || '' }}
@@ -95,13 +95,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.validate_release.outputs.version }}
           REVISION: ${{ needs.validate_release.outputs.revision }}
-          WEB_IMAGE: ${{ needs.publish.outputs.image }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
         run: |
+          [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]] || { echo '::error::Missing or invalid index digest'; exit 1; }
+          WEB_IMAGE="streamarr/streamarr-web@$DIGEST"
           jq -es --arg revision "$REVISION" --arg image "$WEB_IMAGE" --arg version "$VERSION" '
             length == 1 and (.[0] | .image == $image and .sourceRevision == $revision and .version == $version)
           ' image.json
           jq -es --arg revision "$REVISION" --arg image "$WEB_IMAGE" '
-            select($image | test("\\Astreamarr/streamarr-web@sha256:[0-9a-f]{64}\\z")) |
             select($revision | test("\\A[0-9a-f]{40}\\z")) |
             select(map(.architecture) == ["amd64", "arm64"]) |
             select(.[0].serverRevision == .[1].serverRevision) |

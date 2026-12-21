@@ -13,7 +13,7 @@ jobs:
       && github.event.comment.body == '/deploy-preview'
       && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     permissions: { pull-requests: read }
-    uses: streamarr/streamarr-workflows/.github/workflows/authorize-preview.yml@a2d3de00dbec5f1dc9fc319490b24513fb4e4f19 # main
+    uses: streamarr/streamarr-workflows/.github/workflows/authorize-preview.yml@a2938ac010d25133bcf1893160bc5ed104e6d8a7 # main
 
   build_preview:
     needs: authorize_preview
@@ -65,7 +65,7 @@ jobs:
   publish_preview:
     needs: build_preview
     permissions: { pull-requests: write }
-    uses: streamarr/streamarr-workflows/.github/workflows/publish-preview.yml@a2d3de00dbec5f1dc9fc319490b24513fb4e4f19 # main
+    uses: streamarr/streamarr-workflows/.github/workflows/publish-preview.yml@a2938ac010d25133bcf1893160bc5ed104e6d8a7 # main
     secrets:
       dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
       dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}

@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   release:
-    uses: streamarr/streamarr-workflows/.github/workflows/release-please.yml@a2d3de00dbec5f1dc9fc319490b24513fb4e4f19 # main
+    uses: streamarr/streamarr-workflows/.github/workflows/release-please.yml@a2938ac010d25133bcf1893160bc5ed104e6d8a7 # main
     with:
       project-type: node
     secrets:

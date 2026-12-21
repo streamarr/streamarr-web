@@ -41,6 +41,35 @@ test('Release Please starts at v0.1.0 and leaves later Node releases to the comm
   assert.equal(release.jobs.release.with['project-type'], 'node')
 })
 
+test('six shared jobs use the same immutable revision and only the required permissions', () => {
+  const shared = 'streamarr/streamarr-workflows/.github/workflows/'
+  const readOnly = { contents: 'read' }
+  const pin = workflow('publish-web').jobs.index.uses.split('@')[1]
+  assert.match(pin, /^[0-9a-f]{40}$/)
+  for (const [file, id, expected, target] of [
+    ['release-please', 'release', readOnly, 'release-please'],
+    ['release', 'validate_release', readOnly, 'validate-release'],
+    ['release', 'check_asset', readOnly],
+    ['release', 'image', readOnly],
+    ['release', 'publish', readOnly],
+    ['release', 'record', { contents: 'write' }],
+    ['release', 'complete', {}],
+    ['ci', 'image', readOnly],
+    ['ci', 'publish_snapshot', readOnly],
+    ['check-image', 'check', readOnly],
+    ['publish-web', 'native', readOnly],
+    ['publish-web', 'index', readOnly, 'publish-image'],
+    ['preview', 'authorize_preview', { 'pull-requests': 'read' }, 'authorize-preview'],
+    ['preview', 'build_preview', readOnly],
+    ['preview', 'publish_preview', { 'pull-requests': 'write' }, 'publish-preview'],
+    ['preview-cleanup', 'delete_preview_tag', {}, 'preview-cleanup'],
+  ]) {
+    const { jobs, permissions } = workflow(file)
+    assert.deepEqual(jobs[id].permissions ?? permissions, expected, file + '/' + id)
+    if (target) assert.equal(jobs[id].uses, shared + target + '.yml@' + pin)
+  }
+})
+
 function expression(source, context) {
   const tokens = new Lexer(source.replace(/^\$\{\{|\}\}$/g, '')).lex().tokens
   const ast = new Parser(tokens, Object.keys(context), []).parse()
@@ -362,24 +391,27 @@ test('the stable release carries the immutable index and canonical amd64 server 
   const { run, put, gh, json, file } = fixture(t)
   const record = workflow('release').jobs.record
   assert.deepEqual(record.needs.sort(), ['publish', 'validate_release'])
-  assert.equal(record.permissions.contents, 'write')
   const [evidenceFiles, indexFile, upload] = record.steps
-  assert.equal(evidenceFiles.with.pattern, 'web-compatibility-*')
+  assert.deepEqual(evidenceFiles.with, { pattern: 'web-compatibility-*', 'merge-multiple': true })
   const context = { needs: { validate_release: { outputs: { revision } } } }
+  assert.deepEqual(Object.keys(indexFile.with), ['name'])
   assert.equal(expand(indexFile.with.name, context), 'published-image-' + revision)
-  const webImage = repo + '@' + digest('tested index')
+  const { outputs } = workflow('publish-web').on.workflow_call
+  const index = digest('tested index')
+  const webImage = repo + '@' + index
   const receipt = { sourceRevision: revision, version: '0.1.0', image: webImage }
-  const save = ({ image = webImage, webRevision = revision, offline = false } = {}) => {
+  assert.deepEqual(Object.keys(outputs), ['digest'])
+  const save = ({ value = index, webRevision = revision, offline = false } = {}) => {
+    const jobs = { index: { outputs: { image: '', digest: value } } }
+    const published = { digest: expression(outputs.digest.value, { jobs }) }
     const needs = {
       validate_release: { outputs: { revision: webRevision, version: '0.1.0' } },
-      publish: { outputs: { image } },
+      publish: { outputs: published },
     }
-    return run(upload.run, {
-      VERSION: expression(upload.env.VERSION, { needs }),
-      WEB_IMAGE: expression(upload.env.WEB_IMAGE, { needs }),
-      REVISION: expression(upload.env.REVISION, { needs }),
-      OFFLINE: String(offline),
-    })
+    const env = { OFFLINE: String(offline) }
+    for (const [key, input] of Object.entries(upload.env))
+      env[key] = expression(input, { needs, github: { token: 'fixture' } })
+    return run(upload.run, env)
   }
   put('image.json', receipt)
   gh(`
@@ -403,23 +435,24 @@ test('the stable release carries the immutable index and canonical amd64 server 
     assert.throws(() => save())
   }
   put('arm64-compatibility.json', evidence('arm64'))
-  for (const image of [
-    repo + ':pr-42',
-    repo + ':latest',
-    'other/image@' + digest('other'),
-    repo + '@sha256:bad',
-    webImage + '\n',
-  ]) {
-    put('image.json', { ...receipt, image })
-    assert.throws(() => save({ image }))
+  for (const value of ['', 'sha256:bad', index + '\n', index.toUpperCase(), webImage]) {
+    put('image.json', { ...receipt, image: repo + '@' + value })
+    assert.throws(() => save({ value }))
   }
+  fs.unlinkSync(file('image.json'))
+  assert.throws(() => save())
   put('image.json', receipt)
+  assert.throws(() => save({ value: '' }))
+  assert.throws(() => save({ value: digest('rebuilt') }))
   assert.throws(() => save({ webRevision: 'HEAD' }))
   assert.throws(() => save({ offline: true }))
   for (const conflict of [
     { version: '0.1.1' },
     { sourceRevision: 'b'.repeat(40) },
     { image: repo + '@' + digest('rebuilt') },
+    { image: 'other/image@' + index },
+    { image: repo + ':latest' },
+    { image: repo + ':pr-42' },
   ]) {
     put('image.json', { ...receipt, ...conflict })
     assert.throws(() => save())
@@ -434,7 +467,6 @@ test('the stable release carries the immutable index and canonical amd64 server 
     serverManifest: digest('amd64'),
   })
   assert.throws(() => save())
-  assert.throws(() => save({ image: repo + '@' + digest('rebuilt') }))
   assert.equal(json('attached').webImage, webImage)
 })
 
@@ -445,11 +477,6 @@ test('preview builds require the shared authorization result and use only that i
   const build = jobs.build_preview
   assert.equal(build.needs, 'authorize_preview')
   assert.equal(build['continue-on-error'], undefined)
-  assert.deepEqual(gate.permissions, { 'pull-requests': 'read' })
-  assert.equal(
-    gate.uses.split('@')[0],
-    'streamarr/streamarr-workflows/.github/workflows/authorize-preview.yml',
-  )
   assert.equal(gate.secrets, undefined)
   assert.equal(gate.with, undefined)
   const eligible = ({ role = 'OWNER', body = '/deploy-preview', pr = true } = {}) => {
@@ -530,7 +557,6 @@ test('only the verified amd64 archive reaches the trusted preview publisher', (t
   const { jobs } = workflow('preview')
   const build = jobs.build_preview
   const { run, docker, file } = fixture(t)
-  assert.deepEqual(build.permissions, { contents: 'read' })
   assert.equal(build.secrets, undefined)
   const [, trusted, checkout, verify, save, upload] = build.steps
   assert.equal(trusted.with.path, 'trusted')
@@ -565,7 +591,6 @@ test('only the verified amd64 archive reaches the trusted preview publisher', (t
   assert.equal(upload.with.name, 'preview-image')
   assert.equal(upload.with.path, '${{ runner.temp }}/preview-image.tar')
   assert.equal(jobs.publish_preview.needs, 'build_preview')
-  assert.deepEqual(jobs.publish_preview.permissions, { 'pull-requests': 'write' })
   assert.equal(jobs.publish_preview.steps, undefined)
 })
 
