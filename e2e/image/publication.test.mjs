@@ -74,9 +74,8 @@ test('six shared jobs use the same immutable revision and only the required perm
 function expression(source, context) {
   const tokens = new Lexer(source.replace(/^\$\{\{|\}\}$/g, '')).lex().tokens
   const ast = new Parser(tokens, Object.keys(context), []).parse()
-  return new Evaluator(ast, JSON.parse(JSON.stringify(context), data.reviver))
-    .evaluate()
-    .coerceString()
+  const inputs = JSON.parse(JSON.stringify(context), data.reviver)
+  return new Evaluator(ast, inputs).evaluate().coerceString()
 }
 
 test('only a released stable version or an explicit main retry reaches shared Node validation', () => {
@@ -85,18 +84,11 @@ test('only a released stable version or an explicit main retry reaches shared No
   assert.deepEqual(Object.keys(on).sort(), ['release', 'workflow_dispatch'])
   assert.deepEqual(on.release.types, ['released'])
   assert.equal(on.workflow_dispatch.inputs.tag.required, true)
-  const allowed = ({
-    event = 'release',
-    action = 'released',
-    draft = false,
-    prerelease = false,
-    tag = '',
-    ref = 'refs/heads/main',
-  } = {}) =>
-    expression(validate.if, {
-      github: { event_name: event, ref, event: { action, release: { draft, prerelease } } },
-      inputs: { tag },
-    })
+  const allowed = ({ event = 'release', action = 'released', tag = '', ref, ...options } = {}) => {
+    const release = { draft: false, prerelease: false, ...options }
+    const github = { event_name: event, ref: ref ?? 'refs/heads/main', event: { action, release } }
+    return expression(validate.if, { github, inputs: { tag } })
+  }
   assert.equal(allowed(), 'true')
   assert.equal(allowed({ event: 'workflow_dispatch', tag: 'v0.1.0' }), 'true')
   for (const rejected of [
@@ -116,13 +108,9 @@ const revision = 'a'.repeat(40)
 const server = JSON.parse(read('src/graphql/schema.pin.json')).commit
 const digest = (bytes) => 'sha256:' + createHash('sha256').update(bytes).digest('hex')
 const repo = 'streamarr/streamarr-web'
-const images = {
-  WEB_IMAGE: 'web',
-  SERVER_IMAGE: 'server',
-  REVISION: revision,
-  SERVER_REVISION: server,
-}
-
+const sources = { sourceRevision: revision, serverRevision: server }
+const revisions = { REVISION: revision, SERVER_REVISION: server }
+const images = { ...revisions, WEB_IMAGE: 'web', SERVER_IMAGE: 'server' }
 const authorized = (sha) => ({ needs: { authorize_preview: { outputs: { revision: sha } } } })
 
 function fixture(t) {
@@ -169,13 +157,9 @@ test('each native archive records the tested bytes and the exact server manifest
     assert.throws(() => archive({ SERVER_HOST: 'wrong' }))
     archive()
     assert.equal(read(file('web.tar')), 'tested ' + arch)
-    assert.deepEqual(json(arch + '-compatibility.json'), {
-      architecture: arch,
-      sourceRevision: revision,
-      serverRevision: server,
-      serverManifest: manifest,
-      archive: digest('tested ' + arch),
-    })
+    const evidence = { ...sources, architecture: arch, serverManifest: manifest }
+    const archiveHash = digest('tested ' + arch)
+    assert.deepEqual(json(arch + '-compatibility.json'), { ...evidence, archive: archiveHash })
     put('index.json', { manifests: [{ digest: manifest }, { digest: manifest }] })
     assert.throws(() => archive())
     put('index.json', { manifests: [{ digest: 'latest' }] })
@@ -239,7 +223,8 @@ test('only tested native bytes reach Docker Hub and the shared publisher receive
   for (const architecture of ['amd64', 'arm64']) {
     const bytes = 'tested ' + architecture
     const env = { ...version, ARCHITECTURE: architecture, DIGEST: digest(architecture) }
-    const receipt = { sourceRevision: revision, architecture, archive: digest(bytes) }
+    const source = { sourceRevision: revision, architecture }
+    const receipt = { ...source, archive: digest(bytes) }
     const name = architecture + '-compatibility.json'
     put(name, receipt)
     fs.writeFileSync(file('web.tar'), 'changed')
@@ -255,11 +240,8 @@ test('only tested native bytes reach Docker Hub and the shared publisher receive
     run(push.run, env)
     assert.equal(read(file('registry')), bytes)
     assert.equal(read(file('destination')), repo + ':sha-' + revision + '-' + architecture)
-    assert.deepEqual(json(architecture + '-image.json'), {
-      sourceRevision: revision,
-      architecture,
-      image: repo + '@' + digest(architecture),
-    })
+    const image = repo + '@' + digest(architecture)
+    assert.deepEqual(json(architecture + '-image.json'), { ...source, image })
     assert.throws(() => run(push.run, { ...env, DIGEST: 'invalid' }))
   }
 })
@@ -278,10 +260,8 @@ test('only a reviewed main push publishes a snapshot and only validated releases
   assert.equal(allows(main, { ...snapshot, revision: 'b'.repeat(40) }), 'false')
   assert.equal(allows(main, { ...snapshot, version: '0.1.0' }), 'false')
   assert.equal(allows({ ...main, event_name: 'workflow_dispatch' }, stable), 'true')
-  assert.equal(
-    allows({ ...main, event_name: 'release', event: { action: 'released' } }, stable),
-    'true',
-  )
+  const published = { ...main, event_name: 'release', event: { action: 'released' } }
+  assert.equal(allows(published, stable), 'true')
   for (const rejected of [
     { ref: 'refs/heads/topic' },
     { event_name: 'pull_request' },
@@ -421,8 +401,7 @@ test('the stable release carries the immutable index and canonical amd64 server 
     [[ ! -e attached ]] || exit 10
     cp images.json attached
   `)
-  const pin = { sourceRevision: revision, serverRevision: server }
-  const evidence = (arch) => ({ ...pin, architecture: arch, serverManifest: digest(arch) })
+  const evidence = (arch) => ({ ...sources, architecture: arch, serverManifest: digest(arch) })
   put('amd64-compatibility.json', evidence('amd64'))
   assert.throws(() => save())
   for (const invalid of [
@@ -620,11 +599,9 @@ function imageBuild(t) {
     fake(tool, 'exit 0')
   fake('git', 'echo "$SERVER_REVISION"')
   docker(`
-    case "$*" in
-      *"web ."*) printf %s "$*" > web ;;
-      *"pinned-server/target"*) echo ok > server ;;
-      *) exit 9 ;;
-    esac
+    if [[ $* == *"web ."* ]]; then printf %s "$*" > web; exit; fi
+    [[ $* == *"pinned-server/target"* ]] || exit 9
+    echo ok > server
   `)
   const env = { ...images, SERVER_DIR: file('pinned-server') }
   const check = (version) => run(imageStep('build').run, { ...env, VERSION: version })
