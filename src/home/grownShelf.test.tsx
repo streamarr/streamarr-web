@@ -208,6 +208,25 @@ describe('a Recently added shelf that grew past its first page', () => {
     expect(shelf('Films')).toHaveLength(26)
   })
 
+  it('shouldNotGrowWhenAReadFollowsATitleThatFailedAndThenArrived', async () => {
+    const home = serveHome({ films: films({ newest: 24 }) })
+    const last = ['libraries', 0, 'recentlyAdded', 'edges', 17, 'node']
+    home.failing = failAt(last, 'addedAt')
+    await openHome(home)
+    home.failing = null
+    expect(shelf('Films')).toEqual(titles({ newest: 24, oldest: 8 }))
+    home.shelves.set(FILMS.id, films({ newest: 25 }))
+    for (const day of [7, 25])
+      publish(home, FILMS.id, `Film ${day}`, film({ id: `Film ${day}`, day }))
+    await waitFor(() => expect(shelf('Films')).toEqual(titles({ newest: 25, oldest: 7 })))
+    home.watching = [watchingMovie({ id: 'Watched', orderKey: null })]
+
+    returnToTheTab()
+
+    await showWatched('Watched')
+    expect(shelf('Films')).toEqual(titles({ newest: 25, oldest: 7 }))
+  })
+
   it('shouldShowAFilmOnceWhenItMovesBetweenTwoPages', async () => {
     const { home } = await openGrownHome()
     const page = holdTheNextPage()

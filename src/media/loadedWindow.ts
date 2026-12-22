@@ -64,7 +64,10 @@ export function placeInWindow<TWindow extends LoadedWindow>(
   if (beforeWindow || afterWindow) return withoutEntity(window, entity)
   const current = window.edges.find((stored) => stored?.node?.__ref === entity)
   if (current?.cursor === cursor && current.orderKey === orderKey) return window
-  const others = withoutEntity(window, entity).edges
+  // A title that failed left an empty edge at its cursor, which its arrival fills.
+  const others = withoutEntity(window, entity).edges.filter(
+    (other) => other?.node || other?.cursor !== cursor,
+  )
   const index = others.findIndex((other) => other !== null && other.orderKey > orderKey)
   return withEdges(window, others.toSpliced(index < 0 ? others.length : index, 0, placed))
 }
