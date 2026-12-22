@@ -25,6 +25,7 @@ import {
   withoutEntity,
   type WindowBounds,
 } from '../media/loadedWindow'
+import { isTitlePage } from '../media/useProfileScope'
 import { retainLibraryItemsConnection } from '../media/watchedState'
 import { modifyLoadedItems, writeTitle, type StoredItems } from './storedItems'
 
@@ -106,10 +107,7 @@ export function createLibraryContents({ client }: { client: ApolloClient }) {
     select,
     leaveUnlessWithin(pathname: string) {
       if (!active) return
-      if (
-        pathname === `/library/${active.view.variables.libraryId}` ||
-        /^\/(movie|series|season)\//.test(pathname)
-      )
+      if (pathname === `/library/${active.view.variables.libraryId}` || isTitlePage(pathname))
         return
       release(true)
     },
