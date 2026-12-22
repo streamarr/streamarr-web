@@ -7,7 +7,12 @@ import { deferred } from '../test/deferred'
 import { networkFailure } from '../test/graphqlResponses'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
 import { meFixture, profileFixture } from '../test/meFixture'
-import { movieTarget, recentlyAddedEdge, recentlyAddedShelf } from '../test/recentlyAddedFixtures'
+import {
+  movieTarget,
+  recentlyAddedEdge,
+  recentlyAddedShelf,
+  seriesTarget,
+} from '../test/recentlyAddedFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 
@@ -199,17 +204,21 @@ describe('subscribeToLibraryChanges', () => {
   it('shouldKeepHomeOnScreenWhileItReadsAgainForAPushedLibrary', async () => {
     const state = serve()
     let homeReads = 0
-    const secondRead = deferred()
+    let answered = Promise.resolve()
     server.use(
       graphql.query('Home', async () => {
         homeReads++
-        if (homeReads > 1) await secondRead.promise
+        await answered
         return HttpResponse.json({
           data: {
             continueWatching: watchingConnection([]),
             libraries: state.libraries.map((library) => ({
               ...library,
-              recentlyAdded: recentlyAddedShelf(library.id === MOVIES.id ? [EVERLIGHT_EDGE] : []),
+              recentlyAdded: recentlyAddedShelf(
+                library.id === MOVIES.id
+                  ? [EVERLIGHT_EDGE]
+                  : [recentlyAddedEdge({ target: seriesTarget({ title: 'Northern Line' }) })],
+              ),
             })),
           },
         })
@@ -217,16 +226,22 @@ describe('subscribeToLibraryChanges', () => {
     )
     await openHome(state)
     const everlight = await screen.findByRole('heading', { name: 'Everlight' })
+    // The socket's opening earns the second read, so the next one can only follow the push.
+    await waitFor(() => expect(homeReads).toBe(2))
+    await waitFor(() => expect(state.socket.isLive('RecentlyAddedMediaChanged')).toBe(true))
+    const answer = deferred()
+    answered = answer.promise
 
     state.libraries = [MOVIES, SHOWS]
     state.socket.publish('LibraryAdded', { data: { libraryAdded: SHOWS } })
 
     // Home's rails need the added Library's titles, which the change does not carry.
-    await waitFor(() => expect(homeReads).toBe(2))
+    await waitFor(() => expect(homeReads).toBe(3))
     expect(everlight).toBeInTheDocument()
-    expect(within(topBar()).getByRole('link', { name: 'TV shows' })).toBeInTheDocument()
-    secondRead.resolve()
-    expect(await screen.findByRole('heading', { name: 'Everlight' })).toBeInTheDocument()
+    expect(screen.queryByText('Northern Line')).not.toBeInTheDocument()
+    answer.resolve()
+    expect(await screen.findByRole('link', { name: /Northern Line/ })).toBeInTheDocument()
+    expect(everlight).toBeInTheDocument()
   })
 
   it('shouldDropAContinueWatchingTitleWhenAPushedRemovalTakesItsLibrary', async () => {

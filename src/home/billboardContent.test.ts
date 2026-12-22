@@ -109,7 +109,7 @@ function continueWatchingEpisode(
 }
 
 describe('billboardFromContinueWatching', () => {
-  it('maps a Movie: Runtime/Genre/Added metadata, "Play" when never started', () => {
+  it('shouldDescribeAMovieAndOfferPlayWhenItWasNeverStarted', () => {
     const content = billboardFromContinueWatching(continueWatchingMovie())
     expect(content.title).toBe('Everlight')
     expect(content.metadata).toEqual([
@@ -122,7 +122,7 @@ describe('billboardFromContinueWatching', () => {
     expect(content.ctaPositionSeconds).toBeNull()
   })
 
-  it('maps a Movie in progress to a "Resume" CTA at its saved position', () => {
+  it('shouldOfferResumeAtTheSavedPositionWhenAMovieIsInProgress', () => {
     const content = billboardFromContinueWatching(
       continueWatchingMovie({
         selectedProfileState: selectedProfileState({
@@ -143,7 +143,7 @@ describe('billboardFromContinueWatching', () => {
     expect(content.ctaPositionSeconds).toBeNull()
   })
 
-  it('maps an Episode: Seasons/Genre/Added sourced from the parent series, "Resume S{n} E{n}"', () => {
+  it('shouldDescribeTheSeriesAndResumeTheEpisodeWhenAnEpisodeIsInProgress', () => {
     const content = billboardFromContinueWatching(continueWatchingEpisode())
     expect(content.title).toBe('Northern Line')
     expect(content.metadata).toEqual([
@@ -166,19 +166,19 @@ describe('billboardFromContinueWatching', () => {
     expect(content.metadata).toContainEqual({ label: 'Added', value: '—' })
   })
 
-  it("falls the episode's synopsis back to the series summary when the episode has none", () => {
+  it('shouldUseTheSeriesSummaryWhenTheEpisodeHasNoOverview', () => {
     const content = billboardFromContinueWatching(continueWatchingEpisode({ overview: null }))
     expect(content.synopsis).toBe('A crime drama.')
   })
 
-  it("carries the movie's ambient theme so the billboard action can take its accent", () => {
+  it('shouldCarryTheAmbientThemeOfAMovie', () => {
     const content = billboardFromContinueWatching(
       continueWatchingMovie({ images: [coloredBackdrop('movie-backdrop.jpg')] }),
     )
     expect(content.ambientTheme).toEqual(TEAL)
   })
 
-  it("carries the series' ambient theme for an episode", () => {
+  it('shouldCarryTheAmbientThemeOfTheSeriesWhenAnEpisodeIsBeingWatched', () => {
     const episode = continueWatchingEpisode()
     const content = billboardFromContinueWatching({
       ...episode,
@@ -190,11 +190,11 @@ describe('billboardFromContinueWatching', () => {
     expect(content.ambientTheme).toEqual(TEAL)
   })
 
-  it('carries no ambient theme when the backdrop has no ambient colors', () => {
+  it('shouldCarryNoAmbientThemeWhenTheBackdropHasNoColors', () => {
     expect(billboardFromContinueWatching(continueWatchingMovie()).ambientTheme).toBeNull()
   })
 
-  it('keeps the episode overview when present', () => {
+  it('shouldUseTheEpisodeOverviewWhenItHasOne', () => {
     const content = billboardFromContinueWatching(continueWatchingEpisode())
     expect(content.synopsis).toBe('The team regroups.')
   })

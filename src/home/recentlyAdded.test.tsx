@@ -1,58 +1,25 @@
 import { screen, within } from '@testing-library/react'
-import type { GraphQLFormattedError } from 'graphql'
-import { graphql, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import { watchingConnection } from '../test/continueWatchingFixtures'
 import { comeBackOnline } from '../test/graphqlResponses'
-import { serveGraphqlSocket } from '../test/graphqlSocket'
-import { meFixture, profileFixture } from '../test/meFixture'
+import { openHome, serveHome, SHOWS } from '../test/homeServer'
 import {
+  addedOn,
   episodeTarget,
   movieTarget,
   poster,
   recentlyAddedEdge,
-  recentlyAddedMedia,
-  recentlyAddedShelf,
   seasonTarget,
   seriesTarget,
 } from '../test/recentlyAddedFixtures'
 import { renderAppAt } from '../test/render'
 import { selectedProfileState } from '../test/selectedProfileStateFixture'
-import { server } from '../test/server'
 
-const SHOWS = {
-  __typename: 'Library' as const,
-  id: 'shows',
-  name: 'TV',
-  type: 'SERIES' as const,
-}
+type AnswerEdge = { node: { target: object | null } | null }
 
-type Edge = ReturnType<typeof recentlyAddedEdge>
-
-/** The server's Home, which a test changes before Home reads again. */
-function serveHome(edges: { cursor: string; node: unknown }[]) {
-  const home = { edges, errors: undefined as GraphQLFormattedError[] | undefined }
-  server.use(
-    graphql.query('Me', () =>
-      HttpResponse.json({
-        data: {
-          me: meFixture({ scope: 'profile', profiles: [profileFixture({ selected: true })] }),
-        },
-      }),
-    ),
-    graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [SHOWS] } })),
-    graphql.query('Home', () =>
-      HttpResponse.json({
-        data: {
-          continueWatching: watchingConnection([]),
-          libraries: [{ ...SHOWS, recentlyAdded: recentlyAddedShelf(home.edges) }],
-        },
-        errors: home.errors,
-      }),
-    ),
-  )
-  serveGraphqlSocket()
-  return home
+/** The TV shelf inside an answer to Home. */
+function shelfIn(answer: object) {
+  const { libraries } = answer as { libraries: { recentlyAdded: { edges: AnswerEdge[] } }[] }
+  return libraries[1].recentlyAdded
 }
 
 async function findShelf(name: string) {
@@ -88,10 +55,10 @@ describe('Recently added on Home', () => {
       edge: { target: seriesTarget(), episodeCount: 1204 },
       href: '/series/series-2',
       title: 'Grid Series',
-      lines: ['2020 · 2 seasons', '1,204 new episodes'],
+      lines: ['2020 · 2 seasons', `${(1204).toLocaleString()} new episodes`],
     },
   ])('shouldSayWhatArrivedAndOpenIt: $kind', async ({ edge, href, title, lines }) => {
-    serveHome([recentlyAddedEdge(edge)])
+    serveHome({ shows: [recentlyAddedEdge(edge)] })
     renderAppAt('/')
 
     const card = (await findShelf('TV')).getByRole('link', { name: new RegExp(title) })
@@ -110,7 +77,9 @@ describe('Recently added on Home', () => {
         durationSeconds: 1500,
       },
     })
-    serveHome([recentlyAddedEdge({ target: episodeTarget({ selectedProfileState: watching }) })])
+    serveHome({
+      shows: [recentlyAddedEdge({ target: episodeTarget({ selectedProfileState: watching }) })],
+    })
     renderAppAt('/')
 
     const card = (await findShelf('TV')).getByRole('link', { name: /Breakage/ })
@@ -120,7 +89,7 @@ describe('Recently added on Home', () => {
   })
 
   it('shouldOpenTheSeasonWhenNoFileOfTheEpisodeIsAvailable', async () => {
-    serveHome([recentlyAddedEdge({ target: episodeTarget({ files: [null] }) })])
+    serveHome({ shows: [recentlyAddedEdge({ target: episodeTarget({ files: [null] }) })] })
     renderAppAt('/')
 
     const card = (await findShelf('TV')).getByRole('link', { name: /Breakage/ })
@@ -133,12 +102,16 @@ describe('Recently added on Home', () => {
     ['the series when the season has none', [], '/series.jpg'],
   ])('shouldShowThePosterOf %s', async (_source, images, url) => {
     const series = { images: [poster('/series.jpg')] }
-    serveHome([
-      recentlyAddedEdge({ target: seasonTarget({ images, series }), episodeCount: 2 }),
-      recentlyAddedEdge({
-        target: episodeTarget({ season: { images, series: { ...series, id: 'other' } } }),
-      }),
-    ])
+    serveHome({
+      shows: [
+        recentlyAddedEdge({ target: seasonTarget({ images, series }), episodeCount: 2 }),
+        recentlyAddedEdge({
+          target: episodeTarget({
+            season: { id: 'other-season', images, series: { ...series, id: 'other' } },
+          }),
+        }),
+      ],
+    })
     renderAppAt('/')
 
     const posters = (await findShelf('TV')).getAllByRole('img', { name: 'Grid Series' })
@@ -147,40 +120,68 @@ describe('Recently added on Home', () => {
   })
 
   it('shouldShowTheOtherMediaWhenATargetFailedOrIsOfAnUnknownKind', async () => {
-    const unknown = { ...recentlyAddedMedia({ id: 'album' }), target: { __typename: 'Album' } }
-    serveHome([
-      recentlyAddedEdge({ id: 'failed', target: null }),
-      { ...recentlyAddedEdge({ id: 'album' }), node: unknown },
-      recentlyAddedEdge(),
-    ])
+    const home = serveHome({
+      shows: [
+        recentlyAddedEdge({ id: 'failed', target: null }),
+        recentlyAddedEdge({ id: 'album' }),
+        recentlyAddedEdge({ target: seriesTarget() }),
+      ],
+    })
+    home.failing = (answer) => {
+      shelfIn(answer).edges[1].node!.target = { __typename: 'Album' }
+      return []
+    }
     renderAppAt('/')
 
     const cards = (await findShelf('TV')).getAllByRole('link', { name: /^(?!See all)/ })
 
-    expect(cards.map((card) => card.getAttribute('href'))).toEqual(['/movie/movie-2'])
+    expect(cards.map((card) => card.getAttribute('href'))).toEqual(['/series/series-2'])
+  })
+
+  it('shouldShowNoShelfWhenEveryTargetIsOfAnUnknownKind', async () => {
+    const home = serveHome({ shows: [recentlyAddedEdge({ id: 'album' })] })
+    home.failing = (answer) => {
+      shelfIn(answer).edges[0].node!.target = { __typename: 'Album' }
+      return []
+    }
+    renderAppAt('/')
+
+    expect(await screen.findByText('Nothing to watch yet.')).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'Recently added in TV' })).not.toBeInTheDocument()
   })
 
   it.each([
-    { failed: 'node', lose: (edge: Edge) => ({ ...edge, node: null }) },
-    { failed: 'target', lose: (edge: Edge) => ({ ...edge, node: { ...edge.node, target: null } }) },
-  ])('shouldKeepATitleWhose $failed FailsOnRefresh', async ({ failed, lose }) => {
-    const show = recentlyAddedEdge({ target: seasonTarget(), episodeCount: 2 })
-    const movie = recentlyAddedEdge({ addedAt: '2026-07-01T00:00:00Z' })
-    const home = serveHome([movie, show])
-    renderAppAt('/')
-    await screen.findByRole('link', { name: /2 new episodes/ })
-    home.errors = [
-      {
-        path: ['libraries', 0, 'recentlyAdded', 'edges', 0, 'node', 'target', failed],
-        message: 'Artwork unavailable.',
-        extensions: { code: 'UNAVAILABLE' },
+    {
+      lost: 'node',
+      at: ['addedAt'],
+      lose: (edge: AnswerEdge) => {
+        edge.node = null
       },
-    ]
-    home.edges = [
-      lose(show),
-      recentlyAddedEdge({ addedAt: '2026-07-01T00:00:00Z', target: movieTarget({ runtime: 61 }) }),
-    ]
+    },
+    {
+      lost: 'target',
+      at: ['target', 'seasonNumber'],
+      lose: (edge: AnswerEdge) => {
+        edge.node!.target = null
+      },
+    },
+  ])('shouldKeepATitleOnRefreshWhenItLosesIts $lost', async ({ at, lose }) => {
+    const movie = movieTarget({ runtime: 90 })
+    const show = recentlyAddedEdge({
+      target: seasonTarget(),
+      episodeCount: 2,
+      addedAt: addedOn(20),
+    })
+    const home = serveHome({ shows: [show, recentlyAddedEdge({ target: movie })] })
+    await openHome(home)
+    expect(screen.getByRole('link', { name: /2 new episodes/ })).toBeVisible()
 
+    home.shelves.set(SHOWS.id, [show, recentlyAddedEdge({ target: movieTarget({ runtime: 61 }) })])
+    home.failing = (answer) => {
+      lose(shelfIn(answer).edges[0])
+      const path = ['libraries', 1, 'recentlyAdded', 'edges', 0, 'node', ...at]
+      return [{ path, message: 'Unavailable.', extensions: { code: 'UNAVAILABLE' } }]
+    }
     comeBackOnline()
 
     expect(await screen.findByText('2024 · 1h 01m')).toBeVisible()
@@ -188,10 +189,10 @@ describe('Recently added on Home', () => {
   })
 
   it('shouldOfferRetryWhenTheOnlyTargetFails', async () => {
-    const home = serveHome([recentlyAddedEdge({ id: 'lost', target: null })])
-    home.errors = [
+    const home = serveHome({ shows: [recentlyAddedEdge({ id: 'lost', target: null })] })
+    home.failing = () => [
       {
-        path: ['libraries', 0, 'recentlyAdded', 'edges', 0, 'node', 'target'],
+        path: ['libraries', 1, 'recentlyAdded', 'edges', 0, 'node', 'target'],
         message: 'Titles unavailable.',
         extensions: { code: 'UNAVAILABLE' },
       },

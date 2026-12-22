@@ -380,7 +380,7 @@ describe('Home', () => {
           library({ recentlyAdded: recentlyAddedShelf([{ ...recentlyAddedEdge(), node: null }]) }),
         ],
       },
-      path: ['libraries', 0, 'recentlyAdded', 'edges', 0, 'node', 'genres'],
+      path: ['libraries', 0, 'recentlyAdded', 'edges', 0, 'node', 'addedAt'],
     },
     {
       section: 'ContinueWatching',
@@ -395,12 +395,12 @@ describe('Home', () => {
       graphql.query('Home', () =>
         HttpResponse.json({
           data,
-          errors: [{ path, message: 'Genres unavailable.', extensions: { code: 'UNAVAILABLE' } }],
+          errors: [{ path, message: 'Titles unavailable.', extensions: { code: 'UNAVAILABLE' } }],
         }),
       ),
     )
     renderWithProviders(<Home />)
-    expect(await screen.findByRole('alert')).toHaveTextContent('Genres unavailable.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Titles unavailable.')
     expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible()
     expect(screen.queryByText('Nothing to watch yet.')).not.toBeInTheDocument()
   })
@@ -419,8 +419,8 @@ describe('Home', () => {
           }),
           errors: [
             {
-              path: ['libraries', 0, 'recentlyAdded', 'edges', 0, 'node', 'genres'],
-              message: 'Genres unavailable.',
+              path: ['libraries', 0, 'recentlyAdded', 'edges', 0, 'node', 'addedAt'],
+              message: 'Titles unavailable.',
               extensions: { code: 'UNAVAILABLE' },
             },
           ],
@@ -451,7 +451,7 @@ describe('Home', () => {
           }),
           errors: [
             {
-              path: ['libraries', 1, 'recentlyAdded', 'edges', 0, 'node', 'summary'],
+              path: ['libraries', 1, 'recentlyAdded', 'edges', 0, 'node', 'target', 'summary'],
               message: 'Synopsis unavailable.',
               extensions: { code: 'UNAVAILABLE' },
             },
@@ -712,7 +712,7 @@ describe('Home', () => {
     },
   )
 
-  it('guides an eligible admin to creation only for a successfully empty inventory', async () => {
+  it('shouldGuideAnEligibleAdminToCreationOnlyWhenTheInventoryIsEmpty', async () => {
     serve(homeData())
     server.use(
       graphql.query('Me', () =>
@@ -726,7 +726,7 @@ describe('Home', () => {
     )
   })
 
-  it('does not mistake existing libraries with no indexed media for a new server', async () => {
+  it('shouldNotOfferCreationWhenExistingLibrariesHaveNoMedia', async () => {
     serve(homeData({ libraries: [library()] }))
     server.use(
       graphql.query('Me', () =>
@@ -738,7 +738,7 @@ describe('Home', () => {
     expect(screen.queryByRole('link', { name: 'Add library' })).not.toBeInTheDocument()
   })
 
-  it('gives regular users helpful empty-state copy without admin actions', async () => {
+  it('shouldShowEmptyGuidanceWithoutAdminActionsWhenTheViewerIsNotAnAdmin', async () => {
     serve(homeData())
     renderAppAt('/')
     await screen.findByText('Ask your server admin to add a library.')
@@ -782,7 +782,7 @@ describe('Home', () => {
     expect(await screen.findByRole('link', { name: 'Add library' })).toBeInTheDocument()
   })
 
-  it('omits empty recently-added sections when there is content elsewhere', async () => {
+  it('shouldOmitAnEmptyShelfWhenThereIsContentElsewhere', async () => {
     serve(
       homeData({
         continueWatching: [continueWatchingMovie()],
@@ -797,7 +797,7 @@ describe('Home', () => {
     expect(screen.queryByRole('link', { name: 'See all' })).not.toBeInTheDocument()
   })
 
-  it('shows content from a second library of the same type when the first is empty', async () => {
+  it('shouldShowTheSecondLibraryOfATypeWhenTheFirstIsEmpty', async () => {
     serve(
       homeData({
         libraries: [
@@ -1017,7 +1017,7 @@ describe('Home', () => {
     expect(revoked).toBe(true)
   })
 
-  it('shows a full empty state when there is nothing anywhere', async () => {
+  it('shouldShowOnlyTheEmptyStateWhenThereIsNothingAnywhere', async () => {
     serve(homeData())
     renderAppAt('/')
     await waitFor(() =>
@@ -1025,7 +1025,7 @@ describe('Home', () => {
     )
   })
 
-  it('builds the billboard from a Movie in continueWatching, resuming at its saved position', async () => {
+  it('shouldResumeTheBillboardAtTheSavedPositionWhenAMovieIsBeingWatched', async () => {
     serve(homeData({ continueWatching: [continueWatchingMovie()] }))
     renderAppAt('/')
     await waitFor(() =>
@@ -1065,7 +1065,7 @@ describe('Home', () => {
     expect(title.compareDocumentPosition(tagline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('builds the billboard from an Episode in continueWatching, reading the parent series', async () => {
+  it('shouldNameTheSeriesOnTheBillboardWhenAnEpisodeIsBeingWatched', async () => {
     serve(homeData({ continueWatching: [continueWatchingEpisode()] }))
     renderAppAt('/')
     await waitFor(() =>
@@ -1077,7 +1077,7 @@ describe('Home', () => {
     )
   })
 
-  it('resumes a Continue Watching card at its saved position', async () => {
+  it('shouldResumeAContinueWatchingCardAtItsSavedPosition', async () => {
     serve(homeData({ continueWatching: [continueWatchingMovie(), continueWatchingEpisode()] }))
     renderAppAt('/')
     await waitFor(() => expect(screen.getByText('Continue watching')).toBeInTheDocument())
@@ -1110,7 +1110,7 @@ describe('Home', () => {
     )
   })
 
-  it('falls back to the newest recently-added media when continueWatching is empty', async () => {
+  it('shouldFeatureTheNewestArrivalWhenNothingIsBeingWatched', async () => {
     serve(
       homeData({
         libraries: [
@@ -1141,7 +1141,7 @@ describe('Home', () => {
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Fresher Show')
   })
 
-  it('hides the Continue Watching shelf when it is empty', async () => {
+  it('shouldHideContinueWatchingWhenItIsEmpty', async () => {
     serve(
       homeData({
         continueWatching: [],
@@ -1159,11 +1159,17 @@ describe('Home', () => {
     expect(screen.queryByText('Continue watching')).not.toBeInTheDocument()
   })
 
-  it('renders a rail for each available library, hiding a missing type', async () => {
+  it('shouldShowOneShelfForEachLibraryInTheirOrder', async () => {
     serve(
       homeData({
         continueWatching: [continueWatchingMovie()],
         libraries: [
+          library({
+            id: 'lib-series',
+            name: 'Series',
+            type: 'SERIES',
+            recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ target: seriesTarget() })]),
+          }),
           library({
             recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ target: movieTarget() })]),
           }),
@@ -1171,7 +1177,11 @@ describe('Home', () => {
       }),
     )
     renderAppAt('/')
-    await waitFor(() => expect(screen.getByText('Recently added in Movies')).toBeInTheDocument())
-    expect(screen.queryByText(/Recently added in Series/)).not.toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Continue watching' })
+    const shelves = screen.getAllByRole('heading', { name: /^Recently added in/ })
+    expect(shelves.map((heading) => heading.textContent)).toEqual([
+      'Recently added in Series',
+      'Recently added in Movies',
+    ])
   })
 })

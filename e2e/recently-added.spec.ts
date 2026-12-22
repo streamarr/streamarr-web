@@ -1,5 +1,6 @@
 import { watchingConnection } from '../src/test/continueWatchingFixtures'
 import {
+  addedOn,
   episodeTarget,
   movieTarget,
   poster,
@@ -13,7 +14,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { routeGraphqlSocket } from './graphqlSocket'
 import { STUB_URL } from './ports'
 
-test.use({ serviceWorkers: 'block' })
+// The counts on the cards follow the browser's locale.
+test.use({ serviceWorkers: 'block', locale: 'en-US' })
 
 const PHONE = { width: 390, height: 844 }
 const DESKTOP = { width: 1440, height: 900 }
@@ -21,17 +23,16 @@ const LONG_TITLE = 'The Remarkable and Entirely Unhurried Voyage of the Northern
 
 type Edge = ReturnType<typeof recentlyAddedEdge>
 
-const at = (day: number) => `2026-08-${String(day).padStart(2, '0')}T12:00:00Z`
 const artwork = (hue: number) => [poster(`/fake-art/${hue}.svg`)]
 
-function film(index: number, day = 25 - index) {
+function film({ index, day = 25 - index }: { index: number; day?: number }) {
   return recentlyAddedEdge({
     target: movieTarget({
       id: `film-${index}`,
       title: `Film ${index}`,
       images: artwork(index * 37),
     }),
-    addedAt: at(day),
+    addedAt: addedOn(day),
   })
 }
 
@@ -45,13 +46,13 @@ const TARGETS = [
 const ONE_OF_EACH = [
   recentlyAddedEdge({
     target: movieTarget({ id: 'voyage', title: LONG_TITLE, images: artwork(20) }),
-    addedAt: at(24),
+    addedAt: addedOn(24),
   }),
   recentlyAddedEdge({
     target: episodeTarget({
       season: { series: { id: 'line', title: 'Northern Line', images: artwork(110) } },
     }),
-    addedAt: at(23),
+    addedAt: addedOn(23),
   }),
   recentlyAddedEdge({
     target: seasonTarget({
@@ -60,12 +61,12 @@ const ONE_OF_EACH = [
       series: { id: 'harbor', title: 'Harbor Watch Investigations', images: artwork(200) },
     }),
     episodeCount: 8,
-    addedAt: at(22),
+    addedAt: addedOn(22),
   }),
   recentlyAddedEdge({
     target: seriesTarget({ id: 'tidewater', title: 'Tidewater', images: artwork(290) }),
     episodeCount: 1250,
-    addedAt: at(21),
+    addedAt: addedOn(21),
   }),
 ]
 
@@ -173,7 +174,7 @@ for (const [view, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP }
 
 test.describe('while a shelf changes', () => {
   test.use({ viewport: PHONE })
-  const films = Array.from({ length: 18 }, (_, index) => film(index))
+  const films = Array.from({ length: 18 }, (_, index) => film({ index }))
 
   test('titles that arrive above leave a scrolled shelf where it is', async ({ page }) => {
     const home = await openHome(page, { Films: films })
@@ -183,14 +184,14 @@ test.describe('while a shelf changes', () => {
     const before = await topOf(page, 'Film 9')
 
     for (let index = 20; index < 26; index++)
-      home.publish('Films', `film-${index}`, film(index, 26))
+      home.publish('Films', `film-${index}`, film({ index, day: 26 }))
     await expect(shelf(page, 'Films').locator('[data-home-card]')).toHaveCount(24)
 
     expect(Math.abs((await topOf(page, 'Film 9')) - before)).toBeLessThanOrEqual(1)
   })
 
   test('a focused card that moves to the front stays focused and visible', async ({ page }) => {
-    const home = await openHome(page, { Films: films, Shows: [film(30)] })
+    const home = await openHome(page, { Films: films, Shows: [film({ index: 30, day: 24 })] })
     await page.getByRole('link', { name: 'Film 12' }).focus()
     const headingTop = () =>
       page
@@ -198,7 +199,7 @@ test.describe('while a shelf changes', () => {
         .evaluate((node) => node.getBoundingClientRect().top)
     const before = await headingTop()
 
-    home.publish('Films', 'film-12', film(12, 28))
+    home.publish('Films', 'film-12', film({ index: 12, day: 28 }))
     await expect(shelf(page, 'Films').locator('[data-home-card]').first()).toContainText('Film 12')
 
     await expect(page.getByRole('link', { name: 'Film 12' })).toBeFocused()
@@ -207,13 +208,17 @@ test.describe('while a shelf changes', () => {
   })
 
   test('a shelf that appears above leaves the shelf being read where it is', async ({ page }) => {
-    const home = await openHome(page, { Films: [], Shows: films, Extras: [film(40)] })
+    const home = await openHome(page, {
+      Films: [],
+      Shows: films,
+      Extras: [film({ index: 40, day: 24 })],
+    })
     const heading = page.getByRole('heading', { name: 'Recently added in Shows' })
     const top = () => heading.evaluate((node) => node.getBoundingClientRect().top)
     await heading.evaluate((node) => node.scrollIntoView({ block: 'start' }))
     const before = await top()
 
-    home.publish('Films', 'film-50', film(50, 20))
+    home.publish('Films', 'film-50', film({ index: 50, day: 20 }))
     await expect(page.getByRole('heading', { name: 'Recently added in Films' })).toBeAttached()
 
     expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1)

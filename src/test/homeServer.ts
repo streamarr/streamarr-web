@@ -1,0 +1,191 @@
+import { act, screen, waitFor, within } from '@testing-library/react'
+import type { GraphQLFormattedError } from 'graphql'
+import { graphql, HttpResponse, type GraphQLQuery, type GraphQLResponseBody } from 'msw'
+import { expect } from 'vitest'
+import { watchingConnection } from './continueWatchingFixtures'
+import { serveGraphqlSocket } from './graphqlSocket'
+import { serveLanguageTabs } from './languageFixtures'
+import { meFixture, profileFixture } from './meFixture'
+import {
+  addedOn,
+  movieTarget,
+  recentlyAddedChange,
+  recentlyAddedEdge,
+  recentlyAddedShelf,
+  type RecentlyAddedOptions,
+} from './recentlyAddedFixtures'
+import { renderAppAt } from './render'
+import { server } from './server'
+
+type Edge = ReturnType<typeof recentlyAddedEdge>
+type Library = { id: string; name: string; type: 'MOVIE' | 'SERIES' }
+
+export const FILMS: Library = { id: 'films', name: 'Films', type: 'MOVIE' }
+export const SHOWS: Library = { id: 'shows', name: 'TV', type: 'SERIES' }
+
+/** A film titled by its id, added on a day of August 2026. */
+export function film({
+  id,
+  day,
+  ...options
+}: { id: string; day: number } & Omit<RecentlyAddedOptions, 'id' | 'addedAt'>) {
+  return recentlyAddedEdge({
+    target: movieTarget({ id, title: id }),
+    addedAt: addedOn(day),
+    ...options,
+  })
+}
+
+/**
+ * Home as the server holds it. A test changes it before the server would answer another read, and
+ * an answer that waits still holds what the server knew when the read arrived.
+ */
+export function serveHome({
+  films = [],
+  shows = [],
+  hasNextPage = false,
+}: { films?: Edge[]; shows?: Edge[]; hasNextPage?: boolean } = {}) {
+  const home = {
+    shelves: new Map<string, Edge[]>([
+      [FILMS.id, films],
+      [SHOWS.id, shows],
+    ]),
+    libraries: [FILMS, SHOWS],
+    watching: [] as object[],
+    profile: 'alex',
+    serverAdmin: false,
+    reads: 0,
+    held: null as Promise<void> | null,
+    /** Takes fields out of an answer, and returns the errors that explain them. */
+    failing: null as ((answer: object) => GraphQLFormattedError[]) | null,
+    socket: serveGraphqlSocket(),
+  }
+  const libraryWithShelf = (library: Library) => ({
+    __typename: 'Library',
+    ...library,
+    recentlyAdded: recentlyAddedShelf(home.shelves.get(library.id), { hasNextPage }),
+  })
+  const answer = async (data: Record<string, unknown>) => {
+    const sent = structuredClone(data)
+    const errors = home.failing?.(sent) ?? []
+    await home.held
+    return HttpResponse.json<GraphQLResponseBody<GraphQLQuery>>({
+      data: sent,
+      ...(errors.length > 0 && { errors }),
+    })
+  }
+  serveLanguageTabs()
+  server.use(
+    graphql.query('Me', () =>
+      HttpResponse.json({
+        data: {
+          me: meFixture({
+            scope: 'profile',
+            serverAdmin: home.serverAdmin,
+            profiles: [profileFixture({ id: home.profile, selected: true })],
+          }),
+        },
+      }),
+    ),
+    graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: home.libraries } })),
+    graphql.query('Home', () => {
+      home.reads++
+      return answer({
+        continueWatching: watchingConnection(home.watching),
+        libraries: home.libraries.map(libraryWithShelf),
+      })
+    }),
+    graphql.query('RecentlyAdded', ({ variables }) =>
+      answer({
+        library: libraryWithShelf(home.libraries.find(({ id }) => id === variables.libraryId)!),
+      }),
+    ),
+    graphql.query('MovieDetail', ({ variables }) =>
+      HttpResponse.json({
+        data: {
+          movie: {
+            ...movieTarget({ id: variables.id, title: String(variables.id) }),
+            contentRating: null,
+            directors: [],
+            cast: [],
+            ratings: [],
+            posterImages: [],
+          },
+        },
+      }),
+    ),
+    graphql.query('LibraryPage', ({ variables }) =>
+      HttpResponse.json({
+        data: {
+          library: {
+            ...home.libraries.find(({ id }) => id === variables.libraryId),
+            __typename: 'Library',
+            itemCount: 0,
+            alphabetIndex: [],
+            items: recentlyAddedShelf(),
+          },
+        },
+      }),
+    ),
+  )
+  return home
+}
+
+export type ServedHome = ReturnType<typeof serveHome>
+type Rendered = ReturnType<typeof renderAppAt>
+
+// The first read can precede the subscriptions, so the socket's opening earns a second one.
+export async function openHome(home: ServedHome) {
+  const rendered = renderAppAt('/')
+  for (const { id } of [FILMS, SHOWS]) {
+    await waitFor(() =>
+      expect(home.socket.isLive('RecentlyAddedMediaChanged', { libraryId: id })).toBe(true),
+    )
+  }
+  await waitFor(() => expect(home.reads).toBe(2))
+  await screen.findByRole('heading', { level: 1 })
+  return rendered
+}
+
+export function publish(home: ServedHome, libraryId: string, itemId: string, edge: Edge | null) {
+  act(() =>
+    home.socket.publish(
+      'RecentlyAddedMediaChanged',
+      recentlyAddedChange(libraryId, { itemId, edge }),
+      { libraryId },
+    ),
+  )
+}
+
+export function isLive(home: ServedHome, libraryId: string) {
+  return home.socket.isLive('RecentlyAddedMediaChanged', { libraryId })
+}
+
+export function refuse(home: ServedHome, libraryId: string, message: string) {
+  act(() => {
+    home.socket.publish(
+      'RecentlyAddedMediaChanged',
+      { errors: [{ message, extensions: { code: 'FORBIDDEN' } }] },
+      { libraryId },
+    )
+    home.socket.complete('RecentlyAddedMediaChanged', { libraryId })
+  })
+}
+
+export async function goTo(router: Rendered['router'], to: string) {
+  await act(() => router.navigate({ to }))
+}
+
+export async function goBack(router: Rendered['router']) {
+  act(() => router.history.back())
+  await screen.findByRole('heading', { name: 'Recently added in Films' })
+}
+
+/** The titles of one shelf in the order Home shows them. */
+export function shelf(name: string) {
+  const heading = screen.queryByRole('heading', { name: `Recently added in ${name}` })
+  if (!heading) return []
+  return within(heading.closest('section')!)
+    .getAllByTestId('poster-title')
+    .map((title) => title.textContent)
+}

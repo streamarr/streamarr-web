@@ -19,12 +19,16 @@ export function poster(url: string) {
   }
 }
 
-export function movieTarget(overrides: Record<string, unknown> = {}) {
+interface TitleOptions extends Record<string, unknown> {
+  title?: string
+}
+
+export function movieTarget(overrides: TitleOptions = {}) {
   return {
     __typename: 'Movie' as const,
     id: 'movie-2',
     title: 'Grid Movie',
-    titleSort: 'Grid Movie',
+    titleSort: overrides.title ?? 'Grid Movie',
     releaseDate: '2024-01-01',
     runtime: 90,
     tagline: null,
@@ -38,12 +42,12 @@ export function movieTarget(overrides: Record<string, unknown> = {}) {
   }
 }
 
-export function seriesTarget(overrides: Record<string, unknown> = {}) {
+export function seriesTarget(overrides: TitleOptions = {}) {
   return {
     __typename: 'Series' as const,
     id: 'series-2',
     title: 'Grid Series',
-    titleSort: 'Grid Series',
+    titleSort: overrides.title ?? 'Grid Series',
     firstAirDate: '2020-01-01',
     tagline: null,
     summary: null,
@@ -91,12 +95,18 @@ type Target = ReturnType<
   typeof movieTarget | typeof seriesTarget | typeof seasonTarget | typeof episodeTarget
 >
 
-interface MediaOptions {
+export interface RecentlyAddedOptions {
   target?: Target | null
   /** The movie or series, which stays the same when the target changes. */
   id?: string
   addedAt?: string
   episodeCount?: number | null
+  orderKey?: string
+}
+
+/** Noon of a day in August 2026, written as the server writes it. */
+export function addedOn(day: number) {
+  return new Date(Date.UTC(2026, 7, day, 12)).toISOString().replace('.000Z', 'Z')
 }
 
 export function recentlyAddedMedia({
@@ -104,7 +114,7 @@ export function recentlyAddedMedia({
   id = titleOf(target),
   addedAt = '2026-08-01T00:00:00Z',
   episodeCount = null,
-}: MediaOptions = {}) {
+}: RecentlyAddedOptions = {}) {
   return { __typename: 'RecentlyAddedMedia' as const, id, addedAt, episodeCount, target }
 }
 
@@ -114,13 +124,17 @@ function titleOf(target: Target | null): string {
   return target?.id ?? 'title'
 }
 
-/** An edge whose key sorts as the server's does: the newest media has the lowest key. */
-export function recentlyAddedEdge({
-  orderKey,
-  ...options
-}: MediaOptions & { orderKey?: string } = {}) {
+function sortTitleOf(target: Target | null): string {
+  if (target?.__typename === 'Season') return target.series.titleSort
+  if (target?.__typename === 'Episode') return target.season.series.titleSort
+  return target?.titleSort ?? ''
+}
+
+/** An edge whose key sorts as the server's does: the newest media first, then by title and id. */
+export function recentlyAddedEdge({ orderKey, ...options }: RecentlyAddedOptions = {}) {
   const node = recentlyAddedMedia(options)
-  const key = orderKey ?? String(9e15 - Date.parse(node.addedAt)).padStart(16, '0')
+  const time = String(9e15 - Date.parse(node.addedAt)).padStart(16, '0')
+  const key = orderKey ?? [time, sortTitleOf(node.target), node.id].join('|')
   return {
     __typename: 'RecentlyAddedEdge' as const,
     cursor: `cursor-${node.id}-${key}`,

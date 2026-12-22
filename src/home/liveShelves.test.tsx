@@ -1,186 +1,41 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { graphql, HttpResponse } from 'msw'
+import { graphql } from 'msw'
 import { describe, expect, it } from 'vitest'
-import { watchingConnection, watchingMovie } from '../test/continueWatchingFixtures'
+import { watchingMovie } from '../test/continueWatchingFixtures'
 import { deferred } from '../test/deferred'
 import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
-import { serveGraphqlSocket, SOCKET_RECONNECT_DEADLINE_MS } from '../test/graphqlSocket'
-import { serveLanguageTabs } from '../test/languageFixtures'
-import { meFixture, profileFixture } from '../test/meFixture'
+import { SOCKET_RECONNECT_DEADLINE_MS } from '../test/graphqlSocket'
+import {
+  film,
+  FILMS,
+  goBack,
+  goTo,
+  isLive,
+  openHome,
+  publish,
+  refuse,
+  serveHome,
+  shelf,
+  SHOWS,
+  type ServedHome,
+} from '../test/homeServer'
 import {
   episodeTarget,
-  movieTarget,
   recentlyAddedChange,
   recentlyAddedEdge,
-  recentlyAddedShelf,
   seasonTarget,
   seriesTarget,
 } from '../test/recentlyAddedFixtures'
-import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
-
-type Edge = ReturnType<typeof recentlyAddedEdge>
-
-const FILMS = { id: 'films', name: 'Films', type: 'MOVIE' as const }
-const SHOWS = { id: 'shows', name: 'TV', type: 'SERIES' as const }
-
-function film(id: string, day: number) {
-  return recentlyAddedEdge({
-    target: movieTarget({ id, title: id }),
-    addedAt: `2026-08-${String(day).padStart(2, '0')}T00:00:00Z`,
-  })
-}
-
-/** Home as the server holds it. A test changes it before the server would answer another read. */
-function serveHome({
-  films = [],
-  shows = [],
-  hasNextPage = false,
-}: { films?: Edge[]; shows?: Edge[]; hasNextPage?: boolean } = {}) {
-  const home = {
-    shelves: new Map<string, Edge[]>([
-      [FILMS.id, films],
-      [SHOWS.id, shows],
-    ]),
-    libraries: [FILMS, SHOWS],
-    watching: [] as unknown[],
-    profile: 'alex',
-    reads: 0,
-    // What a read waits for before the server answers it.
-    held: null as Promise<void> | null,
-    socket: serveGraphqlSocket(),
-  }
-  const libraryWithShelf = (library: (typeof home.libraries)[number]) => ({
-    __typename: 'Library',
-    ...library,
-    recentlyAdded: recentlyAddedShelf(home.shelves.get(library.id), { hasNextPage }),
-  })
-  serveLanguageTabs()
-  server.use(
-    graphql.query('Me', () =>
-      HttpResponse.json({
-        data: {
-          me: meFixture({
-            scope: 'profile',
-            profiles: [profileFixture({ id: home.profile, selected: true })],
-          }),
-        },
-      }),
-    ),
-    graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: home.libraries } })),
-    graphql.query('Home', async () => {
-      home.reads++
-      await home.held
-      return HttpResponse.json({
-        data: {
-          continueWatching: watchingConnection(home.watching),
-          libraries: home.libraries.map(libraryWithShelf),
-        },
-      })
-    }),
-    graphql.query('RecentlyAdded', ({ variables }) =>
-      HttpResponse.json({
-        data: {
-          library: libraryWithShelf(home.libraries.find(({ id }) => id === variables.libraryId)!),
-        },
-      }),
-    ),
-    graphql.query('MovieDetail', ({ variables }) =>
-      HttpResponse.json({
-        data: {
-          movie: {
-            ...movieTarget({ id: variables.id, title: variables.id }),
-            contentRating: null,
-            directors: [],
-            cast: [],
-            ratings: [],
-            posterImages: [],
-          },
-        },
-      }),
-    ),
-    graphql.query('LibraryPage', ({ variables }) =>
-      HttpResponse.json({
-        data: {
-          library: {
-            ...home.libraries.find(({ id }) => id === variables.libraryId),
-            __typename: 'Library',
-            itemCount: 0,
-            alphabetIndex: [],
-            items: recentlyAddedShelf(),
-          },
-        },
-      }),
-    ),
-  )
-  return home
-}
-
-type ServedHome = ReturnType<typeof serveHome>
-type Rendered = ReturnType<typeof renderAppAt>
-
-// The first read can precede the subscriptions, so the socket's opening earns a second one.
-async function openHome(home: ServedHome) {
-  const rendered = renderAppAt('/')
-  for (const { id } of [FILMS, SHOWS]) {
-    await waitFor(() =>
-      expect(home.socket.isLive('RecentlyAddedMediaChanged', { libraryId: id })).toBe(true),
-    )
-  }
-  await waitFor(() => expect(home.reads).toBe(2))
-  await screen.findByRole('heading', { level: 1 })
-  return rendered
-}
-
-function publish(home: ServedHome, libraryId: string, itemId: string, edge: Edge | null) {
-  act(() =>
-    home.socket.publish(
-      'RecentlyAddedMediaChanged',
-      recentlyAddedChange(libraryId, { itemId, edge }),
-      { libraryId },
-    ),
-  )
-}
-
-function isLive(home: ServedHome, libraryId: string) {
-  return home.socket.isLive('RecentlyAddedMediaChanged', { libraryId })
-}
-
-function refuse(home: ServedHome, libraryId: string, message: string) {
-  act(() => {
-    home.socket.publish(
-      'RecentlyAddedMediaChanged',
-      { errors: [{ message, extensions: { code: 'FORBIDDEN' } }] },
-      { libraryId },
-    )
-    home.socket.complete('RecentlyAddedMediaChanged', { libraryId })
-  })
-}
-
-async function goTo(router: Rendered['router'], to: string) {
-  await act(() => router.navigate({ to }))
-}
-
-async function goBack(router: Rendered['router']) {
-  act(() => router.history.back())
-  await screen.findByRole('heading', { name: 'Recently added in Films' })
-}
-
-/** The titles of one shelf in the order Home shows them. */
-function shelf(name: string) {
-  const heading = screen.queryByRole('heading', { name: `Recently added in ${name}` })
-  if (!heading) return []
-  return within(heading.closest('section')!)
-    .getAllByTestId('poster-title')
-    .map((title) => title.textContent)
-}
 
 describe('live Recently added shelves', () => {
   it('shouldPutAnArrivalInItsPlaceWithoutReadingHomeAgain', async () => {
-    const home = serveHome({ films: [film('March', 20), film('April', 10)] })
+    const home = serveHome({
+      films: [film({ id: 'March', day: 20 }), film({ id: 'April', day: 10 })],
+    })
     await openHome(home)
 
-    publish(home, FILMS.id, 'May', film('May', 15))
+    publish(home, FILMS.id, 'May', film({ id: 'May', day: 15 }))
 
     await waitFor(() => expect(shelf('Films')).toEqual(['March', 'May', 'April']))
     expect(home.reads).toBe(2)
@@ -232,36 +87,53 @@ describe('live Recently added shelves', () => {
   })
 
   it('shouldChangeOnlyTheShelfOfTheLibraryThatChanged', async () => {
-    const shared = recentlyAddedEdge({ target: movieTarget({ id: 'shared', title: 'Shared' }) })
-    const home = serveHome({ films: [shared], shows: [shared] })
+    const home = serveHome({
+      films: [film({ id: 'March', day: 20 })],
+      shows: [recentlyAddedEdge({ target: seriesTarget() })],
+    })
     await openHome(home)
 
-    publish(home, FILMS.id, 'shared', null)
+    // The wrong library can never claim the other one's media.
+    act(() =>
+      home.socket.publish(
+        'RecentlyAddedMediaChanged',
+        recentlyAddedChange(SHOWS.id, { itemId: 'series-2', edge: null }),
+        { libraryId: FILMS.id },
+      ),
+    )
+    publish(home, FILMS.id, 'March', null)
 
     await waitFor(() => expect(shelf('Films')).toEqual([]))
-    expect(shelf('TV')).toEqual(['Shared'])
+    expect(shelf('TV')).toEqual(['Grid Series'])
   })
 
   it('shouldGrowPastTheFirstPageInRangeAndLeaveOlderMediaToPagination', async () => {
-    const films = Array.from({ length: 18 }, (_, index) => film(`Film ${index}`, 28 - index))
+    const films = Array.from({ length: 18 }, (_, index) =>
+      film({ id: `Film ${index}`, day: 28 - index }),
+    )
     const home = serveHome({ films, hasNextPage: true })
     await openHome(home)
 
-    publish(home, FILMS.id, 'Too old', film('Too old', 5))
-    publish(home, FILMS.id, 'In range', film('In range', 30))
+    publish(home, FILMS.id, 'Too old', film({ id: 'Too old', day: 5 }))
+    publish(home, FILMS.id, 'In range', film({ id: 'In range', day: 30 }))
     await waitFor(() => expect(shelf('Films')).toHaveLength(19))
     expect(shelf('Films')).not.toContain('Too old')
 
     // The last film moves past the end of the loaded range, whose end stays where it was.
-    publish(home, FILMS.id, 'Film 17', film('Film 17', 4))
+    publish(home, FILMS.id, 'Film 17', film({ id: 'Film 17', day: 4 }))
     await waitFor(() => expect(shelf('Films')).not.toContain('Film 17'))
-    publish(home, FILMS.id, 'Late', { ...film('Late', 11), orderKey: `${films[17].orderKey}` })
-    await waitFor(() => expect(shelf('Films').at(-1)).toBe('Late'))
+    // Both arrived with Film 17. Only the title that sorts before it is within the loaded range.
+    publish(home, FILMS.id, 'Later', film({ id: 'Later', day: 11 }))
+    publish(home, FILMS.id, 'Encore', film({ id: 'Encore', day: 11 }))
+    await waitFor(() => expect(shelf('Films').at(-1)).toBe('Encore'))
+    expect(shelf('Films')).not.toContain('Later')
     expect(home.reads).toBe(2)
   })
 
   it('shouldRemoveOnlyTheMembershipWhenMediaLeavesTheShelfAndTakeItBack', async () => {
-    const home = serveHome({ films: [film('March', 20), film('April', 10)] })
+    const home = serveHome({
+      films: [film({ id: 'March', day: 20 }), film({ id: 'April', day: 10 })],
+    })
     home.watching = [watchingMovie({ id: 'April', orderKey: null })]
     await openHome(home)
 
@@ -269,13 +141,15 @@ describe('live Recently added shelves', () => {
     await waitFor(() => expect(shelf('Films')).toEqual(['March']))
     expect(screen.getByRole('heading', { name: 'Continue watching' })).toBeInTheDocument()
 
-    publish(home, FILMS.id, 'April', film('April', 21))
+    publish(home, FILMS.id, 'April', film({ id: 'April', day: 21 }))
     await waitFor(() => expect(shelf('Films')).toEqual(['April', 'March']))
     expect(home.reads).toBe(2)
   })
 
   it('shouldDropADeletedTitleFromEveryShelf', async () => {
-    const home = serveHome({ films: [film('March', 20), film('April', 10)] })
+    const home = serveHome({
+      films: [film({ id: 'March', day: 20 }), film({ id: 'April', day: 10 })],
+    })
     home.watching = [watchingMovie({ id: 'April', orderKey: null })]
     await openHome(home)
 
@@ -309,7 +183,7 @@ describe('live Recently added shelves', () => {
         .map((heading) => heading.textContent)
     expect(headings()).toEqual(['Recently added in TV'])
 
-    publish(home, FILMS.id, 'First', film('First', 1))
+    publish(home, FILMS.id, 'First', film({ id: 'First', day: 1 }))
     await waitFor(() =>
       expect(headings()).toEqual(['Recently added in Films', 'Recently added in TV']),
     )
@@ -330,7 +204,7 @@ describe('live Recently added shelves', () => {
     },
     {
       lost: 'the node',
-      change: { edge: { ...film('April', 30), node: null }, media: null },
+      change: { edge: { ...film({ id: 'April', day: 30 }), node: null }, media: null },
       failure: failedAt('edge', 'node', 'addedAt'),
     },
     {
@@ -339,7 +213,9 @@ describe('live Recently added shelves', () => {
       failure: failedAt('edge', 'node', 'target', 'genres'),
     },
   ])('shouldKeepMediaAndReadHomeAgainWhenAChangeLoses $lost', async ({ change, failure }) => {
-    const home = serveHome({ films: [film('March', 20), film('April', 10)] })
+    const home = serveHome({
+      films: [film({ id: 'March', day: 20 }), film({ id: 'April', day: 10 })],
+    })
     await openHome(home)
     const recovery = deferred()
     server.use(
@@ -363,19 +239,24 @@ describe('live Recently added shelves', () => {
     await waitFor(() => expect(home.reads).toBe(3))
     recovery.resolve()
 
-    publish(home, FILMS.id, 'May', film('May', 25))
+    publish(home, FILMS.id, 'May', film({ id: 'May', day: 25 }))
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March', 'April']))
   })
 
   it.each([
-    ['its edge has no node', { edge: { ...film('April', 30), node: null }, media: null }],
+    [
+      'its edge has no node',
+      { edge: { ...film({ id: 'April', day: 30 }), node: null }, media: null },
+    ],
     [
       'its media has no target',
       { edge: recentlyAddedEdge({ id: 'April', target: null }), media: { id: 'April' } },
     ],
     ['only its edge is missing', { edge: null, media: { id: 'April' } }],
   ])('shouldNotTakeAChangeForADepartureWhen %s', async (_case, change) => {
-    const home = serveHome({ films: [film('March', 20), film('April', 10)] })
+    const home = serveHome({
+      films: [film({ id: 'March', day: 20 }), film({ id: 'April', day: 10 })],
+    })
     await openHome(home)
 
     act(() =>
@@ -385,7 +266,7 @@ describe('live Recently added shelves', () => {
         { libraryId: FILMS.id },
       ),
     )
-    publish(home, FILMS.id, 'May', film('May', 25))
+    publish(home, FILMS.id, 'May', film({ id: 'May', day: 25 }))
 
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March', 'April']))
   })
@@ -393,12 +274,12 @@ describe('live Recently added shelves', () => {
 
 describe('the subscriptions of the Recently added shelves', () => {
   it('shouldStayOpenWhileATitleIsOpenSoThatHomeReturnsCurrentWithoutReading', async () => {
-    const home = serveHome({ films: [film('March', 20)] })
+    const home = serveHome({ films: [film({ id: 'March', day: 20 })] })
     const { router } = await openHome(home)
     await goTo(router, '/movie/March')
     await screen.findByRole('heading', { level: 1, name: 'March' })
 
-    publish(home, FILMS.id, 'May', film('May', 21))
+    publish(home, FILMS.id, 'May', film({ id: 'May', day: 21 }))
     await goBack(router)
 
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
@@ -406,7 +287,7 @@ describe('the subscriptions of the Recently added shelves', () => {
   })
 
   it('shouldEndOnAnotherPageAndStartAgainBeforeHomeReads', async () => {
-    const home = serveHome({ films: [film('March', 20)] })
+    const home = serveHome({ films: [film({ id: 'March', day: 20 })] })
     const { router } = await openHome(home)
     await goTo(router, '/library/films')
     await waitFor(() => expect(isLive(home, SHOWS.id)).toBe(false))
@@ -414,10 +295,15 @@ describe('the subscriptions of the Recently added shelves', () => {
 
     const answer = deferred()
     home.held = answer.promise
-    home.shelves.set(FILMS.id, [film('May', 21), film('March', 20)])
+    home.shelves.set(FILMS.id, [film({ id: 'May', day: 21 }), film({ id: 'March', day: 20 })])
+    let liveWhenRead = false
+    home.failing = () => {
+      liveWhenRead = isLive(home, FILMS.id) && isLive(home, SHOWS.id)
+      return []
+    }
     await goBack(router)
     await waitFor(() => expect(home.reads).toBe(3))
-    await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
+    expect(liveWhenRead).toBe(true)
     expect(shelf('Films')).toEqual(['March'])
     answer.resolve()
 
@@ -425,8 +311,9 @@ describe('the subscriptions of the Recently added shelves', () => {
   })
 
   it('shouldStayOpenWhenTheViewerTurnsBackBeforeAnotherPageOpens', async () => {
-    const home = serveHome({ films: [film('March', 20)] })
+    const home = serveHome({ films: [film({ id: 'March', day: 20 })] })
     const { router } = await openHome(home)
+    const subscribed = home.socket.state.subscribes.length
     act(() => {
       void router.navigate({
         to: '/library/$libraryId',
@@ -434,16 +321,22 @@ describe('the subscriptions of the Recently added shelves', () => {
         search: { by: 'TITLE', direction: 'ASC' },
       })
     })
+    expect(router.state).toMatchObject({
+      status: 'pending',
+      location: { pathname: '/library/films' },
+    })
     expect(screen.getByRole('heading', { name: 'Recently added in Films' })).toBeInTheDocument()
     await goTo(router, '/')
 
-    publish(home, FILMS.id, 'May', film('May', 21))
+    publish(home, FILMS.id, 'May', film({ id: 'May', day: 21 }))
 
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
+    expect(home.socket.state.subscribes).toHaveLength(subscribed)
+    expect(home.reads).toBe(2)
   })
 
   it('shouldNotCountAVisitThatEndedBeforeItsReadAsCurrent', async () => {
-    const home = serveHome({ films: [film('March', 20)] })
+    const home = serveHome({ films: [film({ id: 'March', day: 20 })] })
     const { router } = await openHome(home)
     await goTo(router, '/library/films')
     await waitFor(() => expect(isLive(home, SHOWS.id)).toBe(false))
@@ -456,14 +349,14 @@ describe('the subscriptions of the Recently added shelves', () => {
     home.held = null
     answer.resolve()
 
-    home.shelves.set(FILMS.id, [film('May', 21), film('March', 20)])
+    home.shelves.set(FILMS.id, [film({ id: 'May', day: 21 }), film({ id: 'March', day: 20 })])
     await goBack(router)
 
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
   })
 
   it('shouldReadAgainOnReturnWhenATitleInterruptedTheReadOfMissedChanges', async () => {
-    const home = serveHome({ films: [film('March', 20)] })
+    const home = serveHome({ films: [film({ id: 'March', day: 20 })] })
     const { router } = await openHome(home)
     const answer = deferred()
     home.held = answer.promise
@@ -474,7 +367,7 @@ describe('the subscriptions of the Recently added shelves', () => {
     home.held = null
     answer.resolve()
 
-    home.shelves.set(FILMS.id, [film('May', 21), film('March', 20)])
+    home.shelves.set(FILMS.id, [film({ id: 'May', day: 21 }), film({ id: 'March', day: 20 })])
     await goBack(router)
 
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
@@ -484,9 +377,9 @@ describe('the subscriptions of the Recently added shelves', () => {
     ['TheServerDropsASubscription', dropSubscription],
     ['TheSocketCloses', closeSocket],
   ])('shouldReadHomeAgainAfter%s', async (_cause, interrupt) => {
-    const home = serveHome({ films: [film('March', 20)] })
+    const home = serveHome({ films: [film({ id: 'March', day: 20 })] })
     await openHome(home)
-    home.shelves.set(FILMS.id, [film('May', 21), film('March', 20)])
+    home.shelves.set(FILMS.id, [film({ id: 'May', day: 21 }), film({ id: 'March', day: 20 })])
 
     interrupt(home)
 
@@ -500,11 +393,11 @@ describe('the subscriptions of the Recently added shelves', () => {
     ['TheServerDropsASubscription', dropSubscription],
     ['TheSocketCloses', closeSocket],
   ])('shouldReadHomeAgainOnReturnWhenDuringATitle%s', async (_cause, interrupt) => {
-    const home = serveHome({ films: [film('March', 20)] })
+    const home = serveHome({ films: [film({ id: 'March', day: 20 })] })
     const { router } = await openHome(home)
     await goTo(router, '/movie/March')
     await screen.findByRole('heading', { level: 1, name: 'March' })
-    home.shelves.set(FILMS.id, [film('May', 21), film('March', 20)])
+    home.shelves.set(FILMS.id, [film({ id: 'May', day: 21 }), film({ id: 'March', day: 20 })])
     const subscribes = home.socket.state.subscribes.length
     interrupt(home)
     await waitFor(() => expect(home.socket.state.subscribes.length).toBeGreaterThan(subscribes), {
@@ -518,7 +411,7 @@ describe('the subscriptions of the Recently added shelves', () => {
   })
 
   it('shouldFollowALibraryThatIsAddedAndLetGoOfOneThatIsRemoved', async () => {
-    const home = serveHome({ films: [film('March', 20)] })
+    const home = serveHome({ films: [film({ id: 'March', day: 20 })] })
     await openHome(home)
     const extras = { id: 'extras', name: 'Extras', type: 'MOVIE' as const }
     home.libraries = [FILMS, extras]
@@ -532,17 +425,17 @@ describe('the subscriptions of the Recently added shelves', () => {
     await waitFor(() => expect(isLive(home, extras.id)).toBe(true))
     await waitFor(() => expect(isLive(home, SHOWS.id)).toBe(false))
 
-    publish(home, extras.id, 'May', film('May', 21))
+    publish(home, extras.id, 'May', film({ id: 'May', day: 21 }))
     await waitFor(() => expect(shelf('Extras')).toEqual(['May']))
   })
 
   it('shouldShowNothingFromTheLastProfileAfterASwitch', async () => {
-    const home = serveHome({ films: [film('March', 20)] })
+    const home = serveHome({ films: [film({ id: 'March', day: 20 })] })
     const { router, apolloClient } = await openHome(home)
     const answer = deferred()
     home.held = answer.promise
     home.profile = 'sam'
-    home.shelves.set(FILMS.id, [film('April', 10)])
+    home.shelves.set(FILMS.id, [film({ id: 'April', day: 10 })])
     let switched!: Promise<unknown>
     act(() => {
       router.options.context.subscriptions.replaceSocket()
@@ -554,13 +447,13 @@ describe('the subscriptions of the Recently added shelves', () => {
     await waitFor(() => expect(shelf('Films')).toEqual(['April']))
     await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
 
-    publish(home, FILMS.id, 'May', film('May', 21))
+    publish(home, FILMS.id, 'May', film({ id: 'May', day: 21 }))
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'April']))
   })
 
   it('shouldHideOnlyTheRefusedShelfUntilARetryIsAllowed', async () => {
     const home = serveHome({
-      films: [film('March', 20)],
+      films: [film({ id: 'March', day: 20 })],
       shows: [recentlyAddedEdge({ target: seriesTarget(), addedAt: '2026-08-01T00:00:00Z' })],
     })
     const { user } = await openHome(home)
@@ -585,7 +478,10 @@ describe('the subscriptions of the Recently added shelves', () => {
   })
 
   it('shouldNotShowAShelfOnReturnThatWasRefusedDuringATitle', async () => {
-    const home = serveHome({ films: [film('March', 20)], shows: [recentlyAddedEdge()] })
+    const home = serveHome({
+      films: [film({ id: 'March', day: 20 })],
+      shows: [recentlyAddedEdge()],
+    })
     const { router } = await openHome(home)
     await goTo(router, '/movie/March')
     await screen.findByRole('heading', { level: 1, name: 'March' })
@@ -603,7 +499,7 @@ describe('the subscriptions of the Recently added shelves', () => {
   })
 
   it('shouldKeepAShelfWhoseSubscriptionFailsAndFollowItAgainWithTheNextRead', async () => {
-    const home = serveHome({ films: [film('March', 20)] })
+    const home = serveHome({ films: [film({ id: 'March', day: 20 })] })
     await openHome(home)
 
     act(() =>
@@ -619,6 +515,8 @@ describe('the subscriptions of the Recently added shelves', () => {
 
     comeBackOnline()
     await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
+    publish(home, FILMS.id, 'May', film({ id: 'May', day: 21 }))
+    await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
   })
 })
 
@@ -656,7 +554,9 @@ describe('focus on the live Recently added shelves', () => {
     ['TheNextCard', 'May', 'March'],
     ['ThePreviousCard', 'March', 'May'],
   ])('shouldMoveTo%sWhenTheFocusedCardLeaves', async (_place, leaves, focused) => {
-    const home = serveHome({ films: [film('May', 21), film('March', 20)] })
+    const home = serveHome({
+      films: [film({ id: 'May', day: 21 }), film({ id: 'March', day: 20 })],
+    })
     await openHome(home)
     act(() => card(leaves).focus())
 
@@ -668,7 +568,7 @@ describe('focus on the live Recently added shelves', () => {
 
   it('shouldMoveToTheNextShelfWhenItsLastCardLeaves', async () => {
     const home = serveHome({
-      films: [film('March', 20)],
+      films: [film({ id: 'March', day: 20 })],
       shows: [recentlyAddedEdge({ target: seriesTarget(series) })],
     })
     await openHome(home)

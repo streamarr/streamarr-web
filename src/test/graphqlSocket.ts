@@ -7,6 +7,9 @@ export const GRAPHQL_SOCKET_URL = 'wss://streamarr.test/graphql'
 /** How long a test waits for a reconnect. A closed socket waits up to a second before it tries. */
 export const SOCKET_RECONNECT_DEADLINE_MS = 3_000
 
+// The server's default. It refuses the next operation without closing the connection.
+const MAX_OPERATIONS_PER_CONNECTION = 32
+
 type SocketClient = WebSocketHandlerConnection['client']
 type PayloadError = { message: string; path?: readonly (string | number)[]; extensions?: object }
 type Payload = { data: unknown; errors?: PayloadError[] } | { errors: PayloadError[] }
@@ -20,9 +23,9 @@ interface Operation {
 const graphqlSocket = ws.link(GRAPHQL_SOCKET_URL)
 
 /**
- * Plays the server's half of graphql-transport-ws for one test: it acknowledges every
- * connection and keeps each subscribe by id, so a test can publish a change to every live
- * operation of a name, or of that name with `variables`. `documents` and `variables` hold what each operation name subscribed with.
+ * Plays the server's half of graphql-transport-ws for one test. A test publishes to the live
+ * operations of a name, or of that name with `variables`. `documents` and `variables` hold what a
+ * name last subscribed with, and `refused` the operations past the limit of a connection.
  */
 export function serveGraphqlSocket() {
   const operations = new Map<string, Operation>()
@@ -30,6 +33,7 @@ export function serveGraphqlSocket() {
   const state = {
     connections: 0,
     subscribes: [] as string[],
+    refused: [] as string[],
     documents: new Map<string, string>(),
     variables: new Map<string, unknown>(),
   }
@@ -41,11 +45,11 @@ export function serveGraphqlSocket() {
         operation.operationName === operationName &&
         (!variables || JSON.stringify(operation.variables) === JSON.stringify(variables)),
     )
+  const operationsOf = (client: SocketClient) =>
+    [...operations].filter(([, operation]) => operation.client === client)
   const forget = (client: SocketClient) => {
     clients.delete(client)
-    for (const [id, operation] of operations) {
-      if (operation.client === client) operations.delete(id)
-    }
+    for (const [id] of operationsOf(client)) operations.delete(id)
   }
 
   server.use(
@@ -66,6 +70,13 @@ export function serveGraphqlSocket() {
         if (frame.type === 'complete') operations.delete(frame.id!)
         if (frame.type === 'subscribe') {
           const operationName = frame.payload?.operationName ?? ''
+          if (operationsOf(client).length >= MAX_OPERATIONS_PER_CONNECTION) {
+            state.refused.push(operationName)
+            const errors = [{ message: 'Too many.', extensions: { code: 'TOO_MANY_OPERATIONS' } }]
+            send(client, { type: 'next', id: frame.id, payload: { errors } })
+            send(client, { type: 'complete', id: frame.id })
+            return
+          }
           operations.set(frame.id!, { client, operationName, variables: frame.payload?.variables })
           state.subscribes.push(operationName)
           state.documents.set(operationName, frame.payload?.query ?? '')
@@ -77,6 +88,7 @@ export function serveGraphqlSocket() {
 
   return {
     state,
+    liveOperations: () => [...operations.values()].map(({ operationName }) => operationName),
     isLive: (operationName: string, variables?: object) =>
       live(operationName, variables).length > 0,
     publish(operationName: string, payload: Payload, variables?: object) {
