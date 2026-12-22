@@ -931,7 +931,7 @@ describe('focus on the live Recently added shelves', () => {
   })
 })
 
-/** Sends a deletion on the operation of one Library, whichever Library the deletion names. */
+/** Ends one operation of the Films shelf, as the server does when too many changes wait. */
 function dropSubscription(home: ServedHome) {
   act(() =>
     home.socket.reject(
