@@ -5,6 +5,7 @@ import { watchingConnection, watchingMovie } from '../test/continueWatchingFixtu
 import { deferred } from '../test/deferred'
 import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
 import { serveGraphqlSocket, SOCKET_RECONNECT_DEADLINE_MS } from '../test/graphqlSocket'
+import { serveLanguageTabs } from '../test/languageFixtures'
 import { meFixture, profileFixture } from '../test/meFixture'
 import {
   episodeTarget,
@@ -54,6 +55,7 @@ function serveHome({
     ...library,
     recentlyAdded: recentlyAddedShelf(home.shelves.get(library.id), { hasNextPage }),
   })
+  serveLanguageTabs()
   server.use(
     graphql.query('Me', () =>
       HttpResponse.json({
@@ -541,13 +543,14 @@ describe('the subscriptions of the Recently added shelves', () => {
     home.held = answer.promise
     home.profile = 'sam'
     home.shelves.set(FILMS.id, [film('April', 10)])
-    const switched = act(async () => {
+    let switched!: Promise<unknown>
+    act(() => {
       router.options.context.subscriptions.replaceSocket()
-      await apolloClient.resetStore()
+      switched = apolloClient.resetStore()
     })
     await waitFor(() => expect(shelf('Films')).toEqual([]))
     answer.resolve()
-    await switched
+    await act(() => switched)
     await waitFor(() => expect(shelf('Films')).toEqual(['April']))
     await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
 
