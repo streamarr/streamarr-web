@@ -1,4 +1,5 @@
 import { watchingConnection } from '../src/test/continueWatchingFixtures'
+import { deferred } from '../src/test/deferred'
 import {
   addedOn,
   episodeTarget,
@@ -36,6 +37,18 @@ function film({ index, day = 25 - index }: { index: number; day?: number }) {
   })
 }
 
+function show({ index, day }: { index: number; day: number }) {
+  return recentlyAddedEdge({
+    target: seriesTarget({
+      id: `show-${index}`,
+      title: `Show ${index}`,
+      images: artwork(index * 37),
+    }),
+    addedAt: addedOn(day),
+    episodeCount: 4,
+  })
+}
+
 const TARGETS = [
   { opens: '/movie/voyage', says: LONG_TITLE },
   { opens: '/play/file-5?episode=episode-5', says: 'Breakage' },
@@ -43,32 +56,36 @@ const TARGETS = [
   { opens: '/series/tidewater', says: '1,250 new episodes' },
 ]
 
-const ONE_OF_EACH = [
-  recentlyAddedEdge({
-    target: movieTarget({ id: 'voyage', title: LONG_TITLE, images: artwork(20) }),
-    addedAt: addedOn(24),
-  }),
-  recentlyAddedEdge({
-    target: episodeTarget({
-      season: { series: { id: 'line', title: 'Northern Line', images: artwork(110) } },
+const ONE_OF_EACH = {
+  Films: [
+    recentlyAddedEdge({
+      target: movieTarget({ id: 'voyage', title: LONG_TITLE, images: artwork(20) }),
+      addedAt: addedOn(24),
     }),
-    addedAt: addedOn(23),
-  }),
-  recentlyAddedEdge({
-    target: seasonTarget({
-      id: 'harbor-2',
-      images: artwork(200),
-      series: { id: 'harbor', title: 'Harbor Watch Investigations', images: artwork(200) },
+  ],
+  Shows: [
+    recentlyAddedEdge({
+      target: episodeTarget({
+        season: { series: { id: 'line', title: 'Northern Line', images: artwork(110) } },
+      }),
+      addedAt: addedOn(23),
     }),
-    episodeCount: 8,
-    addedAt: addedOn(22),
-  }),
-  recentlyAddedEdge({
-    target: seriesTarget({ id: 'tidewater', title: 'Tidewater', images: artwork(290) }),
-    episodeCount: 1250,
-    addedAt: addedOn(21),
-  }),
-]
+    recentlyAddedEdge({
+      target: seasonTarget({
+        id: 'harbor-2',
+        images: artwork(200),
+        series: { id: 'harbor', title: 'Harbor Watch Investigations', images: artwork(200) },
+      }),
+      episodeCount: 8,
+      addedAt: addedOn(22),
+    }),
+    recentlyAddedEdge({
+      target: seriesTarget({ id: 'tidewater', title: 'Tidewater', images: artwork(290) }),
+      episodeCount: 1250,
+      addedAt: addedOn(21),
+    }),
+  ],
+}
 
 async function openHome(page: Page, shelves: Record<string, Edge[]>) {
   const libraries = Object.keys(shelves).map((name) => ({
@@ -77,7 +94,7 @@ async function openHome(page: Page, shelves: Record<string, Edge[]>) {
     name,
     type: name === 'Shows' ? ('SERIES' as const) : ('MOVIE' as const),
   }))
-  const held = { shelves, reads: 0 }
+  const held = { shelves, reads: 0, laterPage: Promise.resolve(), laterPageStatus: 200 }
   await page.request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })
   await page.request.post(`${STUB_URL}/api/auth/refresh`)
   await page.route('**/fake-art/*.svg', (route) => {
@@ -93,6 +110,8 @@ async function openHome(page: Page, shelves: Record<string, Edge[]>) {
       variables: { libraryId: string; first: number; after: string }
     }
     if (operationName === 'RecentlyAddedPage') {
+      await held.laterPage
+      if (held.laterPageStatus !== 200) return route.fulfill({ status: held.laterPageStatus })
       const recentlyAdded = recentlyAddedPage(held.shelves[variables.libraryId], variables)
       const library = { __typename: 'Library', id: variables.libraryId, recentlyAdded }
       return route.fulfill({ json: { data: { library } } })
@@ -149,8 +168,8 @@ for (const [view, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP }
     test('cards show their title, context and count inside their own column', async ({
       page,
     }, testInfo) => {
-      await openHome(page, { Films: ONE_OF_EACH })
-      const cards = shelf(page, 'Films').locator('[data-home-card]')
+      await openHome(page, ONE_OF_EACH)
+      const cards = page.locator('[data-home-card]')
       await expect(cards).toHaveCount(TARGETS.length)
       for (const [index, { says }] of TARGETS.entries())
         await expect(cards.nth(index)).toContainText(says)
@@ -175,14 +194,14 @@ for (const [view, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP }
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
       ).toBe(true)
-      await shelf(page, 'Films').scrollIntoViewIfNeeded()
+      await shelf(page, 'Shows').scrollIntoViewIfNeeded()
       await page.screenshot({ path: testInfo.outputPath(`recently-added-${view}.png`) })
     })
 
     test('the keyboard and a click or tap open the target of each card', async ({ page }) => {
-      await openHome(page, { Films: ONE_OF_EACH })
+      await openHome(page, ONE_OF_EACH)
       for (const [index, { opens }] of TARGETS.entries()) {
-        const card = shelf(page, 'Films').locator('[data-home-card]').nth(index)
+        const card = page.locator('[data-home-card]').nth(index)
         await card.focus()
         await page.keyboard.press('Enter')
         await page.waitForURL((url) => url.pathname + url.search === opens)
@@ -215,7 +234,7 @@ test.describe('while a shelf changes', () => {
   })
 
   test('a focused card that moves to the front stays focused and visible', async ({ page }) => {
-    const home = await openHome(page, { Films: films, Shows: [film({ index: 30, day: 24 })] })
+    const home = await openHome(page, { Films: films, Shows: [show({ index: 30, day: 24 })] })
     await page.getByRole('link', { name: 'Film 12' }).focus()
     const headingTop = () =>
       page
@@ -288,7 +307,7 @@ test.describe('while a shelf changes', () => {
   test('a shelf that appears above leaves the shelf being read where it is', async ({ page }) => {
     const home = await openHome(page, {
       Films: [],
-      Shows: films,
+      Shows: Array.from({ length: 18 }, (_, index) => show({ index, day: 25 - index })),
       Extras: [film({ index: 40, day: 24 })],
     })
     const heading = page.getByRole('heading', { name: 'Recently added in Shows' })
@@ -302,42 +321,102 @@ test.describe('while a shelf changes', () => {
     expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1)
   })
 
+  /** Focuses the last card of a shelf that grew to 24 films. A refresh reads it in two pages. */
+  async function openGrownHome(page: Page) {
+    const older = Array.from({ length: 24 }, (_, index) => film({ index }))
+    const newer = Array.from({ length: 6 }, (_, index) =>
+      film({ index: 45 - index, day: 31 - index }),
+    )
+    const home = await openHome(page, { Shows: [], Films: older })
+    home.held.shelves.Films = [...newer, ...older]
+    for (const edge of newer) home.publish('Films', edge.node.id, edge)
+    const cards = shelf(page, 'Films').locator('[data-home-card]')
+    await expect(cards).toHaveCount(24)
+    const last = page.getByRole('link', { name: 'Film 17' })
+    await last.focus()
+    const before = await topOf(page, 'Film 17')
+    const recut = page.getByRole('link', { name: 'Film 13 recut' })
+    return {
+      ...home,
+      last,
+      recut,
+      /** Renames a film of the second page, so its new title shows once that page has come. */
+      renameFilm13() {
+        const target = movieTarget({ id: 'film-13', title: 'Film 13 recut', images: artwork(481) })
+        home.held.shelves.Films = home.held.shelves.Films.map((edge) =>
+          edge.node.id === 'film-13'
+            ? recentlyAddedEdge({ target, addedAt: edge.node.addedAt, orderKey: edge.orderKey })
+            : edge,
+        )
+      },
+      async expectNoMove() {
+        await expect(cards).toHaveCount(24)
+        await expect(last).toBeFocused()
+        await expect(last).toBeInViewport({ ratio: 0.99 })
+        expect(Math.abs((await topOf(page, 'Film 17')) - before)).toBeLessThan(2)
+      },
+    }
+  }
+
   for (const cause of ['a return to the tab', 'a new connection']) {
+    const recover = (page: Page, { socket }: Awaited<ReturnType<typeof openHome>>) =>
+      cause === 'a new connection' ? socket.closeAll(1001) : returnToTheTab(page)
+
     test(`focus stays on a card past the first page after ${cause}`, async ({ page }) => {
-      const older = Array.from({ length: 24 }, (_, index) => film({ index }))
-      const newer = Array.from({ length: 6 }, (_, index) =>
-        film({ index: 45 - index, day: 31 - index }),
-      )
-      const home = await openHome(page, { Films: older, Shows: [film({ index: 30, day: 24 })] })
-      home.held.shelves.Films = [...newer, ...older]
-      for (const edge of newer) home.publish('Films', edge.node.id, edge)
-      const cards = shelf(page, 'Films').locator('[data-home-card]')
-      await expect(cards).toHaveCount(24)
-      const last = page.getByRole('link', { name: 'Film 17' })
-      await last.focus()
-      const before = await topOf(page, 'Film 17')
+      const home = await openGrownHome(page)
+      const secondPage = deferred()
+      home.held.laterPage = secondPage.promise
+      home.held.shelves.Shows = [show({ index: 30, day: 24 })]
+      home.renameFilm13()
 
-      /** Reads Home again, which ends when the next title takes the place of the one in Shows. */
-      const recover = async (index: number) => {
-        home.held.shelves.Shows = [film({ index, day: 24 })]
-        await (cause === 'a new connection' ? home.socket.closeAll(1001) : returnToTheTab(page))
-        await expect(page.getByRole('link', { name: `Film ${index}` })).toBeAttached()
-      }
-      await recover(31)
-      await expect(cards).toHaveCount(24)
-      await expect(last).toBeFocused()
-      await expect(last).toBeInViewport({ ratio: 0.99 })
-      expect(Math.abs((await topOf(page, 'Film 17')) - before)).toBeLessThan(2)
+      await recover(page, home)
 
-      // Its removal on the server gives its place, and the focus, to the next card.
-      home.held.shelves.Films = [...newer, ...older].filter(({ node }) => node.id !== 'film-17')
-      await recover(32)
-      await expect(last).toHaveCount(0)
+      // The shelf above appears while the second page of this one is still out.
+      await expect(page.getByRole('link', { name: 'Show 30' })).toBeAttached()
+      await expect(home.recut).toHaveCount(0)
+      await home.expectNoMove()
+      secondPage.resolve()
+      await expect(home.recut).toBeAttached()
+      await home.expectNoMove()
+      await page.keyboard.press('Enter')
+      await page.waitForURL('**/movie/film-17')
+    })
+
+    test(`focus moves on from a card that left before ${cause}`, async ({ page }) => {
+      const home = await openGrownHome(page)
+      home.renameFilm13()
+      home.held.shelves.Films = home.held.shelves.Films.filter(({ node }) => node.id !== 'film-17')
+
+      await recover(page, home)
+
+      await expect(home.recut).toBeAttached()
+      await expect(home.last).toHaveCount(0)
       await expect(page.getByRole('link', { name: 'Film 18' })).toBeFocused()
       await page.keyboard.press('Enter')
       await page.waitForURL('**/movie/film-18')
     })
   }
+
+  test('focus stays on a card past the first page when its page fails and then comes', async ({
+    page,
+  }) => {
+    const home = await openGrownHome(page)
+    home.renameFilm13()
+    home.held.laterPageStatus = 503
+    const failure = page.waitForResponse((response) => response.status() === 503)
+
+    await returnToTheTab(page)
+    await failure
+    await home.expectNoMove()
+    await expect(home.recut).toHaveCount(0)
+
+    home.held.laterPageStatus = 200
+    await returnToTheTab(page)
+    await expect(home.recut).toBeAttached()
+    await home.expectNoMove()
+    await page.keyboard.press('Enter')
+    await page.waitForURL('**/movie/film-17')
+  })
 
   test('focus moves to the card that takes the place of a removed one', async ({ page }) => {
     const home = await openHome(page, { Films: films })
