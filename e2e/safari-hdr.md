@@ -6,9 +6,10 @@ pattern in HEVC Main 10 without B-frames, tagged BT.2020, in two 2 s fMP4 segmen
 
 - **HDR10:** PQ, with a mastering display and MaxCLL/MaxFALL. The playlist says `VIDEO-RANGE=PQ`.
 - **HLG:** the HLG transfer. The playlist says `VIDEO-RANGE=HLG`.
-- **Dolby Vision 8.1:** the HDR10 stream with a generated profile 8.1 RPU in every frame. Like the
-  server's Dolby Vision copy, it keeps the `hvc1` sample entry with no Dolby Vision configuration
-  record. The playlist names `SUPPLEMENTAL-CODECS="dvh1.08.01/db1p"` and `VIDEO-RANGE=PQ`.
+- **Dolby Vision 8.1:** the HDR10 stream with a generated profile 8.1 RPU in every frame, under the
+  `hvc1` sample entry. The playlist names `SUPPLEMENTAL-CODECS="dvh1.08.01/db1p"` and
+  `VIDEO-RANGE=PQ`. The stream has no Dolby Vision configuration record. The server's Dolby Vision
+  copy has one, so these results do not cover that copy.
 
 The page asks `decodingInfo()`, both `isTypeSupported` methods and `canPlayType` about each
 stream's codecs, with BT.2020 and the stream's transfer in the `decodingInfo()` question. It builds
@@ -41,4 +42,5 @@ Every platform answer was yes. `decodingInfo()` answered supported, smooth and p
 - hls.js kept the Dolby Vision variant, whose `SUPPLEMENTAL-CODECS` passed its codec check, and
   opened the SourceBuffer with the base layer's codec from the initialization segment.
 - Not measured: whether Safari applies the RPUs on screen. A `VideoFrame` reads the base layer, and
-  nobody looked at the display. The HDR display checks of streamarr/streamarr-web#29 confirm it.
+  nobody looked at the display. Only a check on an HDR display can tell, and that check is still
+  open in streamarr/streamarr-web#29.

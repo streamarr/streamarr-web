@@ -138,7 +138,7 @@ async function playThroughHlsJs(
       videoPreference,
       // The fixtures carry no subtitles.
       onSubtitleRenditionFailed: () => undefined,
-      // A failed request of a file the recorder serves fails again, so hls.js keeps to its own limits.
+      // The recorder serves its own files, so it skips the retries for a restarting server.
       retryPeriod: { failed: () => undefined, retries: () => false },
     }),
   )

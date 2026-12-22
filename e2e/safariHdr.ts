@@ -3,9 +3,8 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
-// The streams that safari-hdr.md describes. Like the server's Dolby Vision copy, the 8.1 stream
-// keeps the hvc1 sample entry without a Dolby Vision configuration record, and its playlist names
-// Dolby Vision in SUPPLEMENTAL-CODECS.
+// The streams that safari-hdr.md describes. Unlike the server's Dolby Vision copy, the 8.1 stream
+// has no Dolby Vision configuration record. Its playlist names Dolby Vision in SUPPLEMENTAL-CODECS.
 
 export type HdrFixtureName = 'HDR10' | 'HLG' | 'DOLBY_VISION_8_1'
 
