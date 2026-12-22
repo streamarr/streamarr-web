@@ -260,7 +260,6 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
           return applyLibraries(settled, data, error)
         },
       })
-      // A later refresh reads all of Home again. It does not wait for a page of this one.
       settled.add(full)
       const rest = Promise.all(growing.map(({ libraryId, pages }) => readTheRest(libraryId, pages)))
       const [whole] = await Promise.all([rest, followNewShelves(loaded)])
@@ -307,7 +306,6 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
     const existing = attemptFor(key)
     if (existing) return existing.done
     if (key === full) cancel()
-    pending.get(key)?.controller.abort()
     const controller = new AbortController()
     const settled = new Set<string>()
     // Strict Mode can retire the visit in the same turn that opened it.
@@ -362,7 +360,7 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
     visit,
     subscribe,
     refresh,
-    // A refresh joins a read of all of Home, and replaces any other one.
+    // A refresh joins a read of all of Home that waits for its answer, and replaces any other one.
     pending: () => attemptFor(full) !== undefined,
     retry,
     failure: (key: string): SectionFailure => ({
