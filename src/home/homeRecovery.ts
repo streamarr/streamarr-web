@@ -33,6 +33,13 @@ export interface SectionFailure {
 type RecentlyAdded = NonNullable<RecentlyAddedShelfFragment['recentlyAdded']>
 type Problem = { message: string; forbidden: boolean; failed: boolean }
 
+interface Attempt {
+  controller: AbortController
+  done: Promise<void>
+  /** The Libraries whose shelf the server refused after it was asked for this answer. */
+  refused: Set<string>
+}
+
 function problemAt(error: unknown, ...path: (string | number)[]): Problem {
   if (!CombinedGraphQLErrors.is(error))
     return { message: '', forbidden: isForbidden(error), failed: error != null }
@@ -67,7 +74,7 @@ function withLastKnownTitles(
 function createRecovery(client: ApolloClient, live: LiveShelves | null, changed: () => void) {
   const { cache } = client
   const problems = new Map<string, Problem>()
-  const pending = new Map<string, { controller: AbortController; done: Promise<void> }>()
+  const pending = new Map<string, Attempt>()
   const current = () => cache.readQuery({ ...home, returnPartialData: true })
 
   function resolve<T>(
@@ -120,6 +127,7 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
     data: HomeQuery['libraries'] | undefined,
     error: unknown,
     previous: HomeQuery['libraries'] | undefined,
+    refused: ReadonlySet<string>,
   ) {
     const problem = problemAt(error, list)
     const next = resolve(list, data, previous, problem)
@@ -133,12 +141,14 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
     const byId = new Map(previous?.map((library) => [library.id, library.recentlyAdded]))
     return data.map((library, index) => ({
       ...library,
-      recentlyAdded: resolveRecentlyAdded(
-        library.id,
-        library.recentlyAdded,
-        byId.get(library.id),
-        problemAt(error, list, index, 'recentlyAdded'),
-      ),
+      recentlyAdded: refused.has(library.id)
+        ? (byId.get(library.id) ?? null)
+        : resolveRecentlyAdded(
+            library.id,
+            library.recentlyAdded,
+            byId.get(library.id),
+            problemAt(error, list, index, 'recentlyAdded'),
+          ),
     }))
   }
 
@@ -150,7 +160,7 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
     live?.follow((shown ?? []).map((library) => library.id))
   }
 
-  async function load(key: string, signal: AbortSignal) {
+  async function load(key: string, signal: AbortSignal, refused: ReadonlySet<string>) {
     async function read<T, V extends OperationVariables>(query: TypedDocumentNode<T, V>, args: V) {
       const deadline = new AbortController()
       const timer = setTimeout(() => deadline.abort(), READ_DEADLINE_MS)
@@ -183,7 +193,7 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
             previous?.continueWatching,
             problemAt(error, watching),
           ),
-          libraries: libraries(data?.libraries, error, previous?.libraries),
+          libraries: libraries(data?.libraries, error, previous?.libraries, refused),
         },
       })
       followShelves()
@@ -207,7 +217,7 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
       if (signal.aborted) return
       cache.writeQuery({
         query: HomeLibrariesDocument,
-        data: { libraries: libraries(data?.libraries, error, null) },
+        data: { libraries: libraries(data?.libraries, error, null, refused) },
       })
       followShelves()
       return
@@ -225,22 +235,35 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
     for (const attempt of pending.values()) attempt.controller.abort()
     pending.clear()
   }
+  function attemptFor(key: string) {
+    const whole = pending.get(full)
+    return whole && !whole.refused.has(key) ? whole : pending.get(key)
+  }
+  // An answer that the server owed before it refused a shelf cannot bring that shelf back.
+  function refuse(libraryId: string, error: unknown) {
+    problems.set(libraryId, problemAt(error))
+    pending.get(libraryId)?.controller.abort()
+    pending.delete(libraryId)
+    for (const attempt of pending.values()) attempt.refused.add(libraryId)
+    changed()
+  }
   function start(key: string) {
-    const existing = pending.get(full) ?? pending.get(key)
+    const existing = attemptFor(key)
     if (existing) return existing.done
     if (key === full) cancel()
     const controller = new AbortController()
+    const refused = new Set<string>()
     // Strict Mode can retire the visit in the same turn that opened it.
     const done = Promise.resolve()
       .then(() => {
-        if (!controller.signal.aborted) return load(key, controller.signal)
+        if (!controller.signal.aborted) return load(key, controller.signal, refused)
       })
       .finally(() => {
         if (controller.signal.aborted) return
         pending.delete(key)
         changed()
       })
-    pending.set(key, { controller, done })
+    pending.set(key, { controller, done, refused })
     changed()
     return done
   }
@@ -257,10 +280,7 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
   }
   function subscribe(renew: () => void) {
     const release = showContinueWatching(cache)
-    const leave = live?.visit((libraryId, error) => {
-      problems.set(libraryId, problemAt(error))
-      changed()
-    })
+    const leave = live?.visit(refuse)
     const stopClear = client.onClearStore(reset)
     const stopReset = client.onResetStore(() => {
       renew()
@@ -290,7 +310,7 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
     failure: (key: string): SectionFailure => ({
       key,
       message: problems.get(key)?.message ?? '',
-      pending: pending.has(full) || pending.has(key),
+      pending: attemptFor(key) !== undefined,
     }),
   }
 }

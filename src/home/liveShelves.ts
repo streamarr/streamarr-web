@@ -38,6 +38,8 @@ export function createLiveShelves({ client }: { client: ApolloClient }) {
   // False from the first change a shelf may have missed until Home has read again.
   let current = false
   let home: RefusalListener | null = null
+  // The refusals that arrived while a title was open, for Home to explain on return.
+  const unexplained = new Map<string, unknown>()
   let keptOpen = true
 
   function release() {
@@ -53,7 +55,8 @@ export function createLiveShelves({ client }: { client: ApolloClient }) {
       current = false
       if (!isForbidden(error)) return
       hideShelf(client.cache, libraryId)
-      home?.(libraryId, error)
+      if (home) home(libraryId, error)
+      else unexplained.set(libraryId, error)
     })
     shelves.set(libraryId, stop)
   }
@@ -62,6 +65,8 @@ export function createLiveShelves({ client }: { client: ApolloClient }) {
     /** Starts a visit to Home, which lasts until the returned function runs. */
     visit(onRefused: RefusalListener) {
       home = onRefused
+      for (const [libraryId, error] of unexplained) onRefused(libraryId, error)
+      unexplained.clear()
       return () => {
         home = null
         if (!keptOpen) release()

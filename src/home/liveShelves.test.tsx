@@ -477,6 +477,69 @@ describe('the subscriptions of the Recently added shelves', () => {
     await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
   })
 
+  it('shouldKeepARefusedShelfHiddenWhenAnEarlierReadSucceeds', async () => {
+    const home = serveHome({
+      films: [film({ id: 'March', day: 20 })],
+      shows: [recentlyAddedEdge({ target: seriesTarget() })],
+    })
+    const { user } = await openHome(home)
+    const earlier = deferred()
+    home.held = earlier.promise
+    home.shelves.set(SHOWS.id, [
+      recentlyAddedEdge({ target: seriesTarget({ title: 'Northern Line' }) }),
+    ])
+    comeBackOnline()
+    await waitFor(() => expect(home.reads).toBe(3))
+
+    refuse(home, FILMS.id, 'Films is no longer shared with you.')
+    await screen.findByText('Films is no longer shared with you.')
+    earlier.resolve()
+
+    // The other library's part of the same answer still counts.
+    await waitFor(() => expect(shelf('TV')).toEqual(['Northern Line']))
+    expect(shelf('Films')).toEqual([])
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Northern Line')
+    expect(screen.getByText('Films is no longer shared with you.')).toBeVisible()
+    expect(isLive(home, FILMS.id)).toBe(false)
+
+    // A failure decides nothing, so the refusal stands until the server allows a later read.
+    server.use(graphql.query('RecentlyAdded', networkFailure, { once: true }))
+    const retry = () => screen.getByRole('button', { name: 'Retry' })
+    await user.click(retry())
+    await waitFor(() => expect(retry()).not.toHaveAttribute('aria-busy', 'true'))
+    expect(screen.getByText('Films is no longer shared with you.')).toBeVisible()
+    await user.click(retry())
+    await waitFor(() => expect(shelf('Films')).toEqual(['March']))
+    await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
+  })
+
+  it('shouldAskAgainForARefusedShelfWhileAnEarlierReadIsStillOut', async () => {
+    const home = serveHome({
+      films: [film({ id: 'March', day: 20 })],
+      shows: [recentlyAddedEdge({ target: seriesTarget() })],
+    })
+    const { user } = await openHome(home)
+    const earlier = deferred()
+    home.held = earlier.promise
+    home.shelves.set(SHOWS.id, [
+      recentlyAddedEdge({ target: seriesTarget({ title: 'Northern Line' }) }),
+    ])
+    comeBackOnline()
+    await waitFor(() => expect(home.reads).toBe(3))
+    refuse(home, FILMS.id, 'Films is no longer shared with you.')
+    await screen.findByText('Films is no longer shared with you.')
+    home.held = null
+    home.shelves.set(FILMS.id, [film({ id: 'May', day: 21 })])
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+
+    await waitFor(() => expect(shelf('Films')).toEqual(['May']))
+    earlier.resolve()
+    await waitFor(() => expect(shelf('TV')).toEqual(['Northern Line']))
+    expect(shelf('Films')).toEqual(['May'])
+    expect(isLive(home, FILMS.id)).toBe(true)
+  })
+
   it('shouldNotShowAShelfOnReturnThatWasRefusedDuringATitle', async () => {
     const home = serveHome({
       films: [film({ id: 'March', day: 20 })],
@@ -493,6 +556,7 @@ describe('the subscriptions of the Recently added shelves', () => {
     act(() => router.history.back())
     await screen.findByRole('heading', { name: 'Recently added in TV' })
     expect(shelf('Films')).toEqual([])
+    expect(screen.getByText('Films is no longer shared with you.')).toBeVisible()
     answer.resolve()
 
     await waitFor(() => expect(shelf('Films')).toEqual(['March']))
