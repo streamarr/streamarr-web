@@ -9,7 +9,7 @@ import {
   HomeLibrariesDocument,
   RecentlyAddedDocument,
   type HomeQuery,
-  type RecentlyAddedShelfFragment,
+  type RecentlyAddedPageFieldsFragment,
 } from '../graphql/generated/graphql'
 import { registerRevalidation } from '../graphql/readAgain'
 import { serverSentence } from '../graphql/requestErrors'
@@ -31,7 +31,7 @@ export interface SectionFailure {
   pending: boolean
 }
 
-type RecentlyAdded = NonNullable<RecentlyAddedShelfFragment['recentlyAdded']>
+type RecentlyAdded = RecentlyAddedPageFieldsFragment
 type Problem = { message: string; forbidden: boolean; failed: boolean }
 
 interface Attempt {

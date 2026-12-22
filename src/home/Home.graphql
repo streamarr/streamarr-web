@@ -51,15 +51,19 @@ fragment HomeLibraryList on Query {
 
 fragment RecentlyAddedShelf on Library {
   recentlyAdded(first: 18) {
-    edges {
-      ...RecentlyAddedEdgeFields
-    }
-    pageInfo {
-      hasNextPage
-      hasPreviousPage
-      startCursor
-      endCursor
-    }
+    ...RecentlyAddedPageFields
+  }
+}
+
+fragment RecentlyAddedPageFields on RecentlyAddedConnection {
+  edges {
+    ...RecentlyAddedEdgeFields
+  }
+  pageInfo {
+    hasNextPage
+    hasPreviousPage
+    startCursor
+    endCursor
   }
 }
 
