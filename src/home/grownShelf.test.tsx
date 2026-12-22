@@ -308,6 +308,21 @@ describe('a Recently added shelf that grew past its first page', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it('shouldKeepThePositionFromContinueWatchingWhenALaterPageFailsToReadIt', async () => {
+    const { home } = await openGrownHome()
+    home.watching = [watchingMovie({ id: 'Film 7', orderKey: null })]
+    const film7 = ['library', 'recentlyAdded', 'edges', 5, 'node', 'target']
+    const failState = failAt([...film7, 'selectedProfileState'], 'watchState', 'watchStatus')
+    home.failing = (answer) => ('library' in answer ? failState(answer) : [])
+
+    returnToTheTab()
+
+    await screen.findByRole('heading', { name: 'Continue watching' })
+    const links = screen.getAllByRole('link').map((link) => link.getAttribute('href'))
+    const resumed = '/play/file-3?movie=Film+7&position=600'
+    expect(links.filter((href) => href?.startsWith('/play'))).toEqual([resumed, resumed])
+  })
+
   it('shouldShowNothingFromARefreshThatTheViewerLeft', async () => {
     const { home, router } = await openGrownHome()
     home.shelves.set(FILMS.id, films({ newest: 31 }))

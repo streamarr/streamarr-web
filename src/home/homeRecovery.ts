@@ -205,7 +205,11 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
   }
 
   async function load(key: string, signal: AbortSignal, refused: ReadonlySet<string>) {
-    async function read<T, V extends OperationVariables>(query: TypedDocumentNode<T, V>, args: V) {
+    async function read<T, V extends OperationVariables>(
+      query: TypedDocumentNode<T, V>,
+      args: V,
+      earlier?: HomeQuery,
+    ) {
       const deadline = new AbortController()
       const timer = setTimeout(() => deadline.abort(), READ_DEADLINE_MS)
       const request = AbortSignal.any([signal, deadline.signal])
@@ -221,25 +225,31 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
         })
         .catch((error: unknown) => ({ data: undefined, error }))
         .finally(() => clearTimeout(timer))
-      return { data: keepWatchState(cache, data, error), error }
+      return { data: keepWatchState(cache, { data, error, earlier }), error }
     }
     // A shelf that grew shows more than its first page. A read that ends earlier would drop the rest.
-    async function readToTheLastShown({ library, problem }: LibraryAnswer): Promise<LibraryAnswer> {
+    async function readToTheLastShown(
+      { library, problem }: LibraryAnswer,
+      earlier: HomeQuery | undefined,
+    ): Promise<LibraryAnswer> {
       const shelf = library.recentlyAdded
       const shown = current()?.libraries?.find(({ id }) => id === library.id)?.recentlyAdded
       const first = shelf ? nextPageSize(shown, shelf) : 0
       if (!shelf?.pageInfo.endCursor || first === 0) return { library, problem }
-      const { data, error } = await read(RecentlyAddedPageDocument, {
-        libraryId: library.id,
-        first,
-        after: shelf.pageInfo.endCursor,
-      })
+      const { data, error } = await read(
+        RecentlyAddedPageDocument,
+        { libraryId: library.id, first, after: shelf.pageInfo.endCursor },
+        earlier,
+      )
       const page = data?.library.recentlyAdded
       const pageProblem = problemAt(error, 'library', 'recentlyAdded')
-      return readToTheLastShown({
-        library: { ...library, recentlyAdded: page ? joinPages(shelf, page) : null },
-        problem: pageProblem.failed ? pageProblem : problem,
-      })
+      return readToTheLastShown(
+        {
+          library: { ...library, recentlyAdded: page ? joinPages(shelf, page) : null },
+          problem: pageProblem.failed ? pageProblem : problem,
+        },
+        earlier,
+      )
     }
     const loaded = loadedShelves()
     if (key === full) {
@@ -248,7 +258,9 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
       live?.readBegan()
       const { data, error } = await read(HomeDocument, variables)
       const firstPages = answersIn(data, error)
-      const answers = firstPages && (await Promise.all(firstPages.map(readToTheLastShown)))
+      const answers =
+        firstPages &&
+        (await Promise.all(firstPages.map((answer) => readToTheLastShown(answer, data))))
       if (signal.aborted) return
       const previous = current()
       cache.writeQuery({
