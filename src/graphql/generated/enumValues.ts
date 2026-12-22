@@ -771,6 +771,12 @@ export const LibraryBackend = {
 } as const;
 
 export type LibraryBackend = typeof LibraryBackend[keyof typeof LibraryBackend];
+export const LibraryOperationKind = {
+  Refresh: 'REFRESH',
+  Scan: 'SCAN'
+} as const;
+
+export type LibraryOperationKind = typeof LibraryOperationKind[keyof typeof LibraryOperationKind];
 /** How a path overlaps another library's path. */
 export const LibraryPathOverlap = {
   /** The path contains the other library's path. */
