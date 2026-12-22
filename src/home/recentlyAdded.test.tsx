@@ -83,11 +83,12 @@ describe('Recently added on Home', () => {
       title: 'Grid Series',
       lines: ['2020 · 2 seasons', `${(1204).toLocaleString()} new episodes`],
     },
-  ])('shouldSayWhatArrivedAndOpenIt: $kind', async ({ edge, href, title, lines }) => {
-    serveHome({ shows: [recentlyAddedEdge(edge)] })
+  ])('shouldSayWhatArrivedAndOpenIt: $kind', async ({ kind, edge, href, title, lines }) => {
+    const library = kind === 'Movie' ? FILMS : SHOWS
+    serveHome().shelves.set(library.id, [recentlyAddedEdge(edge)])
     renderAppAt('/')
 
-    const card = (await findShelf('TV')).getByRole('link', { name: new RegExp(title) })
+    const card = (await findShelf(library.name)).getByRole('link', { name: new RegExp(title) })
 
     expect(card).toHaveAttribute('href', href)
     for (const line of lines) expect(within(card).getByText(line)).toBeVisible()
@@ -240,17 +241,18 @@ describe('Recently added on Home', () => {
       },
     },
   ])('shouldKeepATitleOnRefreshWhenItLosesIts $lost', async ({ at, lose }) => {
-    const movie = movieTarget({ runtime: 90 })
+    const other = (firstAirDate: string) =>
+      recentlyAddedEdge({ target: seriesTarget({ id: 'other', firstAirDate }) })
     const show = recentlyAddedEdge({
       target: seasonTarget(),
       episodeCount: 2,
       addedAt: addedOn(20),
     })
-    const home = serveHome({ shows: [show, recentlyAddedEdge({ target: movie })] })
+    const home = serveHome({ shows: [show, other('2020-01-01')] })
     await openHome(home)
     expect(screen.getByRole('link', { name: /2 new episodes/ })).toBeVisible()
 
-    home.shelves.set(SHOWS.id, [show, recentlyAddedEdge({ target: movieTarget({ runtime: 61 }) })])
+    home.shelves.set(SHOWS.id, [show, other('2021-01-01')])
     home.failing = (answer) => {
       lose(shelfIn(answer).edges[0])
       const path = ['libraries', 1, 'recentlyAdded', 'edges', 0, 'node', ...at]
@@ -258,7 +260,7 @@ describe('Recently added on Home', () => {
     }
     comeBackOnline()
 
-    expect(await screen.findByText('2024 · 1h 01m')).toBeVisible()
+    expect(await screen.findByText('2021 · 2 seasons')).toBeVisible()
     expect(screen.getByRole('link', { name: /2 new episodes/ })).toBeVisible()
   })
 

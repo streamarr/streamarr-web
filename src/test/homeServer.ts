@@ -14,6 +14,7 @@ import {
   recentlyAddedEdge,
   recentlyAddedPage,
   recentlyAddedShelf,
+  seriesTarget,
   type RecentlyAddedOptions,
 } from './recentlyAddedFixtures'
 import { renderAppAt } from './render'
@@ -37,6 +38,15 @@ export function film({
     target: movieTarget({ id, title: id }),
     addedAt: addedOn(day),
     ...options,
+  })
+}
+
+/** A series titled by its id, with a few new episodes. */
+export function series({ id, day = 1 }: { id: string; day?: number }) {
+  return recentlyAddedEdge({
+    target: seriesTarget({ id, title: id }),
+    addedAt: addedOn(day),
+    episodeCount: 4,
   })
 }
 
@@ -224,4 +234,16 @@ export function shelf(name: string) {
   return within(heading.closest('section')!)
     .getAllByTestId('poster-title')
     .map((title) => title.textContent)
+}
+
+/** Where each play link starts, in the order of the page, and what the badge in one shelf says. */
+export function playback(name = 'Films') {
+  const links = screen.getAllByRole('link').map((link) => link.getAttribute('href')!)
+  const starts = links
+    .filter((href) => href.startsWith('/play'))
+    .map((href) => new URL(href, 'http://home').searchParams.get('position') ?? 'the start')
+  const heading = screen.queryByRole('heading', { name: `Recently added in ${name}` })
+  const cards = heading && within(heading.closest('section')!)
+  const progress = cards?.queryByRole('progressbar')?.getAttribute('aria-valuenow')
+  return { starts, badge: cards?.queryByLabelText('Watched') ? 'Watched' : (progress ?? null) }
 }

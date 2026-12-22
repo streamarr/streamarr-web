@@ -27,3 +27,16 @@ export function selectedProfileState<Progress = never>({
     },
   }
 }
+
+/** A movie of 100 minutes, stopped after some seconds. */
+export function stoppedAt(positionSeconds: number, watchStatus: WatchStatus = 'IN_PROGRESS') {
+  return selectedProfileState({
+    watchStatus,
+    watchProgress: {
+      positionSeconds,
+      percentComplete: positionSeconds / 60,
+      durationSeconds: 6000,
+    },
+    lastWatchedAt: '2026-10-20T15:07:00Z',
+  })
+}

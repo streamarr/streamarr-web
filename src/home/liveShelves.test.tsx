@@ -17,6 +17,7 @@ import {
   openHome,
   publish,
   refuse,
+  series,
   serveHome,
   shelf,
   SHOWS,
@@ -115,7 +116,7 @@ describe('live Recently added shelves', () => {
       )
 
     act(() => {
-      change(SHOWS.id, 'Stray', film({ id: 'Stray', day: 21 }))
+      change(SHOWS.id, 'Stray', series({ id: 'Stray', day: 21 }))
       change(SHOWS.id, 'March', null)
       publishDeletion(home, FILMS.id, { libraryId: SHOWS.id, itemId: 'March', kind: 'MOVIE' })
       // One list write takes every waiting change, so these show that it also took those before.
@@ -682,7 +683,7 @@ describe('the subscriptions of the Recently added shelves', () => {
   it('shouldNotShowAShelfOnReturnThatWasRefusedDuringATitle', async () => {
     const home = serveHome({
       films: [film({ id: 'March', day: 20 })],
-      shows: [recentlyAddedEdge()],
+      shows: [series({ id: 'Northern Line' })],
     })
     const { router } = await openHome(home)
     await goTo(router, '/movie/March')

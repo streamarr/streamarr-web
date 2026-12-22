@@ -14,6 +14,7 @@ import {
   openHome,
   publish,
   refuse,
+  series,
   serveHome,
   shelf,
   SHOWS,
@@ -99,13 +100,16 @@ describe('a Recently added shelf that grew past its first page', () => {
 
   it('shouldReadPastTheFirstPageOnlyForTheShelfThatGrew', async () => {
     const { home } = await openGrownHome()
-    home.shelves.set(SHOWS.id, films({ newest: 24 }))
+    const shows = Array.from({ length: 24 }, (_, index) =>
+      series({ id: `Series ${index + 1}`, day: 24 - index }),
+    )
+    home.shelves.set(SHOWS.id, shows)
     home.watching = [watchingMovie({ id: 'Watched', orderKey: null })]
 
     returnToTheTab()
 
     await showWatched('Watched')
-    expect(shelf('TV')).toEqual(titles({ newest: 24, oldest: 7 }))
+    expect(shelf('TV')).toEqual(shows.slice(0, 18).map(({ node }) => node.id))
     expect(home.pages).toEqual([{ libraryId: FILMS.id, first: 6 }])
   })
 
@@ -249,7 +253,7 @@ describe('a Recently added shelf that grew past its first page', () => {
   it('shouldStayAsItWasWhenALaterPageFailsWhileOtherShelvesRefresh', async () => {
     const { home, router } = await openGrownHome()
     home.shelves.set(FILMS.id, films({ newest: 31 }))
-    home.shelves.set(SHOWS.id, [film({ id: 'Pilot' })])
+    home.shelves.set(SHOWS.id, [series({ id: 'Pilot' })])
     server.use(graphql.query('RecentlyAddedPage', networkFailure, { once: true }))
 
     returnToTheTab()
@@ -267,7 +271,7 @@ describe('a Recently added shelf that grew past its first page', () => {
 
   it('shouldHideOnlyThisShelfWhenTheServerRefusesALaterPage', async () => {
     const { home } = await openGrownHome()
-    home.shelves.set(SHOWS.id, [film({ id: 'Pilot' })])
+    home.shelves.set(SHOWS.id, [series({ id: 'Pilot' })])
     const refusal = 'Films is no longer shared with you.'
     server.use(graphql.query('RecentlyAddedPage', () => refusedWith(refusal), { once: true }))
 
@@ -280,7 +284,7 @@ describe('a Recently added shelf that grew past its first page', () => {
 
   it('shouldStayHiddenWhenItsSubscriptionIsRefusedBeforeALaterPageArrives', async () => {
     const { home } = await openGrownHome()
-    home.shelves.set(SHOWS.id, [film({ id: 'Pilot' })])
+    home.shelves.set(SHOWS.id, [series({ id: 'Pilot' })])
     const page = holdTheNextPage()
     returnToTheTab()
     await act(() => page.asked)
@@ -326,7 +330,7 @@ describe('a Recently added shelf that grew past its first page', () => {
   it('shouldShowNothingFromARefreshThatTheViewerLeft', async () => {
     const { home, router } = await openGrownHome()
     home.shelves.set(FILMS.id, films({ newest: 31 }))
-    home.shelves.set(SHOWS.id, [film({ id: 'Pilot' })])
+    home.shelves.set(SHOWS.id, [series({ id: 'Pilot' })])
     const page = holdTheNextPage()
     returnToTheTab()
     await act(() => page.asked)
