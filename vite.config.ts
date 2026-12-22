@@ -40,6 +40,7 @@ export default defineConfig({
   // Both workers build as stable origin-root entries; /sw.js gives the service worker whole-app
   // scope.
   build: {
+    license: { fileName: 'licenses/bundled-packages.txt' },
     rollupOptions: {
       input: {
         main: path.resolve(import.meta.dirname, 'index.html'),

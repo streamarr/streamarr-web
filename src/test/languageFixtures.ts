@@ -59,10 +59,9 @@ export function titleBecomes(
 }
 
 /**
- * Serves the language tabs of every title with `preference`, the series of a season, which the
- * detail fixtures call `series-1`, with `seriesPreference`, and the Profile's own with `profile`.
- * Each override the page sets is kept in `inputs`, and answered with `answer` when given, else
- * without the title, which the tabs show as not saved.
+ * Serves every title's language tabs with `preference`, the season's series (`series-1`) with
+ * `seriesPreference`, and the Profile's own with `profile`. Each override set lands in `inputs`
+ * and gets `answer`, or else an answer without the title, which the tabs show as not saved.
  */
 export function serveLanguageTabs({
   preference = languagePreferenceFixture(),

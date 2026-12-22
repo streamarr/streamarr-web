@@ -1,7 +1,6 @@
-// Asks decodingInfo about each audio codec that the capability declaration probes, at channel
-// counts from 1 to 32. The spec runs recordDecodingInfo in Playwright's engines.
-// record-safari-decoding-info.ts runs it in real Safari. Each browser receives the function's
-// source text, so the function refers to nothing outside its body.
+// Asks decodingInfo about each audio codec the capability declaration probes, at 1 to 32 channels.
+// The spec and record-safari-decoding-info.ts send each browser the function's source text, so the
+// function refers to nothing outside its body.
 
 export interface ChannelCountProbe {
   /** The codecs parameter of each audio codec, keyed by the declaration's codec name. */

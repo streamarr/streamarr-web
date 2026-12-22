@@ -2,13 +2,13 @@
   width: 32px;
   height: 32px;
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--ambient-text-primary, var(--color-white)) 18%, transparent);
+  background: color-mix(in srgb, var(--ambient-text-primary, var(--text-primary)) 18%, transparent);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 14px;
   font-weight: 600;
-  color: var(--ambient-text-primary, var(--color-alpha-92));
+  color: var(--ambient-text-primary, var(--text-primary));
   border: none;
   cursor: pointer;
   padding: 0;
@@ -16,6 +16,7 @@
 
 .profileChipOpen {
   background: var(--ambient-selected, var(--selection-active));
+  color: var(--ambient-text-primary, var(--text-on-selection));
   box-shadow: 0 0 0 var(--profile-chip-ring)
     color-mix(in srgb, var(--indicator-active-track) 50%, transparent);
 }
@@ -64,13 +65,16 @@
   height: var(--profile-menu-notch-size);
   transform: rotate(45deg);
   background: linear-gradient(var(--color-chrome), var(--color-chrome)), var(--color-ground);
-  border-left: var(--profile-menu-border) solid var(--color-alpha-16);
-  border-top: var(--profile-menu-border) solid var(--color-alpha-16);
+  border-left: var(--profile-menu-border) solid var(--border-strong);
+  border-top: var(--profile-menu-border) solid var(--border-strong);
 }
 
 .profileMenu {
-  width: 250px;
-  border: var(--profile-menu-border) solid var(--color-alpha-16);
+  width: min(250px, calc(100vw - 48px));
+  max-height: calc(100dvh - 88px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: var(--profile-menu-border) solid var(--border-strong);
   border-radius: var(--profile-menu-radius);
   /* Solid on purpose: a blurred translucency stalls Chromium's compositor during captures. */
   background: linear-gradient(var(--color-chrome), var(--color-chrome)), var(--color-ground);
@@ -78,7 +82,8 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 24px 70px
+    light-dark(var(--color-ink-14), color-mix(in srgb, var(--color-ground) 70%, transparent));
 }
 
 .profileMenuRow {
@@ -90,14 +95,14 @@
   background: none;
   border: none;
   cursor: pointer;
-  color: var(--color-alpha-92);
+  color: var(--text-primary);
   font: inherit;
   text-align: left;
   width: 100%;
 
   &:hover:not(:disabled),
   &:focus-visible {
-    background: var(--color-alpha-07);
+    background: var(--surface-panel);
   }
 
   &:disabled {
@@ -106,12 +111,12 @@
 
   /* Only a locked profile reads dimmed; the current row is disabled merely because it is not a choice. */
   &:disabled:not(.profileMenuRowCurrent) {
-    color: var(--color-alpha-50);
+    color: var(--text-secondary);
   }
 }
 
 .profileMenuRowCurrent {
-  background: var(--color-alpha-07);
+  background: var(--surface-panel);
 }
 
 .profileMenuAvatar {
@@ -132,6 +137,7 @@
   flex-direction: column;
   gap: 1px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .profileMenuLabel {
@@ -141,7 +147,7 @@
 
 .profileMenuRole {
   font-size: 12px;
-  color: var(--color-alpha-50);
+  color: var(--text-secondary);
 }
 
 .profileMenuCheck {
@@ -152,12 +158,12 @@
 .profileMenuDivider {
   height: 1px;
   margin: 6px 10px;
-  background: var(--color-alpha-10);
+  background: var(--border-hairline);
 }
 
 .profileMenuError {
   padding: 8px 12px;
   font-size: 13px;
   line-height: 1.4;
-  color: var(--color-red-error-text);
+  color: var(--semantic-error-text);
 }

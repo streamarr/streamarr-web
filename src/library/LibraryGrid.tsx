@@ -313,10 +313,9 @@ export function LibraryGrid({
     ],
   )
 
-  // A card asked to take focus does so in the first render that mounts it: after a landing, its
-  // row renders only once the grid has scrolled there, and a card focused when its row is
-  // re-keyed returns in a new element. This runs after the effects above have placed the rows,
-  // so focusing scrolls nothing they have already put in view.
+  // A requested card takes focus in the first render that mounts it: after a landing its row
+  // renders only once the grid has scrolled there, and a re-keyed row returns it in a new element.
+  // This runs after the effects above place the rows, so focusing scrolls nothing already in view.
   useLayoutEffect(function focusRequestedCard() {
     const { cards, requested } = cardFocus.current
     if (requested === null) {

@@ -21,10 +21,9 @@ function EndTime({ remainingMs }: Readonly<{ remainingMs: number }>) {
   )
 }
 
-// The current time, refreshed each time the end time reaches a new minute, which falls between
-// the clock's own minutes when the time left has seconds, so the end time shown never lags. The
-// next refresh counts from the time the end was drawn with, so a minute that turns before the
-// effect starts refreshes at once.
+// Refreshes when the end time reaches a new minute, which falls between the clock's minutes when
+// the time left has seconds, so the end shown never lags. Counting from the drawn end means a
+// minute that turns before the effect starts refreshes at once.
 function useEndMinuteClock(remainingMs: number): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {

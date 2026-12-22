@@ -1,0 +1,13 @@
+mutation SwitchPlaybackSubtitleTrack($input: SwitchPlaybackSubtitleTrackInput!) {
+  switchPlaybackSubtitleTrack(input: $input) {
+    playbackSession {
+      ...PlaybackSessionFields
+    }
+    userErrors {
+      __typename
+      ... on MutationError {
+        message
+      }
+    }
+  }
+}

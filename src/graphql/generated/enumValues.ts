@@ -126,7 +126,7 @@ export const DecisionReason = {
   AudioCodecNotDeclared: 'AUDIO_CODEC_NOT_DECLARED',
   /** The probe stored no codec string for the source's audio, which a playlist needs to describe a copy. */
   AudioCodecStringUnknown: 'AUDIO_CODEC_STRING_UNKNOWN',
-  /** The audio ends at least one segment before another stream of the source, so the encode pads it with silence to the end. */
+  /** The session's audio ends at least one segment before another stream of the source and before the session's media end, so the encode pads it with silence to that end. */
   AudioEndsEarly: 'AUDIO_ENDS_EARLY',
   /**
    * The client's maximum bitrate takes a lower audio step. The output can still exceed a maximum below the lowest
@@ -137,6 +137,8 @@ export const DecisionReason = {
   AudioSourceNotCopyable: 'AUDIO_SOURCE_NOT_COPYABLE',
   /** A copy costs more than the client's maximum bitrate beside every audio step. */
   BitrateAboveViewerLimit: 'BITRATE_ABOVE_VIEWER_LIMIT',
+  /** A copied audio rendition of the format attempt before this one delivered no sample, so this one encodes that track or leaves it out, and keeps the video output. */
+  CopiedAudioWithoutSamples: 'COPIED_AUDIO_WITHOUT_SAMPLES',
   /** The copy of the format attempt before this one failed, so this one encodes the video. */
   CopyFailed: 'COPY_FAILED',
   /** An audio track of the file is one that no audio capability entry listing the file's source container accepts. */
@@ -160,6 +162,11 @@ export const DecisionReason = {
    */
   DirectPlaySampleEntryNotDeclared: 'DIRECT_PLAY_SAMPLE_ENTRY_NOT_DECLARED',
   /**
+   * The subtitle mode starts a text subtitle track, which a player shows only as an HLS subtitle rendition until the
+   * client declares a subtitle layer.
+   */
+  DirectPlaySubtitleTrackNotDrawn: 'DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN',
+  /**
    * No video capability entry that lists the file's source container accepts every property of the video stream as
    * it is, or the probe left one of those properties unknown.
    */
@@ -179,9 +186,12 @@ export const DecisionReason = {
   DolbyVisionRpuStartsSample: 'DOLBY_VISION_RPU_STARTS_SAMPLE',
   /** The closest entry does not declare the source's compatible base: SDR, PQ or HLG. */
   DynamicRangeNotDeclared: 'DYNAMIC_RANGE_NOT_DECLARED',
-  /** The encode of the format attempt before this one failed, so this one encodes in another codec family. */
+  /**
+   * The encode of the format attempt before this one failed, so this one encodes in another codec family or in another
+   * range and bit depth.
+   */
   EncodeFailed: 'ENCODE_FAILED',
-  /** A forced image subtitle track, PGS, VobSub or DVB, is in the language of an audio track. */
+  /** A forced image subtitle track, PGS, VobSub or DVB, is in the language of an audio track, and the subtitle mode is not OFF. */
   ForcedImageSubtitleInAudioLanguage: 'FORCED_IMAGE_SUBTITLE_IN_AUDIO_LANGUAGE',
   /** The source is H.264 at another bit depth or chroma subsampling than 8-bit 4:2:0. */
   H264Not_8Bit_4_2_0: 'H264_NOT_8_BIT_4_2_0',
@@ -194,6 +204,12 @@ export const DecisionReason = {
   Hdr10PlusNotDeclared: 'HDR10_PLUS_NOT_DECLARED',
   /** A copy that keeps Dolby Vision strips the source's HDR10+ information, whatever the client declares. */
   Hdr10PlusStrippedBesideDolbyVision: 'HDR10_PLUS_STRIPPED_BESIDE_DOLBY_VISION',
+  /**
+   * The server draws an image subtitle track, PGS, VobSub or DVB, into the video, which only an encode can do,
+   * so the session neither direct-plays the file nor copies its video. The viewer chose the track, or it is the
+   * forced track in the language of the session's audio.
+   */
+  ImageSubtitleBurnedIn: 'IMAGE_SUBTITLE_BURNED_IN',
   /** No source keyframe lies between the start and the end of the media, so no copied segment opens. */
   KeyframesTooSparse: 'KEYFRAMES_TOO_SPARSE',
   /** The source's keyframe positions are not known yet. */
@@ -220,7 +236,7 @@ export const DecisionReason = {
   VideoBitDepthUnknown: 'VIDEO_BIT_DEPTH_UNKNOWN',
   /** The probe reported no chroma subsampling for the source's H.264 video. */
   VideoChromaSubsamplingUnknown: 'VIDEO_CHROMA_SUBSAMPLING_UNKNOWN',
-  /** The source's codec level or tier is above the closest entry's maximum for its profile. */
+  /** The source's codec level is above the closest entry's maximum for its profile. */
   VideoCodecLevelNotDeclared: 'VIDEO_CODEC_LEVEL_NOT_DECLARED',
   /** No video capability entry for HLS names the source's codec family. */
   VideoCodecNotDeclared: 'VIDEO_CODEC_NOT_DECLARED',
@@ -232,7 +248,7 @@ export const DecisionReason = {
   VideoCodecStringUnknown: 'VIDEO_CODEC_STRING_UNKNOWN',
   /** The probe reported no codec name for the source's video. */
   VideoCodecUnknown: 'VIDEO_CODEC_UNKNOWN',
-  /** The source's video ends at least one segment before another stream of the source, so the encode holds its last frame to the end. */
+  /** The source's video ends at least one segment before another stream of the source and before the session's media end, so the encode holds its last frame to that end. */
   VideoEndsEarly: 'VIDEO_ENDS_EARLY',
   /** The source's frame rate is above the closest entry's maximum. */
   VideoFrameRateNotDeclared: 'VIDEO_FRAME_RATE_NOT_DECLARED',
@@ -345,6 +361,17 @@ export const ImageSize = {
 } as const;
 
 export type ImageSize = typeof ImageSize[keyof typeof ImageSize];
+/** A subtitle format that holds pictures. The server draws a chosen track of one into the video (ADR 0097). */
+export const ImageSubtitleFormat = {
+  /** The bitmap subtitle format of DVB broadcasts. */
+  Dvb: 'DVB',
+  /** Presentation Graphic Stream, the subtitle format of Blu-ray discs. */
+  Pgs: 'PGS',
+  /** The subtitle format of DVDs. */
+  Vobsub: 'VOBSUB'
+} as const;
+
+export type ImageSubtitleFormat = typeof ImageSubtitleFormat[keyof typeof ImageSubtitleFormat];
 export const ImageType = {
   Backdrop: 'BACKDROP',
   Logo: 'LOGO',
@@ -786,6 +813,17 @@ export const OrderMediaBy = {
 } as const;
 
 export type OrderMediaBy = typeof OrderMediaBy[keyof typeof OrderMediaBy];
+/** The format of an original document. */
+export const OriginalDocumentFormat = {
+  /** An ASS document, which an ASS or an SSA track has, served as text/x-ssa. */
+  Ass: 'ASS',
+  /** A SUP document, which a PGS track has, served as application/octet-stream. */
+  Pgs: 'PGS',
+  /** A SubRip document, served as application/x-subrip. */
+  Subrip: 'SUBRIP'
+} as const;
+
+export type OriginalDocumentFormat = typeof OriginalDocumentFormat[keyof typeof OriginalDocumentFormat];
 /** How a format attempt delivers one track. */
 export const PlaybackDelivery = {
   /** A stream copy of the source's track. */
@@ -799,7 +837,7 @@ export const PlaybackDelivery = {
 export type PlaybackDelivery = typeof PlaybackDelivery[keyof typeof PlaybackDelivery];
 /** Why the output differs from the output that the requested playback choice asked for (ADR 0052). */
 export const PlaybackFormatChange = {
-  /** The viewer switched audio tracks during direct play and the server rules out the HLS copy. An encode plays. */
+  /** The viewer switched audio tracks in Original, and the stream session for the chosen track encodes, so it plays in Auto. */
   AudioTrackSwitched: 'AUDIO_TRACK_SWITCHED',
   /** An HLS copy failed: the player refused it, the worker could not make it, or it ran short while a source stream still had media. An encode plays. */
   CopyFailed: 'COPY_FAILED',
@@ -807,8 +845,22 @@ export const PlaybackFormatChange = {
   DirectPlayFailed: 'DIRECT_PLAY_FAILED',
   /** A Dolby Vision copy failed, so the same copy without Dolby Vision plays on the source's PQ or HLG base. */
   DolbyVisionStripped: 'DOLBY_VISION_STRIPPED',
+  /**
+   * SDR plays, although the source's compatible base is PQ, HLG or none. The server sets it when a format
+   * attempt plays SDR of such a source after the client sent dynamicRange HDR with a fixed quality, or after
+   * an earlier format attempt of the playback session played PQ or HLG. The server sets it only while no
+   * other value is set, so in Original or a fixed quality a failed copy whose encode plays SDR stays
+   * COPY_FAILED. When a track switch's stream session set it and failed before its first media segment, that
+   * SDR never played, so it clears once the earlier track plays again, unless that plays SDR as well.
+   */
+  HdrNotKept: 'HDR_NOT_KEPT',
   /** Original could neither direct-play nor copy the source, so its first format attempt is an encode. */
-  StartedWithEncode: 'STARTED_WITH_ENCODE'
+  StartedWithEncode: 'STARTED_WITH_ENCODE',
+  /**
+   * The viewer switched subtitle tracks and the server rules out direct play and the HLS copy, as it does to draw
+   * an image track into the picture. An encode plays, and Auto stays after the viewer switches away from that track.
+   */
+  SubtitleTrackSwitched: 'SUBTITLE_TRACK_SWITCHED'
 } as const;
 
 export type PlaybackFormatChange = typeof PlaybackFormatChange[keyof typeof PlaybackFormatChange];
@@ -936,6 +988,17 @@ export const SourceHouseholdAccess = {
 } as const;
 
 export type SourceHouseholdAccess = typeof SourceHouseholdAccess[keyof typeof SourceHouseholdAccess];
+/** A subtitle format that a client's subtitle layer draws: the format of an original document that the server sends. */
+export const SubtitleLayerFormat = {
+  /** Advanced SubStation Alpha, the original document of an ASS or SSA track. */
+  Ass: 'ASS',
+  /** A SUP file, the original document of a PGS track. */
+  Pgs: 'PGS',
+  /** SubRip, the original document of a SubRip track. */
+  Subrip: 'SUBRIP'
+} as const;
+
+export type SubtitleLayerFormat = typeof SubtitleLayerFormat[keyof typeof SubtitleLayerFormat];
 /** When a subtitle track starts on. */
 export const SubtitleMode = {
   /** The track in the subtitle language, whatever the audio. */
@@ -947,6 +1010,13 @@ export const SubtitleMode = {
 } as const;
 
 export type SubtitleMode = typeof SubtitleMode[keyof typeof SubtitleMode];
+/** The track that a switch changes. */
+export const SwitchedTrack = {
+  Audio: 'AUDIO',
+  Subtitle: 'SUBTITLE'
+} as const;
+
+export type SwitchedTrack = typeof SwitchedTrack[keyof typeof SwitchedTrack];
 export const TranscodeMode = {
   AudioTranscode: 'AUDIO_TRANSCODE',
   FullTranscode: 'FULL_TRANSCODE',
@@ -983,13 +1053,6 @@ export const VideoCodecProfile = {
 } as const;
 
 export type VideoCodecProfile = typeof VideoCodecProfile[keyof typeof VideoCodecProfile];
-/** The tier of an HEVC or AV1 stream. The High tier is above the Main tier. */
-export const VideoCodecTier = {
-  High: 'HIGH',
-  Main: 'MAIN'
-} as const;
-
-export type VideoCodecTier = typeof VideoCodecTier[keyof typeof VideoCodecTier];
 export const VideoQuality = {
   Auto: 'AUTO',
   FullHd_1080P: 'FULL_HD_1080P',

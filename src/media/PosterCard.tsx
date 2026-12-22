@@ -26,7 +26,7 @@ export function PosterCard({
 }>) {
   return (
     <div className={styles.posterCard}>
-      <div className={styles.posterArt}>
+      <div className={styles.posterArt} data-color-scheme="dark">
         <MediaImage image={image} blurHash={blurHash} alt={title} loading={imageLoading} />
         {overlay}
         {badge && <WatchedBadge {...badge} />}

@@ -1,55 +1,71 @@
-/* The auth shell: black ground, the brand bloom, a left scrim, one column. */
-
 .authShell {
+  --column-padding: clamp(40px, 8vh, 90px);
+  --column-margin: clamp(24px, 6vw, 90px);
+  --bloom-start: min(100%, calc(var(--column-margin) + var(--column-width)));
   position: relative;
   min-height: 100dvh;
   overflow: hidden;
-  background: #000;
+  background: var(--color-ground);
+  color: var(--text-primary);
+
+  & a {
+    color: var(--indicator-active-track);
+    text-decoration: underline;
+  }
 }
 
+/* The sign-in bloom is a component treatment (UX frame 12L). Its mask keeps it
+   outside the form even for wider pairing and profile columns. */
 .authShellBloom {
   position: absolute;
-  inset: -140px;
-  background: radial-gradient(
-    ellipse 60% 68% at 86% 30%,
-    color-mix(in srgb, var(--color-brand-purple) 85%, transparent),
-    color-mix(in srgb, var(--color-brand-blue) 40%, transparent) 52%,
-    transparent 75%
-  );
-  filter: blur(90px);
+  inset: 0;
   pointer-events: none;
+  --stops: var(--color-brand-purple) 0%, #7560cf 30%, #2f8fd0 62%, var(--color-brand-blue) 100%;
+  opacity: 0.85;
+  background: radial-gradient(ellipse 62% 92% at 100% 30%, var(--stops));
+
+  @supports (background: radial-gradient(in oklch, red, blue)) {
+    background: radial-gradient(in oklch ellipse 62% 92% at 100% 30%, var(--stops));
+  }
+
+  mask-image: linear-gradient(
+    to right,
+    transparent var(--bloom-start),
+    rgb(0 0 0 / 15%) calc(var(--bloom-start) * 0.75 + 25%),
+    rgb(0 0 0 / 85%) calc(var(--bloom-start) * 0.25 + 75%),
+    black
+  );
 }
 
-.authShellScrim {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0.15) 55%, transparent);
-  pointer-events: none;
+:global(html[data-mantine-color-scheme='light']) .authShellBloom {
+  --stops: #cda3fb 0%, #b7b3fe 30%, #8ccbfe 62%, #b4e1fd 100%;
+  opacity: 1;
 }
 
 .authShellColumn {
+  max-width: var(--column-width);
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 28px;
-  padding: clamp(40px, 8vh, 90px) 24px;
-  margin-inline: clamp(24px, 6vw, 90px) clamp(16px, 4vw, 90px);
+  padding: var(--column-padding) 24px;
+  margin-inline: var(--column-margin) clamp(16px, 4vw, 90px);
   justify-content: center;
   min-height: 100dvh;
   box-sizing: border-box;
 }
 
-/* The one sanctioned gradient-text rendering: the wordmark is a version of the mark. */
+@media (orientation: portrait) {
+  .authShellBloom {
+    mask-image:
+      radial-gradient(ellipse 95% var(--column-padding) at top right, black, transparent),
+      radial-gradient(ellipse 68% var(--column-padding) at bottom right, black, transparent);
+  }
+}
+
 .wordmark {
-  width: fit-content;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: 0.46em;
-  background-image: linear-gradient(45deg, var(--color-brand-blue), var(--color-brand-purple));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
+  width: 107px;
+  height: 30px;
 }
 
 .authTitle {
@@ -57,12 +73,12 @@
   font-weight: 700;
   letter-spacing: -0.025em;
   line-height: 1.05;
-  color: var(--color-alpha-92);
+  color: var(--text-primary);
 }
 
 .authLede {
   font-size: 15px;
   line-height: 1.55;
-  color: var(--color-alpha-50);
+  color: var(--text-secondary);
   text-wrap: pretty;
 }

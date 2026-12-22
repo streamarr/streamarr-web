@@ -2,7 +2,7 @@
    track just stops reading as a second panel running the container's full height. */
 .thin {
   scrollbar-width: thin;
-  scrollbar-color: var(--color-alpha-16) transparent;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 .thin::-webkit-scrollbar {
@@ -14,10 +14,10 @@
 }
 
 .thin::-webkit-scrollbar-thumb {
-  background: var(--color-alpha-16);
+  background: var(--border-strong);
   border-radius: var(--radius-sm);
 }
 
 .thin::-webkit-scrollbar-thumb:hover {
-  background: var(--color-alpha-32);
+  background: var(--text-tertiary);
 }

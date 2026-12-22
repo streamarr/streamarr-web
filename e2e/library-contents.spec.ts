@@ -76,7 +76,7 @@ test('library frames update cards and counts through detail navigation and recon
   await page.goto(`/library/${LIBRARY}`)
   const grid = page.getByRole('grid', { name: 'Items' })
   await expect(grid.getByRole('link', { name: /Alpha/ })).toBeVisible()
-  await expect.poll(() => socket.isLive('LibraryCountsChanged')).toBe(true)
+  await expect.poll(() => socket.isLive('LibraryItemCountChanged')).toBe(true)
   await page.waitForTimeout(250) // NOSONAR: settle startup recovery before asserting events cause no extra reads
   const initialReads = reads
   socket.publish('LibraryItemAdded', change({ id: 'b', title: 'Bravo' }))
@@ -87,7 +87,7 @@ test('library frames update cards and counts through detail navigation and recon
   const update = change({ id: 'b', title: 'Bravo revised' })
   update.data.change.edge.cursor = 'revised-server-cursor'
   socket.publish('LibraryItemUpdated', update)
-  socket.publish('LibraryCountsChanged', {
+  socket.publish('LibraryItemCountChanged', {
     data: {
       change: {
         __typename: 'Library',

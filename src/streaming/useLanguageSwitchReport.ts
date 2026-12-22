@@ -21,12 +21,9 @@ interface StoreRequest {
 }
 
 /**
- * Stores each audio or subtitle switch in the player as the Profile's override for the episode or
- * movie playing, never for its season or series, so resuming it keeps the switch and the next
- * episode starts from the wider levels (ADR 0043). Switches store one at a time, in the order the
- * viewer made them. A track that names no language of the server's table stores nothing, and so
- * do an audio switch that playback never moved to, Subtitles Off for a title that already stores
- * Off, and a switch still waiting when the store resets for another Profile or account.
+ * Stores each subtitle pick, and each audio switch once playback moves to its track, in that order
+ * as the Profile's override for the playing title (ADR 0096). Skips a forced rendition outside the
+ * audio's language, a track with no language in the server's table, and one pending at a reset.
  */
 export function useLanguageSwitchReport(
   mediaTitle: PlayableMediaTitle | undefined,
@@ -39,14 +36,28 @@ export function useLanguageSwitchReport(
     }
     // Fenced from the pick until its store settles, even after the player closes.
     const fence = resetFence(client)
-    // The switch already plays; a failure to store it only means a resume starts from the wider
-    // levels, which is what playback did before the switch.
-    const queue = queueOf(client)
-    queue.last = queue.last
-      .then(() => storeSwitch({ client, mediaTitle, chosen, isCurrent: fence.isCurrent }))
+    void storeOncePlaybackMoves({ client, mediaTitle, chosen, isCurrent: fence.isCurrent })
       .catch(() => undefined)
       .finally(fence.stop)
   }
+}
+
+// A replacement audio track plays only once the stream session that its switch starts attaches,
+// after any rendition picked while the switch was on its way, so its store queues only then.
+async function storeOncePlaybackMoves(request: StoreRequest): Promise<void> {
+  const { chosen } = request
+  if (chosen.kind === 'audio' && !(await chosen.moved)) {
+    return
+  }
+  await queueStore(request)
+}
+
+// The switch already plays; a failure to store it only means that the next start plays what it
+// would have played before the switch.
+function queueStore(request: StoreRequest): Promise<void> {
+  const queue = queueOf(request.client)
+  queue.last = queue.last.then(() => storeSwitch(request)).catch(() => undefined)
+  return queue.last
 }
 
 // One queue per client rather than per player, so a player opened again stores after the switches
@@ -89,10 +100,7 @@ function resetFence(client: ApolloClient): { isCurrent: () => boolean; stop: () 
 }
 
 async function storeSwitch(request: StoreRequest) {
-  const { client, mediaTitle, chosen, isCurrent } = request
-  if (chosen.kind === 'audio' && !(await chosen.moved)) {
-    return
-  }
+  const { client, mediaTitle, isCurrent } = request
   const change = await overrideChange(request)
   if (!change || !isCurrent()) {
     return
@@ -113,13 +121,29 @@ async function overrideChange({
       const language = languageOfTrack(chosen.language)
       return language && { audioLanguage: language }
     }
-    case 'subtitles': {
-      const language = languageOfTrack(chosen.language)
-      return language && { subtitleLanguage: language, subtitleMode: 'ALWAYS' }
-    }
+    case 'subtitles':
+      return subtitlesOnChange(chosen)
     case 'subtitles-off':
       return subtitlesOffChange(await subtitleModes(client, mediaTitle))
   }
+}
+
+// A forced rendition stores FORCED only when FORCED brings it back: in the playing audio's language.
+function subtitlesOnChange({
+  language,
+  forced,
+  audioLanguage,
+}: Extract<ChosenTrack, { kind: 'subtitles' }>): OverrideChange | undefined {
+  const subtitleLanguage = languageOfTrack(language)
+  if (!subtitleLanguage) {
+    return undefined
+  }
+  if (!forced) {
+    return { subtitleLanguage, subtitleMode: 'ALWAYS' }
+  }
+  return subtitleLanguage === languageOfTrack(audioLanguage)
+    ? { subtitleMode: 'FORCED' }
+    : undefined
 }
 
 interface SubtitleModes {

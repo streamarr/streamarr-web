@@ -483,6 +483,18 @@ describe('subscription transport', () => {
     expect(framesAtEachReport).toEqual([1, 2])
   })
 
+  it('shouldReportOnceWhenAnotherOperationJoinsBeforeTheConnectionReports', async () => {
+    const { subscribe, subscribeToAdditions, transport, framesAtEachReport } = setup()
+    subscribe()
+    await settle()
+    latestSocket().accept()
+    subscribeToAdditions()
+    transport.reportMissedChangesOnceSubscribed()
+    await settle()
+
+    expect(framesAtEachReport).toEqual([2])
+  })
+
   it('shouldLeaveTheReportToTheConnectionWhenTheSocketIsNotOpenYet', async () => {
     const { subscribe, transport, framesAtEachReport } = setup()
 

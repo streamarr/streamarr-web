@@ -226,3 +226,19 @@ describe('ProfileMenu', () => {
     expect(screen.queryByRole('button', { name: 'Household settings' })).toBeNull()
   })
 })
+
+describe('Appearance', () => {
+  it('shouldLetTheViewerChangeAppearanceWithTheKeyboardAndKeepTheMenuOpen', async () => {
+    const { user } = renderMenu()
+    await openMenu(user)
+    const system = screen.getByRole('radio', { name: 'System' })
+    expect(system).toBeChecked()
+    system.focus()
+    await user.keyboard('{ArrowRight}')
+    expect(screen.getByRole('radio', { name: 'Light' })).toBeChecked()
+    await user.keyboard('{ArrowRight}')
+    expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked()
+    await user.keyboard('{ArrowLeft}{ArrowLeft}')
+    expect(system).toBeChecked()
+  })
+})

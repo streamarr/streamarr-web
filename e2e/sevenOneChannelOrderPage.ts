@@ -2,11 +2,9 @@ import Hls from 'hls.js'
 import { hlsPlaybackConfig } from '../src/streaming/hlsPlaybackConfig'
 import type { ChannelOrderMeasurement, LevelReading } from './sevenOneChannelOrder'
 
-// The page of seven-one-channel-order.spec.ts, which Vite's dev server serves. It plays the stream
-// named by the `stream` query parameter through hls.js on Media Source Extensions with the
-// player's hls.js settings, and reads each channel through a ChannelSplitterNode. The Start
-// button's click is the user gesture that lets the AudioContext run and the element play. The
-// `deadline` query parameter shortens the 30 s the page waits for the end of the stream.
+// The page of seven-one-channel-order.spec.ts: it plays the `stream` query parameter's stream with
+// the player's hls.js settings and reads each channel through a ChannelSplitterNode. The Start
+// click is the user gesture that lets the AudioContext run and the element play.
 
 declare global {
   interface Window {
@@ -33,7 +31,14 @@ const start = document.querySelector('button')!
 const errors: string[] = []
 // The test streams are SDR, so the page asks for SDR as a client that declares no HDR range does.
 const hls: Hls = new Hls(
-  hlsPlaybackConfig(() => hls, { preferHDR: false, allowedVideoRanges: ['SDR'] }),
+  hlsPlaybackConfig({
+    player: () => hls,
+    videoPreference: { preferHDR: false, allowedVideoRanges: ['SDR'] },
+    // The test streams carry no subtitles.
+    onSubtitleRenditionFailed: () => undefined,
+    // A failed request of a file the test serves fails again, so hls.js keeps to its own limits.
+    retryPeriod: { failed: () => undefined, retries: () => false },
+  }),
 )
 hls.on(Hls.Events.ERROR, (_, data) => {
   errors.push(

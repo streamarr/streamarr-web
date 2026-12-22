@@ -1,5 +1,6 @@
 import { rem, Text, type TextProps } from '@mantine/core'
-import type { ComponentPropsWithoutRef, ReactNode } from 'react'
+import type { ComponentPropsWithoutRef, CSSProperties, ReactNode } from 'react'
+import { Lockup } from './Lockup'
 import styles from './AuthShell.module.css'
 
 export function AuthShell({
@@ -7,20 +8,14 @@ export function AuthShell({
   children,
 }: Readonly<{ width?: number; children: ReactNode }>) {
   return (
-    <div className={styles.authShell}>
+    <div className={styles.authShell} style={{ '--column-width': rem(width) } as CSSProperties}>
       <div className={styles.authShellBloom} />
-      <div className={styles.authShellScrim} />
-      <div className={styles.authShellColumn} style={{ maxWidth: rem(width) }}>
-        <Wordmark />
+      <div className={styles.authShellColumn}>
+        <Lockup className={styles.wordmark} />
         {children}
       </div>
     </div>
   )
-}
-
-// The one sanctioned gradient-text rendering: a version of the mark, not text.
-export function Wordmark() {
-  return <div className={styles.wordmark}>STREAMARR</div>
 }
 
 // A plain h1 on purpose: Mantine's Title zeroes the margin the ceremonies' rhythm relies on.

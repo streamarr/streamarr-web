@@ -1,9 +1,14 @@
 import { selectedProfileState } from '../test/selectedProfileStateFixture'
-import { watchingConnection } from '../test/continueWatchingFixtures'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import {
+  watchingConnection,
+  watchingEpisode,
+  watchingMovie,
+} from '../test/continueWatchingFixtures'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { graphql, http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
-import type { HomeQuery } from '../graphql/generated/graphql'
+import { describe, expect, it, vi } from 'vitest'
+import { RecentlyAddedShelfFragmentDoc, type HomeQuery } from '../graphql/generated/graphql'
 import { deferred } from '../test/deferred'
 import {
   answersInTurn,
@@ -118,6 +123,7 @@ function recentSeries(overrides: Record<string, unknown> = {}) {
 
 function library(overrides: Record<string, unknown> = {}) {
   return {
+    __typename: 'Library',
     id: 'lib-movies',
     name: 'Movies',
     type: 'MOVIE',
@@ -143,7 +149,449 @@ function serve(data: HomeQuery) {
   )
 }
 
+function visitLibraryFromHome(
+  home: Parameters<typeof graphql.query>[1],
+  titles: Parameters<typeof edge>[0][] = [{}],
+) {
+  server.use(
+    graphql.query('Me', () =>
+      HttpResponse.json({
+        data: {
+          me: meFixture({ scope: 'profile', profiles: [profileFixture({ selected: true })] }),
+        },
+      }),
+    ),
+    graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
+    graphql.query('Home', home),
+    graphql.query('LibraryPage', () =>
+      HttpResponse.json({
+        data: {
+          library: {
+            __typename: 'Library',
+            id: LIBRARY,
+            name: 'Movies',
+            itemCount: titles.length,
+            alphabetIndex: [{ letter: 'A', count: 1 }],
+            items: {
+              edges: titles.map((title) => edge(title)),
+              pageInfo: {
+                hasNextPage: false,
+                hasPreviousPage: false,
+                startCursor: 'cursor-a',
+                endCursor: 'cursor-a',
+              },
+            },
+          },
+        },
+      }),
+    ),
+  )
+  const socket = serveGraphqlSocket()
+  const { router } = renderAppAt('/')
+  return {
+    socket,
+    async openLibrary() {
+      await act(async () => {
+        await router.navigate({
+          to: '/library/$libraryId',
+          params: { libraryId: LIBRARY },
+          search: { by: 'TITLE', direction: 'ASC' },
+        })
+      })
+      await screen.findByRole('link', { name: /Alpha/ })
+    },
+    async returnHome() {
+      await act(async () => {
+        await router.navigate({ to: '/' })
+      })
+    },
+  }
+}
+
+async function expireRead(start: () => void) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    start()
+    await act(() => vi.advanceTimersByTimeAsync(15_000))
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
 describe('Home', () => {
+  it('shouldOfferRetryAfterAStalledInitialReadAndIgnoreItsLateResult', async () => {
+    const stale = heldAnswer(homeData({ continueWatching: [continueWatchingEpisode()] }))
+    serve(homeData({ continueWatching: [continueWatchingMovie()] }))
+    server.use(graphql.query('Home', stale.answer, { once: true }))
+    await expireRead(() => renderWithProviders(<Home />))
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load Home.")
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await screen.findByRole('heading', { name: 'Everlight' })
+    await act(async () => stale.release())
+    expect(screen.getByRole('heading', { name: 'Everlight' })).toBeVisible()
+    expect(screen.queryByRole('link', { name: /Breakage/ })).not.toBeInTheDocument()
+  })
+
+  it('shouldReleaseAStalledShelfRetryAndLeaveTheOtherTitlesAvailable', async () => {
+    const stale = heldAnswer({ library: library() })
+    serve(
+      homeData({
+        continueWatching: [continueWatchingMovie()],
+        libraries: [library({ items: null })],
+      }),
+    )
+    const latest = library({ items: { edges: [{ cursor: '1', node: recentMovie() }] } })
+    server.use(
+      graphql.query(
+        'RecentlyAdded',
+        answersInTurn(stale.answer, answerWith({ library: latest })).resolver,
+      ),
+    )
+    const { user } = renderWithProviders(<Home />)
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    await expireRead(() => fireEvent.click(retry))
+    expect(retry).toHaveAttribute('aria-busy', 'false')
+    expect(screen.getByRole('heading', { name: 'Everlight' })).toBeVisible()
+    await user.click(retry)
+    await screen.findByRole('link', { name: /Grid Movie/ })
+    await act(async () => stale.release())
+    expect(screen.getByRole('link', { name: /Grid Movie/ })).toBeVisible()
+  })
+
+  it('shouldKeepTheResumePositionWhenAShelfRetryReturnsATitleBeingWatched', async () => {
+    let homeReads = 0
+    const progress = { __typename: 'WatchProgress', percentComplete: 10 }
+    const watching = continueWatchingMovie({
+      selectedProfileState: selectedProfileState({
+        watchStatus: 'IN_PROGRESS',
+        watchProgress: { ...progress, positionSeconds: 600, durationSeconds: 6000 },
+      }),
+    })
+    server.use(
+      graphql.query('Home', () => {
+        homeReads++
+        return HttpResponse.json({
+          data: homeData({ continueWatching: [watching], libraries: [library({ items: null })] }),
+          errors: [
+            {
+              path: ['libraries', 0, 'items'],
+              message: 'Unavailable.',
+              extensions: { code: 'UNAVAILABLE' },
+            },
+          ],
+        })
+      }),
+      graphql.query('RecentlyAdded', () =>
+        HttpResponse.json({
+          data: {
+            library: library({
+              items: {
+                __typename: 'MediaConnection',
+                edges: [
+                  {
+                    __typename: 'MediaEdge',
+                    cursor: watching.id,
+                    node: recentMovie({
+                      id: watching.id,
+                      title: watching.title,
+                      files: watching.files,
+                      selectedProfileState: selectedProfileState({
+                        watchStatus: 'IN_PROGRESS',
+                        watchProgress: progress,
+                      }),
+                    }),
+                  },
+                ],
+              },
+            }),
+          },
+        }),
+      ),
+    )
+    const { user } = renderWithProviders(<Home />)
+    await user.click(await screen.findByRole('button', { name: 'Retry' }))
+    await screen.findByRole('heading', { name: 'Recently added in Movies' })
+    expect(screen.getByRole('link', { name: 'Resume' })).toHaveAttribute(
+      'href',
+      '/play/file-1?movie=movie-1&position=600',
+    )
+    expect(screen.getByText('1h 30m left')).toBeVisible()
+    expect(homeReads).toBe(1)
+  })
+
+  it('shouldKeepTheLastShelfAndReadAgainWhenAnOnlineRefreshStalls', async () => {
+    serve(homeData({ continueWatching: [continueWatchingMovie()] }))
+    renderAppAt('/')
+    await screen.findByRole('heading', { name: 'Everlight' })
+    const stale = heldAnswer(homeData())
+    const latest = homeData({ continueWatching: [continueWatchingEpisode()] })
+    server.use(graphql.query('Home', answersInTurn(stale.answer, answerWith(latest)).resolver))
+    await expireRead(comeBackOnline)
+    expect(screen.getByRole('heading', { name: 'Everlight' })).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    comeBackOnline()
+    await screen.findByRole('link', { name: /Breakage/ })
+    await act(async () => stale.release())
+    expect(screen.getByRole('link', { name: /Breakage/ })).toBeVisible()
+  })
+
+  it('shouldUseTheFirstExplanationInShelfOrderAndHandPanelFocusToTheFirstRecoveredCard', async () => {
+    const pending = deferred()
+    const error = (path: (string | number)[], message: string) => ({
+      path,
+      message,
+      extensions: { code: 'UNAVAILABLE' },
+    })
+    const libraries = [
+      library({ id: 'b', name: 'Films', items: null }),
+      library({ id: 'a', name: 'TV', items: null }),
+    ]
+    server.use(
+      graphql.query('Home', () =>
+        HttpResponse.json({
+          data: { continueWatching: null, libraries },
+          errors: [
+            error(['libraries', 1, 'items'], 'Second error.'),
+            error(['libraries', 0, 'items'], 'First error.'),
+            error(['continueWatching'], '  '),
+          ],
+        }),
+      ),
+      graphql.query('ContinueWatching', async () => {
+        await pending.promise
+        return HttpResponse.json({ data: { continueWatching: watchingConnection([]) } })
+      }),
+      graphql.query('RecentlyAdded', ({ variables }) => {
+        const id = String(variables.libraryId)
+        if (id === 'b')
+          return HttpResponse.json({
+            data: { library: { __typename: 'Library', id, items: null } },
+            errors: [error(['library', 'items'], 'Still offline.')],
+          })
+        return HttpResponse.json({
+          data: {
+            library: {
+              __typename: 'Library',
+              id,
+              items: { edges: [{ cursor: '1', node: recentMovie() }] },
+            },
+          },
+        })
+      }),
+    )
+    const { user } = renderWithProviders(<Home />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('First error.')
+    const panel = screen.getByRole('button', { name: 'Retry' })
+    panel.focus()
+    await user.keyboard('{Enter}')
+    const card = await screen.findByRole('link', { name: /Grid Movie/ })
+    expect(card).toHaveFocus()
+    const watching = screen.getByRole('group', { name: 'Continue watching' })
+    expect(watching).toHaveTextContent("Couldn't load Continue watching.")
+    expect(within(watching).getByRole('button', { name: 'Retry' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    const films = screen.getByRole('group', { name: 'Recently added in Films' })
+    expect(films).toHaveTextContent('Still offline.')
+    expect(within(films).getByRole('button', { name: 'Retry' })).toBeEnabled()
+    pending.resolve()
+    await waitFor(() => expect(watching).not.toBeInTheDocument())
+    expect(card).toHaveFocus()
+  })
+
+  it.each([
+    {
+      section: 'RecentlyAdded',
+      data: {
+        ...homeData(),
+        libraries: [library({ items: { edges: [{ __typename: 'MediaEdge', node: null }] } })],
+      },
+      path: ['libraries', 0, 'items', 'edges', 0, 'node', 'genres'],
+    },
+    {
+      section: 'ContinueWatching',
+      data: {
+        ...homeData({ libraries: [library()] }),
+        continueWatching: { edges: [{ __typename: 'ContinueWatchingEdge', node: null }] },
+      },
+      path: ['continueWatching', 'edges', 0, 'node', 'genres'],
+    },
+  ])('shouldOfferRetryWhenAFieldErrorRemovesTheOnlyTitleIn$section', async ({ data, path }) => {
+    server.use(
+      graphql.query('Home', () =>
+        HttpResponse.json({
+          data,
+          errors: [{ path, message: 'Genres unavailable.', extensions: { code: 'UNAVAILABLE' } }],
+        }),
+      ),
+    )
+    renderWithProviders(<Home />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Genres unavailable.')
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible()
+    expect(screen.queryByText('Nothing to watch yet.')).not.toBeInTheDocument()
+  })
+
+  it('shouldKeepTheShelfWhenAFieldErrorRemovesItsOnlyTitleOnRefresh', async () => {
+    const shelf = { edges: [{ __typename: 'MediaEdge', cursor: 'm', node: recentMovie() }] }
+    serve(homeData({ libraries: [library({ items: shelf })] }))
+    renderAppAt('/')
+    await screen.findByRole('link', { name: /Grid Movie/ })
+    server.use(
+      graphql.query('Home', () =>
+        HttpResponse.json({
+          data: homeData({
+            continueWatching: [continueWatchingMovie()],
+            libraries: [library({ items: { edges: [{ ...shelf.edges[0], node: null }] } })],
+          }),
+          errors: [
+            {
+              path: ['libraries', 0, 'items', 'edges', 0, 'node', 'genres'],
+              message: 'Genres unavailable.',
+              extensions: { code: 'UNAVAILABLE' },
+            },
+          ],
+        }),
+      ),
+    )
+    comeBackOnline()
+    await screen.findByRole('heading', { name: 'Continue watching' })
+    expect(screen.getByRole('link', { name: /Grid Movie/ })).toBeVisible()
+  })
+
+  it('shouldKeepUsableTitlesWhenOptionalFieldsFailAndUseTheNamedShelfFallback', async () => {
+    server.use(
+      graphql.query('Home', () =>
+        HttpResponse.json({
+          data: homeData({
+            continueWatching: [continueWatchingMovie({ selectedProfileState: null })],
+            libraries: [
+              library({ items: null }),
+              library({
+                id: 'shows',
+                name: 'TV',
+                items: { edges: [{ cursor: '1', node: recentMovie({ summary: null }) }] },
+              }),
+            ],
+          }),
+          errors: [
+            {
+              path: ['libraries', 1, 'items', 'edges', 0, 'node', 'summary'],
+              message: 'Synopsis unavailable.',
+              extensions: { code: 'UNAVAILABLE' },
+            },
+            {
+              path: ['continueWatching', 'edges', 0, 'node', 'selectedProfileState'],
+              message: 'Progress unavailable.',
+              extensions: { code: 'UNAVAILABLE' },
+            },
+            { path: ['libraries', 0, 'items'], message: '  ', extensions: { code: 'UNAVAILABLE' } },
+          ],
+        }),
+      ),
+    )
+    renderWithProviders(<Home />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't load recently added titles in Movies.",
+    )
+    expect(screen.getByRole('heading', { name: 'Continue watching' })).toBeVisible()
+    expect(screen.getByRole('link', { name: /Grid Movie/ })).toBeVisible()
+  })
+
+  it('shouldForgetDependentShelvesWhenTheLibraryListIsRefused', async () => {
+    serve(
+      homeData({
+        libraries: [library({ items: { edges: [{ cursor: 'm', node: recentMovie() }] } })],
+      }),
+    )
+    const {
+      apolloClient: { cache },
+    } = renderAppAt('/')
+    const shelf = () =>
+      cache.readFragment({
+        id: cache.identify(library()),
+        fragment: RecentlyAddedShelfFragmentDoc,
+        fragmentName: 'RecentlyAddedShelf',
+      })
+    await screen.findByRole('heading', { name: 'Grid Movie' })
+    expect(shelf()?.items?.edges).toHaveLength(1)
+    server.use(
+      graphql.query('Home', () =>
+        HttpResponse.json({
+          data: { continueWatching: watchingConnection([]), libraries: null },
+          errors: [
+            { path: ['libraries'], message: 'Access removed.', extensions: { code: 'FORBIDDEN' } },
+          ],
+        }),
+      ),
+    )
+    comeBackOnline()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Access removed.')
+    expect(screen.queryByTestId('billboard-hero')).not.toBeInTheDocument()
+    expect(shelf()?.items ?? null).toBeNull()
+  })
+
+  it('shouldKeepOnlyTheMembershipOfAStaleShelfWhenItsMovieAlsoArrivesInWatching', async () => {
+    const initial = homeData({
+      libraries: [library({ items: { edges: [{ cursor: 'm', node: recentMovie() }] } })],
+    })
+    server.use(
+      graphql.query('Me', () => HttpResponse.json({ data: { me: ME } })),
+      graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
+      graphql.query(
+        'Home',
+        answersInTurn(answerWith(initial), () =>
+          HttpResponse.json({
+            data: homeData({
+              continueWatching: [continueWatchingMovie({ id: 'movie-2', title: 'Updated' })],
+              libraries: [library({ items: null })],
+            }),
+            errors: [
+              {
+                path: ['libraries', 0, 'items'],
+                extensions: { code: 'INTERNAL' },
+                message: 'Unavailable.',
+              },
+            ],
+          }),
+        ).resolver,
+      ),
+    )
+    renderAppAt('/')
+    await screen.findByRole('heading', { name: 'Grid Movie' })
+    comeBackOnline()
+    await screen.findByRole('heading', { name: 'Continue watching' })
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Updated')
+    expect(screen.getByRole('link', { name: /^Updated 2024/ })).toHaveAttribute(
+      'href',
+      '/movie/movie-2',
+    )
+  })
+
+  it('shouldKeepWatchingWhenTheLibraryListFailsInTheSameResponse', async () => {
+    server.use(
+      graphql.query('Home', () =>
+        HttpResponse.json({
+          data: {
+            continueWatching: watchingConnection([continueWatchingMovie()]),
+            libraries: null,
+          },
+          errors: [
+            {
+              message: 'Storage is offline.',
+              path: ['libraries'],
+              extensions: { code: 'UNAVAILABLE' },
+            },
+          ],
+        }),
+      ),
+    )
+    renderWithProviders(<Home />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Storage is offline.')
+    expect(screen.getByRole('heading', { name: 'Continue watching' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
+  })
+
   it('shouldKeepRecentlyAddedCachedWhenReturningFromLibrary', async () => {
     const resume = deferred()
     let reads = 0
@@ -156,64 +604,78 @@ describe('Home', () => {
         }),
       ],
     })
-    server.use(
-      graphql.query('Me', () =>
-        HttpResponse.json({
-          data: {
-            me: meFixture({
-              scope: 'profile',
-              profiles: [profileFixture({ selected: true })],
-            }),
-          },
-        }),
-      ),
-      graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-      graphql.query('Home', async () => {
-        reads++
-        if (reads > 2) await resume.promise
-        return HttpResponse.json({ data })
-      }),
-      graphql.query('LibraryPage', () =>
-        HttpResponse.json({
-          data: {
-            library: {
-              __typename: 'Library',
-              id: LIBRARY,
-              name: 'Movies',
-              itemCount: 1,
-              alphabetIndex: [{ letter: 'A', count: 1 }],
-              items: {
-                edges: [edge()],
-                pageInfo: {
-                  hasNextPage: false,
-                  hasPreviousPage: false,
-                  startCursor: 'cursor-a',
-                  endCursor: 'cursor-a',
-                },
-              },
-            },
-          },
-        }),
-      ),
-    )
-    const socket = serveGraphqlSocket()
-    const { router } = renderAppAt('/')
+    const visit = visitLibraryFromHome(async () => {
+      reads++
+      if (reads > 2) await resume.promise
+      return HttpResponse.json({ data })
+    })
     await screen.findByRole('heading', { name: 'Grid Movie' })
     await waitFor(() => expect(reads).toBe(2))
-    await act(async () => {
-      await router.navigate({
-        to: '/library/$libraryId',
-        params: { libraryId: LIBRARY },
-        search: { by: 'TITLE', direction: 'ASC' },
-      })
-    })
-    await screen.findByRole('link', { name: /Alpha/ })
-    await waitFor(() => expect(socket.isLive('LibraryItemAdded')).toBe(true))
+    await visit.openLibrary()
+    await waitFor(() => expect(visit.socket.isLive('LibraryItemAdded')).toBe(true))
     try {
-      await act(async () => {
-        await router.navigate({ to: '/' })
-      })
+      await visit.returnHome()
       expect(await screen.findByRole('heading', { name: 'Grid Movie' })).toBeInTheDocument()
+      expect(reads).toBe(2)
+    } finally {
+      resume.resolve()
+    }
+  })
+
+  it('shouldLeaveTitlesRemovedInTheirLibraryOffBothShelvesWhenReturningHome', async () => {
+    const resume = deferred()
+    let reads = 0
+    const removed = { id: 'movie-2', title: 'Grid Movie' }
+    const kept = {
+      id: 'movie-3',
+      title: 'Kept Movie',
+      files: [{ id: 'file-1' }],
+      selectedProfileState: watchingMovie({ id: 'movie-3', orderKey: null }).selectedProfileState,
+    }
+    const episode = watchingEpisode({ id: 'episode-1', orderKey: null })
+    const data = homeData({
+      continueWatching: [episode, continueWatchingMovie(removed), continueWatchingMovie(kept)],
+      libraries: [
+        library({
+          id: LIBRARY,
+          items: {
+            edges: [
+              { __typename: 'MediaEdge', cursor: 'removed', node: recentMovie() },
+              { __typename: 'MediaEdge', cursor: 'kept', node: recentMovie(kept) },
+            ],
+          },
+        }),
+      ],
+    })
+    const visit = visitLibraryFromHome(async () => {
+      reads++
+      if (reads > 2) await resume.promise
+      return HttpResponse.json({ data })
+    }, [{}, removed])
+    await screen.findByRole('link', { name: new RegExp(episode.title) })
+    await waitFor(() => expect(reads).toBe(2))
+    await visit.openLibrary()
+    await waitFor(() => expect(visit.socket.isLive('LibraryItemRemoved')).toBe(true))
+    for (const [itemId, kind] of [
+      [episode.season.series.id, 'SERIES'],
+      [removed.id, 'MOVIE'],
+    ]) {
+      visit.socket.publish('LibraryItemRemoved', {
+        data: { change: { __typename: 'RemovedLibraryItem', libraryId: LIBRARY, itemId, kind } },
+      })
+    }
+    await waitFor(() => expect(screen.queryByText(removed.title)).not.toBeInTheDocument())
+    try {
+      await visit.returnHome()
+      expect(await screen.findByRole('link', { name: 'Resume' })).toHaveAttribute(
+        'href',
+        '/play/file-1?movie=movie-3&position=600',
+      )
+      expect(screen.getAllByRole('link', { name: /Kept Movie/ })).toHaveLength(2)
+      expect(
+        screen.queryByRole('link', { name: new RegExp(episode.title) }),
+      ).not.toBeInTheDocument()
+      expect(screen.queryByText(removed.title)).not.toBeInTheDocument()
       expect(reads).toBe(2)
     } finally {
       resume.resolve()
@@ -384,7 +846,7 @@ describe('Home', () => {
     )
     const { user } = renderAppAt('/')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load your library.")
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load Home.")
     expect(screen.queryByText(/try again/i)).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Retry' }))
@@ -456,7 +918,7 @@ describe('Home', () => {
       graphql.query('Home', home.resolver),
     )
     renderAppAt('/')
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load your library.")
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load Home.")
 
     comeBackOnline()
 
@@ -493,7 +955,7 @@ describe('Home', () => {
       HttpResponse.json({
         errors: [{ message: 'This Profile is not shared.', extensions: { code: 'FORBIDDEN' } }],
       })
-    const home = answersInTurn(answerWith(data), refused, refused, fresh.answer)
+    const home = answersInTurn(answerWith(data), refused, fresh.answer)
     server.use(
       graphql.query('Me', () => HttpResponse.json({ data: { me: ME } })),
       graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
@@ -506,11 +968,11 @@ describe('Home', () => {
 
     if (recovery === 'retry') await user.click(screen.getByRole('button', { name: 'Retry' }))
     else comeBackOnline()
-    await waitFor(() => expect(home.calls).toBe(4))
+    const retry = await screen.findByRole('button', { name: 'Retry', busy: true })
     expect(screen.queryByRole('heading', { name: 'Continue watching' })).not.toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('This Profile is not shared.')
     try {
-      if (recovery === 'retry') expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled()
+      expect(retry).toHaveAttribute('aria-disabled', 'true')
     } finally {
       fresh.release()
     }

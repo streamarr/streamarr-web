@@ -7,7 +7,7 @@
   border: none;
   padding: 0;
   cursor: pointer;
-  color: var(--color-alpha-92);
+  color: var(--text-primary);
   font: inherit;
 
   &:hover .profileTileAvatar {
@@ -44,7 +44,7 @@
   width: 26px;
   height: 26px;
   border-radius: var(--radius-md);
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--color-ink-48);
   display: flex;
   align-items: center;
   justify-content: center;

@@ -7,7 +7,7 @@ import { CSRF_REJECTION_CAUSE, isCsrfRejection } from '../auth/csrf'
 import { SessionUnconfirmedError, type SessionStore } from '../auth/session'
 import { extractAuthContext } from '../graphql/errorRouting'
 import { requestFailureMessage } from '../graphql/requestErrors'
-import { readActiveQueriesAgain } from '../graphql/readAgain'
+import { isReading, readActiveQueriesAgain } from '../graphql/readAgain'
 import { installRevalidation } from '../graphql/revalidation'
 import { canManageServer } from '../admin/access'
 import { useMe } from '../identity/useMe'
@@ -54,22 +54,16 @@ function Authenticated() {
       installRevalidation({
         // Every read settles first: a refetch that joined a still-pending read would share it.
         refetchActive: () => readActiveQueriesAgain(client),
-        isReading: () =>
-          [...client.getObservableQueries('active')].some(
-            (query) => query.getCurrentResult().loading,
-          ),
+        isReading: () => [...client.getObservableQueries('active')].some(isReading),
         onMissedChanges: (listener) => subscriptions.onMissedChanges(listener),
         window,
         document,
       }),
     [client, subscriptions],
   )
-  // Watch state belongs to a Profile, and Library changes require one, so the changes follow
-  // whichever Profile is selected. A store reset refetches the selection, and the earlier value
-  // holds until the next one arrives. Library status changes reach only a session that may
-  // administer the server. A remount subscribes again to the same documents and joins their live
-  // operations, but a change of capability replaces them with other documents, which miss the
-  // changes committed in between, so the active queries read again once those subscribe.
+  // The changes follow whichever Profile is selected; the earlier one holds while a store reset
+  // refetches it. A remount joins the same live operations, but a change of capability swaps the
+  // documents, which miss the changes in between, so the active queries read again.
   const me = useMe()
   const current = (me.data ?? me.previousData)?.me
   const profileId = current?.selectedProfile?.id

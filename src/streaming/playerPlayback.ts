@@ -1,5 +1,7 @@
 import type { ApolloClient, ObservableQuery } from '@apollo/client'
 import Hls, {
+  LoaderContextType,
+  PlaylistLevelType,
   type ErrorData,
   type Level,
   type MediaPlaylist,
@@ -17,20 +19,42 @@ import {
   type ReportStreamSessionTimelineMutationVariables,
   SwitchPlaybackAudioTrackDocument,
   type SwitchPlaybackAudioTrackInput,
+  SwitchPlaybackSubtitleTrackDocument,
+  type SwitchPlaybackSubtitleTrackInput,
   type SourceContainer,
   type VideoRange,
 } from '../graphql/generated/graphql'
-import { userErrorMessage, userErrorMessageOr } from '../graphql/userErrors'
+import { hasErrorCode, requestFailureMessage } from '../graphql/requestErrors'
+import { type UserErrorLike, userErrorMessage, userErrorMessageOr } from '../graphql/userErrors'
 import { discardWatchedState } from '../media/watchedState'
-import { hlsPlaybackConfig } from './hlsPlaybackConfig'
-import { type DynamicRangeChoice, hlsVideoPreference } from './hlsVideoPreference'
+import { hlsPlaybackConfig, loadsSubtitles } from './hlsPlaybackConfig'
+import { type DynamicRangeChoice, declaresHdr, hlsVideoPreference } from './hlsVideoPreference'
 import { DECLARATION_REFUSAL_TYPENAMES } from './playbackCapabilities'
-import type { QualityChoices } from './qualityChoices'
+import { isPlaybackUpdate, type PlaybackListener } from './playbackChanges'
 import {
+  createRetryPeriod,
+  failsDuringRestart,
+  RETRY_PERIOD_MS,
+  type RetryPeriod,
+} from './retryPeriod'
+import type { QualityChoices } from './qualityChoices'
+import type { SessionSubtitles } from './subtitleLayer'
+import type { ImageSubtitleTrack, StartingRendition } from './subtitleSelection'
+import {
+  createTrackSwitchCaution,
+  type TrackSwitch,
+  type TrackSwitchCaution,
+} from './trackSwitchCaution'
+import {
+  type FileAudioTrack,
   hlsTrackSource,
   type ListedAudioTrack,
   listedAudioTrackSource,
   nativeTrackSource,
+  type RenditionPick,
+  renditionOfFileAudioTrack,
+  replacementAudioTrackSource,
+  type StartingAudioTrack,
   type TrackSource,
 } from './trackSources'
 
@@ -38,33 +62,46 @@ import {
 const TIMELINE_REPORT_INTERVAL_SECONDS = 10
 const TIMELINE_CLEANUP_TIMEOUT_MS = 10_000
 const PLAYBACK_START_TIMEOUT_MS = 30_000
-const PLAYBACK_STATUS_INTERVAL_MS = 500
 // The server's default target segment duration, for a player that keeps the playlist to itself.
 const DEFAULT_SEGMENT_SECONDS = 6
-// By the server's defaults, it replaces a job attempt that stores nothing for 10 s and gives the
-// replacement up to 22 s to store its first segment, so a stall it can still end ends within about
-// 32 s and one segment's transfer. Once the buffer is empty, hls.js abandons a segment request
-// whose first byte takes 10 s and may ask another variant for the segment, which starts the
-// server's count again, so no request may live to hear the server give up on the segment.
+// By the server's defaults, a stall it can still end ends within about 32 s and one segment's
+// transfer. hls.js abandons a slow segment request and may ask another variant, restarting the
+// server's count, so no request lives to hear the server give up; the player keeps its own limit.
 const STALL_LIMIT_MS = 45_000
+// The server's code for a timeline report about a stream session that it does not hold.
+const STREAM_SESSION_MISSING = 'SESSION_NOT_FOUND'
 
 const PLAYBACK_FAILURE_MESSAGE = "Playback couldn't start. Try again."
 const FAILED_ATTEMPT_FALLBACK_MESSAGE = "This video can't be played right now. Try again later."
+const AUDIO_SWITCH_LOST = "The server didn't answer, so the audio didn't change."
+const SUBTITLE_SWITCH_LOST = "The server didn't answer, so the subtitles didn't change."
 
 type PlaybackState = ReportStreamSessionTimelineMutationVariables['state']
 type PlaybackSessionPayload = CreatePlaybackSessionMutation['createPlaybackSession']
 
 export type SourcePhase =
   | { at: 'starting' }
+  | { at: 'ended' }
   | {
       at: 'attached'
       tracks: TrackSource
       qualities: QualityChoices
       videoRange: VideoRange
+      /** The source's dynamic range, or null while no decision names it. */
+      sourceRange: VideoRange | null
+      /** Whether the declaration lists an HDR range that the player can show. */
+      declaresHdr: boolean
       /** The container of a directly played file; null for HLS. */
       sourceContainer: SourceContainer | null
+      /** The full subtitle rendition the stream session starts with; null when it starts none. */
+      startingSubtitleRendition: StartingRendition | null
+      /** The file's image subtitle tracks, which never become renditions. */
+      imageSubtitleTracks: readonly ImageSubtitleTrack[]
+      /** The position of the image track that the stream session burns in; null for none. */
+      burnedInSubtitleTrackPosition: number | null
       playbackSessionId: string
       streamSessionId: string
+      subtitles: SessionSubtitles
       /** Reads what the player reports of the attached stream now. */
       streamStats: () => StreamStats
     }
@@ -119,39 +156,106 @@ export interface PlayerPlayback {
    */
   seek: (seconds: number) => void
   /**
-   * Asks hls.js for the viewer's HDR choice, which starts as HDR. hls.js keeps the range it
-   * started on, so a changed choice attaches the stream again at the playhead. A stream with no SDR
-   * variant still plays HDR after an SDR choice, until the server can be asked for SDR.
+   * Replaces the stream session that plays with one that plays a subtitle track, from where the
+   * viewer watches. Settles once playback moved to another stream session or played on.
    */
-  chooseDynamicRange: (choice: DynamicRangeChoice) => void
+  switchSubtitleTrack: (request: SubtitleTrackSwitch) => Promise<ReplacementOutcome>
+  /** Drops the subtitle switches that still wait for a replacement under way. */
+  withdrawSubtitleSwitches: () => void
 }
 
-// An audio track switch the server has not answered yet, and the failures of the source it
-// replaces that wait for the answer. A stall that outlasted its limit counts only while it lasts.
-interface PendingAudioTrackSwitch {
-  generation: number
+/**
+ * The subtitle track a switch asks for by its position, null for none, and the stream session whose
+ * list offered it. A switch that names no stream session replaces the one that plays when it starts.
+ */
+export interface SubtitleTrackSwitch {
+  streamSessionId?: string
+  subtitleTrackPosition: number | null
+}
+
+/**
+ * Whether a replacement moved playback to another stream session, kept the one that plays, left it
+ * playing because the server refused the replacement or the request failed, or never asked.
+ */
+export type ReplacementOutcome = 'moved' | 'kept' | 'refused' | 'dropped'
+
+type AudioSelection = SwitchPlaybackAudioTrackInput['selection']
+type RenditionSelection = Extract<AudioSelection, { renditionName: string }>
+
+// A switch that replaces the stream session, which the server has not answered yet, and the
+// failures of the source it replaces that wait for the answer. A stall that outlasted its limit
+// counts only while it lasts.
+interface PendingReplacement {
+  audio: AudioSelection | null
+  lostRendition?: 'confirmed'
+  recovery?: PlaybackStatusCheck
   formatFailure: PlaybackFormatFailure | null
   failed: boolean
   stalled: boolean
 }
 
-type AudioTrackSwitchAnswer =
+// A refusal carries the playback session only when the server replaced the stream session anyway.
+// A missing playback session is one that a restarted server instance has not started again.
+type ReplacementAnswer =
   | { kind: 'started'; playback: PlaybackSessionFieldsFragment }
-  | { kind: 'kept' }
-  | { kind: 'refused'; message: string }
-  | { kind: 'lost' }
+  | { kind: 'kept'; playback?: PlaybackSessionFieldsFragment }
+  | { kind: 'refused'; message: string; playback?: PlaybackSessionFieldsFragment }
+  | { kind: 'lost'; error: unknown }
+  | { kind: 'missing'; message: string }
 
-// A stall's limit, and the status read once the stall outlasts it.
+// What a replacement asks the server for, and who hears a refusal. Only an audio track switch
+// names an audio track.
+interface ReplacementRequest {
+  audio: AudioSelection | null
+  send: (replaced: ReplacedStreamSession) => Promise<ReplacementAnswer>
+  onRefused: (message: string) => void
+}
+
+/** A track switch to send, and the caution that hears whether it failed. */
+interface TrackSwitchRequest<Track> {
+  caution: TrackSwitchCaution<Track>
+  trackSwitch: TrackSwitch<Track>
+  /** The caution's words for a lost answer that carries no sentence of the server's. */
+  lostWords: string
+  send: (replaced: ReplacedStreamSession) => Promise<ReplacementAnswer>
+}
+
+/** The stream session to replace, and the playback session that holds it. */
+interface ReplacedStreamSession {
+  playbackSessionId: string
+  streamSessionId: string
+}
+
+/** What a switch mutation answers: the playback session, or why the server refused the switch. */
+interface ReplacementPayload {
+  playbackSession?: PlaybackSessionFieldsFragment | null
+  userErrors: readonly UserErrorLike[]
+}
+
+// A stall's limit, and the status read once the stall outlasts it. A retry period that runs
+// governs the stall in place of the limit.
 interface Stall {
-  timer: ReturnType<typeof setTimeout>
+  timer?: ReturnType<typeof setTimeout>
   controller: AbortController
 }
+
+type StallLimitExpiry = (ended: Stall, id: string) => void | Promise<void>
 
 interface PlaybackStatusCheck {
   controller: AbortController
   generation: number
   fatal: boolean
+  /** The stream cannot play on: the server answered HTTP 404, or never within the retry period. */
+  needsNewSession?: boolean
+  reconciled?: boolean
+  handover?: { from: string; audio?: AudioSelection | null }
+  reading?: Set<() => void>
   settled: Promise<void>
+  attached?: { id: string; playback: PlaybackSessionFieldsFragment; plays: Promise<boolean> }
+}
+
+function attemptStreamId(attempt: PlaybackSessionFieldsFragment['currentFormatAttempt']) {
+  return 'streamSession' in attempt ? attempt.streamSession.id : attempt.streamSessionId
 }
 
 /** What the player asks of a new playback session; no start position starts at the beginning. */
@@ -168,13 +272,40 @@ interface PlayerPlaybackOptions {
     request: PlaybackSessionRequest,
   ) => Promise<{ data?: CreatePlaybackSessionMutation | null }>
   startPositionSeconds?: number
+  /**
+   * The viewer's HDR choice, which hls.js's video preference follows. hls.js keeps the range it
+   * started on, so a changed choice is a new playback.
+   */
+  dynamicRange: DynamicRangeChoice
   /** Takes the place of the start position when this playback replaces one the viewer was watching. */
   resumeFrom?: ResumePoint
   onSourcePhase: (phase: SourcePhase) => void
   /** Called once each attached stream shows its first frame, with the choices that stream plays. */
   onOutputShown: (qualities: QualityChoices) => void
-  /** Shows the server's words when it refuses something the viewer asked for while playback goes on. */
-  onNotice: (text: string) => void
+  /** Hears why the viewer's latest audio pick does not play, in the server's words if any. */
+  onAudioSwitchFailed: (message: string) => void
+  /** Hears that a stream plays the track of the failed audio switch after all. */
+  onFailedAudioSwitchPlays: () => void
+  /**
+   * Hears why the subtitles of the latest subtitle switch do not show, in the server's words if
+   * any, with the position of the track it asked for; null for none.
+   */
+  onSubtitleSwitchFailed: (failed: { message: string; trackPosition: number | null }) => void
+  /** Hears that a stream plays the subtitles of the failed subtitle switch after all. */
+  onFailedSubtitleSwitchPlays: () => void
+  /** The failed subtitle switch whose caution stands, as each playback session starts; or null. */
+  failedSubtitleSwitch: () => { trackPosition: number | null } | null
+  /** Hears that the chosen subtitle rendition cannot load, which leaves playback going without it. */
+  onSubtitleRenditionFailed: () => void
+  /** Hears that a segment of the chosen subtitle rendition loaded. */
+  onSubtitleRenditionLoaded: () => void
+  followChanges: (listener: PlaybackListener) => () => void
+  /**
+   * Takes over when the server refuses to start the playback session before any stream showed a
+   * frame, with where a playback that replaces it should resume; playback then shows no failure.
+   * Otherwise the refusal fails playback with the server's words, as after a replay or a restore.
+   */
+  onRefused?: (resumeFrom: ResumePoint) => void
 }
 
 interface SessionPlayback extends PlayerPlayback {
@@ -186,9 +317,25 @@ const pendingCleanups = new WeakMap<ApolloClient, () => Promise<void>>()
 // React never unmounts a page the browser unloads or keeps in its back-forward cache, so the page
 // lifecycle, not the Player effect, has to end the session when the viewer leaves the page.
 export function startPlayerPlayback(options: PlayerPlaybackOptions): PlayerPlayback {
-  let dynamicRange: DynamicRangeChoice = 'HDR'
-  let playback = startSessionPlayback({ ...options, dynamicRange })
+  let { onRefused } = options
+  const sessionOptions = (resumeFrom = options.resumeFrom, startedAgain = false) => ({
+    ...options,
+    resumeFrom,
+    startedAgain,
+    onRefused,
+    onOutputShown: (qualities: QualityChoices) => {
+      onRefused = undefined
+      options.onOutputShown(qualities)
+    },
+    onReplay: replay,
+  })
+  let playback = startSessionPlayback(sessionOptions())
   let left: ResumePoint | undefined
+  function replay(resumeFrom: ResumePoint, startedAgain?: boolean) {
+    playback.stop()
+    options.onSourcePhase({ at: 'starting' })
+    playback = startSessionPlayback(sessionOptions(resumeFrom, startedAgain))
+  }
   const onPageHide = () => {
     left = playback.leavePage()
   }
@@ -200,7 +347,7 @@ export function startPlayerPlayback(options: PlayerPlaybackOptions): PlayerPlayb
     const resumeFrom = left
     left = undefined
     options.onSourcePhase({ at: 'starting' })
-    playback = startSessionPlayback({ ...options, resumeFrom, dynamicRange })
+    playback = startSessionPlayback(sessionOptions(resumeFrom))
   }
   window.addEventListener('pagehide', onPageHide)
   window.addEventListener('pageshow', onPageShow)
@@ -212,10 +359,8 @@ export function startPlayerPlayback(options: PlayerPlaybackOptions): PlayerPlayb
     },
     resumePoint: () => playback.resumePoint(),
     seek: (seconds) => playback.seek(seconds),
-    chooseDynamicRange: (choice) => {
-      dynamicRange = choice
-      playback.chooseDynamicRange(choice)
-    },
+    switchSubtitleTrack: (request) => playback.switchSubtitleTrack(request),
+    withdrawSubtitleSwitches: () => playback.withdrawSubtitleSwitches(),
   }
 }
 
@@ -227,21 +372,56 @@ function startSessionPlayback({
   startPositionSeconds,
   onSourcePhase,
   onOutputShown,
-  onNotice,
+  onAudioSwitchFailed,
+  onFailedAudioSwitchPlays,
+  onSubtitleSwitchFailed,
+  onFailedSubtitleSwitchPlays,
+  failedSubtitleSwitch,
+  onSubtitleRenditionFailed,
+  onSubtitleRenditionLoaded,
+  followChanges,
+  onRefused,
   resumeFrom,
-  dynamicRange: initialDynamicRange,
-}: PlayerPlaybackOptions & { dynamicRange: DynamicRangeChoice }): SessionPlayback {
+  onReplay,
+  startedAgain,
+  dynamicRange,
+}: PlayerPlaybackOptions & {
+  onReplay: (resumeFrom: ResumePoint, startedAgain?: boolean) => void
+  /** This playback session replaced one whose stream could not play on. */
+  startedAgain: boolean
+}): SessionPlayback {
   let source: StreamSource | null = null
   let declaration: ClientCapabilityDeclarationInput = {
     video: [],
     audio: [],
     selectsAudioTrackInDirectPlay: false,
   }
-  let dynamicRange = initialDynamicRange
   let cancelled = false
-  let pendingSwitch: PendingAudioTrackSwitch | null = null
+  let pendingReplacement: PendingReplacement | undefined
+  let replacementUnderWay: {
+    ready: Promise<void>
+    fileGeneration?: number
+  } = { ready: Promise.resolve() }
+  let subtitleSwitchGeneration = 0
+  let latestAudioPick: AudioSelection | undefined
+  let lastConfirmedAudioGeneration = -1
+  let stopWaitingForMovement: (() => void) | undefined
+  const queuedAudio = new Set<AudioSelection>()
+  let renditions:
+    | {
+        tracks: TrackSource
+        confirmed?: string
+        movement?: Promise<boolean>
+        restoring?: boolean
+        pending: Map<string, RenditionSelection>
+      }
+    | undefined
   let sessionId: string | null = null
   let playbackSessionId: string | null = null
+  let stopFollowing: (() => void) | undefined
+  let changes = 0
+  const replacedStreams = new Set<string>()
+  let preparing: string | undefined
   let sourceGeneration = 0
   let reportingFormat = false
   let statusCheck: PlaybackStatusCheck | undefined
@@ -258,19 +438,49 @@ function startSessionPlayback({
   // hls.js stops loading after a fatal error, which a stream with a known real end may survive.
   let sourceStopped = false
   let firstFrameShown = false
+  let anyFrameShown = false
+  // A restarted server instance lacks the playback session until a stream request starts it again.
+  let missedPlaybackSession = false
+  let missedReport: { id: string; send: (sessionId: string) => Promise<void> } | undefined
+  const deliveryWaiters = new Set<(sendAgain: boolean) => void>()
+  let firstFrameOfSource: Promise<void> = Promise.resolve()
+  let firstFrameDeadline: StartupDeadline | undefined
+  let releaseFirstFrameWaiters: (() => void) | null = null
   // A browser can finish a seek before it fires the seek's queued waiting event, so a seek that
   // finished without the media to play on waits until playback resumes.
   let seekUnresumed = false
-  // The position of the seek whose seeking event has fired and whose seeked event has not. The
-  // element keeps such a seek running for as long as no media comes, so its stall limit fails it
-  // like any stall. hls.js and the browser's own controls seek without the player, so for their
-  // seeks the element's events are the only signal.
+  // A seek between its seeking and seeked events runs while no media comes, so the stall limit
+  // fails it like any stall. hls.js and the browser's own controls seek without the player, so the
+  // element's events are the only signal for their seeks.
   let seekUnderwayTo: number | null = null
   // hls.js stops loading after a fatal error, so a failure that ended playback leaves the stream
   // to attach again before it can play.
   let attachedPlayback: PlaybackSessionFieldsFragment | null = null
+  // The audio track that a direct-played file played when it failed, for the HLS that follows.
+  let fileAudioTrackToKeep: FileAudioTrack | null = null
+  const audioCaution = createTrackSwitchCaution<AudioSelection>({
+    switched: 'AUDIO',
+    streamPlays: attachedStreamPlays,
+    delivers: (track) =>
+      track.position !== undefined && deliversAudioTrack(attachedPlayback, track.position),
+    onFailed: ({ words }) => onAudioSwitchFailed(words),
+    onFailedPlays: onFailedAudioSwitchPlays,
+  })
+  // A subtitle switch asks for a track by its position, or for none. Its caution outlasts the
+  // playback session, and a stream of the next one that plays the track takes it down.
+  const cautionedSubtitleSwitch = failedSubtitleSwitch()
+  const subtitleCaution = createTrackSwitchCaution<number | null>({
+    switched: 'SUBTITLE',
+    streamPlays: attachedStreamPlays,
+    delivers: (position) => deliversSubtitles(attachedPlayback, position),
+    cautionedEarlier: cautionedSubtitleSwitch && { track: cautionedSubtitleSwitch.trackPosition },
+    onFailed: ({ track, words }) =>
+      onSubtitleSwitchFailed({ message: words, trackPosition: track }),
+    onFailedPlays: onFailedSubtitleSwitchPlays,
+  })
   let stall: Stall | undefined
   let stalls = 0
+  let retryPeriod: RetryPeriod | undefined
   let timelineReports = Promise.resolve()
   const reportCancellation = new AbortController()
   const statusCancellation = new AbortController()
@@ -286,7 +496,7 @@ function startSessionPlayback({
       .mutate({
         mutation: DestroyPlaybackSessionDocument,
         variables: { input: { playbackSessionId: id } },
-        context: { fetchOptions: { signal: controller.signal, keepalive } },
+        context: { playbackSessionId: id, fetchOptions: { signal: controller.signal, keepalive } },
       })
       .finally(() => clearTimeout(deadline))
     const payload = result.data?.destroyPlaybackSession
@@ -323,27 +533,40 @@ function startSessionPlayback({
     })
   }
 
+  // A report queued after a missed one tells the server more, so only the latest is sent again.
   function enqueueReport(send: (sessionId: string) => Promise<void>) {
     if (!sessionId) {
       return
     }
     const id = sessionId
-    // The server accepts arrival order, including reports that precede the final STOPPED.
-    timelineReports = timelineReports
-      .then(async () => {
-        if (reportCancellation.signal.aborted || id !== sessionId) {
-          return
-        }
-        await send(id)
-      })
-      .catch(ignoreTimelineReportFailure)
+    missedReport = undefined
+    const queued: Promise<void> = inTurn(id, send).catch((error: unknown) => {
+      // Any other missed report costs nothing the next one doesn't restore.
+      if (!hasErrorCode(error, STREAM_SESSION_MISSING)) return
+      missedPlaybackSession = true
+      if (timelineReports === queued) missedReport = { id, send }
+    })
+    timelineReports = queued
+  }
+
+  // The server accepts arrival order, including reports that precede the final STOPPED.
+  function inTurn(id: string, send: (sessionId: string) => Promise<void>): Promise<void> {
+    return timelineReports.then(async () => {
+      if (reportCancellation.signal.aborted || id !== sessionId) {
+        return
+      }
+      await send(id)
+    })
   }
 
   async function sendReport(variables: ReportStreamSessionTimelineMutationVariables) {
     await client.mutate({
       mutation: ReportStreamSessionTimelineDocument,
       variables,
-      context: { fetchOptions: { signal: reportCancellation.signal } },
+      context: {
+        playbackSessionId: playbackSessionId ?? undefined,
+        fetchOptions: { signal: reportCancellation.signal },
+      },
       update: (cache, { data }) => {
         if (data?.reportStreamSessionTimeline) discardWatchedState(cache)
       },
@@ -353,10 +576,17 @@ function startSessionPlayback({
 
   // A resume carries the viewer's own play or pause, so the start never decides it for them.
   let playRequested = resumeFrom !== undefined
+  // A browser reports the rewind of a load in a later task, so the reloaded metadata ends the wait.
+  let awaitingReloadedMetadata = false
+  // Chromium pauses a playing element as its load fails, and reports the pause after the failure;
+  // the play or pause the element reported last still holds what the viewer chose.
+  let pauseOfTheFailureDue = false
+  let playingAsReported = false
   function trackTimeline() {
     return attachTimeline(video, {
       // Seeking before metadata is loaded is unreliable across browsers; the event is the safe point.
       onLoadedMetadata: (element) => {
+        awaitingReloadedMetadata = false
         if (resume) {
           const previous = resume
           resume = undefined
@@ -375,17 +605,23 @@ function startSessionPlayback({
         void element.play().catch(ignoreRefusedStart)
       },
       onPlay: (element) => {
+        playingAsReported = true
         if (resume) resume.playing = true
         playRequested = true
         if (!endedAtRealEnd) return
         // As the element does after its own end, playing where playback ended starts from the top.
         if (element.currentTime === endedPosition) element.currentTime = 0
+        if (!source) {
+          onReplay({ position: element.currentTime, playing: true })
+          return
+        }
+
         // A failure can be what ended playback, and hls.js stops loading after one.
         restartStoppedSource()
       },
       // The pause that ends playback reports its events after the end; the end stays the last word.
       onTimeUpdate: (element) => {
-        if (endedAtRealEnd) return
+        if (endedAtRealEnd || awaitingReloadedMetadata) return
         lastKnownPosition = element.currentTime
         if (realEnd !== null && element.currentTime >= realEnd) {
           endAtRealEnd()
@@ -401,10 +637,18 @@ function startSessionPlayback({
       },
       onPause: (element) => {
         clearStallLimit()
+        if (pauseOfTheFailureDue) {
+          pauseOfTheFailureDue = false
+          return
+        }
+        playingAsReported = false
         if (endedAtRealEnd) return
         if (resume) resume.playing = false
-        lastKnownPosition = element.currentTime
-        report('PAUSED', element.currentTime)
+        // Until metadata restores a resume point or the start, the element's position is not the
+        // viewer's.
+        lastKnownPosition =
+          resume || awaitingReloadedMetadata ? resumePoint().position : element.currentTime
+        report('PAUSED', lastKnownPosition)
       },
       // A seek starts a new wait for media, which a browser need not announce with a waiting event
       // when the seek leaves a stall.
@@ -428,12 +672,13 @@ function startSessionPlayback({
       onWaiting: (element) => {
         // The browser queues the event, so the media can have come by the time it fires.
         if (element.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) return
-        if (realEnd === null) void askForRealEnd()
+        const stalled = firstFrameShown && !stall && !seekUnresumed
         if (!seekingBeforeRealEnd() && tryEndAtRealEnd()) return
         // Neither the first frame's wait nor a seek's wait is a stall, even a seek made while
         // paused that waits only once playback resumes.
-        if (firstFrameShown && !stall && !seekUnresumed) stalls++
+        if (stalled) stalls++
         startStallLimit()
+        if (stalled && realEnd === null && stall) void askForRealEnd(stall.controller.signal)
         if (sourceStopped) restartStoppedSource()
       },
       // An element that also ends where playback ended at the real end has nothing new to report.
@@ -466,25 +711,14 @@ function startSessionPlayback({
       return
     }
     endedAtRealEnd = true
+    releaseDeliveryWaiters(false)
     // Playback that ended has started; only attaching the stream again starts it anew.
     startupDeadline.end()
+    stopWaitingForTheFirstFrame()
     stopStatusCheck()
     video.pause()
     endedPosition = video.currentTime
     reportEnd(realEnd)
-  }
-
-  // Playback that ended at the real end attaches the stream again when the viewer plays on.
-  function chooseDynamicRange(choice: DynamicRangeChoice) {
-    if (choice === dynamicRange) return
-    dynamicRange = choice
-    if (!source?.followsVideoPreference || endedAtRealEnd) return
-    resume = resumePoint()
-    stopStatusCheck()
-    detachSource()
-    startupDeadline.end()
-    startupDeadline = createStartupDeadline(expireStartup)
-    adoptPlayback(attachedPlayback)
   }
 
   function restartStoppedSource() {
@@ -493,6 +727,23 @@ function startSessionPlayback({
     startupDeadline.end()
     startupDeadline = createStartupDeadline(expireStartup)
     adoptPlayback(attachedPlayback)
+  }
+
+  // Before metadata the element has no position of its own, and the stream's start still stands.
+  function reloadWhereTheViewerWas(reload: () => void) {
+    if (video.readyState >= HTMLMediaElement.HAVE_METADATA) resume = resumePoint()
+    // Loading the stream again pauses the element, whose reported play alone holds a Play pressed
+    // before metadata.
+    const playsOn = !resume && playingAsReported
+    // Loading the stream again rewinds the element; the timeline must not record the rewind.
+    awaitingReloadedMetadata = true
+    reload()
+    if (playsOn) void video.play().catch(ignoreRefusedStart)
+  }
+
+  function expectThePauseOfTheFailure(): () => void {
+    pauseOfTheFailureDue = playingAsReported && video.paused
+    return () => (pauseOfTheFailureDue = false)
   }
 
   // A seek's wait for media before the real end is no stall, but media past it never comes.
@@ -515,12 +766,14 @@ function startSessionPlayback({
 
   // The server holds a segment request past a short copy's real end instead of refusing it, so a
   // stall asks once whether the stream still attached when the answer comes ends there.
-  async function askForRealEnd() {
+  async function askForRealEnd(signal: AbortSignal) {
     if (!playbackSessionId) return
     try {
-      const playback = await readPlaybackSession(playbackSessionId, statusCancellation.signal)
+      const playback = await readPlaybackSession(playbackSessionId, signal)
+      if (signal.aborted) return
+      if (playback === null) missedPlaybackSession = true
       const seconds = mediaEndOf(attachedStreamIn(playback))
-      if (!cancelled && typeof seconds === 'number') learnRealEnd(seconds)
+      if (typeof seconds === 'number') learnRealEnd(seconds)
     } catch {
       // A stall that learns nothing waits as before; the stream's own errors still surface.
     }
@@ -540,20 +793,33 @@ function startSessionPlayback({
 
   // Only the end of the stall, a pause, a seek or a detached stream stops the limit; a later
   // waiting event of the same stall leaves it running, and a seek starts it again.
-  function startStallLimit() {
+  function startStallLimit(onLimit: StallLimitExpiry = endStall) {
     if (stall || !playbackSessionId) return
-    const id = playbackSessionId
-    const started: Stall = {
-      controller: new AbortController(),
-      timer: setTimeout(() => void endStall(started, id), STALL_LIMIT_MS),
-    }
+    const started: Stall = { controller: new AbortController() }
     stall = started
+    if (!retryPeriod?.active()) limitStall(started, playbackSessionId, onLimit)
   }
 
-  // The element fires the seeking event from a queued task, which then starts the seek's own
-  // limit. An earlier stall's status read can answer before that task runs, so a running limit
-  // starts again here, as the viewer seeks. A browser that ignores the seek fires no event, and
-  // the stall keeps a limit.
+  function limitStall(limited: Stall, id: string, onLimit: StallLimitExpiry = endStall) {
+    limited.timer = setTimeout(() => void onLimit(limited, id), STALL_LIMIT_MS)
+  }
+
+  // A new identity drops the answer of a limit's read already on its way.
+  function holdStallLimit() {
+    if (!stall) return
+    clearTimeout(stall.timer)
+    stall = { controller: stall.controller }
+  }
+
+  // Media that ends a retry period leaves a stall that still waits with the ordinary limit.
+  function resumeStallLimit() {
+    if (!stall || stall.timer !== undefined || !playbackSessionId) return
+    limitStall(stall, playbackSessionId)
+  }
+
+  // The seeking event fires from a queued task that starts the seek's own limit, and an earlier
+  // stall's status read can answer before it runs, so a running limit starts again here. A browser
+  // that ignores the seek fires no event, and the stall keeps a limit.
   function seek(seconds: number) {
     video.currentTime = seconds
     if (!stall) return
@@ -562,43 +828,46 @@ function startSessionPlayback({
   }
 
   // Also abandons the status read of a stall that outlasted the limit, and forgets that it did
-  // while a switch waits: the element played, paused or seeked since.
+  // while a replacement waits: the element played, paused or seeked since.
   function clearStallLimit() {
-    const pending = switchPendingFor(sourceGeneration)
-    if (pending) pending.stalled = false
+    if (pendingReplacement) pendingReplacement.stalled = false
     if (!stall) return
     clearTimeout(stall.timer)
     stall.controller.abort()
     stall = undefined
   }
 
-  // A stall that outlasts the limit fails the stream, unless it stalled at a real end that the
-  // playback status names now, or the status names another stream, which the status check then
-  // attaches.
+  // A stall that outlasts the limit gets one final read for a missed real end or replacement.
+  // The deadline aborts only this read: a held stall keeps its controller for the next one.
   async function endStall(ended: Stall, id: string) {
-    const deadline = setTimeout(() => ended.controller.abort(), PLAYBACK_START_TIMEOUT_MS)
-    const status = await readPlaybackSession(id, ended.controller.signal).then(
+    const deadline = new AbortController()
+    const timer = setTimeout(() => deadline.abort(), PLAYBACK_START_TIMEOUT_MS)
+    const signal = AbortSignal.any([ended.controller.signal, deadline.signal])
+    const status = await readPlaybackSession(id, signal).then(
       (playback) => ({ read: true as const, playback }),
       () => ({ read: false as const }),
     )
-    clearTimeout(deadline)
+    clearTimeout(timer)
     if (stall !== ended) return
+    ended.controller.abort()
     stall = undefined
     if (!stallStillLasts()) return
     if (!status.read) {
       failStalledStream()
       return
     }
+    if (status.playback === undefined) return startStallLimit(expireUnconfirmedStall)
+    if (status.playback === null) return startAgain()
     const attachedStream = attachedStreamIn(status.playback)
-    // Attaching the other stream detaches this one, which stops the next limit.
-    if (!attachedStream) {
-      startStallLimit()
-      void reconcilePlaybackStatus({ generation: sourceGeneration, fatal: false })
-      return
-    }
+    if (!attachedStream) return receivePlayback(status.playback, 'query')
     const seconds = mediaEndOf(attachedStream)
     if (typeof seconds === 'number') learnRealEnd(seconds)
     if (!endedAtRealEnd) failStalledStream()
+  }
+
+  function expireUnconfirmedStall() {
+    stall = undefined
+    if (stallStillLasts()) failStalledStream()
   }
 
   // The media element can resume, pause or seek before it fires the event that stops the limit.
@@ -613,9 +882,8 @@ function startSessionPlayback({
   }
 
   function failStalledStream() {
-    const pending = switchPendingFor(sourceGeneration)
-    if (pending) {
-      pending.stalled = true
+    if (pendingReplacement) {
+      pendingReplacement.stalled = true
       return
     }
     stopStatusCheck()
@@ -624,16 +892,30 @@ function startSessionPlayback({
   }
 
   function expireStartup() {
-    cancelled = true
-    statusCancellation.abort()
-    stopStatusCheck()
+    // A stream that needs a new playback session gets one, even while its status read waits.
+    if (statusCheck?.needsNewSession) return startAgain()
+    endPlayback()
     detachSource()
-    onSourcePhase({ at: 'failed', message: 'Playback is taking too long to start. Try again.' })
+    const message =
+      reportingFormat && !preparing
+        ? PLAYBACK_FAILURE_MESSAGE
+        : 'Playback is taking too long to start. Try again.'
+    onSourcePhase({ at: 'failed', message })
     requestCleanup()
   }
-  let startupDeadline = createStartupDeadline(expireStartup)
+  // The subscribe frame is not a registration receipt. Reserve the last second of the
+  // original deadline for one read if the readiness change never reached us.
+  function checkMissingReadiness() {
+    if (statusCheck?.reconciled) return
+    if (!preparing && !reportingFormat && !statusCheck?.fatal) return
+    if (statusCheck) statusCheck.reconciled = true
+    void revalidatePlayback().catch(() => {})
+  }
+
+  let startupDeadline = createStartupDeadline(expireStartup, checkMissingReadiness)
   const startup = Promise.resolve()
     .then(async () => {
+      if (startedAgain) attemptPreviousCleanup()
       await previousCleanup?.()
       previousCleanup = undefined
       if (cancelled) {
@@ -667,20 +949,242 @@ function startSessionPlayback({
         return
       }
       if (!initialPlayback) {
-        showFailure(refusalMessage(payload))
+        answerRefusal(payload)
         return
       }
-      const playback = await awaitReadyPlayback(initialPlayback)
-      if (cancelled) {
-        return
-      }
-      adoptPlayback(playback)
+      followPlaybackSession(initialPlayback.id)
+      receivePlayback(initialPlayback, 'mutation')
     })
     .catch(() => {
       if (!cancelled) {
         showFailure(PLAYBACK_FAILURE_MESSAGE)
       }
     })
+
+  // Recovery from a stream that could not play on must not depend on the server instance that
+  // failed it, so the old playback session's cleanup is only attempted.
+  function attemptPreviousCleanup() {
+    void previousCleanup?.().catch(() => undefined)
+    previousCleanup = undefined
+  }
+
+  // Following anew subscribes again and then reads the status once.
+  function followPlaybackSession(id: string) {
+    stopFollowing?.()
+    stopFollowing = followChanges({
+      playbackSessionId: id,
+      onChange: (playback) => receivePlayback(playback, 'subscription'),
+      read: revalidatePlayback,
+      onClosed: closePlayback,
+    })
+  }
+
+  // A delivery after a missed playback session shows that a stream request started it again, which
+  // the subscription made while it was missing never hears about.
+  function hearDelivery() {
+    startupDeadline.rearm()
+    // Media that arrives shows the stream plays on, whatever the status read still on its way says.
+    if (statusCheck?.needsNewSession) stopStatusCheck()
+    if (!missedPlaybackSession || !playbackSessionId) return
+    missedPlaybackSession = false
+    followPlaybackSession(playbackSessionId)
+    const report = missedReport
+    missedReport = undefined
+    // A report sent again that misses too is lost like any other failed report.
+    if (report?.id === sessionId) {
+      timelineReports = inTurn(report.id, report.send).catch(() => undefined)
+    }
+    releaseDeliveryWaiters(true)
+  }
+
+  // Resolves whether to ask again: after a delivery, or once a stream that may deliver nothing more
+  // has had the retry period. A source that fails, or playback that ends, settles it with false.
+  function sendAgainOnceTheStreamDelivers(): Promise<boolean> {
+    if (endedAtRealEnd || pendingReplacement?.failed) return Promise.resolve(false)
+    missedPlaybackSession = true
+    return new Promise((resolve) => {
+      const settle = (sendAgain: boolean) => {
+        clearTimeout(deadline)
+        deliveryWaiters.delete(settle)
+        resolve(sendAgain)
+      }
+      const deadline = setTimeout(() => settle(true), RETRY_PERIOD_MS)
+      deliveryWaiters.add(settle)
+    })
+  }
+
+  function releaseDeliveryWaiters(sendAgain: boolean) {
+    for (const settle of deliveryWaiters) settle(sendAgain)
+  }
+
+  async function revalidatePlayback() {
+    if (!playbackSessionId || cancelled) return
+    const before = changes
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), PLAYBACK_START_TIMEOUT_MS)
+    try {
+      const signal = AbortSignal.any([statusCancellation.signal, controller.signal])
+      const playback = await readPlaybackSession(playbackSessionId, signal)
+      if (!signal.aborted) receivePlayback(playback, 'query', before)
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  // While the reply was in flight, a change may already have named this attempt as pending.
+  function confirmsPreparation(playback: PlaybackSessionFieldsFragment | null | undefined) {
+    return preparing && playback?.id === playbackSessionId && attachedStreamIn(playback, preparing)
+  }
+
+  // A restarted server instance lacks the playback session until a stream request starts it again,
+  // which hls.js retries for. Only a stream that is gone or given up on starts a new one.
+  function missPlayback() {
+    const check = statusCheck
+    if (check?.fatal || check?.needsNewSession) return startAgain()
+    if (!source) return closePlayback()
+    stopStatusCheck()
+    missedPlaybackSession = true
+  }
+
+  // A playback session started again whose stream fails before any frame would fail the same way.
+  function startAgain() {
+    if (!startedAgain || anyFrameShown) return onReplay(resumePoint(), true)
+    stopStatusCheck()
+    failSource()
+  }
+
+  function closePlayback(error?: unknown) {
+    if (cancelled) return
+    detachSource()
+    showFailure(requestFailureMessage(error, PLAYBACK_FAILURE_MESSAGE))
+  }
+
+  function settlesFormatReport(attempt: PlaybackSessionFieldsFragment['currentFormatAttempt']) {
+    if (
+      !reportingFormat ||
+      preparing ||
+      !attachedStreamIn(attachedPlayback, attemptStreamId(attempt))
+    )
+      return false
+    if (attempt.__typename === 'FailedPlaybackFormatAttempt') return true
+    return (
+      attempt.__typename === 'ReadyPlaybackFormatAttempt' &&
+      typeof mediaEndOf(attempt.streamSession) === 'number'
+    )
+  }
+
+  function superseded(playback: PlaybackSessionFieldsFragment, id: string) {
+    if (replacedStreams.has(id) && !settlesFormatReport(playback.currentFormatAttempt)) return true
+    // A refused switch never got a decision. Its delayed pending change predates the return.
+    return attachedPlayback && playback.decisions.length < attachedPlayback.decisions.length
+  }
+
+  function receivePlayback(
+    playback: PlaybackSessionFieldsFragment | null | undefined,
+    from: 'subscription' | 'query' | 'mutation',
+    before = changes,
+  ) {
+    if (cancelled) return
+    if (changes !== before && !confirmsPreparation(playback)) return
+    if (playback === null) return missPlayback()
+    if (!isPlaybackUpdate(playback, playbackSessionId)) return
+    const attempt = playback.currentFormatAttempt
+    const id = attemptStreamId(attempt)
+    const checkHistory = from === 'subscription' || (from === 'query' && reportingFormat)
+    if (checkHistory && superseded(playback, id)) return
+    const stream = attachedStreamIn(playback)
+    if (stream) return hearAttachedStream(playback, stream)
+    if (attempt.__typename === 'FailedPlaybackFormatAttempt') return failAttempt(playback)
+    const pending = attempt.__typename === 'PendingPlaybackFormatAttempt'
+    if (pending && (id === sessionId || id === preparing)) return
+    rememberReplacedStreams(playback, id)
+    changes++
+    if (source && sessionId) startReplacement(sessionId)
+    if (pending) {
+      preparing = id
+      return
+    }
+    attachReadyPlayback(playback)
+  }
+
+  function attachReadyPlayback(playback: PlaybackSessionFieldsFragment) {
+    const check = statusCheck
+    const handover = check?.handover
+    const audio = handover?.audio
+    preparing = undefined
+    reportingFormat = false
+    if (audio?.position !== undefined && deliversAudioTrack(playback, audio.position))
+      fileAudioTrackToKeep = null
+    adoptPlayback(playback)
+    if (check && audio && sessionId && source) {
+      check.attached = {
+        id: sessionId,
+        playback,
+        plays: replacementAudioPlays(audio, handover.from),
+      }
+    }
+    if (check === statusCheck) stopStatusCheck()
+  }
+
+  // Pending attempts can share a history. Only a decision or a ready return supersedes one.
+  function rememberReplacedStreams(playback: PlaybackSessionFieldsFragment, id: string) {
+    for (const decision of playback.decisions) replacedStreams.add(decision.streamSessionId)
+    if (preparing && playback.currentFormatAttempt.__typename === 'ReadyPlaybackFormatAttempt')
+      replacedStreams.add(preparing)
+    replacedStreams.delete(id)
+  }
+
+  function failAttempt(playback: PlaybackSessionFieldsFragment) {
+    if (source) detachSource()
+    adoptPlayback(playback)
+  }
+
+  function startReplacement(from: string) {
+    const check = statusCheck ?? startStatusCheck(false)
+    check.handover = { from, audio: pendingReplacement?.audio }
+    if (pendingReplacement) pendingReplacement.recovery = check
+    beginHandover()
+    check.generation = sourceGeneration
+  }
+
+  function hearAttachedStream(
+    playback: PlaybackSessionFieldsFragment | null,
+    stream: StreamSession,
+  ) {
+    const check = statusCheck
+    const pending = pendingReplacement
+    const name = pending?.audio?.renditionName
+    const confirmed = name !== undefined && chosenAudio(playback)?.renditionName === name
+    if (pending && confirmed) pending.lostRendition = 'confirmed'
+    const end = mediaEndOf(stream)
+    if (typeof end === 'number') playOnToTheRealEnd(end, check?.fatal ?? false)
+    const endSettlesCheck = typeof end === 'number' && (!pending || confirmed)
+    if (confirmed || endSettlesCheck) changes++
+    if (endSettlesCheck || (confirmed && !check?.fatal)) return stopStatusCheck()
+    if (!check) return
+    if (check.needsNewSession && typeof end !== 'number') return startAgain()
+    check.reading?.forEach((resume) => resume())
+    check.reading = undefined
+  }
+
+  // The position that a switch sends, which the element's playhead moves.
+  const viewerPosition = {
+    read: () => resumePoint().position,
+    subscribe: (onChange: () => void) => {
+      for (const event of PLAYHEAD_EVENTS) video.addEventListener(event, onChange)
+      return () => {
+        for (const event of PLAYHEAD_EVENTS) video.removeEventListener(event, onChange)
+      }
+    },
+  }
+
+  function answerRefusal(payload: PlaybackSessionPayload | undefined) {
+    if (onRefused) {
+      onRefused(resumePoint())
+      return
+    }
+    showFailure(refusalMessage(payload))
+  }
 
   function startFromTheBeginning() {
     startAt = undefined
@@ -709,11 +1213,22 @@ function startSessionPlayback({
     const generation = sourceGeneration
     timeline.detach()
     timeline = trackTimeline()
+    const startPosition = resume?.position ?? startAt ?? 0
+    if (realEnd !== null && startPosition >= realEnd) {
+      endAtRealEnd()
+      onSourcePhase({ at: 'ended' })
+      return
+    }
+
+    // A switch sent after this stream was found is not the one whose failure the stream names.
+    const namedAudioFailure = audioCaution.failureNamedIn(playback)
+    const namedSubtitleFailure = subtitleCaution.failureNamedIn(playback)
     const qualities: QualityChoices = {
       offered: playback.offeredChoices,
       requested: playback.requestedChoice,
       playing: playback.playbackChoice,
       formatChange: playback.formatChange,
+      videoRange: attempt.streamSession.videoRange,
     }
     const { streamSession } = attempt
     // A source file holds no start position of its own, as a playlist's EXT-X-START does, so the
@@ -721,27 +1236,49 @@ function startSessionPlayback({
     if (streamSession.__typename === 'DirectPlayStreamSession') {
       startAt = streamSession.startPositionSeconds ?? undefined
     }
+    const requireStatus = ({ fatal, needsNewSession }: StreamFailure) => {
+      // A stream that stops for good within one segment of the real end has ended there.
+      if (fatal && tryEndAtRealEnd()) return
+      void reconcilePlaybackStatus({ generation, fatal, needsNewSession })
+    }
+    const period = createRetryPeriod({
+      onStarted: () => {
+        startupDeadline.hold()
+        holdStallLimit()
+      },
+      onOutlasted: () => requireStatus({ fatal: true, needsNewSession: true }),
+    })
+    retryPeriod = period
     const options: StreamSourceOptions = {
       startupDeadline,
+      retryPeriod: period,
       videoPreference: hlsVideoPreference(declaration, dynamicRange),
+      onDelivered: () => {
+        period.delivered()
+        resumeStallLimit()
+        hearDelivery()
+      },
       onFirstFrame: () => {
         firstFrameShown = true
+        anyFrameShown = true
+        fileAudioTrackToKeep = null
+        stopWaitingForTheFirstFrame()
         onOutputShown(qualities)
+        audioCaution.settleAtFirstFrame(namedAudioFailure)
+        subtitleCaution.settleAtFirstFrame(namedSubtitleFailure)
       },
       onFormatFailure: (reason) => {
         void reportFormatFailure(reason, generation)
       },
-      onStatusRequired: (fatal) => {
-        // A stream that stops for good within one segment of the real end has ended there.
-        if (fatal && tryEndAtRealEnd()) return
-        void reconcilePlaybackStatus({ generation, fatal })
-      },
+      onReload: reloadWhereTheViewerWas,
+      onLoadFailed: expectThePauseOfTheFailure,
+      onStatusRequired: requireStatus,
       onFatal: () => {
         if (cancelled || generation !== sourceGeneration) return
         if (tryEndAtRealEnd()) return
-        const pending = switchPendingFor(generation)
-        if (pending) {
-          pending.failed = true
+        if (pendingReplacement) {
+          pendingReplacement.failed = true
+          releaseDeliveryWaiters(false)
           return
         }
         stopStatusCheck()
@@ -749,26 +1286,63 @@ function startSessionPlayback({
         showFailure(PLAYBACK_FAILURE_MESSAGE)
       },
     }
-    source =
+    waitForTheFirstFrame()
+    const startingAudio = startingAudioOf(streamSession, fileAudioTrackToKeep)
+    const onChooseAudio = (position: number) => chooseFileAudio(position, generation)
+    const attached =
       streamSession.__typename === 'DirectPlayStreamSession'
         ? attachSourceFile(video, streamSession, {
             ...options,
             selectsAudioTrack: declaration.selectsAudioTrackInDirectPlay,
-            onChooseAudio: (position) => switchAudioTrack(position, generation),
+            onChooseAudio,
           })
-        : attach(video, streamSession.streamUrl, options)
+        : attach(video, streamSession.streamUrl, {
+            ...options,
+            startingAudio,
+            onSubtitlesFailed: onSubtitleRenditionFailed,
+            onSubtitlesLoaded: onSubtitleRenditionLoaded,
+          })
+    const kept = { ...attached, tracks: forgettingKeptAudioOnAPick(attached.tracks, startingAudio) }
+    renditions =
+      streamSession.__typename === 'HlsStreamSession'
+        ? { tracks: kept.tracks, pending: new Map() }
+        : undefined
+    source =
+      streamSession.__typename === 'DirectPlayStreamSession'
+        ? kept
+        : offeringReplacementAudioTracks(kept, {
+            replacementAudioTracks: streamSession.replacementAudioTracks,
+            onChooseAudio,
+            onChooseLocalAudio: selectAudioPick,
+            onChooseRendition: (pick) => confirmRendition(pick, generation),
+            onReselectRendition: (name, id) => reselectRendition(name, id, generation),
+            isConfirmedRendition: (name) => !renditions?.confirmed || name === renditions.confirmed,
+            viewerPosition,
+          })
     const { sourceStats } = source
     onSourcePhase({
       at: 'attached',
-      tracks: source.tracks,
+      tracks: tracksForViewer(source.tracks, generation),
       qualities,
       videoRange: streamSession.videoRange,
+      sourceRange: playback.decisions.at(-1)?.video.source.videoRange ?? null,
+      declaresHdr: declaresHdr(declaration),
       sourceContainer:
         streamSession.__typename === 'DirectPlayStreamSession'
           ? streamSession.sourceContainer
           : null,
+      startingSubtitleRendition:
+        streamSession.__typename === 'HlsStreamSession'
+          ? streamSession.startingSubtitleRendition
+          : null,
+      imageSubtitleTracks: playback.imageSubtitleTracks,
+      burnedInSubtitleTrackPosition:
+        streamSession.__typename === 'HlsStreamSession'
+          ? streamSession.burnedInSubtitleTrackPosition
+          : null,
       playbackSessionId: playback.id,
       streamSessionId: streamSession.id,
+      subtitles: { subtitleTracks: streamSession.subtitleTracks, fonts: streamSession.fonts },
       streamStats: () => ({ ...sourceStats(), stalls }),
     })
   }
@@ -783,159 +1357,629 @@ function startSessionPlayback({
       tryEndAtRealEnd()
     )
       return
-    // The server lets a failure wait for a switch rather than start a second HLS attempt.
-    const pending = switchPendingFor(generation)
-    if (pending) {
-      pending.formatFailure ??= reason
+    // The server lets a failure wait for a replacement rather than start a second HLS attempt.
+    if (pendingReplacement) {
+      pendingReplacement.formatFailure ??= reason
       return
     }
     reportingFormat = true
     const streamSessionId = sessionId
     stopStatusCheck()
+    fileAudioTrackToKeep = audioTrackToKeepAfterFailure()
+    changes++
     beginHandover()
+    const before = changes
     try {
       const result = await client.mutate({
         mutation: ReportPlaybackFormatFailureDocument,
         variables: { input: { playbackSessionId, streamSessionId, reason } },
         fetchPolicy: 'no-cache',
-        context: { fetchOptions: { signal: statusCancellation.signal } },
+        context: { playbackSessionId, fetchOptions: { signal: statusCancellation.signal } },
       })
       if (cancelled) return
       const payload = result.data?.reportPlaybackFormatFailure
-      if (!payload?.playbackSession) {
-        showFailure(refusalMessage(payload))
-        return
-      }
-      const playback = await awaitReadyPlayback(payload.playbackSession)
-      if (cancelled) return
-      reportingFormat = false
-      adoptPlayback(playback)
+      if (payload?.playbackSession)
+        return receivePlayback(payload.playbackSession, 'mutation', before)
+      if (changes !== before) return
+      if (missesPlaybackSession(payload?.userErrors[0])) return startAgain()
+      showFailure(refusalMessage(payload))
     } catch {
-      if (!cancelled) showFailure(PLAYBACK_FAILURE_MESSAGE)
-    } finally {
-      reportingFormat = false
+      // A lost reply can follow adoption. Keep listening until the original handover deadline.
+      if (!cancelled && changes === before) await revalidatePlayback().catch(() => {})
     }
   }
 
-  // A player that cannot switch the file's audio track moves to HLS for the chosen one. Direct play
-  // goes on until the server has started that stream session, and goes on for good when it refuses.
-  // The server ends direct play as it answers, so a failure of the file meanwhile waits for the
-  // answer, and belongs to the source it came from. Resolves whether playback moved to the track.
+  // Claim the next turn before awaiting anything. The server ignores switches to a
+  // replacement until its first segment is ready.
+  function queueSwitch(send: () => Promise<ReplacementOutcome>, fileGeneration?: number) {
+    // A status update may already have replaced a file while its request still waits.
+    const prior = replacementUnderWay
+    const generation = sourceGeneration
+    const priorFile = prior.fileGeneration
+    const transferred =
+      fileGeneration !== undefined && priorFile !== undefined && fileGeneration !== priorFile
+    const result = transferred ? send() : prior.ready.then(send)
+    const ready = result
+      .then(async () => {
+        if (generation === sourceGeneration) return
+        if (statusCheck?.handover) await statusCheck.settled
+        await firstFrameOfSource
+      })
+      .catch(() => undefined)
+    replacementUnderWay = { ready, fileGeneration }
+    return result
+  }
+
+  function selectAudioPick(track?: AudioSelection) {
+    if (latestAudioPick !== track) stopWaitingForMovement?.()
+    latestAudioPick = track
+    if (track) return
+    statusCheck?.reading?.forEach((resume) => resume())
+    statusCheck?.reading?.clear()
+  }
+
+  // A local pick can play before the previous source's reply arrives. Only viewer
+  // choices count here, so startup and rollback use the underlying tracks directly.
+  function tracksForViewer(tracks: TrackSource, generation: number): TrackSource {
+    return {
+      ...tracks,
+      selectAudio: async (id) => {
+        if (cancelled || generation !== sourceGeneration) return false
+        const played = await tracks.selectAudio(id)
+        if (!played || cancelled || generation < lastConfirmedAudioGeneration) return false
+        lastConfirmedAudioGeneration = generation
+        return true
+      },
+    }
+  }
+
+  async function chooseFileAudio(position: number, generation: number): Promise<boolean> {
+    if (generation !== sourceGeneration || cancelled) return false
+    const pending = pendingReplacement?.audio
+    // Returning to the file switch in flight cancels intervening picks but shares its result.
+    if (pending?.position === position) {
+      selectAudioPick(pending)
+      return false
+    }
+    const track = { position }
+    selectAudioPick(track)
+    audioCaution.pick()
+    if (!renditions && pending) return false
+    queuedAudio.add(track)
+    const outcome = await queueSwitch(() => switchAudioTrack(track, generation), generation)
+    queuedAudio.delete(track)
+    return outcome === 'moved'
+  }
+
+  async function reselectRendition(name: string, id: number, generation: number): Promise<boolean> {
+    if (generation !== sourceGeneration || cancelled || !renditions || renditions.restoring)
+      return false
+    const pending = renditions.pending.get(name)
+    if (!pending) renditions.confirmed ??= name
+    if (!pending && name !== renditions.confirmed) return false
+    selectAudioPick(pending)
+    return renditions.tracks.selectAudio(id)
+  }
+
+  function waitForMovement(track: AudioSelection | undefined, movement: Promise<boolean>) {
+    return new Promise<boolean>((resolve) => {
+      const stop = () => resolve(false)
+      stopWaitingForMovement = stop
+      void movement.then((moved) => {
+        if (stop !== stopWaitingForMovement || track !== latestAudioPick) return
+        stopWaitingForMovement = undefined
+        resolve(moved)
+      })
+    })
+  }
+
+  async function confirmRendition(pick: RenditionPick, generation: number): Promise<boolean> {
+    if (generation !== sourceGeneration || cancelled || !renditions) return false
+    const current = renditions
+    current.confirmed ??= pick.previous
+    current.movement = pick.moved
+    const track = { renditionName: pick.name }
+    current.pending.set(pick.name, track)
+    queuedAudio.add(track)
+    selectAudioPick(track)
+    audioCaution.pick()
+    // Capture detachment when the local load settles, before a queued switch can replace
+    // the source. A failed load must not be retried on the replacement.
+    const localFailure = waitForMovement(track, pick.moved).then((moved) => {
+      const failed = !moved && track === latestAudioPick && generation === sourceGeneration
+      if (failed) selectAudioPick()
+      return failed
+    })
+    const outcome = await queueSwitch(async () => {
+      const failed = await localFailure
+      if (failed && generation === sourceGeneration) await restoreConfirmedAudio()
+      if (failed || cancelled) return 'dropped'
+      if (generation === sourceGeneration && track === latestAudioPick)
+        return switchRendition(track)
+      return switchAudioTrack(track, generation)
+    })
+    queuedAudio.delete(track)
+    if (renditions?.pending.get(pick.name) === track) renditions.pending.delete(pick.name)
+    return outcome === 'kept' || outcome === 'moved'
+  }
+
+  function chosenAudio(playback: PlaybackSessionFieldsFragment | null | undefined) {
+    if (playback?.id !== playbackSessionId) return null
+    const selection = playback.audioSelection
+    return selection?.chosenByViewer ? selection : null
+  }
+
+  async function replacementAudioPlays(track: AudioSelection, from: string) {
+    const frame = firstFrameOfSource
+    await frame
+    const current = renditions
+    if (!current || !attachedStreamPlays() || frame !== firstFrameOfSource) return false
+    if (sessionId === from) return false
+    // A failed replacement names its return stream. The marker can outlive later
+    // successful rendition switches that keep playing that stream.
+    if (attachedPlayback?.trackSwitchFailure?.track === 'AUDIO') return false
+    const selection = chosenAudio(attachedPlayback)
+    if (!selection) return false
+    if (track.position !== undefined) {
+      return (
+        selection.position === track.position &&
+        deliversAudioTrack(attachedPlayback, track.position)
+      )
+    }
+    // A stale request also returns the current stream. Check what played before any later pick.
+    const { selected, options } = current.tracks.read().audio
+    if (selected !== null) current.confirmed ??= options[selected]?.renditionName
+    return (
+      current.confirmed === track.renditionName && selection.renditionName === track.renditionName
+    )
+  }
+
+  // A replacement may have reordered or omitted a queued rendition. Only its exact
+  // playlist NAME can confirm that it is still offered.
+  async function switchRendition(track: RenditionSelection): Promise<ReplacementOutcome> {
+    const current = renditions
+    if (!current || !source) return 'dropped'
+    const generation = sourceGeneration
+    const { selected, options } = current.tracks.read().audio
+    const row = options.find((option) => option.renditionName === track.renditionName)
+    if (!row) return 'dropped'
+    if (selected !== null) current.confirmed ??= options[selected]?.renditionName
+    const send = () => {
+      current.pending.set(track.renditionName, track)
+      return switchAudioTrack(track, generation)
+    }
+    if (selected === row.id) return send()
+    current.movement = current.tracks.selectAudio(row.id)
+    const playing = await waitForMovement(track, current.movement)
+    if (generation !== sourceGeneration) return switchAudioTrack(track, generation)
+    if (!playing) await restoreConfirmedAudio(track)
+    if (!playing || cancelled) return 'dropped'
+    return send()
+  }
+
+  async function restoreConfirmedAudio(track?: AudioSelection) {
+    const current = renditions
+    if (track !== latestAudioPick || !current?.confirmed) return
+    // A local switch can finish even after the file switch that superseded it was refused.
+    if (current.movement) await waitForMovement(track, current.movement)
+    if (cancelled || !source || track !== latestAudioPick || current !== renditions) return
+    const { tracks, confirmed } = current
+    const { selected, options } = tracks.read().audio
+    const restore = options.find((option) => option.renditionName === confirmed)
+    if (restore?.id === selected) return void tracks.selectAudio(selected)
+    current.restoring = true
+    current.movement = restore && tracks.selectAudio(restore.id)
+    const restored = current.movement && (await waitForMovement(track, current.movement))
+    current.restoring = false
+    if (restored) return
+    if (!cancelled && source && current === renditions && track === latestAudioPick) failSource()
+  }
+
   async function switchAudioTrack(
-    audioTrackPosition: number,
+    track: AudioSelection,
     generation: number,
-  ): Promise<boolean> {
+  ): Promise<ReplacementOutcome> {
+    const read = statusCheck && waitingForStatus(statusCheck) && statusCheck.reading
+    if (read) await new Promise<void>((resume) => read.add(resume))
+    if (statusCheck?.handover) await statusCheck.settled
+    if (generation !== sourceGeneration) await firstFrameOfSource
+    if (track !== latestAudioPick || cancelled || !source) return 'dropped'
+    if (generation !== sourceGeneration) return switchAudioAfterHandover(track)
+    const outcome = await sendTrackSwitch(generation, {
+      caution: audioCaution,
+      trackSwitch: {
+        track,
+        isLatest: () => track === latestAudioPick,
+      },
+      lostWords: AUDIO_SWITCH_LOST,
+      send: async (replaced) => {
+        const answer = await requestAudioTrackSwitch({
+          ...replaced,
+          selection: track,
+          positionSeconds: resumePoint().position,
+        })
+        const playback = 'playback' in answer && answer.playback
+        if (playback && playback.id !== replaced.playbackSessionId)
+          return { kind: 'refused', message: AUDIO_SWITCH_LOST }
+        settleAudioTrackSwitch(answer, generation)
+        return answer
+      },
+    })
+    if (cancelled || generation !== sourceGeneration || !renditions) return outcome
+    if (outcome === 'kept' && track.renditionName !== undefined)
+      renditions.confirmed = track.renditionName
+    if (outcome === 'refused' || (outcome === 'kept' && track.position !== undefined))
+      await restoreConfirmedAudio(track)
+    return outcome
+  }
+
+  function switchAudioAfterHandover(
+    track: AudioSelection,
+  ): ReplacementOutcome | Promise<ReplacementOutcome> {
+    if (track.renditionName !== undefined) return switchRendition(track)
+    if (!renditions || deliversAudioTrack(attachedPlayback, track.position)) return 'dropped'
+    return switchAudioTrack(track, sourceGeneration)
+  }
+
+  // A refusal cautions at once. A lost answer cautions once a stream that plays shows whether the
+  // server made the switch, which a stream that took over while the answer was on its way shows too.
+  async function sendTrackSwitch<Track extends AudioSelection | number | null>(
+    generation: number,
+    { caution, trackSwitch, lostWords, send }: TrackSwitchRequest<Track>,
+  ): Promise<ReplacementOutcome> {
+    let lost: string | undefined
+    const audio: AudioSelection | null =
+      typeof trackSwitch.track === 'object' ? trackSwitch.track : null
+    const outcome = await replaceStreamSession(generation, {
+      audio,
+      onRefused: (message) => caution.fail({ ...trackSwitch, words: message }),
+      send: async (replaced) => {
+        caution.send(trackSwitch)
+        const answer = await sendOnceThePlaybackSessionIsBack(() => send(replaced), trackSwitch)
+        if (answer.kind === 'lost') lost = requestFailureMessage(answer.error, lostWords)
+        return answer
+      },
+    })
+    if (audio && (outcome === 'moved' || outcome === 'kept')) return outcome
+    if (lost !== undefined) caution.lose({ ...trackSwitch, words: lost })
+    return outcome
+  }
+
+  // A stream delivers again once a restarted server instance holds its playback session again. Only
+  // the latest switch goes again then, once.
+  async function sendOnceThePlaybackSessionIsBack(
+    send: () => Promise<ReplacementAnswer>,
+    { isLatest }: Pick<TrackSwitch<unknown>, 'isLatest'>,
+  ): Promise<ReplacementAnswer> {
+    const answer = await send()
+    if (answer.kind !== 'missing') return answer
+    const sendAgain = await sendAgainOnceTheStreamDelivers()
+    if (!sendAgain || cancelled || !isLatest()) return answer
+    const again = await send()
+    return again.kind === 'missing' ? { kind: 'refused', message: again.message } : again
+  }
+
+  // Whether the attached stream showed its first frame and goes on, so it tells what plays.
+  function attachedStreamPlays(): boolean {
+    return !cancelled && source !== null && firstFrameShown && !reportingFormat && !endedAtRealEnd
+  }
+
+  // A switch that the server made, or may have made, starts its stream sessions on the track.
+  function settleAudioTrackSwitch(answer: ReplacementAnswer, generation: number) {
+    if (cancelled || generation !== sourceGeneration) return
+    if (answer.kind === 'started' || answer.kind === 'lost') fileAudioTrackToKeep = null
+  }
+
+  // A replacement under way may keep the stream session, so the subtitle switch waits for it; only
+  // the latest switch asked for meanwhile goes ahead.
+  async function switchSubtitleTrack({
+    streamSessionId,
+    subtitleTrackPosition,
+  }: SubtitleTrackSwitch): Promise<ReplacementOutcome> {
+    const asked = ++subtitleSwitchGeneration
+    subtitleCaution.pick()
+    return queueSwitch(() => sendSubtitleTrack(asked, { streamSessionId, subtitleTrackPosition }))
+  }
+
+  async function sendSubtitleTrack(
+    asked: number,
+    { streamSessionId, subtitleTrackPosition }: SubtitleTrackSwitch,
+  ): Promise<ReplacementOutcome> {
+    if (asked !== subtitleSwitchGeneration || offeredByAnother(streamSessionId)) return 'dropped'
+    return sendTrackSwitch(sourceGeneration, {
+      caution: subtitleCaution,
+      trackSwitch: {
+        track: subtitleTrackPosition,
+        isLatest: () => asked === subtitleSwitchGeneration,
+      },
+      lostWords: SUBTITLE_SWITCH_LOST,
+      send: (replaced) =>
+        requestSubtitleTrackSwitch({
+          ...replaced,
+          subtitleTrackPosition,
+          positionSeconds: resumePoint().position,
+        }),
+    })
+  }
+
+  // A track that a stream session's list offered belongs to that stream session alone.
+  function offeredByAnother(streamSessionId: string | undefined): boolean {
+    return streamSessionId !== undefined && streamSessionId !== sessionId
+  }
+
+  // The source plays on until the server starts the stream session that replaces it, or for good
+  // if it refuses. A failure of the source waits for the answer and belongs to that source.
+  function replaceStreamSession(
+    generation: number,
+    request: ReplacementRequest,
+  ): Promise<ReplacementOutcome> {
     if (
       cancelled ||
       generation !== sourceGeneration ||
       reportingFormat ||
-      switchPendingFor(generation) ||
+      pendingReplacement ||
+      !source ||
       !playbackSessionId ||
       !sessionId
     )
-      return false
-    const pending: PendingAudioTrackSwitch = {
-      generation,
+      return Promise.resolve('dropped')
+    return replaceAttachedStreamSession(request, {
+      playbackSessionId,
+      streamSessionId: sessionId,
+    })
+  }
+
+  async function replaceAttachedStreamSession(
+    request: ReplacementRequest,
+    replaced: ReplacedStreamSession,
+  ): Promise<ReplacementOutcome> {
+    const pending: PendingReplacement = {
+      audio: request.audio,
       formatFailure: null,
       failed: false,
       stalled: false,
     }
-    pendingSwitch = pending
-    const directPlayStreamSessionId = sessionId
-    const answer = await requestAudioTrackSwitch({
-      playbackSessionId,
-      streamSessionId: directPlayStreamSessionId,
-      audioTrackPosition,
-    })
-    if (pendingSwitch === pending) pendingSwitch = null
-    if (cancelled || generation !== sourceGeneration) return false
-    switch (answer.kind) {
-      case 'started': {
-        beginHandover()
-        const playback = await awaitReadyPlayback(answer.playback)
-        if (cancelled) return false
-        adoptPlayback(playback)
-        return playsAnotherStreamThan(directPlayStreamSessionId)
-      }
-      case 'refused':
-        onNotice(answer.message)
-        failAfterTheSwitch(pending)
-        return false
-      case 'kept':
-        failAfterTheSwitch(pending)
-        return false
-      case 'lost':
-        if (pending.formatFailure) {
-          void reportFormatFailure(pending.formatFailure, generation)
-          return false
-        }
-        await recoverLostSwitch(pending)
-        return playsAnotherStreamThan(directPlayStreamSessionId)
+    pendingReplacement = pending
+    const replacedStreamSessionId = replaced.streamSessionId
+    const answer = await request.send(replaced)
+    if (cancelled) return 'dropped'
+    // The viewer sees a refusal even after another stream session took this one's place.
+    if (answer.kind === 'refused') request.onRefused(answer.message)
+    if (pendingReplacement !== pending) return recoveredSwitch(pending, answer)
+    if (answer.kind === 'lost')
+      return recoverLostReplacement(pending, answer, replacedStreamSessionId)
+    pendingReplacement = undefined
+    if (answer.kind === 'missing') {
+      failAfterTheReplacement(pending)
+      return 'dropped'
     }
+    if (answer.kind === 'kept') {
+      failAfterTheReplacement(pending)
+      return outcomeOnKeptStream(pending.audio, answer.playback)
+    }
+    if (!answer.playback) {
+      failAfterTheReplacement(pending)
+      return 'refused'
+    }
+    // A replaced stream session that encodes ends first, so even a refusal can start another.
+    await handOverTo(answer.playback)
+    if (answer.kind === 'refused') return 'refused'
+    if (!pending.audio) return playsAnotherStreamThan(replacedStreamSessionId) ? 'moved' : 'kept'
+    return (await replacementAudioPlays(pending.audio, replacedStreamSessionId))
+      ? 'moved'
+      : 'dropped'
+  }
+
+  function outcomeOnKeptStream(
+    audio: AudioSelection | null,
+    playback: PlaybackSessionFieldsFragment | undefined,
+  ): ReplacementOutcome {
+    if (audio?.renditionName === undefined) return 'kept'
+    return chosenAudio(playback)?.renditionName === audio.renditionName ? 'kept' : 'refused'
+  }
+
+  // A source failure waits for the lost switch's status. A stall can still end meanwhile.
+  async function recoverLostReplacement(
+    pending: PendingReplacement,
+    answer: ReplacementAnswer,
+    replacedStreamSessionId: string,
+  ): Promise<ReplacementOutcome> {
+    if (pending.formatFailure) {
+      pendingReplacement = undefined
+      void reportFormatFailure(pending.formatFailure, sourceGeneration)
+      return 'refused'
+    }
+    if (!pending.lostRendition)
+      await reconcilePlaybackStatus({
+        generation: sourceGeneration,
+        fatal: pending.failed,
+        lostSwitch: true,
+      })
+    if (pendingReplacement === pending && !cancelled) {
+      pendingReplacement = undefined
+      failAfterTheReplacement(pending)
+    }
+    if (pending.lostRendition === 'confirmed') return 'kept'
+    if (pending.audio && pending.recovery) return recoveredSwitch(pending, answer)
+    if (pending.audio) return 'refused'
+    return playsAnotherStreamThan(replacedStreamSessionId) ? 'moved' : 'refused'
+  }
+
+  // Status can attach the stream before the mutation answers. Only that handover can
+  // settle this switch. Never attach the late answer a second time.
+  async function recoveredSwitch(
+    { recovery, audio }: PendingReplacement,
+    answer: ReplacementAnswer,
+  ): Promise<ReplacementOutcome> {
+    if (!recovery || answer.kind === 'missing') return 'dropped'
+    if (recovery === statusCheck && answer.kind !== 'lost' && confirmsPreparation(answer.playback))
+      receivePlayback(answer.playback, 'mutation')
+    if (answer.kind === 'refused') return audio ? 'dropped' : 'refused'
+    await recovery.settled
+    if (cancelled) return 'dropped'
+    if (!audio) return 'moved'
+    const initial = recovery.attached
+    if (!initial) return 'dropped'
+    if (!(await initial.plays) || cancelled) return 'dropped'
+    if (answer.kind === 'lost' || audio.position !== undefined) return 'moved'
+    return recoveredRendition(initial, answer.playback)
+  }
+
+  async function recoveredRendition(
+    initial: NonNullable<PlaybackStatusCheck['attached']>,
+    playback: PlaybackSessionFieldsFragment | undefined,
+  ): Promise<ReplacementOutcome> {
+    const attempt = playback?.currentFormatAttempt
+    if (!attempt || attempt.__typename === 'FailedPlaybackFormatAttempt') return 'dropped'
+    const id = attemptStreamId(attempt)
+    if (id === initial.id || continuesHardware(initial.playback, initial.id, id)) return 'moved'
+    const verified = continuesHardware(playback, id, initial.id)
+    const handover =
+      attachedPlayback === initial.playback && !rulesOutContinuation(initial, id)
+        ? checkForContinuation(initial.id)
+        : undefined
+    if (handover && !verified) await handover
+    if (cancelled) return 'dropped'
+    return verified || continuesHardware(attachedPlayback, id, initial.id) ? 'moved' : 'dropped'
+  }
+
+  function checkForContinuation(from: string) {
+    const handover = reconcilePlaybackStatus({ generation: sourceGeneration, fatal: false })
+    if (statusCheck?.settled === handover) statusCheck.handover ??= { from }
+    return handover
+  }
+
+  function rulesOutContinuation(initial: NonNullable<PlaybackStatusCheck['attached']>, id: string) {
+    const { decisions } = initial.playback
+    if (decisions.some((decision) => decision.streamSessionId === id)) return true
+    const last = decisions.at(-1)
+    return last?.streamSessionId === initial.id && last.reasons.includes('HARDWARE_ENCODER_FAILED')
+  }
+
+  function continuesHardware(
+    playback: PlaybackSessionFieldsFragment | null | undefined,
+    software: string,
+    hardware: string,
+  ) {
+    if (playback?.id !== playbackSessionId || !attachedStreamIn(playback, software)) return false
+    const last = playback.decisions.at(-1)
+    return (
+      last?.streamSessionId === software &&
+      last.reasons.includes('HARDWARE_ENCODER_FAILED') &&
+      playback.decisions.at(-2)?.streamSessionId === hardware
+    )
+  }
+
+  async function handOverTo(replacement: PlaybackSessionFieldsFragment) {
+    stopStatusCheck()
+    receivePlayback(replacement, 'mutation')
+    if (preparing) await statusCheck?.settled
+  }
+
+  // A stream that failed before its first frame played no track, so the track kept for it stands.
+  function audioTrackToKeepAfterFailure(): FileAudioTrack | null {
+    if (!firstFrameShown) return fileAudioTrackToKeep
+    return playedFileAudioTrack()
+  }
+
+  // The viewer's pick of any rendition but the kept track's replaces the track kept for the stream,
+  // even while the element still shows the playlist's default before it starts on the kept track.
+  function forgettingKeptAudioOnAPick(
+    tracks: TrackSource,
+    startingAudio: StartingAudioTrack | null,
+  ): TrackSource {
+    return {
+      ...tracks,
+      selectAudio: (id) => {
+        const renditions = tracks.read().audio.options.length
+        if (id !== renditionOfFileAudioTrack(startingAudio, renditions)) fileAudioTrackToKeep = null
+        return tracks.selectAudio(id)
+      },
+    }
+  }
+
+  // Every format attempt starts on the track the server direct-plays the file for, so only a track
+  // that the element switched to needs keeping.
+  function playedFileAudioTrack(): FileAudioTrack | null {
+    const attempt = attachedPlayback?.currentFormatAttempt
+    if (attempt?.__typename !== 'ReadyPlaybackFormatAttempt') return null
+    const { streamSession } = attempt
+    const position = source?.tracks.read().audio.selected ?? null
+    if (streamSession.__typename !== 'DirectPlayStreamSession' || position === null) return null
+    if (position === streamSession.audioTrackPosition) return null
+    return { position, fileTrackCount: streamSession.audioTracks.length }
   }
 
   function playsAnotherStreamThan(streamSessionId: string): boolean {
     return !cancelled && sessionId !== null && sessionId !== streamSessionId
   }
 
-  // Only the playback status can say whether the server switched. The server may end direct play
-  // while the status is on its way, so the file's failures keep waiting until the status answers.
-  // A stall can still end meanwhile, so only a failure of the file makes the check fatal.
-  async function recoverLostSwitch(pending: PendingAudioTrackSwitch) {
-    pendingSwitch = pending
-    await reconcilePlaybackStatus({ generation: pending.generation, fatal: pending.failed })
-    if (pendingSwitch !== pending) return
-    pendingSwitch = null
-    if (cancelled || pending.generation !== sourceGeneration) return
-    failAfterTheSwitch(pending)
-  }
-
-  async function requestAudioTrackSwitch(
-    input: SwitchPlaybackAudioTrackInput,
-  ): Promise<AudioTrackSwitchAnswer> {
-    const deadline = new AbortController()
-    const timer = setTimeout(() => deadline.abort(), PLAYBACK_START_TIMEOUT_MS)
-    try {
+  function requestAudioTrackSwitch(input: SwitchPlaybackAudioTrackInput & ReplacedStreamSession) {
+    return requestReplacement(async (signal) => {
       const result = await client.mutate({
         mutation: SwitchPlaybackAudioTrackDocument,
         variables: { input },
         fetchPolicy: 'no-cache',
-        context: {
-          fetchOptions: { signal: AbortSignal.any([statusCancellation.signal, deadline.signal]) },
-        },
+        context: { playbackSessionId: input.playbackSessionId, fetchOptions: { signal } },
       })
       const payload = result.data?.switchPlaybackAudioTrack
-      const refusal = payload?.userErrors[0]
-      if (refusal) return { kind: 'refused', message: userErrorMessage(refusal) }
+      if (!payload?.playbackSession && !payload?.userErrors.length)
+        throw new Error(AUDIO_SWITCH_LOST)
+      return payload
+    })
+  }
+
+  function requestSubtitleTrackSwitch(
+    input: SwitchPlaybackSubtitleTrackInput & ReplacedStreamSession,
+  ) {
+    return requestReplacement(async (signal) => {
+      const result = await client.mutate({
+        mutation: SwitchPlaybackSubtitleTrackDocument,
+        variables: { input },
+        fetchPolicy: 'no-cache',
+        context: { playbackSessionId: input.playbackSessionId, fetchOptions: { signal } },
+      })
+      return result.data?.switchPlaybackSubtitleTrack
+    })
+  }
+
+  async function requestReplacement(
+    send: (signal: AbortSignal) => Promise<ReplacementPayload | null | undefined>,
+  ): Promise<ReplacementAnswer> {
+    const deadline = new AbortController()
+    const timer = setTimeout(() => deadline.abort(), PLAYBACK_START_TIMEOUT_MS)
+    try {
+      const payload = await send(AbortSignal.any([statusCancellation.signal, deadline.signal]))
       // The server keeps a session that already plays the chosen track, or that moved on.
-      if (!payload?.playbackSession || attachedStreamIn(payload.playbackSession)) {
-        return { kind: 'kept' }
-      }
-      return { kind: 'started', playback: payload.playbackSession }
-    } catch {
-      return { kind: 'lost' }
+      const snapshot = payload?.playbackSession ?? undefined
+      const kept = isPlaybackUpdate(snapshot, playbackSessionId) && attachedStreamIn(snapshot)
+      const playback = kept ? undefined : snapshot
+      const refusal = payload?.userErrors[0]
+      if (missesPlaybackSession(refusal))
+        return { kind: 'missing', message: userErrorMessage(refusal) }
+      if (refusal) return { kind: 'refused', message: userErrorMessage(refusal), playback }
+      return playback ? { kind: 'started', playback } : { kind: 'kept', playback: snapshot }
+    } catch (error) {
+      // A request error may follow a switch the server made, so the status still settles it.
+      return { kind: 'lost', error }
     } finally {
       clearTimeout(timer)
     }
   }
 
-  function switchPendingFor(generation: number): PendingAudioTrackSwitch | undefined {
-    return pendingSwitch?.generation === generation ? pendingSwitch : undefined
-  }
-
-  // Direct play goes on after a switch the server did not make, unless the file failed meanwhile,
+  // The source plays on after a replacement the server did not make, unless it failed meanwhile,
   // or a stall that outlasted its limit still lasts.
-  function failAfterTheSwitch(pending: PendingAudioTrackSwitch) {
+  function failAfterTheReplacement(pending: PendingReplacement) {
     if (pending.failed || (pending.stalled && stallStillLasts())) {
       stopStatusCheck()
       failSource()
       return
     }
-    if (pending.formatFailure) void reportFormatFailure(pending.formatFailure, pending.generation)
+    if (pending.formatFailure) void reportFormatFailure(pending.formatFailure, sourceGeneration)
   }
 
   function currentResumePoint(): ResumePoint {
-    const playing = !playRequested || !video.paused
+    const playing = !playRequested || playingAsReported
     // No playback session starts at the end of the media, and a short copy holds nothing past its
     // real end. As the element does after its own end, playing where playback ended starts from
     // the top.
@@ -956,11 +2000,14 @@ function startSessionPlayback({
   }
 
   function beginHandover() {
-    resume = resumePoint()
+    if (sessionId) replacedStreams.add(sessionId)
     detachSource()
     sessionId = null
     startupDeadline.end()
-    startupDeadline = createStartupDeadline(expireStartup)
+    startupDeadline = createStartupDeadline(
+      expireStartup,
+      statusCheck ? undefined : checkMissingReadiness,
+    )
     onSourcePhase({ at: 'starting' })
   }
 
@@ -983,9 +2030,11 @@ function startSessionPlayback({
   function reconcilePlaybackStatus({
     generation,
     fatal,
-  }: {
+    needsNewSession = false,
+    lostSwitch = false,
+  }: StreamFailure & {
     generation: number
-    fatal: boolean
+    lostSwitch?: boolean
   }): Promise<void> {
     if (
       cancelled ||
@@ -995,78 +2044,68 @@ function startSessionPlayback({
       endedAtRealEnd
     )
       return Promise.resolve()
-    if (statusCheck?.generation === generation) {
-      statusCheck.fatal ||= fatal
-      return statusCheck.settled
-    }
-    stopStatusCheck()
-    const check: PlaybackStatusCheck = {
-      controller: new AbortController(),
-      generation,
-      fatal,
-      settled: Promise.resolve(),
-    }
-    statusCheck = check
-    check.settled = runStatusCheck(check, playbackSessionId)
+    if (statusCheck && statusCheck.generation !== generation) stopStatusCheck()
+    const joined = statusCheck
+    const check = joined ?? startStatusCheck(fatal)
+    // A read made before the stream needed a new playback session may predate a replacement.
+    const escalated = needsNewSession && !check.needsNewSession
+    check.fatal ||= fatal
+    check.needsNewSession ||= needsNewSession
+    if (joined && !lostSwitch && !escalated) return check.settled
+    check.reading ??= new Set()
+    // A read begun before the loss or the escalation can still name a stream since replaced.
+    if (lostSwitch || escalated) changes++
+    const before = changes
+    void readPlaybackSession(playbackSessionId, check.controller.signal).then(
+      (playback) => {
+        if (statusCheck === check) receivePlayback(playback, 'query', before)
+      },
+      () => {
+        if (statusCheck !== check || changes !== before) return
+        if (check.needsNewSession) return startAgain()
+        if (check.fatal) failSource()
+        if (!waitingForStatus(check)) stopStatusCheck()
+      },
+    )
     return check.settled
   }
 
-  async function runStatusCheck(check: PlaybackStatusCheck, id: string) {
-    const current = () =>
-      !cancelled && statusCheck === check && check.generation === sourceGeneration
-    const deadline = setTimeout(() => check.controller.abort(), PLAYBACK_START_TIMEOUT_MS)
-    try {
-      await pollForReplacement({ check, current, id })
-      if (current() && check.controller.signal.aborted && check.fatal) failSource()
-    } catch {
-      if (current() && check.fatal) failSource()
-    } finally {
-      clearTimeout(deadline)
-      if (statusCheck === check) statusCheck = undefined
+  function startStatusCheck(fatal: boolean): PlaybackStatusCheck {
+    const controller = new AbortController()
+    const check: PlaybackStatusCheck = {
+      generation: sourceGeneration,
+      controller,
+      fatal,
+      settled: new Promise<void>((resolve) => {
+        const deadline = createStartupDeadline(() => {
+          const startsAgain = check.needsNewSession
+          if (!startsAgain && (check.fatal || waitingForStatus(check))) failSource()
+          stopStatusCheck()
+          if (startsAgain) startAgain()
+        }, checkMissingReadiness)
+        controller.signal.addEventListener(
+          'abort',
+          () => {
+            deadline.end()
+            check.reading?.forEach((resume) => resume())
+            resolve()
+          },
+          { once: true },
+        )
+      }),
     }
-  }
-
-  async function pollForReplacement({
-    check,
-    current,
-    id,
-  }: {
-    check: PlaybackStatusCheck
-    current: () => boolean
-    id: string
-  }) {
-    while (current() && !check.controller.signal.aborted) {
-      const playback = await readPlaybackSession(id, check.controller.signal)
-      if (!current()) return
-      const attachedStream = attachedStreamIn(playback)
-      const realEndOfStream = mediaEndOf(attachedStream)
-      // The segments past a short copy's real end never come, and nothing replaces the stream.
-      if (typeof realEndOfStream === 'number') {
-        playOnToTheRealEnd(realEndOfStream, check.fatal)
-        return
-      }
-      if (attachedStream) {
-        // The worker wakes HTTP waiters before publishing the logical replacement event.
-        await waitForPlaybackStatus(check.controller.signal)
-        continue
-      }
-      beginHandover()
-      check.generation = sourceGeneration
-      const resolved = playback
-        ? await awaitReadyPlayback(playback, check.controller.signal, current)
-        : undefined
-      if (!current()) return
-      if (check.controller.signal.aborted) break
-      adoptPlayback(resolved)
-      return
-    }
+    statusCheck = check
+    return check
   }
 
   // The stream this player has attached, when the playback session still names it.
-  function attachedStreamIn(playback: PlaybackSessionFieldsFragment | null | undefined) {
+  function attachedStreamIn(
+    playback: PlaybackSessionFieldsFragment | null | undefined,
+    id = sessionId,
+  ) {
     const attempt = playback?.currentFormatAttempt
     if (attempt?.__typename !== 'ReadyPlaybackFormatAttempt') return undefined
-    return attempt.streamSession.id === sessionId ? attempt.streamSession : undefined
+    return attempt.streamSession.id === id ? attempt.streamSession : undefined
   }
 
   function playOnToTheRealEnd(seconds: number, sourceFailed: boolean) {
@@ -1091,27 +2130,11 @@ function startSessionPlayback({
     showFailure(PLAYBACK_FAILURE_MESSAGE)
   }
 
-  async function awaitReadyPlayback(
-    initial: PlaybackSessionFieldsFragment,
-    signal = statusCancellation.signal,
-    current = () => !cancelled,
-  ) {
-    let playback: PlaybackSessionFieldsFragment | null | undefined = initial
-    while (
-      current() &&
-      !signal.aborted &&
-      playback?.currentFormatAttempt.__typename === 'PendingPlaybackFormatAttempt'
-    ) {
-      const next = await readPlaybackSession(initial.id, signal)
-      if (!current()) {
-        return undefined
-      }
-      playback = next
-      if (playback?.currentFormatAttempt.__typename === 'PendingPlaybackFormatAttempt') {
-        await waitForPlaybackStatus(signal)
-      }
-    }
-    return playback
+  function waitingForStatus(check: PlaybackStatusCheck) {
+    const pick = latestAudioPick
+    if (check.handover) return true
+    if (!check.reading || !pick || pendingReplacement?.audio === pick) return false
+    return queuedAudio.has(pick)
   }
 
   async function readPlaybackSession(id: string, signal: AbortSignal) {
@@ -1121,13 +2144,15 @@ function startSessionPlayback({
       fetchPolicy: 'no-cache',
       // Apollo would otherwise join an identical read already on its way, which this signal cannot
       // abort, so a read that never answers would hold every later deadline open.
-      context: { fetchOptions: { signal }, queryDeduplication: false },
+      context: { playbackSessionId: id, fetchOptions: { signal }, queryDeduplication: false },
     })
-    return result.data?.playbackSession
+    const playback = result.data?.playbackSession
+    return playback === null || isPlaybackUpdate(playback, id) ? playback : undefined
   }
 
   function showFailure(message: string) {
     startupDeadline.end()
+    if (playbackSessionId) endPlayback()
     onSourcePhase({ at: 'failed', message })
   }
 
@@ -1160,8 +2185,32 @@ function startSessionPlayback({
     }
   }
 
+  // The server keeps a playback session as it is while a replacement stores no media segment yet,
+  // which a first frame shows it has. A source attached in place of one with none takes the wait on.
+  function waitForTheFirstFrame() {
+    // Paused playback can reach metadata without loading a frame or starting a stall.
+    // Expiry releases the queue. Only loadeddata confirms playback.
+    firstFrameDeadline = createStartupDeadline(stopWaitingForTheFirstFrame)
+    if (releaseFirstFrameWaiters) return
+    firstFrameOfSource = new Promise((resolve) => {
+      releaseFirstFrameWaiters = resolve
+    })
+  }
+
+  function stopWaitingForTheFirstFrame() {
+    firstFrameDeadline?.end()
+    releaseFirstFrameWaiters?.()
+    releaseFirstFrameWaiters = null
+  }
+
   function detachSource() {
+    // Releasing the stream also pauses the element, so the resume point is read first: a playback
+    // that takes this one's place, even after a failure, resumes where this one was, playing or
+    // paused as it was.
+    resume = resumePoint()
     sourceGeneration += 1
+    pendingReplacement = undefined
+    firstFrameDeadline?.end()
     clearStallLimit()
     // Releasing the stream rewinds the element; the timeline must not record the rewind.
     timeline.detach()
@@ -1176,16 +2225,18 @@ function startSessionPlayback({
   }
 
   function endPlayback() {
+    stopFollowing?.()
     cancelled = true
+    releaseDeliveryWaiters(false)
     statusCancellation.abort()
     stopStatusCheck()
     startupDeadline.end()
+    stopWaitingForTheFirstFrame()
   }
 
-  // The browser cancels an ordinary request when it unloads the page, and the page runs no more
-  // script once it is gone, so the destroy goes out at once with keepalive, ahead of any reports.
-  // The session playback listens until its session is released, because a stopped one may still
-  // hold it after the Player has gone.
+  // The browser cancels an ordinary request as it unloads the page, so the destroy goes out at once
+  // with keepalive, ahead of any reports. Playback listens until its session is released, because a
+  // stopped one may still hold it after the Player has gone.
   function destroyBeforeThePageGoes() {
     // A report that reaches the server after the destroy only meets a closed session.
     reportCancellation.abort()
@@ -1227,7 +2278,11 @@ function startSessionPlayback({
     resumePoint,
     seek,
     leavePage,
-    chooseDynamicRange,
+    switchSubtitleTrack,
+    withdrawSubtitleSwitches: () => {
+      subtitleSwitchGeneration += 1
+      subtitleCaution.pick()
+    },
   }
 }
 
@@ -1237,21 +2292,6 @@ function unlessAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T | un
     const abandon = () => resolve(undefined)
     signal.addEventListener('abort', abandon, { once: true })
     void work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abandon))
-  })
-}
-
-function waitForPlaybackStatus(signal: AbortSignal): Promise<void> {
-  if (signal.aborted) {
-    return Promise.resolve()
-  }
-  return new Promise((resolve) => {
-    const finish = () => {
-      clearTimeout(timer)
-      signal.removeEventListener('abort', finish)
-      resolve()
-    }
-    const timer = setTimeout(finish, PLAYBACK_STATUS_INTERVAL_MS)
-    signal.addEventListener('abort', finish, { once: true })
   })
 }
 
@@ -1319,7 +2359,8 @@ interface StartupDeadline {
 type StartupPhase =
   { at: 'armed'; timer: ReturnType<typeof setTimeout> } | { at: 'held' } | { at: 'ended' }
 
-function createStartupDeadline(onExpired: () => void): StartupDeadline {
+function createStartupDeadline(onExpired: () => void, beforeExpiry?: () => void): StartupDeadline {
+  const check = beforeExpiry && setTimeout(beforeExpiry, PLAYBACK_START_TIMEOUT_MS - 1_000)
   let phase = arm()
 
   function arm(): StartupPhase {
@@ -1332,12 +2373,14 @@ function createStartupDeadline(onExpired: () => void): StartupDeadline {
 
   return {
     end: () => {
+      clearTimeout(check)
       if (phase.at === 'armed') {
         clearTimeout(phase.timer)
       }
       phase = { at: 'ended' }
     },
     hold: () => {
+      clearTimeout(check)
       if (phase.at !== 'armed') {
         return
       }
@@ -1365,6 +2408,54 @@ type StreamSession = Extract<
   { __typename: 'ReadyPlaybackFormatAttempt' }
 >['streamSession']
 
+function startingAudioOf(
+  streamSession: StreamSession,
+  kept: FileAudioTrack | null,
+): StartingAudioTrack | null {
+  if (!kept || streamSession.__typename !== 'HlsStreamSession') return null
+  const replacementPositions = streamSession.replacementAudioTracks.map(({ position }) => position)
+  return { ...kept, replacementPositions }
+}
+
+// A stream session lists each track that it leaves to another stream session as a replacement
+// audio track.
+function deliversAudioTrack(
+  playback: PlaybackSessionFieldsFragment | null | undefined,
+  position: number,
+): boolean {
+  const attempt = playback?.currentFormatAttempt
+  if (attempt?.__typename !== 'ReadyPlaybackFormatAttempt') return false
+  const { streamSession } = attempt
+  if (streamSession.__typename !== 'HlsStreamSession') return false
+  return !streamSession.replacementAudioTracks.some((track) => track.position === position)
+}
+
+// A stream session plays a subtitle switch's track when it burns in the image track asked for, or
+// burns in none and lists the text track asked for. Off goes on beside a forced image track, which
+// the server burns in by itself.
+function deliversSubtitles(
+  playback: PlaybackSessionFieldsFragment | null | undefined,
+  position: number | null,
+): boolean {
+  const attempt = playback?.currentFormatAttempt
+  if (!playback || attempt?.__typename !== 'ReadyPlaybackFormatAttempt') return false
+  const { streamSession } = attempt
+  const burnedIn =
+    streamSession.__typename === 'HlsStreamSession'
+      ? streamSession.burnedInSubtitleTrackPosition
+      : null
+  if (burnedIn !== null) {
+    return burnedIn === position || (position === null && forcedImageTrack(playback, burnedIn))
+  }
+  return (
+    position === null || streamSession.subtitleTracks.some((track) => track.position === position)
+  )
+}
+
+function forcedImageTrack(playback: PlaybackSessionFieldsFragment, position: number): boolean {
+  return playback.imageSubtitleTracks.some((track) => track.position === position && track.forced)
+}
+
 // Only an HLS copy can run short of its advertised end; a source file ends where its media ends.
 function mediaEndOf(stream: StreamSession | undefined): number | null | undefined {
   if (stream?.__typename !== 'HlsStreamSession') return undefined
@@ -1384,48 +2475,109 @@ function ignoreRefusedStart() {
   // stream interrupts the start. The element stays paused either way, and the controls show it.
 }
 
-function ignoreTimelineReportFailure() {
-  // A missed progress report costs nothing the next one doesn't restore, and playback must never
-  // surface it.
+function missesPlaybackSession(refusal: UserErrorLike | undefined): refusal is UserErrorLike {
+  return refusal?.__typename === 'PlaybackSessionClosedError'
 }
 
 interface StreamSource {
   detach: () => void
-  /** Whether attaching the stream again with another video preference can change its range. */
-  followsVideoPreference: boolean
   tracks: TrackSource
   /** The playlist's target segment duration, when the player can read it. */
   segmentSeconds: () => number | undefined
   sourceStats: () => SourceStats
 }
 
+/** A failed stream request: fatal once hls.js stops retrying it. */
+interface StreamFailure {
+  fatal: boolean
+  /** Only a new playback session can play on, unless the status names a replacement or the end. */
+  needsNewSession?: boolean
+}
+
 interface StreamSourceOptions {
   onFatal: () => void
   onFirstFrame: () => void
   onFormatFailure: (reason: PlaybackFormatFailure) => void
-  onStatusRequired: (fatal: boolean) => void
+  onStatusRequired: (failure: StreamFailure) => void
+  /** The stream delivered a video or audio segment. */
+  onDelivered: () => void
+  /** Runs `reload`, which loads the element's stream again, and resumes where the viewer was. */
+  onReload: (reload: () => void) => void
+  /** The element failed to load its stream; the returned function runs once the cause is known. */
+  onLoadFailed: () => () => void
+  retryPeriod: RetryPeriod
   startupDeadline: StartupDeadline
   videoPreference: VideoSelectionOption
 }
 
+interface HlsSourceOptions extends StreamSourceOptions {
+  /** The file's audio track whose rendition the stream starts on; null for the playlist's default. */
+  startingAudio: StartingAudioTrack | null
+  onSubtitlesFailed: () => void
+  onSubtitlesLoaded: () => void
+}
+
+const PLAYHEAD_EVENTS = ['timeupdate', 'seeking'] as const
+
+function offeringReplacementAudioTracks(
+  source: StreamSource,
+  offer: Parameters<typeof replacementAudioTrackSource>[1],
+): StreamSource {
+  return { ...source, tracks: replacementAudioTrackSource(source.tracks, offer) }
+}
+
 // The stream URL carries the playback ?t= token; relative segment requests inherit it.
-function attach(video: HTMLVideoElement, url: string, options: StreamSourceOptions): StreamSource {
+function attach(video: HTMLVideoElement, url: string, options: HlsSourceOptions): StreamSource {
   if (!Hls.isSupported()) {
     return attachNative(video, url, options)
   }
-  const hls: Hls = new Hls(hlsPlaybackConfig(() => hls, options.videoPreference))
-  hls.on(Hls.Events.ERROR, (_event, data) => {
-    if (
-      data.type === Hls.ErrorTypes.NETWORK_ERROR &&
-      (data.response?.code === 404 || data.response?.code === 503)
-    ) {
-      options.onStatusRequired(data.fatal)
+  const failSubtitles = (rendition: number) => {
+    if (tracks.stopFailedSubtitles(rendition)) options.onSubtitlesFailed()
+  }
+  const hls: Hls = new Hls(
+    hlsPlaybackConfig({
+      player: () => hls,
+      videoPreference: options.videoPreference,
+      onSubtitleRenditionFailed: failSubtitles,
+      retryPeriod: options.retryPeriod,
+    }),
+  )
+  const tracks = hlsTrackSource({
+    hls,
+    createDeadline: createStartupDeadline,
+    startingAudio: options.startingAudio,
+  })
+  hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, (_event, { id, attrs }) => {
+    tracks.audioSwitched(id, attrs.NAME)
+  })
+  hls.on(Hls.Events.FRAG_LOADED, (_event, { frag }) => {
+    if (frag.type !== PlaylistLevelType.SUBTITLE) options.onDelivered()
+  })
+  // hls.js loads no segment of a rendition after one whose text it cannot read.
+  hls.on(Hls.Events.SUBTITLE_FRAG_PROCESSED, (_event, { success, frag }) => {
+    if (frag.level !== hls.subtitleTrack) return
+    if (success) {
+      options.onSubtitlesLoaded()
       return
     }
-    // The server holds a segment request past a short copy's real end, so only the playback
-    // status can tell a request that never ends from a failure.
-    if (data.fatal && data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT) {
-      options.onStatusRequired(true)
+    failSubtitles(frag.level)
+  })
+  hls.on(Hls.Events.ERROR, (_event, data) => {
+    if (data.context?.type === LoaderContextType.AUDIO_TRACK && data.context.id !== null)
+      tracks.audioFailed(data.context.id)
+    if (data.frag?.type === PlaylistLevelType.AUDIO) tracks.audioFailed(data.frag.level)
+    const status = data.type === Hls.ErrorTypes.NETWORK_ERROR ? data.response?.code : undefined
+    const restarting = failsDuringRestart(status)
+    if (status === 404 || status === 503) {
+      const gone = status === 404 && !loadsSubtitles(data)
+      options.onStatusRequired({ fatal: data.fatal, needsNewSession: gone })
+      return
+    }
+    // The server holds a segment request past a short copy's real end, and a restarted server
+    // instance may not have started the playback session again. Only the playback status can
+    // tell a request that never ends, or one that outlasted the restart, from a failure.
+    if (data.fatal && (restarting || data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT)) {
+      options.onStatusRequired({ fatal: true })
       return
     }
     if (!data.fatal) {
@@ -1445,13 +2597,14 @@ function attach(video: HTMLVideoElement, url: string, options: StreamSourceOptio
   hls.attachMedia(video)
   return {
     detach: () => {
+      tracks.stopSwitchingAudio()
       video.removeEventListener('loadeddata', options.onFirstFrame)
       video.removeEventListener('loadedmetadata', options.startupDeadline.end)
       video.removeEventListener('error', onVideoError)
+      options.retryPeriod.stop()
       hls.destroy()
     },
-    followsVideoPreference: true,
-    tracks: hlsTrackSource(hls),
+    tracks,
     segmentSeconds: () => hls.latestLevelDetails?.targetduration,
     sourceStats: () => hlsSourceStats(hls),
   }
@@ -1495,7 +2648,7 @@ function handleVideoError(video: HTMLVideoElement, options: StreamSourceOptions)
       options.onFormatFailure('DECODE_ERROR')
       return
     case 4:
-      options.onStatusRequired(true)
+      options.onStatusRequired({ fatal: true })
       return
     default:
       options.onFatal()
@@ -1515,9 +2668,12 @@ function isUnsupportedFormat(data: ErrorData): boolean {
   }
 }
 
-const SOURCE_FILE_CHECK_TIMEOUT_MS = 10_000
+const STREAM_CHECK_TIMEOUT_MS = 10_000
+// The element does not retry a failed load itself, so the player loads the stream again this often.
+const ELEMENT_RETRY_DELAY_MS = 2_000
 
 // MediaError's codes, which not every environment defines as constants.
+const MEDIA_ERR_NETWORK = 2
 const MEDIA_ERR_DECODE = 3
 const MEDIA_ERR_SRC_NOT_SUPPORTED = 4
 
@@ -1547,107 +2703,227 @@ function attachSourceFile(
   { streamUrl: url, audioTrackPosition, audioTracks }: SourceFile,
   options: SourceFileOptions,
 ): StreamSource {
-  const { startupDeadline, onFirstFrame, selectsAudioTrack, onChooseAudio } = options
+  const { startupDeadline, selectsAudioTrack, onChooseAudio } = options
   const detached = new AbortController()
-  const elementTracks = nativeTrackSource(video)
-  const onVideoError = () => {
-    void handleSourceFileError({ video, url, options, signal: detached.signal })
-  }
+  const onVideoError = elementLoadErrorListener({
+    video,
+    url,
+    // The file's first byte tells a file that arrives from a refusal.
+    checkHeaders: { Range: 'bytes=0-0' },
+    options,
+    signal: detached.signal,
+    onUnopenable: () => options.onFormatFailure('UNSUPPORTED_FORMAT'),
+    onRefused: options.onFatal,
+  })
   // The element starts the file's default audio track, which can differ from the named one. It
-  // lists the file's tracks in the file's order, but only by the first frame is the list complete.
-  const selectNamedAudioTrack = () => {
-    if (audioTrackPosition === null) return
-    if (elementTracks.read().audio.options.length <= audioTrackPosition) return
-    void elementTracks.selectAudio(audioTrackPosition)
-  }
-  // A track the viewer picks before the first frame stands. An element that cannot switch plays
-  // the track the server direct-plays the file for, so only the server's list names the others.
+  // lists the file's tracks in the file's order. An element that cannot switch plays the track the
+  // server direct-plays the file for, so only the server's list names the others.
+  const elementTracks = selectsAudioTrack
+    ? elementTracksStartingOn(video, detached.signal, (listed) =>
+        audioTrackPosition !== null && audioTrackPosition < listed ? audioTrackPosition : null,
+      )
+    : { tracks: nativeTrackSource(video, detached.signal), stop: () => undefined }
   const tracks: TrackSource = selectsAudioTrack
-    ? {
-        ...elementTracks,
-        selectAudio: (id) => {
-          video.removeEventListener('loadeddata', selectNamedAudioTrack)
-          return elementTracks.selectAudio(id)
-        },
-      }
-    : listedAudioTrackSource(elementTracks, {
+    ? elementTracks.tracks
+    : listedAudioTrackSource(elementTracks.tracks, {
         audioTracks,
         playing: audioTrackPosition,
         onChooseAudio,
       })
   video.addEventListener('error', onVideoError)
   video.addEventListener('loadedmetadata', startupDeadline.end)
-  if (selectsAudioTrack) {
-    video.addEventListener('loadeddata', selectNamedAudioTrack, { once: true })
-  }
-  video.addEventListener('loadeddata', onFirstFrame, { once: true })
+  const stopCrediting = creditMediaWhereTheElementPlays(video, options)
   video.src = url
   return {
     detach: () => {
       detached.abort()
+      options.retryPeriod.stop()
       video.removeEventListener('error', onVideoError)
       video.removeEventListener('loadedmetadata', startupDeadline.end)
-      video.removeEventListener('loadeddata', selectNamedAudioTrack)
-      video.removeEventListener('loadeddata', onFirstFrame)
+      elementTracks.stop()
+      stopCrediting()
       releaseElementSource(video)
     },
-    // The element plays the file itself, so no video preference picks its range.
-    followsVideoPreference: false,
     tracks,
     segmentSeconds: () => undefined,
     sourceStats: noSourceStats,
   }
 }
 
-// A file the browser cannot decode, or whose format it cannot open, is a format error, after which
-// the server's next format attempt is HLS at original quality. An aborted or failed fetch says
-// nothing about the format.
-async function handleSourceFileError({
-  video,
-  url,
-  options,
-  signal,
-}: {
-  video: HTMLVideoElement
-  url: string
-  options: StreamSourceOptions
-  signal: AbortSignal
-}) {
-  switch (video.error?.code) {
-    case MEDIA_ERR_DECODE:
-      options.onFormatFailure('DECODE_ERROR')
-      return
-    case MEDIA_ERR_SRC_NOT_SUPPORTED:
-      if (await isSourceFileDelivered(url, signal)) {
-        options.onFormatFailure('UNSUPPORTED_FORMAT')
-        return
-      }
-      options.onFatal()
-      return
-    default:
-      options.onFatal()
+// Only by the first frame does the element list a stream's audio tracks completely, and each load
+// lists them anew, so each load's first frame selects the starting track or the viewer's pick.
+function elementTracksStartingOn(
+  video: HTMLVideoElement,
+  detached: AbortSignal,
+  startingTrack: (listed: number) => number | null,
+): { tracks: TrackSource; stop: () => void } {
+  const elementTracks = nativeTrackSource(video, detached)
+  let picked: number | null = null
+  const selectTrackToPlay = () => {
+    const id = picked ?? startingTrack(elementTracks.read().audio.options.length)
+    if (id !== null) void elementTracks.selectAudio(id)
+  }
+  video.addEventListener('loadeddata', selectTrackToPlay)
+  return {
+    tracks: {
+      ...elementTracks,
+      selectAudio: (id) => {
+        picked = id
+        return elementTracks.selectAudio(id)
+      },
+    },
+    stop: () => video.removeEventListener('loadeddata', selectTrackToPlay),
   }
 }
 
-// The element also calls a source unsupported when the server refused it, as with a 404 for a file
-// that has gone or a 503, and a refused file says nothing about its format. Only a file whose first
-// byte arrives is one the element could not open. The response headers prove nothing: its body can
-// still stall, fail or end empty, so the deadline covers the first byte itself. An HTML page is a
-// gateway's sign-in or error page, never the file: the server answers with the container's media
-// type. Other types still count, since a proxy may rewrite them on a file that does arrive.
-async function isSourceFileDelivered(url: string, signal: AbortSignal): Promise<boolean> {
+// The opening bytes of a load arrive before the element seeks where the viewer was, and the range
+// there can still fail, so only data at the element's position counts as delivered media.
+function creditMediaWhereTheElementPlays(
+  video: HTMLVideoElement,
+  { onFirstFrame, onDelivered }: StreamSourceOptions,
+): () => void {
+  let firstFrameCredited = false
+  const credit = () => {
+    if (video.seeking || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return
+    if (!firstFrameCredited) onFirstFrame()
+    firstFrameCredited = true
+    onDelivered()
+  }
+  video.addEventListener('loadeddata', credit)
+  video.addEventListener('seeked', credit)
+  return () => {
+    video.removeEventListener('loadeddata', credit)
+    video.removeEventListener('seeked', credit)
+  }
+}
+
+interface ElementLoad {
+  video: HTMLVideoElement
+  url: string
+  /** The headers of the request that asks the server for the stream after the element fails. */
+  checkHeaders: HeadersInit
+  options: StreamSourceOptions
+  signal: AbortSignal
+  /** The server delivers the stream, which the element still cannot open. */
+  onUnopenable: () => void
+  /** The server refuses the stream, as it does not while it restarts. */
+  onRefused: (code: number) => void
+}
+
+/** What the server answers for a stream that the element failed to load. */
+type StreamAnswer = 'gone' | 'unavailable' | 'delivered' | 'refused'
+
+function elementLoadErrorListener(load: ElementLoad): () => void {
+  const { retryPeriod } = load.options
+  const retry = retryingTheElementLoad(load.video, load.options, load.signal)
+  // The server can answer again between a failed load and the question, so a delivered stream
+  // loads once more before it counts as unopenable, unless the status names a replacement or the
+  // end. Media that arrives allows another load.
+  let deliveredStreamLoadedAgain = false
+  const onUnopenable = () => {
+    if (deliveredStreamLoadedAgain) {
+      load.onUnopenable()
+      return
+    }
+    deliveredStreamLoadedAgain = true
+    load.options.onStatusRequired({ fatal: false })
+    retry()
+  }
+  return () => {
+    if (!retryPeriod.active()) deliveredStreamLoadedAgain = false
+    void handleElementLoadError({ ...load, onUnopenable }, retry)
+  }
+}
+
+// The element names neither the status nor the cause of a failed load, so the player asks the
+// server for the stream. Only a stream that the server delivers can count against its format.
+async function handleElementLoadError(load: ElementLoad, retry: () => void) {
+  const answered = load.options.onLoadFailed()
+  try {
+    await classifyElementLoadError(load, retry)
+  } finally {
+    answered()
+  }
+}
+
+async function classifyElementLoadError(
+  { video, url, checkHeaders, options, signal, onUnopenable, onRefused }: ElementLoad,
+  retry: () => void,
+) {
+  const code = video.error?.code
+  if (code === MEDIA_ERR_DECODE) {
+    options.onFormatFailure('DECODE_ERROR')
+    return
+  }
+  if (code !== MEDIA_ERR_NETWORK && code !== MEDIA_ERR_SRC_NOT_SUPPORTED) {
+    options.onFatal()
+    return
+  }
+  // The wait for the answer counts against the retry period, which holds startup meanwhile.
+  options.retryPeriod.failed()
+  const answer = await askForStream(url, checkHeaders, signal)
+  if (signal.aborted) return
+  switch (answer) {
+    case 'gone':
+      options.onStatusRequired({ fatal: true, needsNewSession: true })
+      return
+    case 'unavailable':
+      retry()
+      return
+    case 'delivered':
+      if (code === MEDIA_ERR_NETWORK) {
+        retry()
+        return
+      }
+      onUnopenable()
+      return
+    case 'refused':
+      onRefused(code)
+  }
+}
+
+// The same retry period as hls.js's own retries, and the same new playback session once it ends.
+function retryingTheElementLoad(
+  video: HTMLVideoElement,
+  options: StreamSourceOptions,
+  detached: AbortSignal,
+): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  detached.addEventListener('abort', () => clearTimeout(timer), { once: true })
+  return () => {
+    const { retryPeriod } = options
+    clearTimeout(timer)
+    // The status read that ended the period decides what plays on, even once a load is due.
+    timer = setTimeout(() => {
+      if (retryPeriod.retries()) options.onReload(() => video.load())
+    }, ELEMENT_RETRY_DELAY_MS)
+  }
+}
+
+// Only a stream whose first byte arrives within the deadline counts as delivered; headers alone
+// prove nothing. An HTML page is a gateway's sign-in or error page, but other types count: a proxy
+// may rewrite them.
+async function askForStream(
+  url: string,
+  headers: HeadersInit,
+  signal: AbortSignal,
+): Promise<StreamAnswer> {
   const check = new AbortController()
-  const deadline = setTimeout(() => check.abort(), SOURCE_FILE_CHECK_TIMEOUT_MS)
+  const deadline = setTimeout(() => check.abort(), STREAM_CHECK_TIMEOUT_MS)
   try {
     const stopped = AbortSignal.any([signal, check.signal])
     const response = await fetch(new URL(url, window.location.href), {
-      headers: { Range: 'bytes=0-0' },
+      headers,
       credentials: 'same-origin',
       signal: stopped,
     })
-    return response.ok && !isHtmlPage(response) && (await hasFirstByte(response, stopped))
+    if (response.status === 404) return 'gone'
+    if (failsDuringRestart(response.status)) return 'unavailable'
+    const delivered =
+      response.ok && !isHtmlPage(response) && (await hasFirstByte(response, stopped))
+    return delivered ? 'delivered' : 'refused'
   } catch {
-    return false
+    return 'unavailable'
   } finally {
     clearTimeout(deadline)
   }
@@ -1691,10 +2967,25 @@ function releaseElementSource(video: HTMLVideoElement) {
 function attachNative(
   video: HTMLVideoElement,
   url: string,
-  options: StreamSourceOptions,
+  options: HlsSourceOptions,
 ): StreamSource {
-  const { startupDeadline, onFirstFrame } = options
-  const onVideoError = () => handleVideoError(video, options)
+  const { startupDeadline, startingAudio } = options
+  const detached = new AbortController()
+  const elementTracks = elementTracksStartingOn(video, detached.signal, (listed) =>
+    renditionOfFileAudioTrack(startingAudio, listed),
+  )
+  // A stream the element cannot open may have ended or been replaced, which only the status names.
+  const requireStatus = () => options.onStatusRequired({ fatal: true })
+  const onVideoError = elementLoadErrorListener({
+    video,
+    url,
+    checkHeaders: {},
+    options,
+    signal: detached.signal,
+    onUnopenable: requireStatus,
+    onRefused: (code) =>
+      code === MEDIA_ERR_SRC_NOT_SUPPORTED ? requireStatus() : options.onFatal(),
+  })
   // WebKit loads metadata from the playlists alone, so startup ends on the first frame. A browser
   // may withhold that frame until the viewer presses play, so a suspend while paused holds startup
   // until then. A playing element that suspends is still owed its first frame.
@@ -1703,23 +2994,29 @@ function attachNative(
       startupDeadline.hold()
     }
   }
+  // The retry period holds startup until it ends, even when a Play falls within it.
+  const rearmOutsideTheRetryPeriod = () => {
+    if (!options.retryPeriod.active()) startupDeadline.rearm()
+  }
   video.addEventListener('error', onVideoError)
   video.addEventListener('loadeddata', startupDeadline.end)
-  video.addEventListener('loadeddata', onFirstFrame, { once: true })
+  const stopCrediting = creditMediaWhereTheElementPlays(video, options)
   video.addEventListener('suspend', holdWhilePaused)
-  video.addEventListener('play', startupDeadline.rearm)
+  video.addEventListener('play', rearmOutsideTheRetryPeriod)
   video.src = url
   return {
     detach: () => {
+      detached.abort()
+      options.retryPeriod.stop()
       video.removeEventListener('error', onVideoError)
       video.removeEventListener('loadeddata', startupDeadline.end)
-      video.removeEventListener('loadeddata', onFirstFrame)
+      elementTracks.stop()
+      stopCrediting()
       video.removeEventListener('suspend', holdWhilePaused)
-      video.removeEventListener('play', startupDeadline.rearm)
+      video.removeEventListener('play', rearmOutsideTheRetryPeriod)
       releaseElementSource(video)
     },
-    followsVideoPreference: false,
-    tracks: nativeTrackSource(video),
+    tracks: elementTracks.tracks,
     segmentSeconds: () => undefined,
     sourceStats: noSourceStats,
   }

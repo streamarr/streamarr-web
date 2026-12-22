@@ -7,7 +7,7 @@ import {
   type MediaSort,
 } from '../graphql/generated/graphql'
 
-type Items = LibraryPageQuery['library']['items']
+type Items = NonNullable<LibraryPageQuery['library']['items']>
 // Stored edges are embedded objects whose nodes are references to normalized items.
 export type StoredEdge = {
   __typename: 'MediaEdge'
@@ -36,11 +36,11 @@ export function modifyLoadedItems(
     fieldName: 'items',
     args: { sort, filter },
   })
-  cache.modify<{ items: StoredItems }>({
+  cache.modify<{ items: StoredItems | null }>({
     id: cache.identify({ __typename: 'Library', id: libraryId }),
     fields: {
       items(stored, { storeFieldName, isReference, toReference }) {
-        if (storeFieldName !== itemsField || isReference(stored)) return stored
+        if (!stored || storeFieldName !== itemsField || isReference(stored)) return stored
         return update(stored, toReference)
       },
     },

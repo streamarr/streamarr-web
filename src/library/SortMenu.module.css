@@ -19,14 +19,15 @@
   top: calc(100% + 8px);
   z-index: 20;
   width: 200px;
-  border: 1px solid var(--color-alpha-16);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   background: var(--surface-popover);
   padding: 6px;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 24px 70px
+    light-dark(var(--color-ink-14), color-mix(in srgb, var(--color-ground) 70%, transparent));
 }
 
 .item {
@@ -43,10 +44,10 @@
 
 .item:hover,
 .item:focus-visible {
-  background: var(--color-alpha-07);
+  background: var(--surface-panel);
 }
 
 .itemActive {
   font-weight: 600;
-  background: var(--color-alpha-07);
+  background: var(--surface-panel);
 }

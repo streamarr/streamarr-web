@@ -73,7 +73,7 @@ describe('Library contents during a scan', () => {
       { id: 'c', title: 'Charlie' },
       { id: 'e', title: 'Echo' },
     ])
-    const before = definedEdges(pages.at(-1)!.library.items.edges)
+    const before = definedEdges(pages.at(-1)!.library.items?.edges)
 
     live.get('LibraryItemAdded')!.next(addition({ id: 'b', title: 'Bravo' }))
     live.get('LibraryItemUpdated')!.next(addition({ id: 'b', title: 'Bravo' }))
@@ -82,7 +82,7 @@ describe('Library contents during a scan', () => {
 
     expect(onItemsChanged).toHaveBeenCalledOnce()
     expect(pages).toHaveLength(2)
-    const after = definedEdges(pages[1].library.items.edges)
+    const after = definedEdges(pages[1].library.items?.edges)
     expect(after.map((placed) => placed.node.title)).toEqual([
       'Alpha',
       'Bravo',
@@ -115,7 +115,7 @@ describe('Library contents during a scan', () => {
     await vi.advanceTimersByTimeAsync(1)
     expect(onItemsChanged).toHaveBeenCalledTimes(2)
     await vi.runAllTimersAsync()
-    const titles = definedEdges(pages.at(-1)!.library.items.edges).map(
+    const titles = definedEdges(pages.at(-1)!.library.items?.edges).map(
       (placed) => placed.node.title,
     )
     expect(titles.at(-1)).toBe('Z last')

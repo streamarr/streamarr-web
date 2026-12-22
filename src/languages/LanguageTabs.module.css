@@ -22,10 +22,10 @@
   height: 64px;
   padding: var(--spacing-10) var(--spacing-16);
   border: 2px solid
-    color-mix(in srgb, var(--ambient-text-primary, var(--color-white)) 12%, transparent);
+    color-mix(in srgb, var(--ambient-text-primary, var(--text-primary)) 12%, transparent);
   border-bottom: none;
   border-radius: var(--radius-md) var(--radius-md) 0 0;
-  background: color-mix(in srgb, var(--ambient-text-primary, var(--color-white)) 8%, transparent);
+  background: color-mix(in srgb, var(--ambient-text-primary, var(--text-primary)) 8%, transparent);
   color: inherit;
   font: inherit;
   text-align: start;
@@ -36,7 +36,7 @@
 .tab[aria-expanded='true'] {
   border-color: color-mix(
     in srgb,
-    var(--ambient-text-primary, var(--color-white)) 22%,
+    var(--ambient-text-primary, var(--text-primary)) 22%,
     transparent
   );
   background: var(--ambient-base, var(--color-ground));

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { LibraryFieldsFragment } from '../graphql/generated/graphql'
 import { watchingConnection, watchingMovie } from '../test/continueWatchingFixtures'
 import { deferred } from '../test/deferred'
+import { networkFailure } from '../test/graphqlResponses'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
 import { meFixture, profileFixture } from '../test/meFixture'
 import { renderAppAt } from '../test/render'
@@ -190,6 +191,21 @@ describe('subscribeToLibraryChanges', () => {
     expect(await within(topBar()).findByRole('link', { name: 'TV shows' })).toBeInTheDocument()
     expect(within(topBar()).getAllByRole('link', { name: 'TV shows' })).toHaveLength(1)
     expect(state.reads.Libraries).toBe(readsBeforeAddition)
+  })
+
+  it('shouldOfferRetryForNewLibraryWhenItsFirstReadFailsWhileSiblingsRemainUsable', async () => {
+    const state = serve()
+    state.watching = [watchingMovie({ id: 'Everlight', orderKey: null })]
+    await openHome(state)
+    await screen.findByRole('link', { name: 'Resume' })
+    server.use(graphql.query('Home', networkFailure))
+
+    state.libraries = [MOVIES, SHOWS]
+    state.socket.publish('LibraryAdded', { data: { libraryAdded: SHOWS } })
+
+    const group = await screen.findByRole('group', { name: 'Recently added in TV shows' })
+    expect(within(group).getByRole('button', { name: 'Retry' })).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Resume' })).toBeVisible()
   })
 
   it('shouldKeepHomeOnScreenWhileItReadsAgainForAPushedLibrary', async () => {

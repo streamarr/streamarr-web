@@ -1,5 +1,22 @@
-import type { ApolloClient, ObservableQuery } from '@apollo/client'
+import type { ApolloClient, ObservableQuery, OperationVariables } from '@apollo/client'
 import { isForbidden } from './errorRouting'
+
+interface Revalidation {
+  refresh: () => Promise<unknown>
+  pending: () => boolean
+}
+const recovery = new WeakMap<object, Revalidation>()
+
+/** A cache-only view whose network reads must handle partial results before Apollo writes them. */
+export function registerRevalidation<T, V extends OperationVariables>(
+  query: ObservableQuery<T, V>,
+  handler: Revalidation,
+) {
+  recovery.set(query, handler)
+  return () => {
+    recovery.delete(query)
+  }
+}
 
 // A read beside a query leaves the query's own status alone, so the reads in flight are counted
 // here for callers that must wait for them.
@@ -15,12 +32,9 @@ function readsOf(query: ObservableQuery): { count: number } {
 }
 
 /**
- * Reads every active query again beside the screens that watch it, and settles once every read
- * has. A fresh answer reaches each screen through the cache. A failed read leaves each screen on
- * its last result, because only a query's own refetch puts its error in front of its screen. A
- * query that already failed reads through its own refetch. A forbidden answer is a refusal
- * rather than an interruption, so that query reads again through its screen to show the refusal.
- * The error link already routes the other refusals.
+ * Reads every active query again and settles once every read has. A failed read leaves each screen
+ * on its last result, but a query that already failed, or whose answer is forbidden, reads again
+ * through its own refetch so that its screen shows the error.
  */
 export function readActiveQueriesAgain(client: ApolloClient): Promise<unknown> {
   return Promise.allSettled(
@@ -35,7 +49,9 @@ function isReadingAgain(query: ObservableQuery): boolean {
 
 /** Whether `query` has a read in flight, its own or one beside it. A refetch would join that read. */
 export function isReading(query: ObservableQuery): boolean {
-  return query.getCurrentResult().loading || isReadingAgain(query)
+  return (
+    query.getCurrentResult().loading || isReadingAgain(query) || !!recovery.get(query)?.pending()
+  )
 }
 
 async function readAgain(client: ApolloClient, query: ObservableQuery): Promise<unknown> {
@@ -52,6 +68,7 @@ async function readKeepingTheLastResult(
   client: ApolloClient,
   query: ObservableQuery,
 ): Promise<unknown> {
+  if (query.options.fetchPolicy === 'cache-only') return recovery.get(query)?.refresh()
   // A screen that already shows its failure has nothing to keep, and an answer equal to the
   // cache would never reach it through the cache.
   if (query.getCurrentResult().error) return query.refetch()

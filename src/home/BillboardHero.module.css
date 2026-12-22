@@ -1,5 +1,7 @@
 .hero {
   position: relative;
+  color: var(--text-primary);
+  background: var(--color-ground);
   display: flex;
   min-height: min(66dvh, 42rem);
   border-radius: var(--radius-xl);
@@ -76,6 +78,6 @@
   border-radius: var(--radius-md);
   font-weight: var(--font-weight-semibold);
   text-decoration: none;
-  color: var(--ambient-on-accent, var(--color-white));
+  color: var(--ambient-on-accent, var(--text-on-selection));
   background: var(--ambient-accent, var(--selection-active));
 }

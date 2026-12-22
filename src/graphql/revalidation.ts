@@ -13,10 +13,9 @@ interface RevalidationDependencies {
 }
 
 /**
- * Refetches the active queries after a gap in which live changes may have been missed: a socket
- * subscribed after the queries read, a change arrived without the data of a field that failed,
- * the network came back, or the page returned from the background. Overlapping triggers share one refetch, except that a socket subscribing during any
- * read earns one more after it. Nothing runs on a timer. Returns the uninstaller.
+ * Refetches the active queries after live changes may have been missed: a late subscribe, a change
+ * missing a failed field's data, a reconnect, or a return from the background. Overlapping triggers
+ * share one refetch, but a subscribe during a read earns one more. Returns the uninstaller.
  */
 export function installRevalidation({
   refetchActive,

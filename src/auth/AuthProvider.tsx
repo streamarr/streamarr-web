@@ -87,10 +87,8 @@ export function AuthProvider({
     [adoptNewIdentity],
   )
   // A different Household or Profile is a different identity: nothing cached survives the switch.
-  // The new identity's cookie lands with the response, before the store resets, so the client
-  // holds every operation from the request on (beginIdentitySwitch), and only a refusal from the
-  // server proves the identity unchanged. The socket keeps the authority it opened with, so it goes
-  // first; otherwise its next frame could land in the cache the refetch is rebuilding.
+  // The socket keeps the authority it opened with, so it goes first; otherwise its next frame could
+  // land in the cache the refetch is rebuilding.
   const forgetEarlierIdentity = useCallback(async () => {
     subscriptions.replaceSocket()
     await apollo.resetStore()

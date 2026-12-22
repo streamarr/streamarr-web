@@ -292,7 +292,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/init.mp4": {
+    "/api/stream/{sessionId}/{signedDecisions}/audio/{streamIndex}/init.mp4": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getAudioRenditionInitSegment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/{sessionId}/{signedDecisions}/audio/{streamIndex}/stream.m3u8": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getAudioRenditionPlaylist"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/{sessionId}/{signedDecisions}/audio/{streamIndex}/{segmentName}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getAudioRenditionSegment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/{sessionId}/{signedDecisions}/fonts/{attachmentIndex}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getFont"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/{sessionId}/{signedDecisions}/init.mp4": {
         parameters: {
             query?: never;
             header?: never;
@@ -308,7 +372,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/multivariant.m3u8": {
+    "/api/stream/{sessionId}/{signedDecisions}/multivariant.m3u8": {
         parameters: {
             query?: never;
             header?: never;
@@ -324,7 +388,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/source.{extension}": {
+    "/api/stream/{sessionId}/{signedDecisions}/source.{extension}": {
         parameters: {
             query?: never;
             header?: never;
@@ -340,7 +404,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/stream.m3u8": {
+    "/api/stream/{sessionId}/{signedDecisions}/stream.m3u8": {
         parameters: {
             query?: never;
             header?: never;
@@ -356,7 +420,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/{segmentName}": {
+    "/api/stream/{sessionId}/{signedDecisions}/subtitles/{trackNumber}/original": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOriginalDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/{sessionId}/{signedDecisions}/subtitles/{trackNumber}/segment{segmentIndex}.vtt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSubtitleSegment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/{sessionId}/{signedDecisions}/subtitles/{trackNumber}/stream.m3u8": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSubtitlePlaylist"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/{sessionId}/{signedDecisions}/{segmentName}": {
         parameters: {
             query?: never;
             header?: never;
@@ -372,7 +484,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/{variantLabel}/init.mp4": {
+    "/api/stream/{sessionId}/{signedDecisions}/{variantLabel}/init.mp4": {
         parameters: {
             query?: never;
             header?: never;
@@ -388,7 +500,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/{variantLabel}/stream.m3u8": {
+    "/api/stream/{sessionId}/{signedDecisions}/{variantLabel}/stream.m3u8": {
         parameters: {
             query?: never;
             header?: never;
@@ -404,7 +516,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stream/{sessionId}/{variantLabel}/{segmentName}": {
+    "/api/stream/{sessionId}/{signedDecisions}/{variantLabel}/{segmentName}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1118,13 +1230,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description The image. Its media type is read from its bytes. Artwork is stored as JPEG or PNG. A file stored before that rule can hold other bytes, such as an empty file, and is answered as application/octet-stream. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/octet-stream": string;
                     "image/jpeg": string;
+                    "image/png": string;
                 };
             };
             /** @description Not modified */
@@ -1159,7 +1273,7 @@ export interface operations {
             };
         };
     };
-    getInitSegment: {
+    getAudioRenditionInitSegment: {
         parameters: {
             query: {
                 /** @description Playback token bound to this stream session */
@@ -1168,6 +1282,9 @@ export interface operations {
             header?: never;
             path: {
                 sessionId: string;
+                streamIndex: number;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1182,8 +1299,292 @@ export interface operations {
                     "video/mp4": string;
                 };
             };
+            /** @description The requested byte range */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": string;
+                };
+            };
+            /** @description Invalid segment path */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Stream resource not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The requested range lies outside the segment */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Segment unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refusal: route on `code`, `message` is displayable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthErrorResponse"];
+                };
+            };
+        };
+    };
+    getAudioRenditionPlaylist: {
+        parameters: {
+            query: {
+                /** @description Playback token bound to this stream session */
+                t: string;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+                streamIndex: number;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description Invalid segment path */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stream resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authorization unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refusal: route on `code`, `message` is displayable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthErrorResponse"];
+                };
+            };
+        };
+    };
+    getAudioRenditionSegment: {
+        parameters: {
+            query: {
+                /** @description Playback token bound to this stream session */
+                t: string;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+                streamIndex: number;
+                segmentName: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": string;
+                };
+            };
+            /** @description The requested byte range */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": string;
+                };
+            };
+            /** @description Invalid segment path */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stream resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The requested range lies outside the segment */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Segment unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refusal: route on `code`, `message` is displayable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthErrorResponse"];
+                };
+            };
+        };
+    };
+    getFont: {
+        parameters: {
+            query: {
+                /** @description Playback token bound to this stream session */
+                t: string;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+                attachmentIndex: number;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The font. Its media type is the one that the media file states, parameters included, when that type names a font, and application/octet-stream otherwise */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/*": string;
+                    "font/*": string;
+                };
+            };
+            /** @description The requested byte range */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/*": string;
+                    "font/*": string;
+                };
+            };
+            /** @description Stream resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The requested range lies outside the font */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refusal: route on `code`, `message` is displayable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthErrorResponse"];
+                };
+            };
+        };
+    };
+    getInitSegment: {
+        parameters: {
+            query: {
+                /** @description Playback token bound to this stream session */
+                t: string;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": string;
+                };
+            };
+            /** @description The requested byte range */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": string;
+                };
+            };
+            /** @description Stream resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The requested range lies outside the segment */
+            416: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1216,6 +1617,8 @@ export interface operations {
             header?: never;
             path: {
                 sessionId: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1232,6 +1635,13 @@ export interface operations {
             };
             /** @description Stream resource not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authorization unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1260,6 +1670,8 @@ export interface operations {
             path: {
                 sessionId: string;
                 extension: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1297,6 +1709,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Authorization unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Refusal: route on `code`, `message` is displayable */
             default: {
                 headers: {
@@ -1318,6 +1737,8 @@ export interface operations {
             path: {
                 sessionId: string;
                 extension: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1332,6 +1753,13 @@ export interface operations {
             };
             /** @description Stream resource not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authorization unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1357,6 +1785,168 @@ export interface operations {
             header?: never;
             path: {
                 sessionId: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description Stream resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authorization unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refusal: route on `code`, `message` is displayable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthErrorResponse"];
+                };
+            };
+        };
+    };
+    getOriginalDocument: {
+        parameters: {
+            query: {
+                /** @description Playback token bound to this stream session */
+                t: string;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+                trackNumber: number;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                    "application/x-subrip": string;
+                    "text/x-ssa": string;
+                };
+            };
+            /** @description The requested byte range */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                    "application/x-subrip": string;
+                    "text/x-ssa": string;
+                };
+            };
+            /** @description Stream resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The requested range lies outside the document */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refusal: route on `code`, `message` is displayable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthErrorResponse"];
+                };
+            };
+        };
+    };
+    getSubtitleSegment: {
+        parameters: {
+            query: {
+                /** @description Playback token bound to this stream session */
+                t: string;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+                trackNumber: number;
+                segmentIndex: number;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/vtt": string;
+                };
+            };
+            /** @description Stream resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refusal: route on `code`, `message` is displayable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthErrorResponse"];
+                };
+            };
+        };
+    };
+    getSubtitlePlaylist: {
+        parameters: {
+            query: {
+                /** @description Playback token bound to this stream session */
+                t: string;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+                trackNumber: number;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1399,6 +1989,8 @@ export interface operations {
             path: {
                 sessionId: string;
                 segmentName: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1406,6 +1998,15 @@ export interface operations {
         responses: {
             /** @description OK */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": string;
+                };
+            };
+            /** @description The requested byte range */
+            206: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1422,6 +2023,13 @@ export interface operations {
             };
             /** @description Stream resource not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The requested range lies outside the segment */
+            416: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1455,6 +2063,8 @@ export interface operations {
             path: {
                 sessionId: string;
                 variantLabel: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1462,6 +2072,15 @@ export interface operations {
         responses: {
             /** @description OK */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": string;
+                };
+            };
+            /** @description The requested byte range */
+            206: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1478,6 +2097,13 @@ export interface operations {
             };
             /** @description Stream resource not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The requested range lies outside the segment */
+            416: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1511,6 +2137,8 @@ export interface operations {
             path: {
                 sessionId: string;
                 variantLabel: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1539,6 +2167,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Authorization unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Refusal: route on `code`, `message` is displayable */
             default: {
                 headers: {
@@ -1561,6 +2196,8 @@ export interface operations {
                 sessionId: string;
                 variantLabel: string;
                 segmentName: string;
+                /** @description The stream session's signed decisions, which the server hands out in each URL */
+                signedDecisions: string;
             };
             cookie?: never;
         };
@@ -1568,6 +2205,15 @@ export interface operations {
         responses: {
             /** @description OK */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": string;
+                };
+            };
+            /** @description The requested byte range */
+            206: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1584,6 +2230,13 @@ export interface operations {
             };
             /** @description Stream resource not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The requested range lies outside the segment */
+            416: {
                 headers: {
                     [name: string]: unknown;
                 };

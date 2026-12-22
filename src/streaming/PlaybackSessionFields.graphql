@@ -1,11 +1,37 @@
 fragment PlaybackSessionFields on PlaybackSession {
   id
+  audioSelection {
+    position
+    renditionName
+    chosenByViewer
+  }
   formatAttemptCount
   maximumFormatAttempts
   requestedChoice
   playbackChoice
   formatChange
+  trackSwitchFailure {
+    track
+    message
+  }
   offeredChoices
+  imageSubtitleTracks {
+    position
+    name
+    format
+    language
+    forced
+    hearingImpaired
+  }
+  decisions {
+    streamSessionId
+    reasons
+    video {
+      source {
+        videoRange
+      }
+    }
+  }
   currentFormatAttempt {
     __typename
     ... on PendingPlaybackFormatAttempt {
@@ -16,10 +42,34 @@ fragment PlaybackSessionFields on PlaybackSession {
         __typename
         id
         streamUrl
+        subtitleTracks {
+          position
+          name
+          language
+          forced
+          originalDocument {
+            format
+            url
+          }
+        }
+        fonts {
+          url
+        }
         ... on HlsStreamSession {
           transcodeMode
           videoRange
           mediaEndSeconds
+          startingSubtitleRendition {
+            name
+            language
+          }
+          replacementAudioTracks {
+            position
+            name
+            language
+            mediaEndSeconds
+          }
+          burnedInSubtitleTrackPosition
         }
         ... on DirectPlayStreamSession {
           sourceContainer

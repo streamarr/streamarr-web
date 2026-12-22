@@ -24,9 +24,10 @@ type PlaybackSession {
     playbackChoice: VideoQuality!
     """
     The latest change from the output that requestedChoice asked for to another output, which the client
-    tells the viewer about with a notice, and marks beside requestedChoice in its quality control. Null while
-    the playback session plays the output that requestedChoice asked for. In Auto it stays null: Auto's
-    recoveries are not announced. The fallback from direct play to the HLS copy never sets it.
+    tells the viewer about with a notice, and marks beside requestedChoice in its quality control. Null until
+    the playback session plays another output than requestedChoice asked for, then set until the playback
+    session ends, except where HDR_NOT_KEPT says. In Auto only HDR_NOT_KEPT sets it: Auto's other recoveries
+    are not announced. The fallback from direct play to the HLS copy never sets it.
     """
     formatChange: PlaybackFormatChange
     """
@@ -35,6 +36,17 @@ type PlaybackSession {
     larger than the source is left out, because its encode would not enlarge the picture.
     """
     offeredChoices: [VideoQuality!]!
+    """
+    The file's image subtitle tracks in stream order: its PGS, VobSub and DVB tracks. An image track never
+    becomes a subtitle rendition of the HLS playlist (ADR 0097), so a client lists these beside the playlist's
+    subtitle renditions, and switches to one with switchPlaybackSubtitleTrack. Empty when the file holds none.
+    """
+    imageSubtitleTracks: [ImageSubtitleTrack!]!
+    """
+    The server's audio selection for the ready stream session. Null while playback is pending or
+    failed, or when the file has no audio. A player switching locally confirms playback itself.
+    """
+    audioSelection: PlaybackAudioSelection
     currentFormatAttempt: PlaybackFormatAttempt!
     """
     How each format attempt that started delivers the media title, the initial format first. A format attempt
@@ -42,6 +54,105 @@ type PlaybackSession {
     overlay shows the last decision, and the earlier ones show what a fallback changed.
     """
     decisions: [PlaybackDecision!]!
+    """
+    The audio or subtitle switch whose new stream session failed before storing its first media segment
+    (ADR 0106). The server then started a stream session on the earlier track at the viewer's position. When
+    that stream session fails later, the server can replace the failed stream session with another one. The
+    server can replace each replacement in the same way. This field names the switch while one of these
+    stream sessions is the current format attempt and has not failed. A replacement that plays the track that
+    the switch chose does not count. The field is null otherwise. A switch that the server refuses, or whose
+    replaced stream session plays on, answers with its error alone.
+    """
+    trackSwitchFailure: TrackSwitchFailure
+}
+
+"An audio or subtitle switch whose new stream session failed before storing its first media segment (ADR 0106)."
+type TrackSwitchFailure {
+    "The switch that failed. The client shows the caution symbol on that track's control."
+    track: SwitchedTrack!
+    "Why the earlier track plays, as the caution symbol shows it to the viewer."
+    message: String!
+}
+
+"The track that a switch changes."
+enum SwitchedTrack {
+    AUDIO
+    SUBTITLE
+}
+
+extend type Subscription {
+    """
+    The caller's playback session changed its format attempt or track selection, or learned the real
+    end of a short copy. Delivers the same current state as the playbackSession query. A failed attempt is
+    data. A null result with errors calls for another query and does not mean that playback ended.
+
+    Requires a selected Profile that may play. A refusal ends the operation with AUTHENTICATION_REQUIRED.
+    Only the caller that created the playback session receives changes. For another caller's id
+    or an unknown id the operation stays open and silent.
+    When the observed playback session ends, its owner's operation completes without a final value.
+
+    Subscribe, then query playbackSession using the same selection. Repeat after reconnecting.
+    """
+    playbackSessionChanged(playbackSessionId: ID!): PlaybackSession
+
+    """
+    The playback session's current stream session started when no subtitle extraction of its media file was
+    stored, and one is stored now. Delivers the playback session as the server reads it then: its current
+    stream session lists the tracks in replacementSubtitleTracks. A delivery is null with errors when the
+    server cannot read the playback session or a selected field fails to resolve, and the operation stays
+    open. The server delivers once for each stream session: when the extraction finishes, or when a stream
+    session that started before then becomes the current one. It delivers nothing when the stored extraction
+    has no text track, or when another stream session became the current one first.
+
+    Requires a selected Profile that may play, as createPlaybackSession does. A caller that may not play, or
+    whose right to play the server cannot decide, gets AUTHENTICATION_REQUIRED when it subscribes, or in place
+    of its next delivery, and the error ends the operation. Only the caller that created the playback session
+    receives its deliveries. For any other id, including another caller's playback session and an id that no
+    playback session has, the operation stays open and delivers nothing. The operation does not complete when
+    the playback session ends.
+
+    A client that opens its socket after the extraction finished missed the delivery. To build current state,
+    subscribe first, then query playbackSession and read replacementSubtitleTracks. To start on the track that
+    the Profile's preferences choose, call switchPlaybackSubtitleTrack with the position of the track marked
+    preferred.
+    """
+    playbackSubtitleExtractionFinished(playbackSessionId: ID!): PlaybackSession
+}
+
+"One image subtitle track of the source file, as the probe found it."
+type ImageSubtitleTrack {
+    """
+    Its position, counting from 0, among the file's subtitle tracks of every format in stream order, which
+    switchPlaybackSubtitleTrack takes. Text tracks count too, so the positions of a file's image tracks can skip
+    numbers.
+    """
+    position: Int!
+    """
+    The name that a subtitle menu shows. It follows the naming rule of the subtitle renditions (ADR 0114) among
+    the file's image tracks: the track's title when no other image track has it, else the English name of the
+    language with the track's flags, and either one ends with the track's format, such as English Forced · PGS.
+    A text subtitle rendition in the same language ends with its own format, so the two names differ. The name of
+    a track for viewers who are deaf or hard of hearing leaves out SDH, which hearingImpaired states, unless SDH
+    alone tells the track from an image track that is not SDH.
+    """
+    name: String!
+    format: ImageSubtitleFormat!
+    "The language that the file tags the track with, as the file spells it, such as eng. Null when the file tags none."
+    language: String
+    "Whether the file marks the track as forced."
+    forced: Boolean!
+    "Whether the track serves viewers who are deaf or hard of hearing (SDH): the file marks it so, or its title or handler name says SDH."
+    hearingImpaired: Boolean!
+}
+
+"A subtitle format that holds pictures. The server draws a chosen track of one into the video (ADR 0097)."
+enum ImageSubtitleFormat {
+    "Presentation Graphic Stream, the subtitle format of Blu-ray discs."
+    PGS
+    "The subtitle format of DVDs."
+    VOBSUB
+    "The bitmap subtitle format of DVB broadcasts."
+    DVB
 }
 
 "How one format attempt delivers the media title, and why its output differs from the source."
@@ -207,7 +318,7 @@ enum DecisionReason {
     VIDEO_CODEC_NOT_DECLARED
     "The closest entry does not list the source's codec profile."
     VIDEO_CODEC_PROFILE_NOT_DECLARED
-    "The source's codec level or tier is above the closest entry's maximum for its profile."
+    "The source's codec level is above the closest entry's maximum for its profile."
     VIDEO_CODEC_LEVEL_NOT_DECLARED
     "The source's bit depth is above the closest entry's maximum."
     VIDEO_BIT_DEPTH_NOT_DECLARED
@@ -295,9 +406,9 @@ enum DecisionReason {
     audio and video rates that the server encodes.
     """
     AUDIO_LOWERED_FOR_BITRATE_LIMIT
-    "The source's video ends at least one segment before another stream of the source, so the encode holds its last frame to the end."
+    "The source's video ends at least one segment before another stream of the source and before the session's media end, so the encode holds its last frame to that end."
     VIDEO_ENDS_EARLY
-    "The audio ends at least one segment before another stream of the source, so the encode pads it with silence to the end."
+    "The session's audio ends at least one segment before another stream of the source and before the session's media end, so the encode pads it with silence to that end."
     AUDIO_ENDS_EARLY
     "The probe found no single source container that a client can declare for direct play."
     SOURCE_CONTAINER_UNKNOWN
@@ -324,13 +435,27 @@ enum DecisionReason {
     format attempt that the viewer's audio switch moves from direct play to HLS names it too.
     """
     DIRECT_PLAY_AUDIO_TRACK_NOT_SELECTABLE
-    "A forced image subtitle track, PGS, VobSub or DVB, is in the language of an audio track."
+    "A forced image subtitle track, PGS, VobSub or DVB, is in the language of an audio track, and the subtitle mode is not OFF."
     FORCED_IMAGE_SUBTITLE_IN_AUDIO_LANGUAGE
+    """
+    The subtitle mode starts a text subtitle track, which a player shows only as an HLS subtitle rendition until the
+    client declares a subtitle layer.
+    """
+    DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN
+    """
+    The server draws an image subtitle track, PGS, VobSub or DVB, into the video, which only an encode can do,
+    so the session neither direct-plays the file nor copies its video. The viewer chose the track, or it is the
+    forced track in the language of the session's audio.
+    """
+    IMAGE_SUBTITLE_BURNED_IN
     "The direct play of the format attempt before this one failed, so this one plays over HLS."
     DIRECT_PLAY_FAILED
     "The copy of the format attempt before this one failed, so this one encodes the video."
     COPY_FAILED
-    "The encode of the format attempt before this one failed, so this one encodes in another codec family."
+    """
+    The encode of the format attempt before this one failed, so this one encodes in another codec family or in another
+    range and bit depth.
+    """
     ENCODE_FAILED
     """
     The Dolby Vision copy of the format attempt before this one failed, so this one copies the video with its Dolby
@@ -342,6 +467,8 @@ enum DecisionReason {
     the software encoder. That format attempt does not count against maximumFormatAttempts (ADR 0044).
     """
     HARDWARE_ENCODER_FAILED
+    "A copied audio rendition of the format attempt before this one delivered no sample, so this one encodes that track or leaves it out, and keeps the video output."
+    COPIED_AUDIO_WITHOUT_SAMPLES
 }
 
 "Why the output differs from the output that the requested playback choice asked for (ADR 0052)."
@@ -354,8 +481,22 @@ enum PlaybackFormatChange {
     STARTED_WITH_ENCODE
     "A Dolby Vision copy failed, so the same copy without Dolby Vision plays on the source's PQ or HLG base."
     DOLBY_VISION_STRIPPED
-    "The viewer switched audio tracks during direct play and the server rules out the HLS copy. An encode plays."
+    "The viewer switched audio tracks in Original, and the stream session for the chosen track encodes, so it plays in Auto."
     AUDIO_TRACK_SWITCHED
+    """
+    The viewer switched subtitle tracks and the server rules out direct play and the HLS copy, as it does to draw
+    an image track into the picture. An encode plays, and Auto stays after the viewer switches away from that track.
+    """
+    SUBTITLE_TRACK_SWITCHED
+    """
+    SDR plays, although the source's compatible base is PQ, HLG or none. The server sets it when a format
+    attempt plays SDR of such a source after the client sent dynamicRange HDR with a fixed quality, or after
+    an earlier format attempt of the playback session played PQ or HLG. The server sets it only while no
+    other value is set, so in Original or a fixed quality a failed copy whose encode plays SDR stays
+    COPY_FAILED. When a track switch's stream session set it and failed before its first media segment, that
+    SDR never played, so it clears once the earlier track plays again, unless that plays SDR as well.
+    """
+    HDR_NOT_KEPT
 }
 
 union PlaybackFormatAttempt = PendingPlaybackFormatAttempt | ReadyPlaybackFormatAttempt | FailedPlaybackFormatAttempt
@@ -381,20 +522,38 @@ enum PlaybackFormatFailure {
 }
 
 input CreatePlaybackSessionInput {
+    """
+    The ID of the new playback session, which the client chooses: a random UUID in its canonical lowercase form.
+    The server refuses any other form with InvalidIdError, and an ID that another playback session uses with
+    PlaybackSessionIdInUseError. The client sends the ID as the ps query parameter on this request and on every later
+    playback GraphQL request over HTTP. Every stream URL of the playback session carries it as ps too.
+    """
+    playbackSessionId: ID!
     mediaFileId: ID!
     options: StreamingOptionsInput
     "What the client's current player and display accept."
     capabilities: ClientCapabilityDeclarationInput!
     """
     Where playback starts, in seconds from the start of the media, such as the viewer's resume position.
-    It must be 0 or more and less than the media's duration. The server refuses any other value with
-    StartPositionOutOfRangeError. An HLS stream session starts its first job attempt at the segment that
+    It must be 0 or more. The server refuses a value before 0 with StartPositionOutOfRangeError, and so
+    does direct play for a value at or past the media's end. An HLS stream session at or past its media
+    end has already ended normally and reports mediaEndSeconds. An HLS stream session starts its first
+    job attempt at the segment that
     holds this position, and its multivariant playlist marks the position with EXT-X-START. A direct-play
     stream session returns the position, and the client seeks the file there. A later format attempt
     starts at this position too, until the client reports a playback position in another second. Null
     starts playback at the beginning of the media.
     """
     startPositionSeconds: Float
+    """
+    The subtitle track that playback starts on, by its position as ImageSubtitleTrack.position,
+    SubtitleTrack.position and ReplacementSubtitleTrack.position count. The server burns in an image track that the client's
+    subtitle layer doesn't draw, and starts a text track as the stream session's starting subtitle
+    rendition. It refuses a position that holds neither an image track nor an extracted text track with
+    SubtitleTrackNotExtractedError. Null leaves the choice to the Profile's language preferences, and
+    then the forced image track in the audio's language may be burned in.
+    """
+    subtitleTrackPosition: Int
 }
 
 type CreatePlaybackSessionPayload {
@@ -402,7 +561,7 @@ type CreatePlaybackSessionPayload {
     userErrors: [CreatePlaybackSessionError!]!
 }
 
-union CreatePlaybackSessionError = InvalidIdError | PlaybackSessionClosedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError | CapabilityValuesRequiredError | HlsAacCapabilityRequiredError | CapabilityListTooLongError | CapabilityMaximumInvalidError | CapabilityProfileMismatchError | VideoCodecTierInvalidError | AudioMinBlockSizeInvalidError
+union CreatePlaybackSessionError = InvalidIdError | PlaybackSessionIdInUseError | PlaybackSessionClosedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError | CapabilityValuesRequiredError | HlsAacCapabilityRequiredError | CapabilityListTooLongError | CapabilityMaximumInvalidError | CapabilityProfileMismatchError | AudioMinBlockSizeInvalidError | SubtitleTrackNotExtractedError | PlaybackStartupFailedError
 
 input ReportPlaybackFormatFailureInput {
     playbackSessionId: ID!
@@ -418,15 +577,38 @@ type ReportPlaybackFormatFailurePayload {
 
 union ReportPlaybackFormatFailureError = InvalidIdError | PlaybackSessionClosedError
 
+type PlaybackAudioSelection {
+    "The zero-based position among the file's audio tracks in stream order."
+    position: Int!
+    "True when playback retains an explicit audio choice from the viewer."
+    chosenByViewer: Boolean!
+    "The exact NAME in the current HLS playlist. Null for direct play and multiplexed audio."
+    renditionName: String
+}
+
+input AudioTrackSelection @oneOf {
+    """
+    The position among the file's audio tracks in stream order, counting from 0. Use this for direct
+    play and for a choice from HlsStreamSession.replacementAudioTracks.
+    """
+    position: Int
+    """
+    The exact NAME of an audio rendition in this HLS stream session's multivariant playlist.
+    Selects the rendition even when the same track also has a replacement choice.
+    """
+    renditionName: String
+}
+
 input SwitchPlaybackAudioTrackInput {
     playbackSessionId: ID!
-    "The direct-play stream session that plays now."
+    "The stream session that plays now."
     streamSessionId: ID!
+    selection: AudioTrackSelection!
     """
-    The audio track that the viewer chose: its position, counting from 0, among the file's audio tracks in
-    stream order, as DirectPlayStreamSession.audioTrackPosition counts.
+    Where the viewer watches now, in seconds from the start of the media. The new stream session starts there.
+    A negative position is refused with StartPositionOutOfRangeError, also when no stream session would start.
     """
-    audioTrackPosition: Int!
+    positionSeconds: Float!
 }
 
 type SwitchPlaybackAudioTrackPayload {
@@ -434,10 +616,66 @@ type SwitchPlaybackAudioTrackPayload {
     userErrors: [SwitchPlaybackAudioTrackError!]!
 }
 
-union SwitchPlaybackAudioTrackError = InvalidIdError | PlaybackSessionClosedError | AudioTrackNotInFileError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
+union SwitchPlaybackAudioTrackError = InvalidIdError | PlaybackSessionClosedError | StreamSessionReplacedError | AudioRenditionNotFoundError | AudioTrackNotInFileError | AudioTrackEndedError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
+
+"""
+The input's streamSessionId differs from the current format attempt's stream session ID. The switch changes
+nothing. The payload includes the current playback session.
+"""
+type StreamSessionReplacedError implements InputMutationError & MutationError {
+    message: String!
+    inputPath: [String!]!
+}
+
+"The current stream session has no selectable audio rendition with that name."
+type AudioRenditionNotFoundError implements InputMutationError & MutationError {
+    message: String!
+    inputPath: [String!]!
+}
 
 "The file has no audio track at the position that the input names."
 type AudioTrackNotInFileError implements InputMutationError & MutationError {
+    message: String!
+    inputPath: [String!]!
+}
+
+"""
+The replacement audio track that the input names ends at or before positionSeconds: its
+ReplacementAudioTrack.mediaEndSeconds is no later than the viewer's position (ADR 0043).
+"""
+type AudioTrackEndedError implements InputMutationError & MutationError {
+    message: String!
+    inputPath: [String!]!
+}
+
+input SwitchPlaybackSubtitleTrackInput {
+    playbackSessionId: ID!
+    "The stream session that plays now."
+    streamSessionId: ID!
+    """
+    The subtitle track that the viewer chose, by its position as SubtitleTrack.position,
+    ReplacementSubtitleTrack.position and ImageSubtitleTrack.position count. Null turns subtitles off.
+    """
+    subtitleTrackPosition: Int
+    """
+    Where the viewer watches now, in seconds from the start of the media. The new stream session starts there.
+    A negative position is refused with StartPositionOutOfRangeError, also when no stream session would start.
+    """
+    positionSeconds: Float!
+}
+
+type SwitchPlaybackSubtitleTrackPayload {
+    playbackSession: PlaybackSession
+    userErrors: [SwitchPlaybackSubtitleTrackError!]!
+}
+
+union SwitchPlaybackSubtitleTrackError = InvalidIdError | PlaybackSessionClosedError | StreamSessionReplacedError | SubtitleTrackNotExtractedError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
+
+"""
+The media file's stored subtitle extraction has no text track at the position that the input names, and the
+media file has no image subtitle track there.
+"""
+type SubtitleTrackNotExtractedError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!
 }
@@ -455,6 +693,15 @@ union DestroyPlaybackSessionError = InvalidIdError
 
 type PlaybackSessionClosedError implements MutationError {
     message: String!
+}
+
+"""
+Another playback session on the server instance already uses the playbackSessionId that the client chose. The
+client chooses a new ID and creates the playback session again.
+"""
+type PlaybackSessionIdInUseError implements InputMutationError & MutationError {
+    message: String!
+    inputPath: [String!]!
 }
 
 type PlaybackOutputMismatchError implements MutationError {
@@ -478,7 +725,11 @@ type PlaybackStartupFailedError implements MutationError {
     message: String!
 }
 
-"The start position lies before 0, or at or past the end of the media."
+"""
+The start position lies before 0, or a direct-play start position lies at or past the end of the media.
+An HLS stream session that would start at or past its media end has already ended normally instead, and
+reports that end in mediaEndSeconds.
+"""
 type StartPositionOutOfRangeError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!

@@ -1,12 +1,29 @@
-import { ApolloClient, ApolloLink, HttpLink, InMemoryCache } from '@apollo/client'
+import {
+  ApolloClient,
+  ApolloLink,
+  HttpLink,
+  InMemoryCache,
+  type FieldReadFunction,
+  type Reference,
+} from '@apollo/client'
 import { ErrorLink } from '@apollo/client/link/error'
-import { OperationTypeNode } from 'graphql'
+import { Kind, OperationTypeNode } from 'graphql'
 import { map, Observable, type Subscription, throwError } from 'rxjs'
 import { csrfHeaders, isCsrfRejection } from '../auth/csrf'
 import generatedIntrospection from './generated/possibleTypes.json'
 import { decideAuthRoute, extractAuthContext } from './errorRouting'
 
 export type AuthRoute = '/login' | '/select-profile'
+
+declare module '@apollo/client' {
+  interface DefaultContext {
+    /**
+     * Posts the operation to `/graphql?ps=<id>`, which the gateway routes to the server instance
+     * that serves the playback session's streams.
+     */
+    playbackSessionId?: string
+  }
+}
 
 class ResponseSentBeforeStoreResetError extends Error {
   constructor() {
@@ -25,6 +42,21 @@ class ResetCountingCache extends InMemoryCache {
     this.resets += 1
     return super.reset(options)
   }
+}
+
+// A removal event evicts a title that other lists still reference; such an edge has no title.
+const readableNode: FieldReadFunction<Reference | null> = (node, { canRead }) =>
+  canRead(node) ? node : null
+
+// Removing a series evicts it while its episodes stay; such an episode is not readable either.
+const readableWatchingNode: FieldReadFunction<Reference | null> = (
+  node,
+  { canRead, readField },
+) => {
+  if (!node || !canRead(node)) return null
+  if (readField('__typename', node) !== 'Episode') return node
+  const season = readField<Reference>('season', node)
+  return season && canRead(readField<Reference>('series', season)) ? node : null
 }
 
 function discardResponsesSentBeforeStoreReset(cache: ResetCountingCache) {
@@ -66,12 +98,9 @@ interface HeldOperation {
 
 const IDENTITY_GENERATION = 'identityGeneration'
 
-// The browser installs the new identity's cookie when a switch's response arrives, before the
-// client reads it, so an operation the earlier identity sends from the switch's start until the
-// store reset could act as the new identity. Each operation keeps the identity generation it began
-// under, and the gate admits it before every send, a CSRF retry included. While a switch is
-// underway it holds operations until the answer: a failed switch sends them, and a successful one
-// refuses them, and every later one until the reset.
+// The new identity's cookie lands with a switch's response, before the store resets, so an
+// operation begun under the earlier identity could act as the new one. Sends wait out a switch:
+// a failed one sends what it held, and a successful one refuses every send until the reset.
 class IdentitySwitchGate {
   private generation = 0
   // A sign-in or sign-out outdates every switch begun before it.
@@ -199,7 +228,11 @@ export function createApolloClient(
   })
 
   const httpLink = new HttpLink({
-    uri: '/graphql',
+    uri: (operation) => {
+      const { playbackSessionId } = operation.getContext()
+      if (!playbackSessionId) return '/graphql'
+      return `/graphql?${new URLSearchParams({ ps: playbackSessionId }).toString()}`
+    },
     credentials: 'same-origin',
   })
 
@@ -208,6 +241,22 @@ export function createApolloClient(
   const cache = new ResetCountingCache({
     possibleTypes: generatedIntrospection.possibleTypes,
     typePolicies: {
+      // Navigation can load names even when Home's list fails. A names-only response must
+      // never supply Home's membership or replace its order while its shelves recover.
+      Query: {
+        fields: {
+          libraries: {
+            keyArgs: (_, { field }) =>
+              field?.selectionSet?.selections.some(
+                (selection) =>
+                  selection.kind === Kind.FRAGMENT_SPREAD &&
+                  selection.name.value === 'RecentlyAddedShelf',
+              )
+                ? 'libraries:home'
+                : false,
+          },
+        },
+      },
       // One Me per session, which screens read in parts: each part adds to it, never replaces it.
       Me: { merge: true },
       Library: {
@@ -217,10 +266,13 @@ export function createApolloClient(
           items: { keyArgs: ['sort', 'filter'] },
         },
       },
-      // Neither type has an id, so each is stored inside its title. Merging keeps the fields one
-      // query read when another query writes different ones.
+      MediaEdge: { fields: { node: { read: readableNode } } },
+      ContinueWatchingEdge: { fields: { node: { read: readableWatchingNode } } },
+      // None of these types has an id, so each is stored inside its title. Merging keeps the fields
+      // one query read when another query writes different ones.
       SelectedProfileState: { merge: true },
       WatchState: { merge: true },
+      WatchProgress: { merge: true },
     },
   })
 

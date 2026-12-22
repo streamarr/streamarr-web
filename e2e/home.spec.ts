@@ -1,3 +1,4 @@
+import { deferred } from '../src/test/deferred'
 import { selectedProfileState } from '../src/test/selectedProfileStateFixture'
 import { watchingConnection } from '../src/test/continueWatchingFixtures'
 import { expect, test, type Page } from '@playwright/test'
@@ -157,6 +158,7 @@ test('the billboard action takes the selection color when the title has no ambie
   const action = page
     .getByTestId('billboard-hero')
     .getByRole('link', { name: 'Resume', exact: true })
+  await expect(page.getByTestId('billboard-hero')).toHaveCSS('color-scheme', 'dark')
   await expect(action).toHaveCSS('background-image', 'none')
   await expect(action).toHaveCSS(
     'background-color',
@@ -211,6 +213,7 @@ test("the billboard action takes the featured title's accent", async ({ page }) 
   const action = page
     .getByTestId('billboard-hero')
     .getByRole('link', { name: 'Resume', exact: true })
+  await expect(page.getByTestId('billboard-hero')).toHaveCSS('color-scheme', 'dark')
   await expect(action).toHaveCSS('background-image', 'none')
   await expect(action).toHaveCSS('background-color', 'rgb(111, 224, 191)')
   await expect(action).toHaveCSS('color', 'rgb(6, 35, 28)')
@@ -387,4 +390,169 @@ test('the shelf arrows scroll smoothly, and jump at once for a viewer who prefer
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
   expect(await offsetRightAfterClick()).toBeGreaterThan(0)
+})
+
+function failed(...path: (string | number)[]) {
+  return { path, message: 'Storage is offline.', extensions: { code: 'UNAVAILABLE' } }
+}
+
+async function retryShelf(page: Page, empty = false) {
+  const response = deferred()
+  const [movies, ...others] = home.libraries!
+  await page.route('**/graphql', async (route) => {
+    const { operationName } = route.request().postDataJSON() as { operationName: string }
+    if (operationName === 'Home')
+      return route.fulfill({
+        json: {
+          data: { ...home, libraries: [{ ...movies, items: null }, ...others] },
+          errors: [failed('libraries', 0, 'items')],
+        },
+      })
+    if (operationName !== 'RecentlyAdded') return route.fallback()
+    await response.promise
+    return route.fulfill({
+      json: {
+        data: {
+          library: {
+            __typename: 'Library',
+            id: movies.id,
+            items: empty ? { edges: [] } : movies.items,
+          },
+        },
+      },
+    })
+  })
+  await page.reload()
+  const retry = page.getByRole('button', { name: 'Retry' })
+  await retry.focus()
+  await page.keyboard.press('Enter')
+  await expect(retry).toHaveAttribute('aria-busy', 'true')
+  await expect(retry).toBeFocused()
+  await page.keyboard.press('Enter')
+  return response.resolve
+}
+
+for (const outcome of [
+  'the library moves',
+  'the library disappears',
+  'the viewer tabs away',
+] as const) {
+  test(`refresh places focus after Retry when ${outcome}`, async ({ page, browserName }) => {
+    const [movies, ...others] = home.libraries!
+    const response = deferred()
+    let refreshing = false
+    await page.route('**/graphql', async (route) => {
+      const { operationName } = route.request().postDataJSON() as { operationName: string }
+      if (operationName !== 'Home') return route.fallback()
+      if (!refreshing)
+        return route.fulfill({
+          json: {
+            data: { ...home, libraries: [{ ...movies, items: null }, ...others] },
+            errors: [failed('libraries', 0, 'items')],
+          },
+        })
+      await response.promise
+      const libraries = outcome === 'the library disappears' ? others : [...others, movies]
+      return route.fulfill({ json: { data: { ...home, libraries } } })
+    })
+    await page.reload()
+    const retry = page.getByRole('button', { name: 'Retry' })
+    await retry.focus()
+    refreshing = true
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    const next = page.getByRole('link', { name: 'See all' }).first()
+    if (outcome === 'the viewer tabs away') {
+      const macWebKit = browserName === 'webkit' && process.platform === 'darwin'
+      await page.keyboard.press(macWebKit ? 'Alt+Tab' : 'Tab')
+      await expect(next).toBeFocused()
+    }
+    response.resolve()
+    await expect(retry).toHaveCount(0)
+    const target =
+      outcome === 'the library moves' ? page.getByRole('link', { name: /Movie 10/ }) : next
+    await expect(target).toBeFocused()
+  })
+}
+
+test('keyboard Retry keeps focus until its recovered poster appears', async ({ page }) => {
+  const release = await retryShelf(page)
+  release()
+  await expect(page.getByRole('link', { name: /Movie 10/ })).toBeFocused()
+})
+
+test('an empty retry focuses the first control of the next library', async ({ page }) => {
+  const release = await retryShelf(page, true)
+  release()
+  await expect(page.getByRole('link', { name: 'See all' }).first()).toBeFocused()
+})
+
+test('a late shelf leaves focus and the reading position on another poster', async ({ page }) => {
+  const release = await retryShelf(page)
+  const card = page.getByRole('link', { name: /Movie 32/ })
+  await card.focus()
+  const y = async () => (await card.boundingBox())!.y
+  const initial = await y()
+  release()
+  await expect(page.getByRole('heading', { name: 'Recently added in Movies' })).toBeVisible()
+  await expect(card).toBeFocused()
+  expect(Math.abs((await y()) - initial)).toBeLessThan(2)
+})
+
+test('focus follows Retry from row to panel and then to Home navigation on empty success', async ({
+  page,
+}) => {
+  const response = deferred()
+  let first = true
+  await page.route('**/graphql', async (route) => {
+    const { operationName } = route.request().postDataJSON() as { operationName: string }
+    if (operationName === 'Home') {
+      const continueWatching = first ? home.continueWatching : watchingConnection([])
+      first = false
+      return route.fulfill({
+        json: { data: { continueWatching, libraries: null }, errors: [failed('libraries')] },
+      })
+    }
+    if (operationName !== 'HomeLibraries') return route.fallback()
+    await response.promise
+    return route.fulfill({
+      json: { data: { libraries: [{ ...home.libraries![0], items: { edges: [] } }] } },
+    })
+  })
+  await page.reload()
+  const retry = page.getByRole('button', { name: 'Retry' })
+  await retry.focus()
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect(page.getByRole('main').getByRole('button', { name: 'Sign out' })).toBeVisible()
+  await expect(retry).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(retry).toHaveAttribute('aria-busy', 'true')
+  await expect(retry).toBeFocused()
+  response.resolve()
+  await expect(page.getByRole('link', { name: 'Home' })).toBeFocused()
+})
+
+test('a panel retry moves focus to the recovered card and leaves an actionable row', async ({
+  page,
+}) => {
+  let retrying = false
+  await page.route('**/graphql', async (route) => {
+    const { operationName } = route.request().postDataJSON() as { operationName: string }
+    if (operationName !== 'Home') return route.fallback()
+    return route.fulfill({
+      json: {
+        data: { continueWatching: retrying ? home.continueWatching : null, libraries: null },
+        errors: retrying
+          ? [failed('libraries')]
+          : [failed('continueWatching'), failed('libraries')],
+      },
+    })
+  })
+  await page.reload()
+  const retry = page.getByRole('button', { name: 'Retry' })
+  await retry.focus()
+  retrying = true
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('link', { name: new RegExp(FEATURED_TITLE) })).toBeFocused()
+  await expect(retry).toBeEnabled()
+  await expect(page.getByRole('main').getByRole('button', { name: 'Sign out' })).toHaveCount(0)
 })

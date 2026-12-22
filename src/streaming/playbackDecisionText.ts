@@ -62,6 +62,8 @@ const CHANNEL_LAYOUTS = new Map([
   [8, '7.1'],
 ])
 
+const UNKNOWN_REASON = "The server gave a reason that's new to this app."
+
 /*
  * Each reason's sentence from streamarr/streamarr-ux#21. A reason about a value that the schema does
  * not send, such as a codec profile, bit depth or channel layout, names the property instead.
@@ -76,7 +78,7 @@ const REASONS: Record<Known<DecisionReason>, Reason> = {
   ),
   VIDEO_CODEC_LEVEL_NOT_DECLARED: video(
     ({ video }) =>
-      `This device plays ${codecText(video.source.codec)}, but not this video's level or tier.`,
+      `This device plays ${codecText(video.source.codec)}, but not this video's level.`,
   ),
   VIDEO_BIT_DEPTH_NOT_DECLARED: video(() => "This device can't play this video's bit depth."),
   VIDEO_BIT_DEPTH_UNKNOWN: video(
@@ -214,6 +216,12 @@ const REASONS: Record<Known<DecisionReason>, Reason> = {
   FORCED_IMAGE_SUBTITLE_IN_AUDIO_LANGUAGE: stream(
     "This file has forced image subtitles in an audio track's language, so the server streams the video.",
   ),
+  DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN: stream(
+    'This device shows these subtitles only in a stream, so the server streams the video.',
+  ),
+  // streamarr-ux has no sentence for these yet.
+  IMAGE_SUBTITLE_BURNED_IN: stream(UNKNOWN_REASON),
+  COPIED_AUDIO_WITHOUT_SAMPLES: stream(UNKNOWN_REASON),
   DIRECT_PLAY_FAILED: stream('Direct play failed, so the server streams the video instead.'),
   COPY_FAILED: stream('The copy failed, so the server encodes the video instead.'),
   ENCODE_FAILED: stream('The encode failed, so the server encodes the video in another codec.'),
@@ -251,7 +259,6 @@ const CODECS = new Map([
 ])
 
 const UNKNOWN_DELIVERY = 'Another delivery'
-const UNKNOWN_REASON = "The server gave a reason that's new to this app."
 
 const numbers = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
 const frameRates = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 })

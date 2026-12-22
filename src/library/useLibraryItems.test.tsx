@@ -41,7 +41,9 @@ function libraryResponse(overrides: {
   startCursor?: string | null
   endCursor?: string | null
   alphabetIndex?: LibraryPageQuery['library']['alphabetIndex']
-}): LibraryPageQuery & { library: { __typename: 'Library' } } {
+}): LibraryPageQuery & {
+  library: { __typename: 'Library'; items: NonNullable<LibraryPageQuery['library']['items']> }
+} {
   return {
     library: {
       __typename: 'Library',
@@ -150,6 +152,9 @@ function Harness({
       </button>
       <button type="button" onClick={() => setFilter({ watchStatus: 'UNWATCHED' })}>
         Unwatched only
+      </button>
+      <button type="button" onClick={() => setFilter({ watchStatus: 'WATCHED' })}>
+        Watched only
       </button>
       <button type="button" onClick={() => setColumns(5)}>
         Measure five columns
@@ -270,6 +275,25 @@ async function loadTitlesThrough(user: ReturnType<typeof userEvent.setup>, title
 }
 
 describe('useLibraryItems', () => {
+  it('shouldNotReturnAllTitlesWhenTheWatchedPageHasNullItems', async () => {
+    const all = libraryResponse({ edges: movieEdges(1) })
+    server.use(
+      graphql.query<GraphQLQuery, LibraryPageQueryVariables>('LibraryPage', ({ variables }) =>
+        HttpResponse.json({
+          data:
+            variables.filter?.watchStatus === 'WATCHED'
+              ? { library: { ...all.library, items: null } }
+              : all,
+        }),
+      ),
+    )
+    const { user } = renderWithProviders(<Harness />)
+    await screen.findByText('Title 000')
+    await user.click(screen.getByRole('button', { name: 'Watched only' }))
+    await waitFor(() => expect(screen.queryByText('Title 000')).not.toBeInTheDocument())
+    expect(screen.getByTestId('counts')).toHaveTextContent(/^$/)
+  })
+
   it('lands on a rendered item when the seek page starts with missing media', async () => {
     const response = libraryResponse({ edges: [{ cursor: 'o', node: movieNode('o', 'Ocean') }] })
     // The first N item no longer resolves; the seek continues at the next available title.
@@ -1043,7 +1067,7 @@ describe('useLibraryItems', () => {
 
     socket.publish('LibraryItemAdded', liveAddition('late', 'Title 300 Sequel'))
     socket.publish('LibraryItemAdded', liveAddition('near', 'Title 100 Sequel'))
-    socket.publish('LibraryCountsChanged', {
+    socket.publish('LibraryItemCountChanged', {
       data: {
         change: {
           __typename: 'Library',

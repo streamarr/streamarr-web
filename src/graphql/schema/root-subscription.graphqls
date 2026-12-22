@@ -8,7 +8,8 @@ and apply each later change by id. For Library additions and removals, query
 `libraries { id name }`. For Library status, a ServerAdmin queries
 `libraries { id name administration { status scanStartedOn scanCompletedOn } }`. Library-content
 subscriptions complete when their library is removed, or if it is already absent when they
-register. Other subscriptions do not normally complete while the server runs.
+register. playbackSessionChanged completes for its owner when the observed playback session ends.
+Other subscriptions do not normally complete while the server runs.
 
 A field error does not end the operation. When a selected field of one change fails to resolve,
 the server still delivers the change with the failed value as null and with errors, and later
@@ -21,8 +22,11 @@ unaffected independent items still apply.
 Each field states who may subscribe. These errors end the operation:
 PROFILE_REQUIRED when the field needs a selected Profile and the access token has none,
 FORBIDDEN when the caller may not subscribe to the field,
-AUTHORIZATION_UNAVAILABLE when authorization cannot be decided,
-SUBSCRIPTION_OVERFLOW when changes arrived faster than the server could resolve them,
+AUTHENTICATION_REQUIRED when the field needs a caller who may play, and the caller may not or the
+server cannot decide whether the caller may,
+AUTHORIZATION_UNAVAILABLE when the server cannot decide any other authorization,
+SUBSCRIPTION_OVERFLOW when changes arrived faster than the server could resolve them, or when the
+server may have missed changes,
 TOO_MANY_OPERATIONS when the connection already runs its maximum number of operations.
 After SUBSCRIPTION_OVERFLOW, subscribe again and run the field's queries again.
 """

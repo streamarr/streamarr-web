@@ -1,11 +1,6 @@
-// Deterministic API stub for the browser E2E: speaks just enough of the server's auth contract
-// to drive the service worker's renewal decisions. The spec switches behavior through
-// POST /__test/mode, which also invalidates the simulated access token. It also accepts the
-// GraphQL WebSocket upgrade, so a spec can prove the dev proxy forwards one: GET /__test/socket
-// reports each upgrade's headers and the live operations, and POST /__test/socket/publish sends
-// a change to every live operation of a name. It records each playback session a page destroys,
-// because Playwright does not report the keepalive request a page sends while it unloads: GET
-// /__test/destroyed-playback-sessions lists them, and DELETE clears the list.
+// Deterministic API stub for the browser specs: just enough of the server's auth contract to drive
+// the service worker's renewal decisions. It records each playback session a page destroys because
+// Playwright does not report the keepalive request a page sends while it unloads.
 import { createServer } from 'node:http'
 import { WebSocketServer } from 'ws'
 
@@ -88,6 +83,18 @@ function languageTabs({ id, movie, series, season }) {
   }
 }
 
+// The player reads the episode's or movie's subtitle mode, and the wider levels' for Subtitles Off.
+function playerSubtitleModes({ id, movie }) {
+  const title = (typename, titleId) => ({
+    __typename: typename,
+    id: titleId,
+    selectedProfileState: { __typename: 'SelectedProfileState', languagePreference },
+  })
+  const me = { __typename: 'Me', languagePreferences: profileLanguages }
+  if (movie) return { movie: title('Movie', id), me }
+  return { episode: { ...title('Episode', id), season: title('Season', 'season-1') }, me }
+}
+
 const libraries = [
   { __typename: 'Library', id: 'movies', name: 'Movies', type: 'MOVIE' },
   { __typename: 'Library', id: 'series', name: 'TV Series', type: 'SERIES' },
@@ -142,7 +149,8 @@ function answerFrame(client, frame) {
   if (frame.type === 'ping') client.send(JSON.stringify({ type: 'pong' }))
   if (frame.type === 'complete') operations.delete(frame.id)
   if (frame.type === 'subscribe') {
-    operations.set(frame.id, { client, operationName: frame.payload?.operationName })
+    const { operationName, variables } = frame.payload ?? {}
+    operations.set(frame.id, { client, operationName, variables })
   }
 }
 
@@ -174,7 +182,11 @@ function route(request, response, raw) {
   }
   if (request.method === 'GET' && pathname === '/__test/socket') {
     const live = [...operations.values()].map((operation) => operation.operationName)
-    return json(response, 200, { upgrades, live })
+    const subscriptions = [...operations.values()].map(({ operationName, variables }) => ({
+      operationName,
+      variables,
+    }))
+    return json(response, 200, { upgrades, live, subscriptions })
   }
   if (request.method === 'POST' && pathname === '/__test/socket/publish') {
     publish(JSON.parse(raw))
@@ -216,6 +228,12 @@ function route(request, response, raw) {
     if (operationName === 'Libraries') return json(response, 200, { data: { libraries } })
     if (operationName === 'LanguageTabs') {
       return json(response, 200, { data: languageTabs(variables) })
+    }
+    if (operationName === 'PlayerSubtitleModes') {
+      return json(response, 200, { data: playerSubtitleModes(variables) })
+    }
+    if (operationName === 'PlaybackSubtitleExtraction') {
+      return json(response, 200, { data: { playbackSession: null } })
     }
     if (operationName === 'Home') {
       return json(response, 200, {

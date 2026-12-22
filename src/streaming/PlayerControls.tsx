@@ -3,11 +3,19 @@ import { type Ref, type RefObject, useEffect, useId, useRef, useState } from 're
 import type { VideoQuality } from '../graphql/generated/graphql'
 import { formatTimecode } from '../media/formatting'
 import { Icon, type IconName } from '../ui/Icon'
-import { CaretPopover, type PopoverOption } from '../ui/CaretPopover'
+import { CaretPopover, type PopoverOption, type PopoverToggle } from '../ui/CaretPopover'
+import type { HdrControl } from './hdrControl'
 import styles from './PlayerControls.module.css'
 import { qualityChipValue, qualityLabel } from './qualityChoices'
-import type { QualityMarks } from './usePlaybackFallbacks'
-import type { StreamTracks, TrackSource } from './trackSources'
+import type { ExtractedSubtitleTrack } from './subtitleExtraction'
+import type { ImageSubtitleTrack } from './subtitleSelection'
+import type {
+  AudioPick,
+  PlaybackCautions,
+  QualityCaution,
+  QualityMarks,
+} from './usePlaybackFallbacks'
+import type { AudioOption, StreamTracks, SubtitleOption, TrackSource } from './trackSources'
 import { useSpaceToPlayOrPause } from './useSpaceToPlayOrPause'
 import { useStreamTracks } from './useStreamTracks'
 import type { VideoState } from './useVideoState'
@@ -23,17 +31,29 @@ export interface PlayerTitle {
 export type PickerKind = 'quality' | 'audio' | 'subtitles' | 'menu'
 
 /**
- * The quality menu's choices, empty while no stream is attached, the choice it shows selected, and
- * the explanation beside each choice whose output fell back.
+ * The quality menu's choices, empty while no stream is attached, the choice it shows selected, the
+ * explanation beside each choice whose output fell back, and the caution on the quality control.
  */
 interface QualityMenu {
   offered: readonly VideoQuality[]
   selected: VideoQuality
   marks: QualityMarks
+  caution?: QualityCaution
+  /** The HDR toggle after the choices, while the stream that plays offers one. */
+  hdr?: HdrControl
 }
 
-/** What each picker offers: the stream's tracks and the playback choices the server lists. */
-type PickerChoices = StreamTracks & { qualities: readonly VideoQuality[] }
+/**
+ * What each picker offers: the stream's tracks, the playback choices the server lists, the subtitle
+ * tracks that finished extracting after the stream session started, the file's image tracks, and
+ * the cautions on the controls that open them.
+ */
+type PickerChoices = StreamTracks & {
+  qualities: readonly VideoQuality[]
+  extractedSubtitles?: readonly ExtractedSubtitleTrack[]
+  imageSubtitles?: readonly ImageSubtitleTrack[]
+  cautions?: PlaybackCautions
+}
 
 // Mantine's slider ends a drag only on touchend or mouseup. After a cancelled touch its drag stays
 // open until the next touchend or mouseup anywhere, and that late end must not seek.
@@ -49,7 +69,13 @@ export type ChosenTrack =
       /** Resolves whether playback moved to the track, which a server may refuse. */
       moved: Promise<boolean>
     }
-  | { kind: 'subtitles'; language?: string }
+  | {
+      kind: 'subtitles'
+      language?: string
+      forced: boolean
+      /** The language of the audio that plays when the viewer picks the track. */
+      audioLanguage?: string
+    }
   | { kind: 'subtitles-off' }
 
 const PLAYBACK_DATA = 'playback-data'
@@ -58,34 +84,72 @@ const PLAYER_MENU: readonly PopoverOption<typeof PLAYBACK_DATA>[] = [
 ]
 
 /**
- * Whether a picker has a choice to make: one option alone would only repeat what its chip shows.
- * The subtitles picker always offers Off beside the stream's tracks, and the player menu always
- * offers its items.
+ * Whether a picker opens: when it has a choice to make, as one option alone repeats its chip, or
+ * when its control carries a caution, shown above its one option; never with no options. The
+ * subtitles picker always offers Off beside the stream's tracks, and the player menu its items.
  */
-export function pickerOffersChoice(
+export function pickerOpens(
   kind: PickerKind,
-  { audio, subtitles, qualities }: PickerChoices,
+  {
+    audio,
+    subtitles,
+    qualities,
+    extractedSubtitles = [],
+    imageSubtitles = [],
+    cautions = {},
+  }: PickerChoices,
 ): boolean {
   switch (kind) {
     case 'quality':
-      return qualityOptions(qualities).length > 1
+      return opensWith(qualityOptions(qualities).length, cautions.quality !== undefined)
     case 'audio':
-      return audio.options.length > 1
+      return opensWith(audio.options.length, cautions.audio !== undefined)
     case 'subtitles':
-      return subtitles.options.length > 0
+      return opensWith(
+        1 + subtitles.options.length + extractedSubtitles.length + imageSubtitles.length,
+        cautions.subtitles !== undefined,
+      )
     case 'menu':
       return true
   }
 }
 
-// A choice the server added after this client has no name here, so the menu leaves it out.
+function opensWith(options: number, cautioned: boolean): boolean {
+  return options > 1 || (options === 1 && cautioned)
+}
+
+// A Subtitles row: a rendition by its id, an extracted or image track by its key, or Off.
+type SubtitleRowId = number | string | null
+
+// An extracted track's row takes an id that no rendition of the stream can have.
+function extractedId({ position }: ExtractedSubtitleTrack): string {
+  return `extracted-${position}`
+}
+
+function imageId({ position }: ImageSubtitleTrack): string {
+  return `image-${position}`
+}
+
+function subtitleRows(
+  renditions: readonly SubtitleOption[],
+  extracted: readonly ExtractedSubtitleTrack[],
+  images: readonly ImageSubtitleTrack[],
+): PopoverOption<SubtitleRowId>[] {
+  const extractedRows = extracted.map((track) => ({ id: extractedId(track), label: track.name }))
+  const imageRows = images.map((track) => ({ id: imageId(track), label: track.name }))
+  return [SUBTITLES_OFF, ...renditions, ...extractedRows, ...imageRows]
+}
+
+// A choice the server added after this client has no name here, so the menu leaves it out. The
+// caution's message explains the mark of the choice it names.
 function qualityOptions(
   qualities: readonly VideoQuality[],
-  marks: QualityMarks = new Map(),
+  { marks = new Map(), caution }: Partial<QualityMenu> = {},
 ): PopoverOption<VideoQuality>[] {
   return qualities.flatMap((id) => {
     const label = qualityLabel(id)
-    return label ? [{ id, label, caution: marks.get(id) }] : []
+    const explainedByMessage = id === caution?.choice
+    return label ? [{ id, label, caution: marks.get(id), explainedByMessage }] : []
   })
 }
 
@@ -99,12 +163,23 @@ export function PlayerControls({
   tracks,
   quality,
   onChooseQuality,
+  onToggleHdr,
   openPicker,
   onOpenPicker,
+  audioCaution,
+  onAudioPicked,
   onTrackChosen,
+  subtitles,
+  subtitlesCaution,
+  onChooseSubtitles,
   playbackDataShown,
   onTogglePlaybackData,
   title,
+  extractedSubtitles,
+  onChooseExtractedSubtitles,
+  imageSubtitles,
+  markedImageSubtitles,
+  onChooseImageSubtitles,
 }: Readonly<{
   ref: Ref<HTMLDivElement>
   className: string
@@ -118,19 +193,45 @@ export function PlayerControls({
   tracks: TrackSource | null
   quality: QualityMenu
   onChooseQuality: (choice: VideoQuality) => void
+  onToggleHdr: () => void
   openPicker: PickerKind | null
   onOpenPicker: (kind: PickerKind | null) => void
-  /** Hears each audio or subtitle track the viewer switches to, as the stream switches. */
+  /** The caution on the audio control, while the track the viewer chose does not play. */
+  audioCaution?: string
+  /** Hears every pick in the audio picker, a pick of the track that plays included. */
+  onAudioPicked?: (pick: AudioPick) => void
+  /** Hears each audio track the viewer switches to, as the stream switches. */
   onTrackChosen?: (chosen: ChosenTrack) => void
+  /** The subtitles the Subtitles picker offers, and the one it marks; null marks Off. */
+  subtitles: StreamTracks['subtitles']
+  /** The caution on the subtitles control, while the subtitles the viewer chose do not show. */
+  subtitlesCaution?: string
+  /** Hears every subtitle pick, Off included, even of the marked row; the player turns it on. */
+  onChooseSubtitles: (id: number | null) => void
   playbackDataShown: boolean
   onTogglePlaybackData: () => void
   title?: PlayerTitle
+  /** The Subtitles picker offers them after the stream's own; a pick hands the track over. */
+  extractedSubtitles: readonly ExtractedSubtitleTrack[]
+  onChooseExtractedSubtitles: (track: ExtractedSubtitleTrack) => void
+  /** The Subtitles picker offers them last; a pick hands the track over. */
+  imageSubtitles: readonly ImageSubtitleTrack[]
+  /** The position of the image track the Subtitles picker marks in place of a rendition. */
+  markedImageSubtitles: number | null
+  onChooseImageSubtitles: (track: ImageSubtitleTrack) => void
 }>) {
   const [scrub, setScrub] = useState<Scrub | null>(null)
   const attached = tracks !== null
   const streamTracks = useStreamTracks(tracks)
-  const { audio, subtitles } = streamTracks
-  const choices = { ...streamTracks, qualities: quality.offered }
+  const { audio } = streamTracks
+  const choices = {
+    audio,
+    subtitles,
+    qualities: quality.offered,
+    cautions: { quality: quality.caution, audio: audioCaution, subtitles: subtitlesCaution },
+  }
+  const markedImage = imageSubtitles.find((track) => track.position === markedImageSubtitles)
+  const markedSubtitleRow = markedImage ? imageId(markedImage) : subtitles.selected
   const durationKnown = Number.isFinite(videoState.duration)
   const timecodeAt = (seconds: number) =>
     formatTimecode({ positionSeconds: seconds, durationSeconds: videoState.duration })
@@ -138,6 +239,20 @@ export function PlayerControls({
   const seekable = attached && durationKnown
   const position = scrub?.at === 'dragging' ? scrub.seconds : videoState.currentTime
   useSpaceToPlayOrPause(attached, togglePaused)
+
+  function chooseSubtitleRow(id: SubtitleRowId) {
+    const extracted = extractedSubtitles.find((track) => extractedId(track) === id)
+    if (extracted) {
+      onChooseExtractedSubtitles(extracted)
+      return
+    }
+    const image = imageSubtitles.find((track) => imageId(track) === id)
+    if (image) {
+      onChooseImageSubtitles(image)
+      return
+    }
+    if (typeof id !== 'string') onChooseSubtitles(id)
+  }
 
   function togglePaused() {
     const element = videoRef.current
@@ -262,10 +377,19 @@ export function PlayerControls({
           <ChoicePicker
             name="Quality"
             icon="quality"
-            options={qualityOptions(quality.offered, quality.marks)}
+            options={qualityOptions(quality.offered, quality)}
             selected={quality.selected}
             value={qualityChipValue(quality.selected, videoState.videoHeight)}
-            choosable={pickerOffersChoice('quality', choices)}
+            caution={quality.caution?.message}
+            choosable={pickerOpens('quality', choices)}
+            toggle={
+              quality.hdr && {
+                label: 'HDR',
+                checked: quality.hdr.on,
+                unavailable: quality.hdr.unavailable,
+                onToggle: onToggleHdr,
+              }
+            }
             open={openPicker === 'quality'}
             onOpenChange={(open) => onOpenPicker(open ? 'quality' : null)}
             onChoose={onChooseQuality}
@@ -273,17 +397,23 @@ export function PlayerControls({
           <ChoicePicker
             name="Audio"
             icon="audio-track"
-            options={audio.options}
+            options={audioOptions(audio.options)}
             selected={audio.selected}
-            choosable={pickerOffersChoice('audio', choices)}
+            caution={audioCaution}
+            choosable={pickerOpens('audio', choices)}
             open={openPicker === 'audio'}
             onOpenChange={(open) => onOpenPicker(open ? 'audio' : null)}
             onChoose={(id) => {
               if (!tracks) {
                 return
               }
-              // A pick of the track in use still reaches the source, which lets it stand.
+              // A rendition can play locally before the server accepts the switch.
+              const name = audio.options[id]?.renditionName
+              const pending =
+                name !== undefined &&
+                (id !== audio.selected || tracks.isConfirmedRendition?.(name) === false)
               const moved = tracks.selectAudio(id)
+              onAudioPicked?.({ playing: !pending && tracks.read().audio.selected === id })
               if (id !== audio.selected) {
                 onTrackChosen?.({ kind: 'audio', language: languageOf(audio.options, id), moved })
               }
@@ -292,23 +422,18 @@ export function PlayerControls({
           <ChoicePicker
             name="Subtitles"
             icon="subtitles"
-            options={[SUBTITLES_OFF, ...subtitles.options]}
-            selected={subtitles.selected}
-            showsActiveTrack={subtitles.selected !== null}
-            choosable={pickerOffersChoice('subtitles', choices)}
+            options={subtitleRows(subtitles.options, extractedSubtitles, imageSubtitles)}
+            selected={markedSubtitleRow}
+            showsActiveTrack={markedSubtitleRow !== null}
+            caution={subtitlesCaution}
+            choosable={pickerOpens('subtitles', {
+              ...choices,
+              extractedSubtitles,
+              imageSubtitles,
+            })}
             open={openPicker === 'subtitles'}
             onOpenChange={(open) => onOpenPicker(open ? 'subtitles' : null)}
-            onChoose={(id) => {
-              if (!tracks || id === subtitles.selected) {
-                return
-              }
-              tracks.selectSubtitles(id)
-              onTrackChosen?.(
-                id === null
-                  ? { kind: 'subtitles-off' }
-                  : { kind: 'subtitles', language: languageOf(subtitles.options, id) },
-              )
-            }}
+            onChoose={chooseSubtitleRow}
           />
           <ChoicePicker
             name="Settings"
@@ -326,6 +451,11 @@ export function PlayerControls({
       </div>
     </div>
   )
+}
+
+// A track that would end at or before the viewer's position has nothing left to play from there.
+function audioOptions(options: readonly AudioOption[]): PopoverOption<number>[] {
+  return options.map(({ id, label, pastMediaEnd }) => ({ id, label, dimmed: pastMediaEnd }))
 }
 
 function languageOf(
@@ -427,7 +557,9 @@ function ChoicePicker<Id extends string | number | null>({
   selected,
   value = options.find((option) => option.id === selected)?.label,
   showsActiveTrack,
+  caution,
   choosable,
+  toggle,
   open,
   onOpenChange,
   onChoose,
@@ -439,7 +571,10 @@ function ChoicePicker<Id extends string | number | null>({
   /** What the chip shows; the selected option's label unless given. */
   value?: string
   showsActiveTrack?: boolean
+  /** The message of the caution the chip carries, which the picker's heading carries too. */
+  caution?: string
   choosable: boolean
+  toggle?: PopoverToggle
   open: boolean
   onOpenChange: (open: boolean) => void
   onChoose: (id: Id) => void
@@ -457,6 +592,7 @@ function ChoicePicker<Id extends string | number | null>({
         icon={icon}
         value={value}
         showsActiveTrack={showsActiveTrack}
+        caution={caution}
         menu={menu}
       />
       {choosable && open && (
@@ -466,6 +602,16 @@ function ChoicePicker<Id extends string | number | null>({
           anchorRef={chipRef}
           options={options}
           selected={selected}
+          message={caution}
+          toggle={
+            toggle && {
+              ...toggle,
+              onToggle: () => {
+                toggle.onToggle()
+                onOpenChange(false)
+              },
+            }
+          }
           onChoose={(id) => {
             onChoose(id)
             onOpenChange(false)
@@ -484,35 +630,53 @@ interface ChipMenu {
   toggle: () => void
 }
 
+// A caution's symbol is only seen; its message is the chip's description, which stays out of
+// sight, so the chip's name stays its name and value.
 function StatusChip({
   name,
   icon,
   value,
   showsActiveTrack = false,
+  caution,
   menu,
 }: Readonly<{
   name: string
   icon: IconName
   value?: string
   showsActiveTrack?: boolean
+  caution?: string
   menu?: ChipMenu
 }>) {
+  const cautionId = useId()
   return (
-    <button
-      ref={menu?.ref}
-      type="button"
-      className={styles.chip}
-      aria-label={value ? `${name}: ${value}` : name}
-      aria-disabled={!menu || undefined}
-      aria-haspopup={menu && 'menu'}
-      aria-expanded={menu?.open}
-      aria-controls={menu?.open ? menu.id : undefined}
-      onClick={menu?.toggle}
-    >
-      {showsActiveTrack && <span className={styles.activeTrack} data-testid="active-track" />}
-      <Icon name={icon} size={16} />
-      {value && <span className={styles.chipValue}>{value}</span>}
-    </button>
+    <>
+      <button
+        ref={menu?.ref}
+        type="button"
+        className={styles.chip}
+        aria-label={value ? `${name}: ${value}` : name}
+        aria-describedby={caution && cautionId}
+        aria-disabled={!menu || undefined}
+        aria-haspopup={menu && 'menu'}
+        aria-expanded={menu?.open}
+        aria-controls={menu?.open ? menu.id : undefined}
+        onClick={menu?.toggle}
+      >
+        {showsActiveTrack && <span className={styles.activeTrack} data-testid="active-track" />}
+        {caution && (
+          <span className={styles.cautionBadge} data-testid="caution-badge">
+            <Icon name="alert" size={14} />
+          </span>
+        )}
+        <Icon name={icon} size={16} />
+        {value && <span className={styles.chipValue}>{value}</span>}
+      </button>
+      {caution && (
+        <span id={cautionId} hidden>
+          {caution}
+        </span>
+      )}
+    </>
   )
 }
 

@@ -124,6 +124,7 @@
 }
 .section[aria-current='page'] {
   background: var(--selection-active);
+  color: var(--text-on-selection);
 }
 /* The page column. A settings page takes this width and sets none of its own, so the heading and
    panels of every page in every settings area line up. */
@@ -174,10 +175,7 @@
 }
 .selectedLibrary {
   background: var(--selection-active);
-}
-.libraryChoice > svg:first-child,
-.selectedLibrary > svg:first-child {
-  color: var(--text-primary);
+  color: var(--text-on-selection);
 }
 .libraryChoice > svg:last-child,
 .selectedLibrary > svg:last-child {
@@ -202,7 +200,7 @@
 /* The selected blue row owns emphasis; glyph and label remain readable there. */
 .selectedLibrary [data-library-status],
 .selectedLibrary [data-library-status] > svg {
-  color: var(--text-primary);
+  color: var(--text-on-selection);
 }
 .detailPane {
   padding: 28px;
@@ -268,7 +266,7 @@
 }
 .popover {
   background: var(--surface-popover);
-  border: var(--border-width-hairline) solid var(--color-alpha-16);
+  border: var(--border-width-hairline) solid var(--border-strong);
   border-radius: var(--radius-xl);
   color: var(--text-primary);
 }
@@ -285,6 +283,7 @@
 .popoverOption[data-checked],
 .popoverOption[data-combobox-active] {
   background: var(--selection-active);
+  color: var(--text-on-selection);
 }
 .popoverOption[data-disabled] {
   color: var(--text-tertiary);
@@ -345,6 +344,7 @@
 }
 .typeSelected {
   background: var(--selection-active);
+  color: var(--text-on-selection);
   border-color: var(--selection-active);
 }
 .typeSelected > svg:last-child {

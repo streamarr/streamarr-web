@@ -17,6 +17,7 @@ export function AmbientScope({
       className={styles.scope}
       style={theme ? themeVariables(theme) : undefined}
       data-testid="ambient-scope"
+      data-color-scheme="dark"
     >
       {children}
     </div>

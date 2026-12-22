@@ -1,12 +1,15 @@
 import { HttpResponse, graphql } from 'msw'
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   ClientCapabilityDeclarationInput,
   CreatePlaybackSessionMutation,
   PlaybackSessionFieldsFragment,
+  ReportStreamSessionTimelineMutation,
+  ReportStreamSessionTimelineMutationVariables,
 } from '../graphql/generated/graphql'
 import { createApolloClient } from '../graphql/client'
 import { hls, resetFakeHls } from '../test/fakeHls'
+import { type FakeTextTrack, giveElementTracks, listTracks } from '../test/mediaTracks'
 import { MINIMAL_DECLARATION } from '../test/playbackCapabilities'
 import {
   destroyedPlaybackSession,
@@ -14,7 +17,9 @@ import {
   readyPlaybackSession,
 } from '../test/playbackSession'
 import { server } from '../test/server'
-import { type PlayerPlayback, startPlayerPlayback } from './playerPlayback'
+import type { DynamicRangeChoice } from './hlsVideoPreference'
+import { type PlayerPlayback, type SourcePhase, startPlayerPlayback } from './playerPlayback'
+import type { TrackSource } from './trackSources'
 
 vi.mock('hls.js', async () => (await import('../test/fakeHls')).hlsModule)
 
@@ -36,7 +41,7 @@ const PQ_DECLARATION: ClientCapabilityDeclarationInput = {
     {
       ...SDR_ENTRY,
       codecFamily: 'HEVC',
-      codecProfiles: [{ profile: 'HEVC_MAIN_10', maxLevel: 51, maxTier: 'MAIN' }],
+      codecProfiles: [{ profile: 'HEVC_MAIN_10', maxLevel: 51 }],
       maxBitDepth: 10,
       compatibleBases: ['PQ'],
     },
@@ -92,29 +97,11 @@ function playheadAt(video: HTMLVideoElement, seconds: number) {
   video.dispatchEvent(new Event('timeupdate'))
 }
 
-// The server answers a segment request with 503 while a stream session is being replaced, which
-// sends the player to read the playback status.
-function answerTheNextSegmentWith503({ fatal }: { fatal: boolean }) {
+// A failure hls.js gives up on, such as a network error with no response.
+function raiseHlsFatalError() {
   const onError = hls.on.mock.calls.findLast(([event]) => event === 'hlsError')?.[1]
-  onError?.('hlsError', { fatal, type: 'networkError', response: { code: 503 } })
-}
-
-// Holds every playback status read until the test ends, and counts them.
-function holdStatusReads(): { count: number } {
-  const reads = { count: 0 }
-  let release: () => void = () => {}
-  const released = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  onTestFinished(() => release())
-  server.use(
-    graphql.query('PlaybackSession', async () => {
-      reads.count += 1
-      await released
-      return HttpResponse.json({ data: { playbackSession: null } })
-    }),
-  )
-  return reads
+  expect(onError).toBeTypeOf('function')
+  onError?.('hlsError', { fatal: true, type: 'networkError' })
 }
 
 describe('startPlayerPlayback', () => {
@@ -128,24 +115,55 @@ describe('startPlayerPlayback', () => {
     video,
     declaration = PQ_DECLARATION,
     session = Promise.resolve(created(readyPlaybackSession({ streamSession: PQ_SESSION }))),
+    startPositionSeconds,
+    onSourcePhase = vi.fn(),
+    dynamicRange = 'HDR',
   }: {
     video: HTMLVideoElement
     declaration?: ClientCapabilityDeclarationInput
     session?: Promise<{ data: CreatePlaybackSessionMutation }>
+    startPositionSeconds?: number
+    onSourcePhase?: (phase: SourcePhase) => void
+    dynamicRange?: DynamicRangeChoice
   }): PlayerPlayback {
     playback = startPlayerPlayback({
       video,
+      startPositionSeconds,
       client: createApolloClient(vi.fn()),
       declareCapabilities: () => Promise.resolve(declaration),
       createPlaybackSession: () => {
         sessions.created += 1
         return session
       },
-      onSourcePhase: vi.fn(),
+      dynamicRange,
+      onSourcePhase,
       onOutputShown: vi.fn(),
-      onNotice: vi.fn(),
+      onAudioSwitchFailed: vi.fn(),
+      onFailedAudioSwitchPlays: vi.fn(),
+      onSubtitleSwitchFailed: vi.fn(),
+      onFailedSubtitleSwitchPlays: vi.fn(),
+      failedSubtitleSwitch: () => null,
+      onSubtitleRenditionFailed: vi.fn(),
+      onSubtitleRenditionLoaded: vi.fn(),
+      followChanges: () => () => undefined,
     })
     return playback
+  }
+
+  // Starts the playback of `session` and resolves the tracks of the stream it attaches.
+  function attachedTracks(
+    video: HTMLVideoElement,
+    session: PlaybackSessionFieldsFragment,
+  ): Promise<TrackSource> {
+    return new Promise((resolve) => {
+      startPlaying({
+        video,
+        session: Promise.resolve(created(session)),
+        onSourcePhase: (phase) => {
+          if (phase.at === 'attached') resolve(phase.tracks)
+        },
+      })
+    })
   }
 
   // Plays the stream from `seconds`, as hls.js does once it has loaded the stream's metadata.
@@ -179,6 +197,114 @@ describe('startPlayerPlayback', () => {
     await vi.waitFor(() => expect(sessions.destroyed).toBe(sessions.created))
   })
 
+  it.each([13, 20])(
+    'shouldFinishWithoutLoadingMediaWhenStartingAtOrPastTheKnownEnd (%s)',
+    async (startPositionSeconds) => {
+      const reports: { state: string; positionSeconds: number }[] = []
+      server.use(
+        graphql.mutation<
+          ReportStreamSessionTimelineMutation,
+          ReportStreamSessionTimelineMutationVariables
+        >('ReportStreamSessionTimeline', ({ variables }) => {
+          reports.push({ state: variables.state, positionSeconds: variables.positionSeconds })
+          return HttpResponse.json({ data: { reportStreamSessionTimeline: true } })
+        }),
+      )
+      const video = fakeMedia()
+      startPlaying({
+        video,
+        startPositionSeconds,
+        session: Promise.resolve(
+          created(
+            readyPlaybackSession({
+              streamSession: { ...PQ_SESSION, mediaEndSeconds: 13 },
+            }),
+          ),
+        ),
+      })
+
+      await vi.waitFor(() =>
+        expect(reports).toContainEqual({ state: 'STOPPED', positionSeconds: 13 }),
+      )
+      expect(video.paused).toBe(true)
+      expect(hls.loadSource).not.toHaveBeenCalled()
+    },
+  )
+
+  it('shouldCreatePlaybackFromTheBeginningWhenPlayingAfterACompletedResume', async () => {
+    const video = fakeMedia()
+    const starts: (number | undefined)[] = []
+    const onSourcePhase = vi.fn()
+    playback = startPlayerPlayback({
+      video,
+      client: createApolloClient(vi.fn()),
+      declareCapabilities: () => Promise.resolve(PQ_DECLARATION),
+      startPositionSeconds: 20,
+      createPlaybackSession: ({ startPositionSeconds }) => {
+        sessions.created += 1
+        starts.push(startPositionSeconds)
+        return Promise.resolve(
+          created(
+            readyPlaybackSession({
+              streamSession: {
+                ...PQ_SESSION,
+                mediaEndSeconds: 13,
+              },
+            }),
+          ),
+        )
+      },
+      dynamicRange: 'HDR',
+      onSourcePhase,
+      onOutputShown: vi.fn(),
+      onAudioSwitchFailed: vi.fn(),
+      onFailedAudioSwitchPlays: vi.fn(),
+      onSubtitleSwitchFailed: vi.fn(),
+      onFailedSubtitleSwitchPlays: vi.fn(),
+      failedSubtitleSwitch: () => null,
+      onSubtitleRenditionFailed: vi.fn(),
+      onSubtitleRenditionLoaded: vi.fn(),
+      followChanges: () => () => undefined,
+    })
+    await vi.waitFor(() => expect(onSourcePhase).toHaveBeenCalledWith({ at: 'ended' }))
+
+    await video.play()
+
+    await vi.waitFor(() => expect(starts).toEqual([20, undefined]))
+    await playingFrom(video, 0)
+    expect(sessions.destroyed).toBe(1)
+  })
+
+  it.each([
+    { path: 'Hls', session: readyPlaybackSession({ streamSession: PQ_SESSION }) },
+    {
+      path: 'File',
+      session: readyDirectPlaySession({
+        streamSession: {
+          id: 'sess-file',
+          streamUrl: '/api/stream/file/source.mp4?t=playback-token',
+        },
+      }),
+    },
+  ])('shouldLeaveTheTracksTheElementListsAloneOnceThePlaybackStops$path', async ({ session }) => {
+    hls.supported = false
+    const video = fakeMedia()
+    const { textTracks } = giveElementTracks(video, {})
+    const tracks = await attachedTracks(video, session)
+    tracks.selectSubtitles(null)
+    playback?.stop()
+    const forced: FakeTextTrack = {
+      kind: 'forced',
+      label: 'English Forced',
+      language: 'en',
+      mode: 'showing',
+    }
+
+    listTracks(textTracks, [forced])
+
+    expect(forced.mode).toBe('showing')
+  })
+
   describe('videoPreference', () => {
     it('shouldStartHlsJsPreferringTheDeclaredHdrRangesWhenTheViewerHasNotChosen', async () => {
       startPlaying({ video: fakeMedia() })
@@ -195,141 +321,102 @@ describe('startPlayerPlayback', () => {
     })
   })
 
-  describe('chooseDynamicRange', () => {
-    it('shouldAttachTheStreamAgainAtThePlayheadPreferringSdrWhenTheViewerChoosesSdr', async () => {
-      const video = fakeMedia()
-      const playing = startPlaying({ video })
-      await playingFrom(video, 120)
-      // Like hls.js, which releases the element as it is destroyed.
-      hls.destroy.mockImplementationOnce(() => video.load())
+  describe('declaresHdr', () => {
+    // A browser that plays no HLS: each entry plays only from the file, HEVC Main 10 on a PQ base
+    // included.
+    const DIRECT_PLAY_ONLY: ClientCapabilityDeclarationInput = {
+      ...PQ_DECLARATION,
+      video: PQ_DECLARATION.video.map((entry) => ({
+        ...entry,
+        hls: false,
+        directPlayContainers: ['MP4'],
+      })),
+    }
 
-      playing.chooseDynamicRange('SDR')
-      loadMetadata(video)
-
-      expect(hls.loadSource.mock.calls).toEqual([[STREAM_URL], [STREAM_URL]])
-      expect(hls.config?.videoPreference).toEqual(SDR_ONLY)
-      expect(video.currentTime).toBe(120)
-      expect(video.paused).toBe(false)
-    })
-
-    it('shouldPreferTheDeclaredHdrRangesAgainWhenTheViewerChoosesHdrAfterSdr', async () => {
-      const video = fakeMedia()
-      const playing = startPlaying({ video })
-      await playingFrom(video, 120)
-
-      playing.chooseDynamicRange('SDR')
-      playing.chooseDynamicRange('HDR')
-
-      expect(hls.loadSource).toHaveBeenCalledTimes(3)
-      expect(hls.config?.videoPreference).toEqual(PREFERRING_PQ)
-    })
-
-    it('shouldKeepTheAttachedStreamWhenTheViewerChoosesTheRangeItPrefers', async () => {
-      const video = fakeMedia()
-      const playing = startPlaying({ video })
-      await playingFrom(video, 120)
-
-      playing.chooseDynamicRange('HDR')
-
-      expect(hls.loadSource).toHaveBeenCalledOnce()
-    })
-
-    it('shouldStartTheStreamPreferringSdrWhenTheViewerChoseSdrBeforeItWasReady', async () => {
-      let answer: (session: { data: CreatePlaybackSessionMutation }) => void = () => {}
-      const session = new Promise<{ data: CreatePlaybackSessionMutation }>((resolve) => {
-        answer = resolve
-      })
-      const playing = startPlaying({ video: fakeMedia(), session })
-
-      playing.chooseDynamicRange('SDR')
-      answer(created(readyPlaybackSession({ streamSession: PQ_SESSION })))
-
-      await vi.waitFor(() => expect(hls.loadSource).toHaveBeenCalledOnce())
-      expect(hls.config?.videoPreference).toEqual(SDR_ONLY)
-    })
-
-    it('shouldLeaveTheStreamToTheElementWhenTheBrowserPlaysHlsWithoutHlsJs', async () => {
-      hls.supported = false
-      const video = fakeMedia()
-      const playing = startPlaying({ video })
-      await vi.waitFor(() => expect(video.getAttribute('src')).toBe(STREAM_URL))
-      loadMetadata(video)
-      playheadAt(video, 120)
-
-      playing.chooseDynamicRange('SDR')
-
-      expect(video.getAttribute('src')).toBe(STREAM_URL)
-      expect(video.currentTime).toBe(120)
-    })
-
-    it('shouldLeaveADirectPlayedFileToTheElementWhenTheViewerChoosesSdr', async () => {
-      const fileUrl = '/api/stream/file/source.mp4?t=playback-token'
-      const video = fakeMedia()
-      const playing = startPlaying({
-        video,
-        session: Promise.resolve(
-          created(
-            readyDirectPlaySession({
-              streamSession: { id: 'sess-file', streamUrl: fileUrl, videoRange: 'PQ' },
-            }),
+    it('shouldDeclareHdrWhenOnlyTheFilePlaysTheHdrRange', async () => {
+      const attached = new Promise<SourcePhase>((resolve) => {
+        startPlaying({
+          video: fakeMedia(),
+          declaration: DIRECT_PLAY_ONLY,
+          session: Promise.resolve(
+            created(
+              readyDirectPlaySession({
+                streamSession: {
+                  id: 'sess-file',
+                  streamUrl: '/api/stream/file/source.mp4?t=playback-token',
+                  videoRange: 'PQ',
+                },
+              }),
+            ),
           ),
-        ),
+          onSourcePhase: (phase) => {
+            if (phase.at === 'attached') resolve(phase)
+          },
+        })
       })
-      await vi.waitFor(() => expect(video.getAttribute('src')).toBe(fileUrl))
-      loadMetadata(video)
-      playheadAt(video, 120)
 
-      playing.chooseDynamicRange('SDR')
-
-      expect(video.getAttribute('src')).toBe(fileUrl)
-      expect(video.currentTime).toBe(120)
+      expect(await attached).toMatchObject({ declaresHdr: true })
     })
+  })
 
-    it('shouldPlayTheChosenPreferenceWhenTheViewerPlaysAgainAfterTheRealEnd', async () => {
-      const video = fakeMedia()
-      const playing = startPlaying({
-        video,
-        session: Promise.resolve(
-          created(readyPlaybackSession({ streamSession: { ...PQ_SESSION, mediaEndSeconds: 600 } })),
-        ),
-      })
-      await playingFrom(video, 120)
-      playheadAt(video, 600)
-      expect(video.paused).toBe(true)
-
-      playing.chooseDynamicRange('SDR')
-      expect(hls.loadSource).toHaveBeenCalledOnce()
-      void video.play()
-
-      expect(hls.loadSource).toHaveBeenCalledTimes(2)
-      expect(hls.config?.videoPreference).toEqual(SDR_ONLY)
-    })
-
-    it('shouldReadTheStatusForTheStreamAttachedAgainWhenItFailsWhileTheEarlierReadWaits', async () => {
-      const statusReads = holdStatusReads()
+  describe('switchSubtitleTrack', () => {
+    it('shouldLeaveTheStreamPlayingWithoutAskingTheServerWhenAnotherStreamSessionPlaysNow', async () => {
+      const switches: unknown[] = []
+      server.use(
+        graphql.mutation('SwitchPlaybackSubtitleTrack', ({ variables }) => {
+          switches.push(variables)
+          return HttpResponse.json({
+            data: { switchPlaybackSubtitleTrack: { playbackSession: null, userErrors: [] } },
+          })
+        }),
+      )
       const video = fakeMedia()
       const playing = startPlaying({ video })
       await playingFrom(video, 120)
-      answerTheNextSegmentWith503({ fatal: false })
-      await vi.waitFor(() => expect(statusReads.count).toBe(1))
 
-      playing.chooseDynamicRange('SDR')
-      answerTheNextSegmentWith503({ fatal: true })
+      await playing.switchSubtitleTrack({
+        streamSessionId: 'an-earlier-stream-session',
+        subtitleTrackPosition: 3,
+      })
 
-      await vi.waitFor(() => expect(statusReads.count).toBe(2))
+      expect(switches).toEqual([])
+      expect(hls.loadSource).toHaveBeenCalledOnce()
+    })
+  })
+
+  describe('dynamicRange', () => {
+    it('shouldStartHlsJsOnSdrOnlyWhenTheViewerChoseSdr', async () => {
+      startPlaying({ video: fakeMedia(), dynamicRange: 'SDR' })
+
+      await vi.waitFor(() => expect(hls.loadSource).toHaveBeenCalledWith(STREAM_URL))
+      expect(hls.config?.videoPreference).toEqual(SDR_ONLY)
     })
 
     it('shouldKeepTheChoiceWhenThePageReturnsFromTheBackForwardCache', async () => {
       const video = fakeMedia()
-      const playing = startPlaying({ video })
+      startPlaying({ video, dynamicRange: 'SDR' })
       await playingFrom(video, 120)
-      playing.chooseDynamicRange('SDR')
 
       window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
 
-      await vi.waitFor(() => expect(hls.loadSource).toHaveBeenCalledTimes(3))
+      await vi.waitFor(() => expect(hls.loadSource).toHaveBeenCalledTimes(2))
       expect(hls.config?.videoPreference).toEqual(SDR_ONLY)
+    })
+  })
+
+  describe('resumePoint', () => {
+    it('shouldStayWhereTheViewerWasPlayingWhenTheFailedStreamIsReleased', async () => {
+      const video = fakeMedia()
+      // Releasing the stream rewinds and pauses the element, as a browser does.
+      hls.destroy.mockImplementationOnce(() => video.load())
+      const playback = startPlaying({ video })
+      await playingFrom(video, 120)
+
+      raiseHlsFatalError()
+
+      expect(video).toMatchObject({ currentTime: 0, paused: true })
+      expect(playback.resumePoint()).toEqual({ position: 120, playing: true })
     })
   })
 })

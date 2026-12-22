@@ -15,7 +15,7 @@ export function requestFailureMessage(error: unknown, fallback: string): string 
   return error.errors.map(serverSentence).find((sentence) => sentence !== null) ?? fallback
 }
 
-function serverSentence(error: GraphQLFormattedError): string | null {
+export function serverSentence(error: GraphQLFormattedError): string | null {
   const code = error.extensions?.code
   if (typeof code !== 'string' || code === UNDESCRIBED_CODE) {
     return null
@@ -30,5 +30,12 @@ export function hasInvalidInputAt(error: unknown, rootField: string): boolean {
   }
   return error.errors.some(
     (entry) => entry.extensions?.code === INVALID_INPUT_CODE && entry.path?.[0] === rootField,
+  )
+}
+
+/** Whether the server answered the request with an error of `code`. */
+export function hasErrorCode(error: unknown, code: string): boolean {
+  return (
+    CombinedGraphQLErrors.is(error) && error.errors.some((entry) => entry.extensions?.code === code)
   )
 }

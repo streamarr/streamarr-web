@@ -7,10 +7,9 @@ import {
   supportedFlacAnswersAboveItsLimit,
 } from './decodingInfoChannels'
 
-// The capability declaration takes an audio codec's channel maximum from decodingInfo's answers at
-// 6 and 2 channels (streamarr/streamarr-server#395). This spec records whether each engine's answer
-// depends on the channel count. When an engine starts to refuse counts it cannot play, this spec
-// fails, and the declaration's channel maximum needs another look.
+// The declaration takes each audio codec's channel maximum from decodingInfo's answers at 6 and 2
+// channels (streamarr/streamarr-server#395). When an engine starts to refuse counts it cannot play,
+// this spec fails, and that maximum needs another look.
 
 test('decodingInfo answers each audio codec the same at every channel count', async ({
   page,

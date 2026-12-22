@@ -30,7 +30,7 @@
 
 .cellSelected {
   background: var(--selection-active);
-  color: var(--text-primary);
+  color: var(--text-on-selection);
 }
 
 @media (pointer: coarse) {

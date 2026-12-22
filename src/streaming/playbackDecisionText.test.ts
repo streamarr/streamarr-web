@@ -84,7 +84,7 @@ describe('playbackDecisionText', () => {
     [
       'VIDEO_CODEC_LEVEL_NOT_DECLARED',
       'video',
-      "This device plays HEVC, but not this video's level or tier.",
+      "This device plays HEVC, but not this video's level.",
     ],
     ['VIDEO_BIT_DEPTH_NOT_DECLARED', 'video', "This device can't play this video's bit depth."],
     [
@@ -268,6 +268,11 @@ describe('playbackDecisionText', () => {
       'FORCED_IMAGE_SUBTITLE_IN_AUDIO_LANGUAGE',
       'stream',
       "This file has forced image subtitles in an audio track's language, so the server streams the video.",
+    ],
+    [
+      'DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN',
+      'stream',
+      'This device shows these subtitles only in a stream, so the server streams the video.',
     ],
     [
       'DIRECT_PLAY_FAILED',

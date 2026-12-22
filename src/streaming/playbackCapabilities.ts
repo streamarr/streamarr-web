@@ -11,10 +11,10 @@ import type {
   VideoCapabilityEntryInput,
   VideoCodecFamily,
   VideoCodecProfile,
-  VideoCodecProfileCapabilityInput,
-  VideoCodecTier,
   VideoSampleEntry,
 } from '../graphql/generated/graphql'
+import { browserDecodingInfo, type DecodingAnswers } from './decodingAnswers'
+import { isWebKit } from './webKit'
 
 type CreatePlaybackSessionErrorTypename = NonNullable<
   CreatePlaybackSessionMutation['createPlaybackSession']
@@ -31,7 +31,6 @@ export const DECLARATION_REFUSAL_TYPENAMES: ReadonlySet<string> =
     'CapabilityListTooLongError',
     'CapabilityMaximumInvalidError',
     'CapabilityProfileMismatchError',
-    'VideoCodecTierInvalidError',
   ])
 
 /**
@@ -46,7 +45,10 @@ export interface DecodingAnswer {
 
 /** The browser facts a capability declaration is built from, and that playback data shows. */
 export interface PlaybackPlatform {
-  /** `MediaCapabilities.decodingInfo`, absent where the browser lacks the API. */
+  /**
+   * Answers as `MediaCapabilities.decodingInfo` does, absent where the browser lacks the API. It may
+   * answer a question from the answer the browser gave earlier in the page.
+   */
   decodingInfo?: (configuration: MediaDecodingConfiguration) => Promise<DecodingAnswer>
   /** Whether hls.js plays here, on Media Source Extensions or ManagedMediaSource. */
   hlsJsSupported: boolean
@@ -145,6 +147,13 @@ function pixelRate(tier: PictureTier): number {
   return tier.width * tier.height * tier.frameRate
 }
 
+// Highest first. No picture tier needs a level above 5.1, so the search asks only about levels
+// above 5.1.
+const SEARCHED_HEVC_LEVELS: readonly number[] = [62, 61, 60, 52]
+
+// Level 8.5 is general_level_idc 255, the highest level that an HEVC codec string can carry.
+const HEVC_CONTROL_LEVEL = 85
+
 interface BitDepthProbe {
   bitDepth: number
   profiles: readonly VideoCodecProfile[]
@@ -159,7 +168,6 @@ interface DolbyVisionProbe {
 
 interface VideoFamily {
   codecFamily: keyof FamilyLevels & VideoCodecFamily
-  maxTier?: VideoCodecTier
   eightBit: BitDepthProbe
   tenBit?: BitDepthProbe
   hdr?: HdrProbe
@@ -185,7 +193,6 @@ const H264: VideoFamily = {
 
 const HEVC: VideoFamily = {
   codecFamily: 'HEVC',
-  maxTier: 'MAIN',
   eightBit: { bitDepth: 8, profiles: ['HEVC_MAIN'], codec: (level) => `hvc1.1.6.L${level * 3}.B0` },
   tenBit: {
     bitDepth: 10,
@@ -209,7 +216,6 @@ const HEVC: VideoFamily = {
 // probe names no profile, and a tier declares 10-bit only beside an 8-bit answer that keeps up.
 const AV1: VideoFamily = {
   codecFamily: 'AV1',
-  maxTier: 'MAIN',
   eightBit: { bitDepth: 8, profiles: ['AV1_MAIN'], codec: (level) => av1Codec(level, 8) },
   tenBit: { bitDepth: 10, profiles: [], codec: (level) => av1Codec(level, 10) },
   hdr: {
@@ -332,6 +338,16 @@ interface HdrTierAnswers {
   dolbyVision: ProbeAnswer[]
 }
 
+// The level that each level search found, or null where it found none. An SDR display searches no
+// compatible base.
+interface SearchedLevels {
+  eightBit: number | null
+  tenBit: number | null
+  bases: ReadonlyMap<DeclaredCompatibleBase, number | null>
+}
+
+const NO_SEARCHED_LEVELS: SearchedLevels = { eightBit: null, tenBit: null, bases: new Map() }
+
 // maxChannels is null when the HLS path confirmed no channel count for the codec. The direct-play
 // containers are those the media element plays the codec from, at the probed channel count.
 interface AudioAnswer {
@@ -355,9 +371,9 @@ interface Askers {
 }
 
 /**
- * What this browser plays over HLS, and from MP4 and WebM files in its own media element, built
- * fresh for each playback session from the platform's answers. Never rejects: each probe the browser rejects or leaves unanswered counts as
- * unconfirmed, and a browser without decodingInfo gets the minimal declaration.
+ * What this browser plays over HLS and from files, built for each playback session from fresh
+ * readings of the display and audio output. Never rejects: a probe the browser rejects or leaves
+ * unanswered is unconfirmed, and a browser without decodingInfo gets the minimal declaration.
  */
 export async function declarePlaybackCapabilities(
   platform: PlaybackPlatform,
@@ -366,12 +382,57 @@ export async function declarePlaybackCapabilities(
   return { ...entries, selectsAudioTrackInDirectPlay: platform.selectsAudioTrackInDirectPlay }
 }
 
+/**
+ * Asks the video questions `declarePlaybackCapabilities` asks and discards what they would declare.
+ * Never rejects, and never reads the audio output: that creates an AudioContext, which a page must
+ * not create before the viewer starts playback.
+ */
+export async function askVideoQuestions(platform: PlaybackPlatform): Promise<void> {
+  const { decodingInfo } = platform
+  if (!decodingInfo) {
+    return
+  }
+  await askWithOneDeadline({
+    platform,
+    decodingInfo,
+    ask: ({ askers }) => probeVideo({ platform, askers, hls: playsHls(platform) }),
+  })
+}
+
 async function declareEntries(platform: PlaybackPlatform): Promise<CapabilityEntries> {
-  const hls = platform.hlsJsSupported || platform.nativeHlsSupported
+  const hls = playsHls(platform)
   const { decodingInfo } = platform
   if (!decodingInfo) {
     return minimalDeclaration(hls)
   }
+  return askWithOneDeadline({
+    platform,
+    decodingInfo,
+    ask: async ({ askers, deadline }) => {
+      // The audio probes ask at the channel count the entries declare, so the output comes first.
+      // A probe started after the deadline could not count, so an unanswered read starts none.
+      const outputChannels = await Promise.race([
+        platform.audioOutputChannels().catch(() => 0),
+        deadline,
+      ])
+      if (outputChannels === null) {
+        return minimalDeclaration(hls)
+      }
+      return probeDeclaration({ platform, askers, hls, outputChannels })
+    },
+  })
+}
+
+// Gives `ask` askers whose answers share one deadline, and clears the deadline once `ask` settles.
+async function askWithOneDeadline<T>({
+  platform,
+  decodingInfo,
+  ask,
+}: {
+  platform: PlaybackPlatform
+  decodingInfo: NonNullable<PlaybackPlatform['decodingInfo']>
+  ask: (questioning: { askers: Askers; deadline: Promise<null> }) => Promise<T>
+}): Promise<T> {
   let type: MediaDecodingType = 'file'
   if (platform.hlsJsSupported) {
     type = 'media-source'
@@ -384,26 +445,21 @@ async function declareEntries(platform: PlaybackPlatform): Promise<CapabilityEnt
     (asked: MediaDecodingType): AskDecodingInfo =>
     (configuration) => {
       // Called inside an async function so a decodingInfo that throws synchronously becomes a
-      // rejection, which settles this probe alone instead of failing every probe in the declaration.
+      // rejection, which settles this probe alone instead of failing every other probe.
       const answer = (async () => decodingInfo({ type: asked, ...configuration }))()
       return Promise.race([answer.catch(() => null), deadline])
     }
   // Direct play hands the file to the media element, so its questions ask about file playback.
   const askers: Askers = { askDecodingInfo: askAs(type), askFileDecodingInfo: askAs('file') }
   try {
-    // The audio probes ask at the channel count the entries declare, so the output comes first.
-    // A probe started after the deadline could not count, so an unanswered read starts none.
-    const outputChannels = await Promise.race([
-      platform.audioOutputChannels().catch(() => 0),
-      deadline,
-    ])
-    if (outputChannels === null) {
-      return minimalDeclaration(hls)
-    }
-    return await probeDeclaration({ platform, askers, hls, outputChannels })
+    return await ask({ askers, deadline })
   } finally {
     clearTimeout(timer)
   }
+}
+
+function playsHls(platform: PlaybackPlatform): boolean {
+  return platform.hlsJsSupported || platform.nativeHlsSupported
 }
 
 async function probeDeclaration({
@@ -417,13 +473,10 @@ async function probeDeclaration({
   hls: boolean
   outputChannels: number
 }): Promise<CapabilityEntries> {
-  const { askDecodingInfo } = askers
   // A host without an audio device reports 0 channels, and every output plays stereo.
   const outputPlays = Math.max(outputChannels, STEREO)
   const [video, audio] = await Promise.all([
-    probeVideo({ platform, askDecodingInfo, hls }).then((entries) =>
-      withVideoDirectPlay({ platform, askers, entries }),
-    ),
+    probeVideo({ platform, askers, hls }),
     Promise.all(
       AUDIO_CODECS.map(({ codec, mimeCodec }) =>
         probeAudio({
@@ -451,29 +504,37 @@ function appliesToADelivery(entry: { hls: boolean; directPlayContainers?: unknow
 
 async function probeVideo({
   platform,
-  askDecodingInfo,
+  askers,
   hls,
 }: {
   platform: PlaybackPlatform
-  askDecodingInfo: AskDecodingInfo
+  askers: Askers
   hls: boolean
 }): Promise<VideoCapabilityEntryInput[]> {
-  const [h264Answers, otherFamilies] = await Promise.all([
-    probeFamily({ family: H264, askDecodingInfo }),
-    Promise.all(
-      VIDEO_FAMILIES_BESIDES_H264.map(async (family) => {
-        const [answers, hdrAnswers] = await Promise.all([
-          probeFamily({ family, askDecodingInfo }),
-          probeHdr({ platform, family, askDecodingInfo }),
-        ])
-        return { family, answers, hdrAnswers }
-      }),
+  const { askDecodingInfo } = askers
+  const pendingH264Answers = probeFamily({ family: H264, askDecodingInfo })
+  // Each family declares from its own answers and asks its direct-play questions as soon as they
+  // arrive, so a question left unanswered at the deadline holds back only the families that read
+  // its answer.
+  const declareFamily = async (family: VideoFamily, pendingAnswers: Promise<TierAnswers[]>) => {
+    const [answers, hdrAnswers, h264Answers, searched] = await Promise.all([
+      pendingAnswers,
+      probeHdr({ platform, family, askDecodingInfo }),
+      isHevcOnWebKit(platform, family) ? pendingH264Answers : [],
+      searchLevels({ platform, family, askDecodingInfo }),
+    ])
+    const entries = familyEntries({ platform, family, answers, hdrAnswers, h264Answers, hls }).map(
+      (entry) => withSearchedLevels({ family, entry, searched }),
+    )
+    return withVideoDirectPlay({ platform, family, askers, entries })
+  }
+  const declared = await Promise.all([
+    declareFamily(H264, pendingH264Answers),
+    ...VIDEO_FAMILIES_BESIDES_H264.map((family) =>
+      declareFamily(family, probeFamily({ family, askDecodingInfo })),
     ),
   ])
-  const probed = [{ family: H264, answers: h264Answers, hdrAnswers: [] }, ...otherFamilies]
-  return probed.flatMap(({ family, answers, hdrAnswers }) =>
-    familyEntries({ platform, family, answers, hdrAnswers, h264Answers, hls }),
-  )
+  return declared.flat()
 }
 
 // HDR shows only on an HDR display, so an SDR display asks no HDR question and declares SDR alone.
@@ -510,6 +571,60 @@ function probeHdr({
       return { tier, bases, dolbyVision: dolbyVisionAnswers }
     }),
   )
+}
+
+// A smooth answer is evidence about an HEVC level only where the browser compares the level with its
+// decoder (ADR 0049). Each search asks at the widest picture tier, so a browser that reads the
+// picture cannot raise a level on the strength of a small picture.
+async function searchLevels({
+  platform,
+  family,
+  askDecodingInfo,
+}: {
+  platform: PlaybackPlatform
+  family: VideoFamily
+  askDecodingInfo: AskDecodingInfo
+}): Promise<SearchedLevels> {
+  const { eightBit, tenBit, hdr } = family
+  if (!isHevcOnWebKit(platform, family) || !tenBit || !hdr) {
+    return NO_SEARCHED_LEVELS
+  }
+  const search = (codec: (level: number) => string, color?: ColorQuestion) =>
+    searchLevel((level) => askDecodingInfo(videoConfiguration(UHD_AT_60, codec(level), color)))
+  let baseProbes: typeof COMPATIBLE_BASE_PROBES = []
+  if (platform.displaysHighDynamicRange) {
+    baseProbes = COMPATIBLE_BASE_PROBES
+  }
+  const [eightBitLevel, tenBitLevel, baseLevels] = await Promise.all([
+    search(eightBit.codec),
+    search(tenBit.codec),
+    Promise.all(
+      baseProbes.map(({ transferCharacteristics, color }) =>
+        search((level) => hdr.codec(level, transferCharacteristics), color),
+      ),
+    ),
+  ])
+  const bases = baseProbes.map(({ base }, index) => [base, baseLevels[index]] as const)
+  return { eightBit: eightBitLevel, tenBit: tenBitLevel, bases: new Map(bases) }
+}
+
+// A browser that reads no level answers 8.5 like any other level, so the search runs only after it
+// refuses 8.5. Asking every level at once is no faster, so it asks one at a time until the first
+// smooth answer; a rejected or unanswered question ends the search without a level.
+async function searchLevel(ask: (level: number) => Promise<ProbeAnswer>): Promise<number | null> {
+  if (!isRefusal(await ask(HEVC_CONTROL_LEVEL))) {
+    return null
+  }
+  for (const level of SEARCHED_HEVC_LEVELS) {
+    const answer = await ask(level)
+    if (answer === null) {
+      return null
+    }
+    if (isSmooth(answer)) {
+      return level
+    }
+  }
+  return null
 }
 
 function probeFamily({
@@ -707,18 +822,9 @@ type AnswerOf<T> = (answers: T) => ProbeAnswer
 
 type KeepsUp<T> = (answers: T, answerOf: AnswerOf<T>) => boolean
 
-// Safari on iOS 27.2, on a phone that decodes HEVC in hardware, answers HEVC Main and Main 10
-// supported and power-efficient but never smooth, at every tier from 720p30 to 2160p60. On WebKit a
-// power-efficient HEVC answer therefore keeps up, but power efficiency says which decoder runs, not
-// how fast: a phone that decodes 1080p in hardware may still drop frames at 2160p60. So a
-// power-efficient HEVC answer keeps up only up to the highest H.264 tier WebKit answers smooth.
-// That cap measures no decode throughput: WebKit's Cocoa decodingInfo answers H.264 smooth once
-// the codec string passes its support checks and VideoToolbox is available, whatever the picture
-// size or frame rate. The cap therefore holds power-efficient HEVC to the highest H.264
-// configuration WebKit accepts. If WebKit answers no H.264 tier smooth, power-efficient HEVC is
-// dropped and the server encodes instead. WebKit answers HEVC smooth up to the decoder's maximum
-// playback level, so once a profile answers smooth at any tier, its smooth answers are its ceiling
-// and power efficiency no longer stands in for them. Elsewhere only a smooth answer keeps up.
+// iOS Safari answers hardware HEVC power-efficient but never smooth, so on WebKit power efficiency
+// stands in for smooth HEVC up to the highest H.264 tier answered smooth, until a profile answers
+// smooth at any tier. Elsewhere only smooth keeps up.
 function keepsUpOn<T extends { tier: PictureTier }>({
   platform,
   family,
@@ -730,7 +836,7 @@ function keepsUpOn<T extends { tier: PictureTier }>({
   answers: readonly T[]
   h264Answers: readonly TierAnswers[]
 }): KeepsUp<T> {
-  if (family !== HEVC || !isWebKit(platform.userAgent)) {
+  if (!isHevcOnWebKit(platform, family)) {
     return (answer, answerOf) => isSmooth(answerOf(answer))
   }
   const budget = h264Answers.filter((answer) => isSmooth(answer.eightBit))
@@ -746,6 +852,10 @@ function keepsUpOn<T extends { tier: PictureTier }>({
       budget.some((h264) => holdsPicture(h264.tier, answer.tier))
     )
   }
+}
+
+function isHevcOnWebKit(platform: PlaybackPlatform, family: VideoFamily): boolean {
+  return family === HEVC && isWebKit(platform.userAgent)
 }
 
 // A maximum accepts every smaller value (ADR 0049), so no tier counts over a smaller tier it holds
@@ -776,11 +886,9 @@ function isRefusal(answer: ProbeAnswer): boolean {
   return answer !== null && !answer.supported
 }
 
-// H.264 is the server's encode, so without an answer that keeps up it keeps its lowest tier the
-// browser answered supported, at most full HD and never over a refused tier, and full HD when no
-// H.264 probe was answered at all. AV1 keeps its lowest tier only on WebKit, when every answer was a refusal and the playing path
-// corroborates it; a supported but unsmooth answer is not under-reporting, and an unanswered probe
-// is not an answer.
+// H.264 is the server's encode, so without an answer that keeps up it keeps its lowest supported
+// tier up to full HD, never over a refused tier, or full HD when no H.264 probe answered. AV1 keeps
+// its lowest tier only on WebKit, when every answer refused and the playing path corroborates it.
 function tiersWithoutAnswerThatKeepsUp({
   platform,
   family,
@@ -894,7 +1002,7 @@ function videoEntry({
   const maxLevel = tier.levels[family.codecFamily]
   return {
     codecFamily: family.codecFamily,
-    codecProfiles: profiles.map((profile) => codecProfile({ profile, maxLevel, family })),
+    codecProfiles: profiles.map((profile) => ({ profile, maxLevel })),
     maxBitDepth: bitDepth,
     maxWidth: tier.width,
     maxHeight: tier.height,
@@ -906,20 +1014,63 @@ function videoEntry({
   }
 }
 
-function codecProfile({
-  profile,
-  maxLevel,
+// A codec profile keeps the level that its picture needs unless a level search found a higher one.
+// A level bounds what the decoder holds, so an entry with a smaller picture keeps the level that the
+// search found.
+function withSearchedLevels({
   family,
+  entry,
+  searched,
 }: {
-  profile: VideoCodecProfile
-  maxLevel: number
   family: VideoFamily
-}): VideoCodecProfileCapabilityInput {
-  const capability: VideoCodecProfileCapabilityInput = { profile, maxLevel }
-  if (family.maxTier) {
-    capability.maxTier = family.maxTier
+  entry: VideoCapabilityEntryInput
+  searched: SearchedLevels
+}): VideoCapabilityEntryInput {
+  return {
+    ...entry,
+    codecProfiles: entry.codecProfiles.map((codecProfile) => ({
+      ...codecProfile,
+      maxLevel:
+        searchedLevel({ family, entry, profile: codecProfile.profile, searched }) ??
+        codecProfile.maxLevel,
+    })),
   }
-  return capability
+}
+
+function searchedLevel({
+  family,
+  entry,
+  profile,
+  searched,
+}: {
+  family: VideoFamily
+  entry: VideoCapabilityEntryInput
+  profile: VideoCodecProfile
+  searched: SearchedLevels
+}): number | null {
+  if (!entry.compatibleBases.includes('SDR')) {
+    return lowestBaseLevel(entry, searched)
+  }
+  if (family.eightBit.profiles.includes(profile)) {
+    return searched.eightBit
+  }
+  if (family.tenBit?.profiles.includes(profile)) {
+    return searched.tenBit
+  }
+  return null
+}
+
+// An HDR entry accepts a stream in each compatible base that it lists, so it takes the lowest level
+// that their searches found. It takes none when it lists no base, or when one of its bases has none.
+function lowestBaseLevel(
+  entry: VideoCapabilityEntryInput,
+  searched: SearchedLevels,
+): number | null {
+  const levels = entry.compatibleBases.map((base) => searched.bases.get(base) ?? null)
+  if (levels.length === 0 || !levels.every((level) => level !== null)) {
+    return null
+  }
+  return Math.min(...levels)
 }
 
 // No engine's decodingInfo answer depends on the channel count (e2e/decoding-info-channels.spec.ts),
@@ -1086,11 +1237,6 @@ function sevenOneOperatingSystem(userAgent: string): SevenOneOperatingSystem | n
   return null
 }
 
-// Every iPhone browser is WebKit; Blink keeps AppleWebKit in its user agent beside Chrome/.
-function isWebKit(userAgent: string): boolean {
-  return /AppleWebKit\//.test(userAgent) && !/\b(?:Chrome|Chromium)\//.test(userAgent)
-}
-
 // The sample entries that name a coding format in an MP4 file, keyed by the one each probe's codec
 // string starts with. A browser may play a format from one sample entry and not another: WebKit
 // plays hvc1 and avc1 files, never hev1 or avc3.
@@ -1107,29 +1253,23 @@ const SAMPLE_ENTRIES: Record<string, readonly { sampleEntry: VideoSampleEntry; f
     av01: [{ sampleEntry: 'AV01', fourCc: 'av01' }],
   }
 
-const VIDEO_FAMILIES: Partial<Record<VideoCodecFamily, VideoFamily>> = { H264, HEVC, AV1 }
-
-// Direct play reuses each entry's limits, so the media element must play a file at the entry's
-// widest picture for every stream the entry accepts. A sample entry counts only when the element
-// plays every such stream from it, and MP4 counts only beside a sample entry, as the server
-// requires. Matroska counts only as WebM, whose video among the declared families is AV1.
-// Direct play never carries Dolby Vision until a real Dolby Vision file proves that a browser
-// applies its RPUs: one that shows them without RPUs shows wrong colours and reports no error, so
-// no format attempt recovers. An HDR entry that lists Dolby Vision profiles stays for HLS, and a
-// separate entry without them applies to direct play.
+// Direct play reuses each entry's limits, so the element must play the entry's widest picture for
+// every stream it accepts. It carries no Dolby Vision until a file proves a browser applies its
+// RPUs: one that drops them shows wrong colours with no error, so no format attempt recovers.
 async function withVideoDirectPlay({
   platform,
+  family,
   askers,
   entries,
 }: {
   platform: PlaybackPlatform
+  family: VideoFamily
   askers: Askers
   entries: VideoCapabilityEntryInput[]
 }): Promise<VideoCapabilityEntryInput[]> {
   const declared = await Promise.all(
     entries.map(async (entry): Promise<VideoCapabilityEntryInput[]> => {
-      const family = VIDEO_FAMILIES[entry.codecFamily]
-      if (!family || entry.compatibleBases.length === 0) {
+      if (entry.compatibleBases.length === 0) {
         return [entry]
       }
       const directPlay = { ...entry, dolbyVisionProfiles: [] }
@@ -1215,10 +1355,9 @@ async function playsEveryFile({
   return answers.every((answer) => keepsUpFromFile({ platform, family, ...answer }))
 }
 
-// A file answer keeps up when it is smooth. Power efficiency stands in for smoothness only for
-// HEVC on WebKit, and only where the HLS answer at the same picture was not smooth either: the
-// entry then holds the H.264 cap, which a file decoder that drops frames below the HLS one's
-// smooth ceiling would not.
+// Power efficiency stands in for a smooth file answer only for HEVC on WebKit where the HLS answer
+// was not smooth either: the entry then holds the H.264 cap, which a file decoder dropping frames
+// below the HLS one's smooth ceiling would not.
 function keepsUpFromFile({
   platform,
   family,
@@ -1233,11 +1372,11 @@ function keepsUpFromFile({
   if (isSmooth(file)) {
     return true
   }
-  return family === HEVC && isWebKit(platform.userAgent) && isPowerEfficient(file) && !isSmooth(hls)
+  return isHevcOnWebKit(platform, family) && isPowerEfficient(file) && !isSmooth(hls)
 }
 
-// The questions whose answers made the entry: one per bit depth of its SDR profiles, or one per
-// compatible base of an HDR entry, at its widest picture.
+// One question per bit depth of an entry's SDR profiles, or per compatible base of an HDR entry, at
+// the entry's widest picture.
 function entryQuestions({
   family,
   entry,
@@ -1252,7 +1391,6 @@ function entryQuestions({
   if (!tier) {
     return []
   }
-  const level = tier.levels[family.codecFamily]
   const { hdr } = family
   if (!entry.compatibleBases.includes('SDR') && hdr) {
     return hdrQuestions({ family, hdr, tier, entry })
@@ -1265,7 +1403,30 @@ function entryQuestions({
         probe.bitDepth <= entry.maxBitDepth &&
         (probe.profiles.length === 0 || probe.profiles.some((profile) => profiles.has(profile))),
     )
-    .map((probe) => videoConfiguration(tier, probe.codec(level)))
+    .map((probe) =>
+      videoConfiguration(
+        tier,
+        probe.codec(declaredLevel({ family, tier, entry, profiles: probe.profiles })),
+      ),
+    )
+}
+
+// Direct play accepts every stream that the entry accepts, so each question asks at the level that
+// the entry declares for the question's codec profiles. AV1's 10-bit probe lists no codec profile,
+// so it asks at the level that the picture needs.
+function declaredLevel({
+  family,
+  tier,
+  entry,
+  profiles,
+}: {
+  family: VideoFamily
+  tier: PictureTier
+  entry: VideoCapabilityEntryInput
+  profiles: readonly VideoCodecProfile[]
+}): number {
+  const declared = entry.codecProfiles.find(({ profile }) => profiles.includes(profile))
+  return declared?.maxLevel ?? tier.levels[family.codecFamily]
 }
 
 function hdrQuestions({
@@ -1279,7 +1440,7 @@ function hdrQuestions({
   tier: PictureTier
   entry: VideoCapabilityEntryInput
 }): VideoQuestion[] {
-  const level = tier.levels[family.codecFamily]
+  const level = declaredLevel({ family, tier, entry, profiles: hdr.profiles })
   return COMPATIBLE_BASE_PROBES.filter(({ base }) => entry.compatibleBases.includes(base)).map(
     ({ transferCharacteristics, color }) =>
       videoConfiguration(tier, hdr.codec(level, transferCharacteristics), color),
@@ -1347,8 +1508,14 @@ interface MediaSourceType {
   isTypeSupported: (type: string) => boolean
 }
 
-/** Binds the platform facts to this browser and the element that plays the stream. */
-export function browserPlaybackPlatform(video: HTMLVideoElement): PlaybackPlatform {
+/**
+ * Binds the platform facts to this browser and any video element of the page, which need not be
+ * the one that plays the stream. Questions go through `pageAnswers` when the page keeps them.
+ */
+export function browserPlaybackPlatform(
+  video: HTMLVideoElement,
+  pageAnswers?: DecodingAnswers,
+): PlaybackPlatform {
   // The order hls.js attaches through by default (preferManagedMediaSource: false). TypeScript's
   // DOM library declares neither ManagedMediaSource nor WebKitMediaSource.
   const scope: {
@@ -1378,8 +1545,7 @@ export function browserPlaybackPlatform(video: HTMLVideoElement): PlaybackPlatfo
     platform.audioOutputChannels = () => Promise.resolve(0)
   }
   if ('mediaCapabilities' in navigator) {
-    platform.decodingInfo = (configuration) =>
-      navigator.mediaCapabilities.decodingInfo(configuration)
+    platform.decodingInfo = pageAnswers?.ask ?? browserDecodingInfo
   }
   return platform
 }

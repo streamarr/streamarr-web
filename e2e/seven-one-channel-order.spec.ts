@@ -6,11 +6,11 @@ import {
   CODEC_FIXTURES,
   judgeChannelOrder,
   recordedChannelOrderResult,
-  SEVEN_ONE_PAGE,
+  CHANNEL_ORDER_PAGE,
   SEVEN_ONE_PAGE_PATH,
   SEVEN_ONE_STREAM_FILE,
   SEVEN_ONE_STREAM_PATH,
-  sevenOneMultivariant,
+  channelOrderMultivariant,
   writeSevenOneStream,
   type ChannelOrderCodec,
   type ChannelOrderMeasurement,
@@ -18,9 +18,8 @@ import {
 } from './sevenOneChannelOrder'
 
 // A browser declares 8 channels for an audio codec only when its decoder hands a 7.1 stream to the
-// audio graph in the right order (streamarr/streamarr-web#29). This spec plays a synthetic 7.1
-// stream in each codec that can carry 7.1 to a browser, and fails when the result differs from the
-// one recorded for this browser and platform in seven-one-channel-order.md.
+// audio graph in the right order (streamarr/streamarr-web#29). Fails when a codec's result differs
+// from the one recorded for this browser and platform in seven-one-channel-order.md.
 
 const CODECS = Object.keys(CODEC_FIXTURES) as ChannelOrderCodec[]
 const PLATFORMS: Partial<Record<NodeJS.Platform, string>> = { darwin: 'macOS', linux: 'Linux' }
@@ -47,14 +46,14 @@ async function serveStream(
 ): Promise<void> {
   await page.route(
     (url) => url.pathname === SEVEN_ONE_PAGE_PATH,
-    (route) => route.fulfill({ contentType: 'text/html', body: SEVEN_ONE_PAGE }),
+    (route) => route.fulfill({ contentType: 'text/html', body: CHANNEL_ORDER_PAGE }),
   )
   await page.route(
     (url) => url.pathname === `${SEVEN_ONE_STREAM_PATH}/multivariant.m3u8`,
     (route) =>
       route.fulfill({
         contentType: 'application/vnd.apple.mpegurl',
-        body: sevenOneMultivariant(codecs),
+        body: channelOrderMultivariant(codecs),
       }),
   )
   await page.route(

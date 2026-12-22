@@ -7,13 +7,13 @@
 - One unit test file: `npx vitest run src/sw/decisions.test.ts`; add `-t shouldInterceptGraphqlFetch` for one test. One browser spec: `npx playwright test e2e/session-renewal.spec.ts`
 - `npm run test:watch` — unit tests in watch mode
 - `npm run test:coverage` — unit tests with coverage; the session-renewal core is gated at 95% per file, and the run writes `coverage/lcov.info` for SonarCloud
-- `npm run test:e2e` — browser suite (Playwright drives vite dev against the API stub in `e2e/`). Run `npx playwright install chromium firefox webkit` once, and again after a Playwright upgrade. Firefox and WebKit run only the capability specs: `e2e/decoding-info-channels.spec.ts` records `decodingInfo`'s audio answers at each channel count, `e2e/output-channels.spec.ts` builds the declaration, which reads the audio output's channel count, after `decodingInfo` questions in one page, and `e2e/hdr-declaration.spec.ts` asks the declaration's HDR questions on a display that reports HDR
+- `npm run test:e2e` — browser suite (Playwright drives vite dev against the API stub in `e2e/`). Run `npx playwright install chromium firefox webkit` once, and again after a Playwright upgrade. Firefox and WebKit run only the capability specs: `e2e/decoding-info-channels.spec.ts` records `decodingInfo`'s audio answers at each channel count, `e2e/output-channels.spec.ts` builds the declaration, which reads the audio output's channel count, after `decodingInfo` questions in one page, `e2e/hdr-declaration.spec.ts` asks the declaration's HDR questions on a display that reports HDR, `e2e/subtitles.spec.ts` reads the subtitle cues that each engine shows, and `e2e/subtitle-layer.spec.ts` checks the subtitle layer's pixels over HLS and direct play. WebKit also runs `e2e/native-hls-restart.spec.ts`, which plays HLS in the element through a server restart
 - `node e2e/record-safari-decoding-info.ts` — records real Safari's answers to the same `decodingInfo` questions through `safaridriver` on a Mac; never in CI. Run `safaridriver --enable` once, then `safaridriver -p 4444` before the script
 - `node e2e/record-safari-seven-one-channel-order.ts` — records real Safari's rows of `e2e/seven-one-channel-order.md` the same way; needs FFmpeg with libopus
 - `node e2e/record-safari-hdr.ts` — records what real Safari reports and plays for synthetic HDR10, HLG and Dolby Vision 8.1 streams, kept in `e2e/safari-hdr.md`; needs FFmpeg with libx265, and `dovi_tool`
 - `npx playwright test -c playwright.replay.config.ts` — replays a library scan's live updates, and a scroll through a large library, in Chromium and WebKit, and reports main-thread time and memory; on demand, never in CI. `REPLAY_BUILD=1` measures the production bundle; `REPLAY_TITLES` and `REPLAY_RATE` size the scan, `REPLAY_LIBRARY` the scrolled library
 - `npm run format` — Prettier; format before committing. `npm run format:check` is the CI gate
-- `npm run lint` — ESLint: type-checked typescript-eslint and React Hooks rules (`eslint.config.js`)
+- `npm run lint` — ESLint: type-checked typescript-eslint and React Hooks rules, and the comment limit in script and CSS (`eslint.config.js`)
 - `npm run typecheck` — TypeScript, no emit, for both the app and the `tsconfig.e2e.json` project
 - `npm run build` — production bundle (Vite)
 - `npm run schema:pull` — refresh `src/graphql/schema/` (the server's `.graphqls` files + `PROVENANCE`) from the pinned server commit
@@ -45,8 +45,15 @@
 ### Root Cause First
 - Before fixing a bug, reproduce it and explain the mechanism. A fix that adds a retry, sleep, widened timeout, defensive check, or call-site special case without a stated mechanism is a symptom patch, not a fix.
 - If the mechanism lives in a lower layer, fix it there rather than working around it in the caller — correct behavior becomes dependent on the workaround and the underlying bug remains hidden from the next caller.
-- Dismissing an intermittent failure as unrelated to the implementation requires evidence; assume an intermittent failure is a real race until proven otherwise — single-thread happy paths hide races, concurrency tests surface them.
 - State the root cause in the PR description so reviewers can check the diagnosis, not just the patch.
+
+### Concurrency and Eventual Consistency
+- Investigate intermittent failures and establish their root cause before dismissing them.
+- Eventual consistency is an intentional design trade-off. Temporary disagreement is acceptable when the system converges correctly without intervention or unintended side effects.
+- Before treating a race as a defect, identify the violated guarantee, realistic triggering conditions and observable consequences.
+- A synthetic reproducer establishes possibility. Assess likelihood and severity before introducing additional synchronization, counters, flags or protocol fields.
+- Recurring, realistic races suggest a design problem. Revisit state ownership and coordination before adding another defensive check.
+- Prefer the simplest design that satisfies the required guarantees. Before blocking a merge, explain why the risk justifies the added complexity.
 
 ### Tidy First (Kent Beck)
 - Separate all changes into two types:
@@ -57,6 +64,7 @@
 - Validate structural changes don't alter behavior by running tests before and after
 
 ### Commit Discipline
+- Before you change a method or type, find its callers with a text search. Name the affected callers in the PR.
 - Only commit when ALL tests pass and ALL warnings are resolved
 - Each commit is a single logical unit of work
 - Commit subjects start with the lowercase prefix `structural:` or `behavioral:` (e.g. `structural: vendor the server SDL as individual .graphqls files`); streamarr-server and streamarr-transcode-worker use the same lowercase prefixes — streamarr-apple uses `STRUCTURAL:`/`BEHAVIORAL:`
@@ -144,15 +152,22 @@ race. Re-check the generation — or the `isCurrent()` callback a caller was han
 
 ### Code Style
 - Prettier enforces formatting (`.prettierrc.json`: no semicolons, single quotes, 100 columns) and fails CI through `npm run format:check`
-- ESLint also runs in CI and fails the build (`eslint.config.js`). A disable comment names one rule and states the reason on the line above it
+- ESLint also runs in CI and fails the build (`eslint.config.js`, with this repository's own rules in `eslint-rules/`). A disable comment names one rule and states the reason on the line above it
 - No manual formatting debates — the formatter is always right
 - Vendored and generated files are outside both tools (`.prettierignore`, `globalIgnores`) — never format or lint-fix them
 - Comments explain non-obvious contracts or why an implementation must be unusual; they do not
   narrate names, control flow, tests, or duplicate ADR and policy text
-- Use TSDoc (`/** */`) only for caller-visible contracts; keep implementation rationale as a concise
-  local comment beside the relevant code
-- If a comment has to defend fragile code, fix or encode the invariant instead — prefer tests and
-  static enforcement over prose that can drift
+- Use TSDoc (`/** */`) only for caller-visible contracts; keep implementation rationale as a
+  concise local comment beside the relevant code
+- A comment, TSDoc included, holds at most three lines of text. Its tags count. A line does not
+  count when it holds nothing but whitespace and at most one delimiter: `/*`, `/**`, `*/` or a lone
+  `*` in a block comment, `//` or `///` in a line comment. The lint check fails the build past the
+  limit; generated code is exempt, and so is a license notice that is a file's first comment, before
+  any code
+- Answer a review finding, or a comment that defends fragile code, with a change to the code, a
+  test, an ADR or an issue — never with a new or longer comment. Prefer tests and static
+  enforcement over prose that can drift
+- Delete unused code rather than commenting it out; Git keeps it
 - Don't add TSDoc/comments to code you didn't change
 
 ### TypeScript Language
@@ -176,6 +191,7 @@ race. Re-check the generation — or the `isCurrent()` callback a caller was han
 - Worker logic lives in modules that take a scope and dependencies (`installSessionServiceWorker`, `createRenewalSharedWorkerHost`); `src/sw/sw.ts` and `src/auth/renewal-worker.ts` are thin entry shells excluded from coverage. Both build to stable origin-root names (`/sw.js`, `/renewal-worker.js`), and the service worker's scope is `/` in development and production (`decideRegistration`)
 - Show the server's words: a refusal displays `serverMessage` or the `MutationError` `message` (`userErrorMessage`). The client falls back to a generic sentence only when the server sent none
   - Exception: a refused capability declaration (`DECLARATION_REFUSAL_TYPENAMES`) shows the generic playback failure. Only a client defect causes one, and its wording addresses developers
+  - Exception: a refused HDR toggle shows the client's caution on the Quality control (`RANGE_KEPT`). Playback goes on in the range that played, and the server's refusal words are written for a playback that could not start
 - Styling is Mantine plus CSS Modules. Values reference the generated design tokens as CSS custom properties — never copy a token value into `src/theme.ts` or a stylesheet. The theme is dark-first
 - Fonts are self-hosted from `public/fonts`. No font or asset CDN: clients must work on an offline LAN, and a CDN would leak every visitor to a third party
 - Nothing enforces import direction — these rules are upheld by review and tests
@@ -258,49 +274,3 @@ race. Re-check the generation — or the `isCurrent()` callback a caller was han
 - hls.js for playback; a service worker and a shared worker for session renewal
 - Vitest, Testing Library, and MSW for unit tests; Playwright for browser tests; ESLint, Prettier, and SonarCloud for static quality
 - The client talks to streamarr-server over GraphQL and the REST endpoints in its OpenAPI document, and is served from the application origin.
-
-<!-- gitnexus:start -->
-# GitNexus — Code Intelligence
-
-This project is indexed by GitNexus as **streamarr-web**.
-
-> Index stale? Run `node .gitnexus/run.cjs analyze --index-only` from the project root. These instructions use GitNexus 1.6.12 and require Node `^22.18.0 || >=24.11.0`, including when using Bun as the package runner. Before using the generated runner, install `npm install --global gitnexus@1.6.12` and verify `gitnexus --version` reports `1.6.12`; its automatic fallbacks can otherwise fetch `latest`. Without that global install or `.gitnexus/run.cjs`, replace `node .gitnexus/run.cjs` with `npx gitnexus@1.6.12`, `bunx gitnexus@1.6.12`, or (pnpm 10.2+) `pnpm --allow-build=@ladybugdb/core --allow-build=gitnexus --allow-build=tree-sitter dlx gitnexus@1.6.12`. See `.claude/skills/gitnexus-cli/SKILL.md` for setup and npm 11 recovery.
-
-## Always Do
-
-- **Bind the checkout before MCP checks.** Use `list_repos` to select the intended repository; when more than one is indexed, pass `repo` on subsequent calls. Use `repo: "streamarr-web"` only when that name identifies one checkout; otherwise use the intended registered absolute path. For `detect_changes`, also pass the absolute `worktree` path when the MCP server starts outside the linked worktree being edited. Apply these arguments to the examples below; CLI `--repo .` selects the current checkout.
-- **MUST run impact before editing.** Use `impact({target: "symbolName", direction: "upstream"})` or `node .gitnexus/run.cjs impact "symbolName" --direction upstream --repo .`; report callers, processes, and risk. Never substitute grep for graph analysis.
-- **MUST analyze graph changes before committing.** Use `detect_changes({scope: "all"})` (MCP) or `node .gitnexus/run.cjs detect-changes --scope all --repo .` (CLI fallback). `partial: true` or `truncated: true` is not a clean check — a zero means unseen, not unaffected; re-run it. For regression review: `detect_changes({scope: "compare", base_ref: "main"})` or `node .gitnexus/run.cjs detect-changes --scope compare --base-ref "main" --repo .`.
-- MUST warn on HIGH/CRITICAL `risk` pre-edit; never use `riskSharedAxes` to waive a HIGH/CRITICAL `risk` warning. Compare File/symbol: MCP File omits axes; Graph-RAG expands File.
-- **MUST treat `risk: UNKNOWN` as unresolved, not as low.** An empty caller set is not evidence the symbol is unused — it can also mean the callers are not resolvable by the index (plain-object property access, dynamic dispatch, cross-language calls). `impact` pairs `UNKNOWN` with a `riskNote` saying so. Confirm with a text search before treating the symbol as safe to change or delete; do not proceed on the strength of a zero.
-- **MUST use `query({search_query: "concept"})` for concepts/flows, `context({name: "symbolName"})` for a named symbol, or `impact` for blast radius, on read-only callers, dependencies, imports, or execution flow.** Graph first; text search only for empty/`UNKNOWN`/literals.
-- For security review, `explain({target: "fileOrSymbol"})` lists taint findings (source→sink flows; needs `analyze --pdg`).
-
-## Never Do
-
-- NEVER edit a function, class, or method before MCP/CLI impact analysis.
-- NEVER ignore HIGH or CRITICAL risk warnings from impact analysis, and never read `UNKNOWN` as an all-clear — it means the walk could not answer, which is the one verdict that requires confirming by other means.
-- NEVER rename symbols with find-and-replace — use `rename` which understands the call graph.
-- NEVER commit before MCP/CLI graph change analysis.
-
-## Resources
-
-| Resource | Use for |
-| --- | --- |
-| `gitnexus://repo/streamarr-web/context` | Codebase overview, check index freshness |
-| `gitnexus://repo/streamarr-web/clusters` | All functional areas |
-| `gitnexus://repo/streamarr-web/processes` | All execution flows |
-| `gitnexus://repo/streamarr-web/process/{name}` | Step-by-step execution trace |
-
-## CLI
-
-| Task | Read this skill file |
-| --- | --- |
-| Understand architecture / "How does X work?" | `.claude/skills/gitnexus-exploring/SKILL.md` |
-| Blast radius / "What breaks if I change X?" | `.claude/skills/gitnexus-impact-analysis/SKILL.md` |
-| Trace bugs / "Why is X failing?" | `.claude/skills/gitnexus-debugging/SKILL.md` |
-| Rename / extract / split / refactor | `.claude/skills/gitnexus-refactoring/SKILL.md` |
-| Tools, resources, schema reference | `.claude/skills/gitnexus-guide/SKILL.md` |
-| Index, status, clean, wiki CLI commands | `.claude/skills/gitnexus-cli/SKILL.md` |
-
-<!-- gitnexus:end -->

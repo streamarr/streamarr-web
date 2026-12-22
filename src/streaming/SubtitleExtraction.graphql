@@ -1,0 +1,34 @@
+query PlaybackSubtitleExtraction($id: ID!) {
+  playbackSession(id: $id) {
+    ...SubtitleExtractionFields
+  }
+}
+
+subscription PlaybackSubtitleExtractionFinished($playbackSessionId: ID!) {
+  playbackSubtitleExtractionFinished(playbackSessionId: $playbackSessionId) {
+    ...SubtitleExtractionFields
+  }
+}
+
+fragment SubtitleExtractionFields on PlaybackSession {
+  id
+  currentFormatAttempt {
+    __typename
+    ... on ReadyPlaybackFormatAttempt {
+      streamSession {
+        __typename
+        id
+        subtitleTracks {
+          number
+        }
+        replacementSubtitleTracks {
+          position
+          name
+          language
+          forced
+          preferred
+        }
+      }
+    }
+  }
+}

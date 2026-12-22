@@ -12,8 +12,8 @@
 }
 
 .fieldInput {
-  background: var(--color-alpha-07);
-  border: 1px solid var(--color-alpha-12);
+  background: var(--surface-panel);
+  border: 1px solid var(--border-strong);
   font-size: 15px;
-  color: var(--color-alpha-92);
+  color: var(--text-primary);
 }

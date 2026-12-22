@@ -4,18 +4,25 @@ import { APP_PORT, STUB_PORT, STUB_URL } from './e2e/ports'
 // Runs against vite dev on purpose: service-worker scope and proxy wiring differ from the build.
 const baseURL = `http://localhost:${APP_PORT}`
 
+const SEPARATE_RUNS = ['audio-end.spec.ts', 'aac-5-1.spec.ts']
+
 const CAPABILITY_SPECS = [
   'decoding-info-channels.spec.ts',
   'output-channels.spec.ts',
   'hdr-declaration.spec.ts',
   'seven-one-channel-order.spec.ts',
   'direct-play.spec.ts',
+  'subtitle-extraction.spec.ts',
+  'subtitles.spec.ts',
+  'subtitle-layer.spec.ts',
 ]
 
 export default defineConfig({
   testDir: './e2e',
   // The helpers' *.test.ts files are Vitest unit tests.
   testMatch: '**/*.spec.ts',
+  // Separate runs need generated audio-end fixtures or branded browsers for AAC 5.1.
+  testIgnore: SEPARATE_RUNS,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }], ['list']] : 'list',
@@ -30,17 +37,23 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-    // Firefox and WebKit run only the capability and direct-play specs, whose browser answers differ
-    // by engine.
+    // Chromium plays HLS through MediaSource, never in the element.
+    {
+      name: 'chromium',
+      testIgnore: [...SEPARATE_RUNS, 'native-hls-restart.spec.ts'],
+      use: { ...devices['Desktop Chrome'] },
+    },
+    // Firefox and WebKit run only the capability, direct-play, subtitle and subtitle layer specs,
+    // whose browser answers differ by engine.
     {
       name: 'firefox',
       testMatch: CAPABILITY_SPECS,
       use: { ...devices['Desktop Firefox'] },
     },
+    // WebKit also plays HLS in the element, as Safari does on an iPhone, through its restarts.
     {
       name: 'webkit',
-      testMatch: CAPABILITY_SPECS,
+      testMatch: [...CAPABILITY_SPECS, 'native-hls-restart.spec.ts'],
       use: { ...devices['Desktop Safari'] },
     },
     // Branded Chrome is a separate build from Playwright's Chromium, with its own codecs.

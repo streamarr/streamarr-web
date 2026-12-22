@@ -12,5 +12,6 @@
 }
 
 .time {
+  font-family: var(--font-family-system);
   font-variant-numeric: tabular-nums;
 }

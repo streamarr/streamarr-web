@@ -8,7 +8,12 @@ import styles from './BillboardHero.module.css'
 // the schema, no Detail route, no watchlist mutation) — a single primary CTA only.
 export function BillboardHero({ content }: Readonly<{ content: BillboardContent }>) {
   return (
-    <div className={styles.hero} style={accentVariables(content)} data-testid="billboard-hero">
+    <div
+      className={styles.hero}
+      style={accentVariables(content)}
+      data-testid="billboard-hero"
+      data-color-scheme="dark"
+    >
       <MediaImage
         image={content.backdrop}
         blurHash={content.blurHash}

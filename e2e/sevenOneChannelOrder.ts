@@ -3,11 +3,9 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
-// The synthetic 7.1 stream of seven-one-channel-order.spec.ts and the rule that judges what a
-// browser's audio graph read from it. After a second of silence, each channel in FFmpeg's 7.1
-// order carries a tone for a second while the others are silent, and two seconds of silence end
-// the stream. WebKit on Linux drops about the first second of audio and runs its graph up to a
-// second behind the element, so the silence keeps every tone inside what the graph hears.
+// The spec's synthetic 7.1 stream: after a second of silence, each channel in FFmpeg's 7.1 order
+// carries a one-second tone, and two seconds of silence end it. WebKit on Linux drops about the
+// first second and runs its graph up to a second behind the element; the silence absorbs both.
 
 export const SEVEN_ONE_CHANNELS = [
   'front left',
@@ -84,14 +82,14 @@ export const SEVEN_ONE_STREAM_FILE =
   /^\/seven-one-channel-order\/stream\/(stream\.m3u8|init\.mp4|segment\d+\.m4s)$/
 
 /** The page, which Vite's dev server completes with e2e/sevenOneChannelOrderPage.ts. */
-export const SEVEN_ONE_PAGE = [
-  '<!doctype html><title>7.1 channel order</title>',
+export const CHANNEL_ORDER_PAGE = [
+  '<!doctype html><title>Audio channel order</title>',
   '<video></video><button>Start</button>',
   '<script type="module" src="/e2e/sevenOneChannelOrderPage.ts"></script>',
 ].join('')
 
 /** The multivariant playlist, whose CODECS attribute is `codecs`. */
-export function sevenOneMultivariant(codecs: string): string {
+export function channelOrderMultivariant(codecs: string): string {
   return [
     '#EXTM3U',
     `#EXT-X-STREAM-INF:BANDWIDTH=4000000,CODECS="${codecs}"`,
@@ -165,19 +163,20 @@ const LEVEL_FLOOR_DB = -160
 // A reading within 0.1 s of either end of a tone may also hear the neighbouring tone.
 const TONE_EDGE_SECONDS = 0.1
 // Each tone lasts 1 s, and WebKit on Linux drops about half a second of the Opus stream. A run
-// heard for less than a quarter of a tone, such as a tone leaking late into another output, is no
-// tone. Only the time between neighbouring readings that hear the same output, at most 0.1 s
-// apart, counts towards how long a run was heard.
+// heard for less than a quarter of a tone is a tone leaking late into another output. Only
+// readings of the same output at most 0.1 s apart add to how long a run was heard.
 const MIN_TONE_SECONDS = 0.25
 const MAX_READING_GAP_SECONDS = 0.1
 
 /**
- * Judges whether the tones reached outputs 1 to 8 in turn, each at least 20 dB above every other
- * output. A tone is a run of readings with one loudest output, heard for at least 0.25 s. The
- * order the tones arrive in identifies each one, so a graph that runs behind the element is judged
- * the same as one that keeps up.
+ * Judges whether the tones reached the expected outputs in turn, each at least 20 dB above every other
+ * output. A tone is a run of readings with one loudest output, identified by its arrival order, so
+ * a graph that runs behind the element is judged the same as one that keeps up.
  */
-export function judgeChannelOrder(measurement: ChannelOrderMeasurement): ChannelOrderVerdict {
+export function judgeChannelOrder(
+  measurement: ChannelOrderMeasurement,
+  channels: 6 | 8 = 8,
+): ChannelOrderVerdict {
   if (measurement.playbackError) {
     return { result: 'did not play', tones: [], findings: [measurement.playbackError] }
   }
@@ -193,8 +192,10 @@ export function judgeChannelOrder(measurement: ChannelOrderMeasurement): Channel
   }
   const tones = heardTones(readings).map(heardTone)
   const outputs = tones.map(({ output }) => output)
-  if (outputs.join() !== SEVEN_ONE_CHANNELS.map((_, index) => index + 1).join()) {
-    const findings = [`The tones reached outputs ${outputs.join(', ')} in turn, not 1 to 8.`]
+  if (outputs.length !== channels || outputs.some((output, index) => output !== index + 1)) {
+    const findings = [
+      `The tones reached outputs ${outputs.join(', ')} in turn, not 1 to ${channels}.`,
+    ]
     return { result: 'failed', tones, findings }
   }
   const findings = tones.flatMap(narrowMargin)

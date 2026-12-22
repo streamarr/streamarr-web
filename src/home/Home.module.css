@@ -4,6 +4,13 @@
   gap: var(--spacing-24);
 }
 
+.failureGroup {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .recentlyAdded {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));

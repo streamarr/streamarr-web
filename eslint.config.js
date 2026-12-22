@@ -1,9 +1,11 @@
+import css from '@eslint/css'
 import js from '@eslint/js'
 import prettier from 'eslint-config-prettier'
 import reactHooks from 'eslint-plugin-react-hooks'
 import { defineConfig, globalIgnores } from 'eslint/config'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
+import { maxCommentLines } from './eslint-rules/maxCommentLines.ts'
 
 export default defineConfig(
   // Vendored or generated: other tools own these files.
@@ -16,9 +18,16 @@ export default defineConfig(
     'src/graphql/generated/',
     'src/api/generated/',
     'src/routeTree.gen.ts',
+    'src/styles/tokens.generated.css',
   ]),
-  js.configs.recommended,
+  { files: ['**/*.css'], plugins: { css }, language: 'css/css' },
   {
+    plugins: { streamarr: { rules: { 'max-comment-lines': maxCommentLines } } },
+    rules: { 'streamarr/max-comment-lines': 'error' },
+  },
+  {
+    files: ['**/*.{js,mjs,cjs,ts,tsx}'],
+    extends: [js.configs.recommended],
     // The router closes over a client that is assigned after the closure is created.
     rules: { 'prefer-const': ['error', { ignoreReadBeforeAssign: true }] },
   },
@@ -48,7 +57,14 @@ export default defineConfig(
   },
   {
     // tsconfig.e2e.json owns these; the project service only discovers tsconfig.json.
-    files: ['e2e/**/*.ts', 'playwright.config.ts', 'playwright.replay.config.ts', 'codegen.ts'],
+    files: [
+      'e2e/**/*.ts',
+      'playwright.config.ts',
+      'playwright.replay.config.ts',
+      'playwright.audio-end.config.ts',
+      'codegen.ts',
+      'eslint-rules/**/*.ts',
+    ],
     languageOptions: {
       parserOptions: { projectService: false, project: './tsconfig.e2e.json' },
     },
@@ -57,6 +73,38 @@ export default defineConfig(
     files: ['src/**/*.{ts,tsx}'],
     extends: [reactHooks.configs.flat.recommended],
     languageOptions: { globals: { ...globals.browser, ...globals.serviceworker } },
+  },
+  {
+    // The entry imports these files at run time. A value import of hls.js, or of
+    // playbackCapabilities.ts, which imports it, would put hls.js in the entry's chunk.
+    files: [
+      'src/main.tsx',
+      'src/router.ts',
+      'src/streaming/decodingAnswers.ts',
+      'src/streaming/videoQuestionsAfterLoad.ts',
+      'src/streaming/webKit.ts',
+    ],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'hls.js',
+              allowTypeImports: true,
+              message: 'hls.js loads with the play route. Import only its types here.',
+            },
+          ],
+          patterns: [
+            {
+              group: ['**/playbackCapabilities'],
+              allowTypeImports: true,
+              message: 'playbackCapabilities.ts imports hls.js. Import only its types here.',
+            },
+          ],
+        },
+      ],
+    },
   },
   {
     files: ['**/*.test.{ts,tsx}'],

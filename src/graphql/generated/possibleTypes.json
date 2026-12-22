@@ -148,9 +148,11 @@
       "MediaFileProbeNotReadyError",
       "NoEligibleVideoFormatError",
       "PlaybackSessionClosedError",
+      "PlaybackSessionIdInUseError",
+      "PlaybackStartupFailedError",
       "StartPositionOutOfRangeError",
-      "TranscodeCapacityUnavailableError",
-      "VideoCodecTierInvalidError"
+      "SubtitleTrackNotExtractedError",
+      "TranscodeCapacityUnavailableError"
     ],
     "CreateProfileError": [
       "AccountNotFoundError",
@@ -240,6 +242,8 @@
       "AccountNotFoundError",
       "AlreadyManagerError",
       "AudioMinBlockSizeInvalidError",
+      "AudioRenditionNotFoundError",
+      "AudioTrackEndedError",
       "AudioTrackNotInFileError",
       "CapabilityListTooLongError",
       "CapabilityMaximumInvalidError",
@@ -280,6 +284,7 @@
       "MediaFileNotFoundError",
       "NotAManagerError",
       "OfferInvalidatedError",
+      "PlaybackSessionIdInUseError",
       "ProfileAlreadyLinkedError",
       "ProfileAlreadySharedError",
       "ProfileManagerNotEligibleError",
@@ -300,9 +305,10 @@
       "ShareNotFoundError",
       "ShareNotPendingError",
       "StartPositionOutOfRangeError",
+      "StreamSessionReplacedError",
+      "SubtitleTrackNotExtractedError",
       "TooManyAudioLanguagesError",
-      "UnknownEncoderPresetError",
-      "VideoCodecTierInvalidError"
+      "UnknownEncoderPresetError"
     ],
     "InviteProfileManagerError": [
       "AccountNotFoundError",
@@ -363,6 +369,8 @@
       "AccountsRemainError",
       "AlreadyManagerError",
       "AudioMinBlockSizeInvalidError",
+      "AudioRenditionNotFoundError",
+      "AudioTrackEndedError",
       "AudioTrackNotInFileError",
       "CapabilityListTooLongError",
       "CapabilityMaximumInvalidError",
@@ -422,6 +430,7 @@
       "PlaybackInvalidSpecificationError",
       "PlaybackOutputMismatchError",
       "PlaybackSessionClosedError",
+      "PlaybackSessionIdInUseError",
       "PlaybackStartupFailedError",
       "ProfileAlreadyLinkedError",
       "ProfileAlreadySharedError",
@@ -451,10 +460,11 @@
       "ShareNotFoundError",
       "ShareNotPendingError",
       "StartPositionOutOfRangeError",
+      "StreamSessionReplacedError",
+      "SubtitleTrackNotExtractedError",
       "TooManyAudioLanguagesError",
       "TranscodeCapacityUnavailableError",
-      "UnknownEncoderPresetError",
-      "VideoCodecTierInvalidError"
+      "UnknownEncoderPresetError"
     ],
     "OfferProfileShareError": [
       "HouseholdNotFoundError",
@@ -599,6 +609,8 @@
       "HlsStreamSession"
     ],
     "SwitchPlaybackAudioTrackError": [
+      "AudioRenditionNotFoundError",
+      "AudioTrackEndedError",
       "AudioTrackNotInFileError",
       "InvalidIdError",
       "InvalidMediaFileError",
@@ -607,9 +619,33 @@
       "MediaFileNotFoundError",
       "MediaFileProbeNotReadyError",
       "NoEligibleVideoFormatError",
+      "PlaybackFormatAttemptsExhaustedError",
+      "PlaybackFormatRejectedError",
+      "PlaybackInvalidSpecificationError",
+      "PlaybackOutputMismatchError",
       "PlaybackSessionClosedError",
       "PlaybackStartupFailedError",
       "StartPositionOutOfRangeError",
+      "StreamSessionReplacedError",
+      "TranscodeCapacityUnavailableError"
+    ],
+    "SwitchPlaybackSubtitleTrackError": [
+      "InvalidIdError",
+      "InvalidMediaFileError",
+      "MediaFileFrameRateUnknownError",
+      "MediaFileHasNoVideoError",
+      "MediaFileNotFoundError",
+      "MediaFileProbeNotReadyError",
+      "NoEligibleVideoFormatError",
+      "PlaybackFormatAttemptsExhaustedError",
+      "PlaybackFormatRejectedError",
+      "PlaybackInvalidSpecificationError",
+      "PlaybackOutputMismatchError",
+      "PlaybackSessionClosedError",
+      "PlaybackStartupFailedError",
+      "StartPositionOutOfRangeError",
+      "StreamSessionReplacedError",
+      "SubtitleTrackNotExtractedError",
       "TranscodeCapacityUnavailableError"
     ],
     "TransferAccountError": [

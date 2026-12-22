@@ -20,6 +20,7 @@
 
 .chipActive {
   background: var(--selection-active);
+  color: var(--text-on-selection);
   font-weight: 600;
 }
 

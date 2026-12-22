@@ -89,7 +89,7 @@ describe('shared live-list conformance', () => {
         })
         applyWatchStateToLists(cache, [watchingChange(item, step.change.edge?.orderKey ?? null)])
         expect(
-          cache.readQuery(query)?.continueWatching.edges.map((entry) => entry?.node?.id),
+          cache.readQuery(query)?.continueWatching?.edges.map((entry) => entry?.node?.id),
           step.name,
         ).toEqual(step.expected['12'])
       }

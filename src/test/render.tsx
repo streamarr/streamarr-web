@@ -1,6 +1,5 @@
 import type { ApolloClient } from '@apollo/client'
 import { ApolloProvider } from '@apollo/client/react'
-import { MantineProvider } from '@mantine/core'
 import { createMemoryHistory, RouterContextProvider, RouterProvider } from '@tanstack/react-router'
 import { render, type RenderResult } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -12,7 +11,8 @@ import { createSessionStore, type SessionStore } from '../auth/session'
 import { createApolloClient } from '../graphql/client'
 import type { SubscriptionTransport } from '../graphql/subscriptionTransport'
 import { createAppRouter } from '../router'
-import { cssVariablesResolver, theme } from '../theme'
+import type { DecodingAnswers } from '../streaming/decodingAnswers'
+import { AppTheme } from '../AppTheme'
 
 type Rendered = RenderResult & { user: ReturnType<typeof userEvent.setup> }
 type AppRouter = ReturnType<typeof createAppRouter>['router']
@@ -23,7 +23,9 @@ export function renderWithProviders(ui: ReactElement): Rendered {
   const session = createSessionStore(() =>
     Promise.reject(new Error('component tests must not probe the session')),
   )
-  const { router, subscriptions } = createAppRouter(createMemoryHistory({ initialEntries: ['/'] }))
+  const { router, subscriptions } = createAppRouter({
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
   return renderUnderProviders({
     client: createApolloClient(vi.fn(), subscriptions.link),
     session,
@@ -35,12 +37,16 @@ export function renderWithProviders(ui: ReactElement): Rendered {
 
 export function renderAppAt(
   path: string,
-  renewal: RenewalBridge = inactiveRenewalBridge,
+  {
+    renewal = inactiveRenewalBridge,
+    decodingAnswers,
+  }: { renewal?: RenewalBridge; decodingAnswers?: DecodingAnswers } = {},
 ): Rendered & Pick<ReturnType<typeof createAppRouter>, 'router' | 'apolloClient'> {
-  const { router, apolloClient, session, subscriptions } = createAppRouter(
-    createMemoryHistory({ initialEntries: [path] }),
+  const { router, apolloClient, session, subscriptions } = createAppRouter({
+    history: createMemoryHistory({ initialEntries: [path] }),
     renewal,
-  )
+    decodingAnswers,
+  })
   onTestFinished(({ task }) => {
     if (task.result?.state === 'pass') {
       requireFinishedNavigation(router)
@@ -87,15 +93,11 @@ function renderUnderProviders({
   const user = userEvent.setup()
   const result = render(
     <ApolloProvider client={client}>
-      <MantineProvider
-        defaultColorScheme="dark"
-        theme={theme}
-        cssVariablesResolver={cssVariablesResolver}
-      >
+      <AppTheme env="test">
         <AuthProvider sessionStore={session} renewal={renewal} subscriptions={subscriptions}>
           {ui}
         </AuthProvider>
-      </MantineProvider>
+      </AppTheme>
     </ApolloProvider>,
   )
   return { ...result, user }

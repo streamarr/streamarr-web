@@ -1,17 +1,31 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 
 /**
- * A page's notice and the heading it returns focus to. A change often removes the row whose
- * button had focus, so announcing the change moves focus to the page's heading.
+ * A page's notice and the heading it returns focus to, only when focus fell to the page's body, as
+ * when a change or a dismissal removed the focused element. Focus still on the page stays, so a
+ * person who moved on keeps their place and hears the notice from its status.
  */
 export function usePageNotice() {
-  const [notice, setNotice] = useState('')
+  // Each announcement counts, so that the same words a second time are a new notice.
+  const [notice, setNotice] = useState({ text: '', count: 0 })
   const heading = useRef<HTMLHeadingElement>(null)
 
-  function announce(text: string) {
-    setNotice(text)
+  // After the render of an announcement or a dismissal, the elements that it removed are gone from
+  // the page.
+  useLayoutEffect(() => {
+    if (notice.count === 0 || document.activeElement !== document.body) return
     heading.current?.focus({ preventScroll: true })
+  }, [notice])
+
+  function announce(text: string) {
+    setNotice((last) => ({ text, count: last.count + 1 }))
   }
 
-  return { notice, heading, announce, dismiss: () => setNotice('') }
+  return {
+    notice: notice.text,
+    count: notice.count,
+    heading,
+    announce,
+    dismiss: () => setNotice((last) => ({ ...last, text: '' })),
+  }
 }

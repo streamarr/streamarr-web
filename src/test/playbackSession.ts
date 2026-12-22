@@ -5,6 +5,7 @@ import type {
   VideoFormatFieldsFragment,
   DestroyPlaybackSessionMutation,
   DestroyPlaybackSessionMutationVariables,
+  VideoRange,
 } from '../graphql/generated/graphql'
 
 type ReadyAttempt = Extract<
@@ -24,6 +25,13 @@ export type PlaybackChoices = Pick<
   'requestedChoice' | 'playbackChoice' | 'formatChange' | 'offeredChoices'
 >
 
+/** The image subtitle tracks that a playback session lists for its file. */
+type ImageSubtitleTracks = Pick<PlaybackSessionFieldsFragment, 'imageSubtitleTracks'>
+
+/** The track switch whose new stream failed before its first media segment (ADR 0106). */
+type TrackSwitchFailure = Pick<PlaybackSessionFieldsFragment, 'trackSwitchFailure'>
+type AudioSelection = Pick<PlaybackSessionFieldsFragment, 'audioSelection'>
+
 /** What the server lists for a 1080p source. */
 export const OFFERED_FOR_FULL_HD: PlaybackSessionFieldsFragment['offeredChoices'] = [
   'ORIGINAL',
@@ -34,23 +42,40 @@ export const OFFERED_FOR_FULL_HD: PlaybackSessionFieldsFragment['offeredChoices'
   'LOW_360P',
 ]
 
-/** A playback session that plays Auto, as the viewer asked, from an SDR stream with no known end. */
+/**
+ * A playback session that plays Auto, as the viewer asked, from an SDR stream with no known end
+ * that starts no full subtitle and lists no replacement audio track, for a file without image
+ * subtitle tracks. With a `sourceRange`, its one decision names the source's dynamic range.
+ */
 export function readyPlaybackSession({
   streamSession,
   id = `playback-${streamSession.id}`,
+  sourceRange,
   ...choices
 }: {
   streamSession: Pick<HlsStreamSession, 'id' | 'streamUrl' | 'transcodeMode'> &
     Partial<HlsStreamSession>
   id?: string
-} & Partial<PlaybackChoices>): PlaybackSessionFieldsFragment {
+  sourceRange?: VideoRange
+} & Partial<
+  PlaybackChoices & ImageSubtitleTracks & TrackSwitchFailure & AudioSelection
+>): PlaybackSessionFieldsFragment {
+  const streamSessionId = streamSession.id
   return readyOn({
     id,
     choices,
+    decisions: sourceRange
+      ? [{ streamSessionId, reasons: [], video: { source: { videoRange: sourceRange } } }]
+      : [],
     streamSession: {
       __typename: 'HlsStreamSession',
       videoRange: 'SDR',
       mediaEndSeconds: null,
+      startingSubtitleRendition: null,
+      replacementAudioTracks: [],
+      burnedInSubtitleTrackPosition: null,
+      subtitleTracks: [],
+      fonts: [],
       ...streamSession,
     },
   })
@@ -79,6 +104,8 @@ export function readyDirectPlaySession({
       startPositionSeconds: null,
       audioTrackPosition: 0,
       audioTracks: [],
+      subtitleTracks: [],
+      fonts: [],
       ...streamSession,
     },
   })
@@ -87,10 +114,12 @@ export function readyDirectPlaySession({
 function readyOn({
   id,
   choices,
+  decisions = [],
   streamSession,
 }: {
   id: string
-  choices: Partial<PlaybackChoices>
+  choices: Partial<PlaybackChoices & ImageSubtitleTracks & TrackSwitchFailure & AudioSelection>
+  decisions?: PlaybackSessionFieldsFragment['decisions']
   streamSession: ReadyAttempt['streamSession']
 }): PlaybackSessionFieldsFragment {
   return {
@@ -100,8 +129,12 @@ function readyOn({
     requestedChoice: 'AUTO',
     playbackChoice: 'AUTO',
     formatChange: null,
+    trackSwitchFailure: null,
+    audioSelection: null,
     offeredChoices: OFFERED_FOR_FULL_HD,
+    imageSubtitleTracks: [],
     ...choices,
+    decisions,
     currentFormatAttempt: { __typename: 'ReadyPlaybackFormatAttempt', streamSession },
   }
 }
