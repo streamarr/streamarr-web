@@ -16,7 +16,7 @@ export function StickySectionContainer({
         <h2 className={styles.title}>{title}</h2>
         {action}
       </div>
-      <div className={styles.body} data-testid="section-body">
+      <div className={styles.body} data-scroll-panel="" data-testid="section-body">
         {children}
       </div>
     </section>

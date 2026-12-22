@@ -207,6 +207,60 @@ test.describe('while a shelf changes', () => {
     expect(Math.abs((await headingTop()) - before)).toBeLessThanOrEqual(1)
   })
 
+  test('a focused card that moves to the end stays focused, visible and ready to open', async ({
+    page,
+  }) => {
+    const home = await openHome(page, { Films: films })
+    const card = page.getByRole('link', { name: 'Film 0' })
+    await card.focus()
+
+    home.publish('Films', 'film-0', film({ index: 0, day: 1 }))
+    await expect(shelf(page, 'Films').locator('[data-home-card]').last()).toContainText('Film 0')
+
+    await expect(card).toBeFocused()
+    await expect(card).toBeInViewport({ ratio: 0.99 })
+    await page.keyboard.press('Enter')
+    await page.waitForURL('**/movie/film-0')
+  })
+
+  test('titles that arrive above a focused card leave it where it is', async ({ page }) => {
+    const home = await openHome(page, { Films: films })
+    await page.getByRole('link', { name: 'Film 0' }).focus()
+    const places = async () => [
+      await topOf(page, 'Film 0'),
+      await page
+        .getByRole('heading', { name: 'Recently added in Films' })
+        .evaluate((node) => node.getBoundingClientRect().top),
+    ]
+    const before = await places()
+
+    for (let index = 20; index < 30; index++)
+      home.publish('Films', `film-${index}`, film({ index, day: 26 }))
+    await expect(shelf(page, 'Films').locator('[data-home-card]')).toHaveCount(28)
+
+    // The page and the shelf each scroll by whole pixels.
+    const after = await places()
+    for (const [index, place] of after.entries())
+      expect(Math.abs(place - before[index])).toBeLessThan(2)
+  })
+
+  test('a focused card that the viewer scrolled away from does not pull the shelf back', async ({
+    page,
+  }) => {
+    const home = await openHome(page, { Films: films })
+    const card = page.getByRole('link', { name: 'Film 0' })
+    await card.focus()
+    const panel = shelf(page, 'Films').getByTestId('section-body')
+    await panel.evaluate((node) => node.scrollTo(0, 800))
+    await expect(card).not.toBeInViewport()
+
+    home.publish('Films', 'film-0', film({ index: 0, day: 1 }))
+    await expect(shelf(page, 'Films').locator('[data-home-card]').last()).toContainText('Film 0')
+
+    await expect(card).toBeFocused()
+    await expect(card).not.toBeInViewport()
+  })
+
   test('a shelf that appears above leaves the shelf being read where it is', async ({ page }) => {
     const home = await openHome(page, {
       Films: [],

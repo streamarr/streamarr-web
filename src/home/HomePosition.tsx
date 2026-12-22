@@ -8,6 +8,7 @@ interface Position {
   anchor?: HTMLElement
   top: number
   focused?: HTMLElement
+  shown?: { height: number; top: number }
   card: number
   order: number
   libraryId?: string
@@ -36,6 +37,28 @@ function focusNearby(root: HTMLElement, { card, order, libraryId }: Position) {
     root.querySelector<HTMLElement>(control) ??
     root.ownerDocument.querySelector<HTMLElement>('nav a[href="/"]')
   target?.focus()
+}
+
+// How much of a card its shelf and the page let the viewer see.
+function shownPart(card: HTMLElement | undefined) {
+  const panel = card?.closest<HTMLElement>('[data-scroll-panel]')
+  const main = card?.closest('main')
+  if (!card || !panel || !main) return
+  const [{ top, bottom }, ...frames] = [card, panel, main].map((box) => box.getBoundingClientRect())
+  const height =
+    Math.min(bottom, ...frames.map((frame) => frame.bottom)) -
+    Math.max(top, ...frames.map((frame) => frame.top))
+  return { height: Math.max(0, height), top }
+}
+
+// The shelf puts a card back where it was. Only a card that its shelf cannot bring back moves the
+// page. A card that the viewer had scrolled away has no visible part to lose.
+function keepShown(card: HTMLElement, before: NonNullable<Position['shown']>) {
+  const hidden = () => (shownPart(card)?.height ?? 0) < before.height - 1
+  const panel = card.closest('[data-scroll-panel]')
+  if (!panel || !hidden()) return
+  panel.scrollTop += card.getBoundingClientRect().top - before.top
+  if (hidden()) card.scrollIntoView({ block: 'nearest' })
 }
 
 function readingAnchor(root: HTMLElement, active: Element | null) {
@@ -70,6 +93,7 @@ export class HomePosition extends Component<Props, unknown, Position | undefined
       anchor,
       top: anchor?.getBoundingClientRect().top ?? 0,
       focused,
+      shown: shownPart(focused),
       card: focused ? Math.max(cardsIn(section).indexOf(focused), 0) : 0,
       order: Number(section?.dataset.homeOrder ?? -1),
       libraryId: section?.dataset.homeLibrary,
@@ -79,9 +103,10 @@ export class HomePosition extends Component<Props, unknown, Position | undefined
   componentDidUpdate(_props: Props, _state: unknown, position?: Position) {
     const root = this.root.current
     if (!root || !position) return
-    const { anchor, focused, top } = position
+    const { anchor, focused, shown, top } = position
     const main = root.closest('main')
     if (main && anchor?.isConnected) main.scrollTop += anchor.getBoundingClientRect().top - top
+    if (shown && focused?.isConnected) keepShown(focused, shown)
     const lost = focused && !focused.isConnected
     if (lost && root.ownerDocument.activeElement === root.ownerDocument.body)
       focusNearby(root, position)
