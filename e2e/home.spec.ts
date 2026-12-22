@@ -9,6 +9,7 @@ import {
 import { expect, test, type Page } from '@playwright/test'
 import type { HomeQuery } from '../src/graphql/generated/graphql'
 import { actionButtonRadius, cornerRadii } from './actionButton'
+import { routeGraphqlSocket } from './graphqlSocket'
 import { STUB_URL } from './ports'
 
 test.use({ viewport: { width: 375, height: 667 }, serviceWorkers: 'block' })
@@ -508,35 +509,47 @@ test('a late shelf leaves focus and the reading position on another poster', asy
 test('focus follows Retry from row to panel and then to Home navigation on empty success', async ({
   page,
 }) => {
-  const response = deferred()
-  let first = true
+  const failing = { data: { ...home, libraries: null }, errors: [failed('libraries')] }
+  const empty = { libraries: [{ ...home.libraries![0], recentlyAdded: recentlyAddedShelf() }] }
+  const server = { answer: failing as object, reads: 0 }
+  const asked = deferred()
+  const release = deferred()
   await page.route('**/graphql', async (route) => {
     const { operationName } = route.request().postDataJSON() as { operationName: string }
     if (operationName === 'Home') {
-      const continueWatching = first ? home.continueWatching : watchingConnection([])
-      first = false
-      return route.fulfill({
-        json: { data: { continueWatching, libraries: null }, errors: [failed('libraries')] },
-      })
+      server.reads++
+      return route.fulfill({ json: server.answer })
     }
     if (operationName !== 'HomeLibraries') return route.fallback()
-    await response.promise
-    return route.fulfill({
-      json: {
-        data: { libraries: [{ ...home.libraries![0], recentlyAdded: recentlyAddedShelf() }] },
-      },
-    })
+    asked.resolve()
+    await release.promise
+    return route.fulfill({ json: { data: empty } })
   })
+  await routeGraphqlSocket(page)
   await page.reload()
+  // The socket's opening reads Home once more. After that, only this test starts a read.
+  await expect.poll(() => server.reads).toBe(2)
   const retry = page.getByRole('button', { name: 'Retry' })
+  await expect(retry).toHaveAttribute('aria-busy', 'false')
   await retry.focus()
+
+  // Without a title being watched, the failure takes the whole panel.
+  server.answer = {
+    ...failing,
+    data: { ...failing.data, continueWatching: watchingConnection([]) },
+  }
   await page.evaluate(() => window.dispatchEvent(new Event('online')))
   await expect(page.getByRole('main').getByRole('button', { name: 'Sign out' })).toBeVisible()
+  await expect(retry).toHaveAttribute('aria-busy', 'false')
   await expect(retry).toBeFocused()
+
   await page.keyboard.press('Enter')
+  await asked.promise
   await expect(retry).toHaveAttribute('aria-busy', 'true')
   await expect(retry).toBeFocused()
-  response.resolve()
+  // The recovered shelf subscribes and reads Home again, which must agree with the retry.
+  server.answer = { data: { continueWatching: watchingConnection([]), ...empty } }
+  release.resolve()
   await expect(page.getByRole('link', { name: 'Home' })).toBeFocused()
 })
 
