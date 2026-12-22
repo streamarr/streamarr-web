@@ -1,0 +1,314 @@
+import { act, screen, waitFor } from '@testing-library/react'
+import { graphql } from 'msw'
+import { describe, expect, it, vi } from 'vitest'
+import { watchingMovie } from '../test/continueWatchingFixtures'
+import { deferred } from '../test/deferred'
+import { networkFailure, refusedWith } from '../test/graphqlResponses'
+import { SOCKET_RECONNECT_DEADLINE_MS } from '../test/graphqlSocket'
+import {
+  film,
+  FILMS,
+  goBack,
+  goTo,
+  openHome,
+  publish,
+  refuse,
+  serveHome,
+  shelf,
+  SHOWS,
+  type ServedHome,
+} from '../test/homeServer'
+import { server } from '../test/server'
+
+/** Films named by their age, the newest first. */
+function films({ newest, oldest = 1 }: { newest: number; oldest?: number }) {
+  return Array.from({ length: newest - oldest + 1 }, (_, index) =>
+    film({ id: `Film ${newest - index}`, day: newest - index }),
+  )
+}
+
+const titles = (range: Parameters<typeof films>[0]) => films(range).map(({ node }) => node.id)
+
+/** Opens Home on the first page of 24 films. Newer ones then arrive while it is live. */
+async function openGrownHome({ arrivals = 6 } = {}) {
+  const home = serveHome({ films: films({ newest: 24 }) })
+  const rendered = await openHome(home)
+  expect(shelf('Films')).toEqual(titles({ newest: 24, oldest: 7 }))
+  const newest = 24 + arrivals
+  home.shelves.set(FILMS.id, films({ newest }))
+  for (const edge of films({ newest, oldest: 25 })) publish(home, FILMS.id, edge.node.id, edge)
+  await waitFor(() => expect(shelf('Films')).toEqual(titles({ newest, oldest: 7 })))
+  return { home, ...rendered }
+}
+
+// A name ends here, or `Film 1` would also find `Film 10`.
+const card = (name: string) => screen.getByRole('link', { name: new RegExp(`${name}\\b`) })
+
+/** Holds back the answer to every page past the first one of a shelf. */
+function holdTheNextPage() {
+  const asked = deferred()
+  const answer = deferred()
+  // This handler returns no answer, so the one that `serveHome` gives follows it.
+  server.use(
+    graphql.query('RecentlyAddedPage', async () => {
+      asked.resolve()
+      await answer.promise
+    }),
+  )
+  return { asked: asked.promise, release: answer.resolve }
+}
+
+function returnToTheTab() {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get')
+  act(() => {
+    for (const state of ['hidden', 'visible'] as const) {
+      visibility.mockReturnValue(state)
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+  })
+  visibility.mockRestore()
+}
+
+function closeSocket(home: ServedHome) {
+  act(() => home.socket.closeAll(1001))
+}
+
+/** Waits for the answer to a read that began after this title was watched. */
+async function showWatched(title: string) {
+  await screen.findByRole(
+    'link',
+    { name: new RegExp(title) },
+    { timeout: SOCKET_RECONNECT_DEADLINE_MS },
+  )
+}
+
+describe('a Recently added shelf that grew past its first page', () => {
+  it.each([
+    ['TheTabReturns', returnToTheTab],
+    ['TheSocketConnectsAgain', closeSocket],
+  ])('shouldKeepEveryCardWhen%s', async (_cause, recover) => {
+    const { home } = await openGrownHome()
+    home.watching = [watchingMovie({ id: 'Watched', orderKey: null })]
+
+    recover(home)
+
+    await showWatched('Watched')
+    expect(shelf('Films')).toEqual(titles({ newest: 30, oldest: 7 }))
+  })
+
+  it('shouldReadPastTheFirstPageOnlyForTheShelfThatGrew', async () => {
+    const { home } = await openGrownHome()
+    home.shelves.set(SHOWS.id, films({ newest: 24 }))
+    home.watching = [watchingMovie({ id: 'Watched', orderKey: null })]
+
+    returnToTheTab()
+
+    await showWatched('Watched')
+    expect(shelf('TV')).toEqual(titles({ newest: 24, oldest: 7 }))
+    expect(home.pages).toEqual([{ libraryId: FILMS.id, first: 6 }])
+  })
+
+  it('shouldKeepItsLastCardWhenFilmsArrivedUnseen', async () => {
+    const { home } = await openGrownHome()
+    home.shelves.set(FILMS.id, films({ newest: 33 }))
+
+    returnToTheTab()
+
+    await screen.findByRole('link', { name: /Film 33/ })
+    expect(shelf('Films')).toEqual(titles({ newest: 33, oldest: 7 }))
+  })
+
+  it('shouldReadALongShelfInPagesOfAtMostAHundred', async () => {
+    const { home } = await openGrownHome({ arrivals: 130 })
+    home.watching = [watchingMovie({ id: 'Watched', orderKey: null })]
+
+    returnToTheTab()
+
+    await showWatched('Watched')
+    expect(shelf('Films')).toEqual(titles({ newest: 154, oldest: 7 }))
+    expect(home.pages.map(({ first }) => first)).toEqual([100, 30])
+  })
+
+  it('shouldReachItsLastCardInFewReadsWhenManyFilmsArrivedUnseen', async () => {
+    const home = serveHome({ films: films({ newest: 2 }) })
+    await openHome(home)
+    home.shelves.set(FILMS.id, films({ newest: 152 }))
+
+    returnToTheTab()
+
+    await screen.findByRole('link', { name: /Film 152/ })
+    expect(shelf('Films')).toEqual(titles({ newest: 152 }))
+    expect(home.pages.length).toBeLessThanOrEqual(5)
+  })
+
+  it('shouldShortenToWhatTheServerStillHasAndMoveFocusToTheLastCard', async () => {
+    const { home } = await openGrownHome()
+    act(() => card('Film 7').focus())
+    home.shelves.set(FILMS.id, films({ newest: 30, oldest: 12 }))
+
+    returnToTheTab()
+
+    await waitFor(() => expect(shelf('Films')).toEqual(titles({ newest: 30, oldest: 12 })))
+    expect(card('Film 12')).toHaveFocus()
+    expect(home.pages).toHaveLength(1)
+  })
+
+  it('shouldMoveFocusOnlyFromACardThatIsGone', async () => {
+    const { home } = await openGrownHome()
+    act(() => card('Film 9').focus())
+    const focused = document.activeElement
+    const left = films({ newest: 30 }).filter(({ node }) => node.id !== 'Film 8')
+    home.shelves.set(FILMS.id, left)
+
+    returnToTheTab()
+
+    await waitFor(() => expect(shelf('Films')).not.toContain('Film 8'))
+    expect(document.activeElement).toBe(focused)
+
+    home.shelves.set(
+      FILMS.id,
+      left.filter(({ node }) => node.id !== 'Film 9'),
+    )
+    returnToTheTab()
+    await waitFor(() => expect(shelf('Films')).not.toContain('Film 9'))
+    expect(card('Film 7')).toHaveFocus()
+  })
+
+  it('shouldShowTheFirstPageOnlyTogetherWithTheRest', async () => {
+    const { home } = await openGrownHome()
+    const page = holdTheNextPage()
+    home.shelves.set(FILMS.id, films({ newest: 31 }))
+
+    returnToTheTab()
+
+    await act(() => page.asked)
+    expect(shelf('Films')).toEqual(titles({ newest: 30, oldest: 7 }))
+    page.release()
+    await waitFor(() => expect(shelf('Films')).toEqual(titles({ newest: 31, oldest: 7 })))
+  })
+
+  it('shouldTakeArrivalsFromItsFrontToItsLastCardAfterAReadInPages', async () => {
+    const { home } = await openGrownHome()
+    home.watching = [watchingMovie({ id: 'Watched', orderKey: null })]
+    returnToTheTab()
+    await showWatched('Watched')
+
+    publish(home, FILMS.id, 'Past the end', film({ id: 'Past the end', day: 6 }))
+    publish(
+      home,
+      FILMS.id,
+      'Near the end',
+      film({ id: 'Near the end', addedAt: '2026-08-07T18:00:00Z' }),
+    )
+    publish(home, FILMS.id, 'Film 31', film({ id: 'Film 31', day: 31 }))
+
+    await waitFor(() => expect(shelf('Films')[0]).toBe('Film 31'))
+    expect(shelf('Films').slice(-3)).toEqual(['Film 8', 'Near the end', 'Film 7'])
+    expect(shelf('Films')).toHaveLength(26)
+  })
+
+  it('shouldShowAFilmOnceWhenItMovesBetweenTwoPages', async () => {
+    const { home } = await openGrownHome()
+    const page = holdTheNextPage()
+    home.watching = [watchingMovie({ id: 'Watched', orderKey: null })]
+    returnToTheTab()
+    await act(() => page.asked)
+
+    // The first page already brought this film from its place at the front.
+    home.shelves.set(FILMS.id, [
+      ...films({ newest: 29, oldest: 10 }),
+      film({ id: 'Film 30', addedAt: '2026-08-09T18:00:00Z' }),
+      ...films({ newest: 9 }),
+    ])
+    page.release()
+
+    await showWatched('Watched')
+    expect(shelf('Films')).toEqual(titles({ newest: 30, oldest: 7 }))
+  })
+
+  it('shouldStayAsItWasWhenALaterPageFailsWhileOtherShelvesRefresh', async () => {
+    const { home, router } = await openGrownHome()
+    home.shelves.set(FILMS.id, films({ newest: 31 }))
+    home.shelves.set(SHOWS.id, [film({ id: 'Pilot' })])
+    server.use(graphql.query('RecentlyAddedPage', networkFailure, { once: true }))
+
+    returnToTheTab()
+
+    await waitFor(() => expect(shelf('TV')).toEqual(['Pilot']))
+    expect(shelf('Films')).toEqual(titles({ newest: 30, oldest: 7 }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    // The shelf is still behind, so the next visit reads again.
+    await goTo(router, '/movie/March')
+    await screen.findByRole('heading', { level: 1, name: 'March' })
+    await goBack(router)
+    await waitFor(() => expect(shelf('Films')).toEqual(titles({ newest: 31, oldest: 7 })))
+  })
+
+  it('shouldHideOnlyThisShelfWhenTheServerRefusesALaterPage', async () => {
+    const { home } = await openGrownHome()
+    home.shelves.set(SHOWS.id, [film({ id: 'Pilot' })])
+    const refusal = 'Films is no longer shared with you.'
+    server.use(graphql.query('RecentlyAddedPage', () => refusedWith(refusal), { once: true }))
+
+    returnToTheTab()
+
+    expect(await screen.findByText(refusal)).toBeVisible()
+    expect(shelf('Films')).toEqual([])
+    expect(shelf('TV')).toEqual(['Pilot'])
+  })
+
+  it('shouldStayHiddenWhenItsSubscriptionIsRefusedBeforeALaterPageArrives', async () => {
+    const { home } = await openGrownHome()
+    home.shelves.set(SHOWS.id, [film({ id: 'Pilot' })])
+    const page = holdTheNextPage()
+    returnToTheTab()
+    await act(() => page.asked)
+
+    refuse(home, FILMS.id, 'Films is no longer shared with you.')
+    page.release()
+
+    await waitFor(() => expect(shelf('TV')).toEqual(['Pilot']))
+    expect(shelf('Films')).toEqual([])
+    expect(screen.getByText('Films is no longer shared with you.')).toBeVisible()
+  })
+
+  it('shouldKeepATitleThatFailsInALaterPage', async () => {
+    const { home } = await openGrownHome()
+    home.shelves.set(FILMS.id, films({ newest: 31 }))
+    home.failing = (answer) => {
+      if (!('library' in answer)) return []
+      const { library } = answer as {
+        library: { recentlyAdded: { edges: ReturnType<typeof films> } }
+      }
+      library.recentlyAdded.edges[0].node.target = null
+      const path = ['library', 'recentlyAdded', 'edges', 0, 'node', 'target', 'files']
+      return [{ path, message: 'Files are unavailable.', extensions: { code: 'INTERNAL' } }]
+    }
+
+    returnToTheTab()
+
+    await waitFor(() => expect(shelf('Films')).toEqual(titles({ newest: 31, oldest: 7 })))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shouldShowNothingFromARefreshThatTheViewerLeft', async () => {
+    const { home, router } = await openGrownHome()
+    home.shelves.set(FILMS.id, films({ newest: 31 }))
+    home.shelves.set(SHOWS.id, [film({ id: 'Pilot' })])
+    const page = holdTheNextPage()
+    returnToTheTab()
+    await act(() => page.asked)
+
+    await goTo(router, '/movie/March')
+    await screen.findByRole('heading', { level: 1, name: 'March' })
+    page.release()
+    home.held = new Promise(() => {})
+    await goBack(router)
+
+    // Home reads again, and until that answer it shows what it had before the abandoned read.
+    await waitFor(() => expect(home.reads).toBe(4))
+    expect(shelf('Films')).toEqual(titles({ newest: 30, oldest: 7 }))
+    expect(shelf('TV')).toEqual([])
+  })
+})

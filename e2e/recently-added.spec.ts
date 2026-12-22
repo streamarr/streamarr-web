@@ -88,7 +88,15 @@ async function openHome(page: Page, shelves: Record<string, Edge[]>) {
     })
   })
   await page.route('**/graphql', async (route) => {
-    const { operationName } = route.request().postDataJSON() as { operationName?: string }
+    const { operationName, variables } = route.request().postDataJSON() as {
+      operationName?: string
+      variables: { libraryId: string; first: number; after: string }
+    }
+    if (operationName === 'RecentlyAddedPage') {
+      const recentlyAdded = recentlyAddedPage(held.shelves[variables.libraryId], variables)
+      const library = { __typename: 'Library', id: variables.libraryId, recentlyAdded }
+      return route.fulfill({ json: { data: { library } } })
+    }
     if (operationName === 'Libraries') return route.fulfill({ json: { data: { libraries } } })
     if (operationName !== 'Home') return route.continue()
     held.reads++
@@ -109,6 +117,8 @@ async function openHome(page: Page, shelves: Record<string, Edge[]>) {
   // The socket's opening reads Home once more. Every later change is live.
   await expect.poll(() => held.reads).toBe(2)
   return {
+    held,
+    socket,
     publish(library: string, itemId: string, edge: Edge | null) {
       socket.publish('RecentlyAddedMediaChanged', recentlyAddedChange(library, { itemId, edge }))
     },
@@ -119,6 +129,15 @@ const shelf = (page: Page, name: string) =>
   page
     .locator('section')
     .filter({ has: page.getByRole('heading', { name: `Recently added in ${name}`, exact: true }) })
+
+async function returnToTheTab(page: Page) {
+  await page.evaluate(() => {
+    for (const value of ['hidden', 'visible']) {
+      Object.defineProperty(document, 'visibilityState', { value, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+  })
+}
 
 const topOf = (page: Page, text: string) =>
   page.getByRole('link', { name: text }).evaluate((node) => node.getBoundingClientRect().top)
@@ -282,6 +301,43 @@ test.describe('while a shelf changes', () => {
 
     expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1)
   })
+
+  for (const cause of ['a return to the tab', 'a new connection']) {
+    test(`focus stays on a card past the first page after ${cause}`, async ({ page }) => {
+      const older = Array.from({ length: 24 }, (_, index) => film({ index }))
+      const newer = Array.from({ length: 6 }, (_, index) =>
+        film({ index: 45 - index, day: 31 - index }),
+      )
+      const home = await openHome(page, { Films: older, Shows: [film({ index: 30, day: 24 })] })
+      home.held.shelves.Films = [...newer, ...older]
+      for (const edge of newer) home.publish('Films', edge.node.id, edge)
+      const cards = shelf(page, 'Films').locator('[data-home-card]')
+      await expect(cards).toHaveCount(24)
+      const last = page.getByRole('link', { name: 'Film 17' })
+      await last.focus()
+      const before = await topOf(page, 'Film 17')
+
+      /** Reads Home again, which ends when the next title takes the place of the one in Shows. */
+      const recover = async (index: number) => {
+        home.held.shelves.Shows = [film({ index, day: 24 })]
+        await (cause === 'a new connection' ? home.socket.closeAll(1001) : returnToTheTab(page))
+        await expect(page.getByRole('link', { name: `Film ${index}` })).toBeAttached()
+      }
+      await recover(31)
+      await expect(cards).toHaveCount(24)
+      await expect(last).toBeFocused()
+      await expect(last).toBeInViewport({ ratio: 0.99 })
+      expect(Math.abs((await topOf(page, 'Film 17')) - before)).toBeLessThan(2)
+
+      // Its removal on the server gives its place, and the focus, to the next card.
+      home.held.shelves.Films = [...newer, ...older].filter(({ node }) => node.id !== 'film-17')
+      await recover(32)
+      await expect(last).toHaveCount(0)
+      await expect(page.getByRole('link', { name: 'Film 18' })).toBeFocused()
+      await page.keyboard.press('Enter')
+      await page.waitForURL('**/movie/film-18')
+    })
+  }
 
   test('focus moves to the card that takes the place of a removed one', async ({ page }) => {
     const home = await openHome(page, { Films: films })

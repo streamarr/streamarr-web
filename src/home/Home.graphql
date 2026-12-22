@@ -18,6 +18,15 @@ query RecentlyAdded($libraryId: ID!) {
   }
 }
 
+query RecentlyAddedPage($libraryId: ID!, $first: Int!, $after: String!) {
+  library(id: $libraryId) {
+    id
+    recentlyAdded(first: $first, after: $after) {
+      ...RecentlyAddedPageFields
+    }
+  }
+}
+
 # A departure has neither media nor an edge. The media tells it from a change that lacks its edge.
 subscription RecentlyAddedMediaChanged($libraryId: ID!) {
   change: recentlyAddedMediaChanged(libraryId: $libraryId) {

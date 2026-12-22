@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import type { GraphQLFormattedError } from 'graphql'
 import { graphql, HttpResponse, type GraphQLQuery, type GraphQLResponseBody } from 'msw'
 import { expect } from 'vitest'
+import type { RecentlyAddedPageQueryVariables } from '../graphql/generated/graphql'
 import { watchingConnection } from './continueWatchingFixtures'
 import { serveGraphqlSocket } from './graphqlSocket'
 import { serveLanguageTabs } from './languageFixtures'
@@ -19,6 +20,7 @@ import { renderAppAt } from './render'
 import { server } from './server'
 
 type Edge = ReturnType<typeof recentlyAddedEdge>
+type PageArguments = Pick<RecentlyAddedPageQueryVariables, 'first' | 'after'>
 type Library = { id: string; name: string; type: 'MOVIE' | 'SERIES' }
 
 export const FILMS: Library = { id: 'films', name: 'Films', type: 'MOVIE' }
@@ -52,6 +54,8 @@ export function serveHome({ films = [], shows = [] }: { films?: Edge[]; shows?: 
     profile: 'alex',
     serverAdmin: false,
     reads: 0,
+    /** The pages read past the first one of a shelf. */
+    pages: [] as { libraryId: string; first: number }[],
     held: null as Promise<void> | null,
     /** Takes fields out of an answer, and returns the errors that explain them. */
     failing: null as ((answer: object) => GraphQLFormattedError[]) | null,
@@ -97,6 +101,17 @@ export function serveHome({ films = [], shows = [] }: { films?: Edge[]; shows?: 
         library: libraryWithShelf(home.libraries.find(({ id }) => id === variables.libraryId)!),
       }),
     ),
+    graphql.query('RecentlyAddedPage', ({ variables }) => {
+      const { libraryId, first, after } = variables as { libraryId: string } & PageArguments
+      home.pages.push({ libraryId, first })
+      return answer({
+        library: {
+          __typename: 'Library',
+          id: libraryId,
+          recentlyAdded: recentlyAddedPage(home.shelves.get(libraryId) ?? [], { first, after }),
+        },
+      })
+    }),
     graphql.query('MovieDetail', ({ variables }) =>
       HttpResponse.json({
         data: {

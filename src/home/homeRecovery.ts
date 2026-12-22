@@ -8,6 +8,7 @@ import {
   HomeDocument,
   HomeLibrariesDocument,
   RecentlyAddedDocument,
+  RecentlyAddedPageDocument,
   type HomeQuery,
   type RecentlyAddedPageFieldsFragment,
 } from '../graphql/generated/graphql'
@@ -17,9 +18,11 @@ import { keepWatchState } from './keepWatchState'
 import { useLiveShelves } from './LiveShelvesProvider'
 import type { LiveShelves } from './liveShelves'
 import { hasShelf } from './recentlyAdded'
+import { definedEdges } from '../media/edges'
 import { CONTINUE_WATCHING_LIMIT, showContinueWatching } from '../media/watchStateLists'
 
 const READ_DEADLINE_MS = 15_000
+const LARGEST_PAGE = 100
 const variables = { continueWatchingFirst: CONTINUE_WATCHING_LIMIT }
 const home = { query: HomeDocument, variables }
 const watching = 'continueWatching'
@@ -33,6 +36,12 @@ export interface SectionFailure {
 
 type RecentlyAdded = RecentlyAddedPageFieldsFragment
 type Problem = { message: string; forbidden: boolean; failed: boolean }
+
+/** A Library as the server answered it, with what went wrong for its shelf. */
+interface LibraryAnswer {
+  library: NonNullable<HomeQuery['libraries']>[number]
+  problem: Problem
+}
 
 interface Attempt {
   controller: AbortController
@@ -55,6 +64,12 @@ function problemAt(error: unknown, ...path: (string | number)[]): Problem {
   }
 }
 
+function answersIn(data: Pick<HomeQuery, 'libraries'> | undefined, error: unknown) {
+  return data?.libraries?.map((library, index): LibraryAnswer => {
+    return { library, problem: problemAt(error, list, index, 'recentlyAdded') }
+  })
+}
+
 // A title that failed keeps what the same place in the order last showed, or has no title.
 function withLastKnownTitles(
   incoming: RecentlyAdded | null | undefined,
@@ -69,6 +84,28 @@ function withLastKnownTitles(
         if (!edge || edge.node?.target) return edge
         return { ...edge, node: known.get(edge.cursor) ?? null }
       }) ?? null,
+  }
+}
+
+/** How many titles to ask for next. None once the read holds the last one that was shown. */
+function nextPageSize(shown: RecentlyAdded | null | undefined, read: RecentlyAdded) {
+  if (!read.pageInfo.hasNextPage) return 0
+  const reached = read.edges?.at(-1)?.orderKey ?? ''
+  const left = shown?.edges?.filter((edge) => edge && edge.orderKey > reached).length ?? 0
+  // While nothing that was shown has come, the number of arrivals ahead of it is unknown.
+  const onlyArrivals = left > 0 && left === shown?.edges?.length
+  return Math.min(onlyArrivals ? (read.edges?.length ?? left) : left, LARGEST_PAGE)
+}
+
+// A title that moved between the two reads can come with both.
+function joinPages(shelf: RecentlyAdded, page: RecentlyAdded): RecentlyAdded {
+  const { hasNextPage, endCursor } = page.pageInfo
+  const held = new Set(definedEdges(shelf.edges).map(({ node }) => node.id))
+  const added = page.edges?.filter((edge) => !edge?.node || !held.has(edge.node.id))
+  return {
+    ...shelf,
+    edges: [...(shelf.edges ?? []), ...(added ?? [])],
+    pageInfo: { ...shelf.pageInfo, hasNextPage, endCursor },
   }
 }
 
@@ -125,22 +162,23 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
   }
 
   function libraries(
-    data: HomeQuery['libraries'] | undefined,
+    answers: LibraryAnswer[] | undefined,
     error: unknown,
     previous: HomeQuery['libraries'] | undefined,
     refused: ReadonlySet<string>,
   ) {
     const problem = problemAt(error, list)
-    const next = resolve(list, data, previous, problem)
+    const answered = answers?.map(({ library }) => library)
+    const next = resolve(list, answered, previous, problem)
     if (!next && previous && problem.forbidden) forgetShelves(previous)
     // A Library added by subscription has a name but no shelf until the first read succeeds.
-    if (!data)
+    if (!answers)
       return (
         next?.map((library) => ({ ...library, recentlyAdded: library.recentlyAdded ?? null })) ??
         null
       )
     const byId = new Map(previous?.map((library) => [library.id, library.recentlyAdded]))
-    return data.map((library, index) => ({
+    return answers.map(({ library, problem: shelfProblem }) => ({
       ...library,
       recentlyAdded: refused.has(library.id)
         ? (byId.get(library.id) ?? null)
@@ -148,7 +186,7 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
             library.id,
             library.recentlyAdded,
             byId.get(library.id),
-            problemAt(error, list, index, 'recentlyAdded'),
+            shelfProblem,
           ),
     }))
   }
@@ -185,12 +223,32 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
         .finally(() => clearTimeout(timer))
       return { data: keepWatchState(cache, data, error), error }
     }
+    // A shelf that grew shows more than its first page. A read that ends earlier would drop the rest.
+    async function readToTheLastShown({ library, problem }: LibraryAnswer): Promise<LibraryAnswer> {
+      const shelf = library.recentlyAdded
+      const shown = current()?.libraries?.find(({ id }) => id === library.id)?.recentlyAdded
+      const first = shelf ? nextPageSize(shown, shelf) : 0
+      if (!shelf?.pageInfo.endCursor || first === 0) return { library, problem }
+      const { data, error } = await read(RecentlyAddedPageDocument, {
+        libraryId: library.id,
+        first,
+        after: shelf.pageInfo.endCursor,
+      })
+      const page = data?.library.recentlyAdded
+      const pageProblem = problemAt(error, 'library', 'recentlyAdded')
+      return readToTheLastShown({
+        library: { ...library, recentlyAdded: page ? joinPages(shelf, page) : null },
+        problem: pageProblem.failed ? pageProblem : problem,
+      })
+    }
     const loaded = loadedShelves()
     if (key === full) {
       // Subscribing first leaves no change between the subscription and the read.
       live?.follow(loaded)
       live?.readBegan()
       const { data, error } = await read(HomeDocument, variables)
+      const firstPages = answersIn(data, error)
+      const answers = firstPages && (await Promise.all(firstPages.map(readToTheLastShown)))
       if (signal.aborted) return
       const previous = current()
       cache.writeQuery({
@@ -202,10 +260,10 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
             previous?.continueWatching,
             problemAt(error, watching),
           ),
-          libraries: libraries(data?.libraries, error, previous?.libraries, refused),
+          libraries: libraries(answers, error, previous?.libraries, refused),
         },
       })
-      if (!error) live?.readSucceeded()
+      if (!error && !answers?.some(({ problem }) => problem.failed)) live?.readSucceeded()
       await followNewShelves(loaded)
       return
     }
@@ -226,7 +284,7 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
       if (signal.aborted) return
       cache.writeQuery({
         query: HomeLibrariesDocument,
-        data: { libraries: libraries(data?.libraries, error, null, refused) },
+        data: { libraries: libraries(answersIn(data, error), error, null, refused) },
       })
       await followNewShelves(loaded)
       return
