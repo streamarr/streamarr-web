@@ -46,6 +46,16 @@ describe('live Recently added shelves', () => {
     expect(home.reads).toBe(2)
   })
 
+  it('shouldOrderMediaOfTheSameTimeByTheKeyOfTheServer', async () => {
+    const home = serveHome({ films: [film({ id: 'March', orderKey: 'k2' })] })
+    await openHome(home)
+
+    publish(home, FILMS.id, 'April', film({ id: 'April', orderKey: 'k3' }))
+    publish(home, FILMS.id, 'May', film({ id: 'May', orderKey: 'k1' }))
+
+    await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March', 'April']))
+  })
+
   it('shouldFollowOneSeriesThroughItsTargetsAndBackToAnOlderGroup', async () => {
     const series = { id: 'line', title: 'Northern Line' }
     const steps = [
@@ -574,6 +584,38 @@ describe('the subscriptions of the Recently added shelves', () => {
     await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
   })
 
+  it('shouldTakeBackEachOfTwoRefusedShelvesOnItsOwnRetry', async () => {
+    const home = serveHome({
+      films: [film({ id: 'March', day: 20 })],
+      shows: [recentlyAddedEdge({ target: seriesTarget() })],
+    })
+    home.watching = [watchingMovie({ id: 'Watched', orderKey: null })]
+    const { user } = await openHome(home)
+    const failed = (name: string) =>
+      screen.findByRole('group', { name: `Recently added in ${name}` })
+    const retry = async (name: string) =>
+      user.click(within(await failed(name)).getByRole('button', { name: 'Retry' }))
+
+    refuse(home, FILMS.id, 'Films is no longer shared with you.')
+    refuse(home, SHOWS.id, 'TV is no longer shared with you.')
+    const refuseShows = failAt(['libraries', 1, 'recentlyAdded'])
+    home.failing = (answer) =>
+      'libraries' in answer
+        ? refuseShows(answer).map((error) => ({ ...error, extensions: { code: 'FORBIDDEN' } }))
+        : []
+    await retry('Films')
+
+    // The Films shelf subscribes again, and all of Home is read once more after it.
+    await waitFor(() => expect(home.reads).toBe(3))
+    expect(shelf('Films')).toEqual(['March'])
+    expect(await failed('TV')).toBeVisible()
+    expect(isLive(home, SHOWS.id)).toBe(false)
+    home.failing = null
+    await retry('TV')
+    await waitFor(() => expect(shelf('TV')).toEqual(['Grid Series']))
+    await waitFor(() => expect(isLive(home, SHOWS.id)).toBe(true))
+  })
+
   it('shouldKeepARefusedShelfHiddenWhenAnEarlierReadSucceeds', async () => {
     const home = serveHome({
       films: [film({ id: 'March', day: 20 })],
@@ -787,6 +829,23 @@ describe('a Recently added shelf that subscribes after its first read', () => {
     await goBack(router)
     await waitFor(() => expect(shelf(home.libraries[14].name)).toEqual(['June']))
     expect(home.reads).toBe(3)
+  })
+
+  it('shouldLeaveRoomForTheOperationsOfAnotherPage', async () => {
+    const home = serveHome({ films: [march] })
+    addLibraries(home, 15)
+    const { router } = await openHome(home)
+    await waitFor(() => expect(home.socket.state.refused).toHaveLength(2))
+
+    await goTo(router, '/library/films')
+
+    await waitFor(() =>
+      expect(home.socket.liveOperations()).toEqual(
+        expect.arrayContaining(['LibraryItemAdded', 'LibraryItemUpdated', 'LibraryItemRemoved']),
+      ),
+    )
+    expect(home.socket.isLive('RecentlyAddedMediaChanged')).toBe(false)
+    expect(home.socket.state.refused).toHaveLength(2)
   })
 
   it('shouldFollowTheWaitingShelfOnceALibraryLeavesRoomForIt', async () => {

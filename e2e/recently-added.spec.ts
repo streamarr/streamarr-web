@@ -75,7 +75,7 @@ async function openHome(page: Page, shelves: Record<string, Edge[]>) {
     __typename: 'Library' as const,
     id: name,
     name,
-    type: 'MOVIE' as const,
+    type: name === 'Shows' ? ('SERIES' as const) : ('MOVIE' as const),
   }))
   const held = { shelves, reads: 0 }
   await page.request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })

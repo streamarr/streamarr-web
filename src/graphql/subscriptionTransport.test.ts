@@ -476,11 +476,15 @@ describe('subscription transport', () => {
     const socket = await connectAndSubscribe(subscribe)
 
     subscribeToAdditions()
-    const reported = transport.reportMissedChangesOnceSubscribed()
+    const reported = vi.fn()
+    void transport.reportMissedChangesOnceSubscribed().then(reported)
+    await Promise.resolve()
+    expect(socket.subscriptionIds()).toHaveLength(1)
+    expect(reported).not.toHaveBeenCalled()
     await settle()
-    await reported
 
     expect(socket.subscriptionIds()).toHaveLength(2)
+    expect(reported).toHaveBeenCalledOnce()
     expect(framesAtEachReport).toEqual([1, 2])
   })
 
