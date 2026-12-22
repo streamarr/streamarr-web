@@ -58,10 +58,15 @@ function RootLayout() {
   const me = useQuery(MeDocument, { skip: !signedIn })
   const profileId = (me.data ?? me.previousData)?.me.selectedProfile?.id
   const pathname = useLocation({ select: (location) => location.pathname })
+  const { subscriptions } = Route.useRouteContext()
   return (
     <AmbientThemeProvider>
       <LibraryContentsProvider profileId={profileId} pathname={pathname}>
-        <LiveShelvesProvider profileId={profileId} pathname={pathname}>
+        <LiveShelvesProvider
+          profileId={profileId}
+          pathname={pathname}
+          subscriptions={subscriptions}
+        >
           <RootFrame />
         </LiveShelvesProvider>
       </LibraryContentsProvider>

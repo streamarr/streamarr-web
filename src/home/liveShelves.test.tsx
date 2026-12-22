@@ -3,8 +3,8 @@ import { graphql, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { watchingConnection, watchingMovie } from '../test/continueWatchingFixtures'
 import { deferred } from '../test/deferred'
-import { networkFailure } from '../test/graphqlResponses'
-import { serveGraphqlSocket } from '../test/graphqlSocket'
+import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
+import { serveGraphqlSocket, SOCKET_RECONNECT_DEADLINE_MS } from '../test/graphqlSocket'
 import { meFixture, profileFixture } from '../test/meFixture'
 import {
   episodeTarget,
@@ -41,37 +41,81 @@ function serveHome({
       [FILMS.id, films],
       [SHOWS.id, shows],
     ]),
+    libraries: [FILMS, SHOWS],
     watching: [] as unknown[],
+    profile: 'alex',
     reads: 0,
+    // What a read waits for before the server answers it.
+    held: null as Promise<void> | null,
     socket: serveGraphqlSocket(),
   }
+  const libraryWithShelf = (library: (typeof home.libraries)[number]) => ({
+    __typename: 'Library',
+    ...library,
+    recentlyAdded: recentlyAddedShelf(home.shelves.get(library.id), { hasNextPage }),
+  })
   server.use(
     graphql.query('Me', () =>
       HttpResponse.json({
         data: {
-          me: meFixture({ scope: 'profile', profiles: [profileFixture({ selected: true })] }),
+          me: meFixture({
+            scope: 'profile',
+            profiles: [profileFixture({ id: home.profile, selected: true })],
+          }),
         },
       }),
     ),
-    graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [FILMS, SHOWS] } })),
-    graphql.query('Home', () => {
+    graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: home.libraries } })),
+    graphql.query('Home', async () => {
       home.reads++
+      await home.held
       return HttpResponse.json({
         data: {
           continueWatching: watchingConnection(home.watching),
-          libraries: [FILMS, SHOWS].map((library) => ({
-            __typename: 'Library',
-            ...library,
-            recentlyAdded: recentlyAddedShelf(home.shelves.get(library.id), { hasNextPage }),
-          })),
+          libraries: home.libraries.map(libraryWithShelf),
         },
       })
     }),
+    graphql.query('RecentlyAdded', ({ variables }) =>
+      HttpResponse.json({
+        data: {
+          library: libraryWithShelf(home.libraries.find(({ id }) => id === variables.libraryId)!),
+        },
+      }),
+    ),
+    graphql.query('MovieDetail', ({ variables }) =>
+      HttpResponse.json({
+        data: {
+          movie: {
+            ...movieTarget({ id: variables.id, title: variables.id }),
+            contentRating: null,
+            directors: [],
+            cast: [],
+            ratings: [],
+            posterImages: [],
+          },
+        },
+      }),
+    ),
+    graphql.query('LibraryPage', ({ variables }) =>
+      HttpResponse.json({
+        data: {
+          library: {
+            ...home.libraries.find(({ id }) => id === variables.libraryId),
+            __typename: 'Library',
+            itemCount: 0,
+            alphabetIndex: [],
+            items: recentlyAddedShelf(),
+          },
+        },
+      }),
+    ),
   )
   return home
 }
 
 type ServedHome = ReturnType<typeof serveHome>
+type Rendered = ReturnType<typeof renderAppAt>
 
 // The first read can precede the subscriptions, so the socket's opening earns a second one.
 async function openHome(home: ServedHome) {
@@ -94,6 +138,30 @@ function publish(home: ServedHome, libraryId: string, itemId: string, edge: Edge
       { libraryId },
     ),
   )
+}
+
+function isLive(home: ServedHome, libraryId: string) {
+  return home.socket.isLive('RecentlyAddedMediaChanged', { libraryId })
+}
+
+function refuse(home: ServedHome, libraryId: string, message: string) {
+  act(() => {
+    home.socket.publish(
+      'RecentlyAddedMediaChanged',
+      { errors: [{ message, extensions: { code: 'FORBIDDEN' } }] },
+      { libraryId },
+    )
+    home.socket.complete('RecentlyAddedMediaChanged', { libraryId })
+  })
+}
+
+async function goTo(router: Rendered['router'], to: string) {
+  await act(() => router.navigate({ to }))
+}
+
+async function goBack(router: Rendered['router']) {
+  act(() => router.history.back())
+  await screen.findByRole('heading', { name: 'Recently added in Films' })
 }
 
 /** The titles of one shelf in the order Home shows them. */
@@ -316,3 +384,247 @@ describe('live Recently added shelves', () => {
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March', 'April']))
   })
 })
+
+describe('the subscriptions of the Recently added shelves', () => {
+  it('shouldStayOpenWhileATitleIsOpenSoThatHomeReturnsCurrentWithoutReading', async () => {
+    const home = serveHome({ films: [film('March', 20)] })
+    const { router } = await openHome(home)
+    await goTo(router, '/movie/March')
+    await screen.findByRole('heading', { level: 1, name: 'March' })
+
+    publish(home, FILMS.id, 'May', film('May', 21))
+    await goBack(router)
+
+    await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
+    expect(home.reads).toBe(2)
+  })
+
+  it('shouldEndOnAnotherPageAndStartAgainBeforeHomeReads', async () => {
+    const home = serveHome({ films: [film('March', 20)] })
+    const { router } = await openHome(home)
+    await goTo(router, '/library/films')
+    await waitFor(() => expect(isLive(home, SHOWS.id)).toBe(false))
+    expect(isLive(home, FILMS.id)).toBe(false)
+
+    const answer = deferred()
+    home.held = answer.promise
+    home.shelves.set(FILMS.id, [film('May', 21), film('March', 20)])
+    await goBack(router)
+    await waitFor(() => expect(home.reads).toBe(3))
+    await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
+    expect(shelf('Films')).toEqual(['March'])
+    answer.resolve()
+
+    await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
+  })
+
+  it('shouldStayOpenWhenTheViewerTurnsBackBeforeAnotherPageOpens', async () => {
+    const home = serveHome({ films: [film('March', 20)] })
+    const { router } = await openHome(home)
+    act(() => {
+      void router.navigate({
+        to: '/library/$libraryId',
+        params: { libraryId: 'films' },
+        search: { by: 'TITLE', direction: 'ASC' },
+      })
+    })
+    expect(screen.getByRole('heading', { name: 'Recently added in Films' })).toBeInTheDocument()
+    await goTo(router, '/')
+
+    publish(home, FILMS.id, 'May', film('May', 21))
+
+    await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
+  })
+
+  it('shouldNotCountAVisitThatEndedBeforeItsReadAsCurrent', async () => {
+    const home = serveHome({ films: [film('March', 20)] })
+    const { router } = await openHome(home)
+    await goTo(router, '/library/films')
+    await waitFor(() => expect(isLive(home, SHOWS.id)).toBe(false))
+    const answer = deferred()
+    home.held = answer.promise
+    await goBack(router)
+    await waitFor(() => expect(home.reads).toBe(3))
+    await goTo(router, '/movie/March')
+    await screen.findByRole('heading', { level: 1, name: 'March' })
+    home.held = null
+    answer.resolve()
+
+    home.shelves.set(FILMS.id, [film('May', 21), film('March', 20)])
+    await goBack(router)
+
+    await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
+  })
+
+  it('shouldReadAgainOnReturnWhenATitleInterruptedTheReadOfMissedChanges', async () => {
+    const home = serveHome({ films: [film('March', 20)] })
+    const { router } = await openHome(home)
+    const answer = deferred()
+    home.held = answer.promise
+    closeSocket(home)
+    await waitFor(() => expect(home.reads).toBe(3), { timeout: SOCKET_RECONNECT_DEADLINE_MS })
+    await goTo(router, '/movie/March')
+    await screen.findByRole('heading', { level: 1, name: 'March' })
+    home.held = null
+    answer.resolve()
+
+    home.shelves.set(FILMS.id, [film('May', 21), film('March', 20)])
+    await goBack(router)
+
+    await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
+  })
+
+  it.each([
+    ['TheServerDropsASubscription', dropSubscription],
+    ['TheSocketCloses', closeSocket],
+  ])('shouldReadHomeAgainAfter%s', async (_cause, interrupt) => {
+    const home = serveHome({ films: [film('March', 20)] })
+    await openHome(home)
+    home.shelves.set(FILMS.id, [film('May', 21), film('March', 20)])
+
+    interrupt(home)
+
+    await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']), {
+      timeout: SOCKET_RECONNECT_DEADLINE_MS,
+    })
+    expect(isLive(home, FILMS.id)).toBe(true)
+  })
+
+  it.each([
+    ['TheServerDropsASubscription', dropSubscription],
+    ['TheSocketCloses', closeSocket],
+  ])('shouldReadHomeAgainOnReturnWhenDuringATitle%s', async (_cause, interrupt) => {
+    const home = serveHome({ films: [film('March', 20)] })
+    const { router } = await openHome(home)
+    await goTo(router, '/movie/March')
+    await screen.findByRole('heading', { level: 1, name: 'March' })
+    home.shelves.set(FILMS.id, [film('May', 21), film('March', 20)])
+    const subscribes = home.socket.state.subscribes.length
+    interrupt(home)
+    await waitFor(() => expect(home.socket.state.subscribes.length).toBeGreaterThan(subscribes), {
+      timeout: SOCKET_RECONNECT_DEADLINE_MS,
+    })
+
+    await goBack(router)
+
+    await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
+    await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
+  })
+
+  it('shouldFollowALibraryThatIsAddedAndLetGoOfOneThatIsRemoved', async () => {
+    const home = serveHome({ films: [film('March', 20)] })
+    await openHome(home)
+    const extras = { id: 'extras', name: 'Extras', type: 'MOVIE' as const }
+    home.libraries = [FILMS, extras]
+
+    act(() => {
+      home.socket.publish('LibraryAdded', {
+        data: { libraryAdded: { __typename: 'Library', ...extras, backend: 'LOCAL' } },
+      })
+      home.socket.publish('LibraryRemoved', { data: { libraryRemoved: { libraryId: SHOWS.id } } })
+    })
+    await waitFor(() => expect(isLive(home, extras.id)).toBe(true))
+    await waitFor(() => expect(isLive(home, SHOWS.id)).toBe(false))
+
+    publish(home, extras.id, 'May', film('May', 21))
+    await waitFor(() => expect(shelf('Extras')).toEqual(['May']))
+  })
+
+  it('shouldShowNothingFromTheLastProfileAfterASwitch', async () => {
+    const home = serveHome({ films: [film('March', 20)] })
+    const { router, apolloClient } = await openHome(home)
+    const answer = deferred()
+    home.held = answer.promise
+    home.profile = 'sam'
+    home.shelves.set(FILMS.id, [film('April', 10)])
+    const switched = act(async () => {
+      router.options.context.subscriptions.replaceSocket()
+      await apolloClient.resetStore()
+    })
+    await waitFor(() => expect(shelf('Films')).toEqual([]))
+    answer.resolve()
+    await switched
+    await waitFor(() => expect(shelf('Films')).toEqual(['April']))
+    await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
+
+    publish(home, FILMS.id, 'May', film('May', 21))
+    await waitFor(() => expect(shelf('Films')).toEqual(['May', 'April']))
+  })
+
+  it('shouldHideOnlyTheRefusedShelfUntilARetryIsAllowed', async () => {
+    const home = serveHome({
+      films: [film('March', 20)],
+      shows: [recentlyAddedEdge({ target: seriesTarget(), addedAt: '2026-08-01T00:00:00Z' })],
+    })
+    const { user } = await openHome(home)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('March')
+
+    refuse(home, FILMS.id, 'Films is no longer shared with you.')
+
+    const failed = await screen.findByRole('group', { name: 'Recently added in Films' })
+    expect(within(failed).getByRole('alert')).toHaveTextContent(
+      'Films is no longer shared with you.',
+    )
+    expect(screen.queryByText('March')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Grid Series')
+    expect(shelf('TV')).toEqual(['Grid Series'])
+    expect(isLive(home, SHOWS.id)).toBe(true)
+    expect(isLive(home, FILMS.id)).toBe(false)
+    expect(home.reads).toBe(2)
+
+    await user.click(within(failed).getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(shelf('Films')).toEqual(['March']))
+    await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
+  })
+
+  it('shouldNotShowAShelfOnReturnThatWasRefusedDuringATitle', async () => {
+    const home = serveHome({ films: [film('March', 20)], shows: [recentlyAddedEdge()] })
+    const { router } = await openHome(home)
+    await goTo(router, '/movie/March')
+    await screen.findByRole('heading', { level: 1, name: 'March' })
+    refuse(home, FILMS.id, 'Films is no longer shared with you.')
+    await waitFor(() => expect(isLive(home, FILMS.id)).toBe(false))
+
+    const answer = deferred()
+    home.held = answer.promise
+    act(() => router.history.back())
+    await screen.findByRole('heading', { name: 'Recently added in TV' })
+    expect(shelf('Films')).toEqual([])
+    answer.resolve()
+
+    await waitFor(() => expect(shelf('Films')).toEqual(['March']))
+  })
+
+  it('shouldKeepAShelfWhoseSubscriptionFailsAndFollowItAgainWithTheNextRead', async () => {
+    const home = serveHome({ films: [film('March', 20)] })
+    await openHome(home)
+
+    act(() =>
+      home.socket.reject(
+        'RecentlyAddedMediaChanged',
+        { message: 'Subscription error', extensions: { code: 'INTERNAL_ERROR' } },
+        { libraryId: FILMS.id },
+      ),
+    )
+    await waitFor(() => expect(isLive(home, FILMS.id)).toBe(false))
+    expect(shelf('Films')).toEqual(['March'])
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    comeBackOnline()
+    await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
+  })
+})
+
+function dropSubscription(home: ServedHome) {
+  act(() =>
+    home.socket.reject(
+      'RecentlyAddedMediaChanged',
+      { message: 'Too many changes', extensions: { code: 'SUBSCRIPTION_OVERFLOW' } },
+      { libraryId: FILMS.id },
+    ),
+  )
+}
+
+function closeSocket(home: ServedHome) {
+  act(() => home.socket.closeAll(1001))
+}

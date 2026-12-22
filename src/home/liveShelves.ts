@@ -1,4 +1,5 @@
 import type { ApolloCache, ApolloClient, Reference, StoreObject } from '@apollo/client'
+import { isForbidden } from '../graphql/errorRouting'
 import {
   LibraryItemRemovedDocument,
   RecentlyAddedMediaChangedDocument,
@@ -26,6 +27,7 @@ type StoredShelf = LoadedWindow & {
 }
 
 export type LiveShelves = ReturnType<typeof createLiveShelves>
+type RefusalListener = (libraryId: string, error: unknown) => void
 
 /**
  * Keeps the Recently added shelves in the cache current from Home through the titles opened from
@@ -33,20 +35,37 @@ export type LiveShelves = ReturnType<typeof createLiveShelves>
  */
 export function createLiveShelves({ client }: { client: ApolloClient }) {
   const shelves = new Map<string, () => void>()
-  let live = false
+  // False from the first change a shelf may have missed until Home has read again.
+  let current = false
+  let home: RefusalListener | null = null
+  let keptOpen = true
 
   function release() {
-    live = false
+    current = false
     for (const stop of shelves.values()) stop()
     shelves.clear()
   }
 
+  function start(libraryId: string) {
+    const stop = keepShelfCurrent(client, libraryId, (error) => {
+      stop()
+      shelves.delete(libraryId)
+      current = false
+      if (!isForbidden(error)) return
+      hideShelf(client.cache, libraryId)
+      home?.(libraryId, error)
+    })
+    shelves.set(libraryId, stop)
+  }
+
   return {
-    /** Starts a visit to Home. False when the shelves missed the changes since the last one. */
-    resume() {
-      const keptUp = live
-      live = true
-      return keptUp
+    /** Starts a visit to Home, which lasts until the returned function runs. */
+    visit(onRefused: RefusalListener) {
+      home = onRefused
+      return () => {
+        home = null
+        if (!keptOpen) release()
+      }
     },
     /** Subscribes to each of these Libraries once, and lets go of every other one. */
     follow(libraryIds: readonly string[]) {
@@ -56,17 +75,33 @@ export function createLiveShelves({ client }: { client: ApolloClient }) {
         shelves.delete(libraryId)
       }
       for (const libraryId of libraryIds) {
-        if (!shelves.has(libraryId)) shelves.set(libraryId, keepShelfCurrent(client, libraryId))
+        if (!shelves.has(libraryId)) start(libraryId)
       }
     },
+    /** Every followed shelf now holds what the server held after it subscribed. */
+    caughtUp() {
+      current = true
+    },
+    isCurrent: () => current,
+    // Home reads again by itself while it shows.
+    changesMissed() {
+      current = false
+      if (!home) release()
+    },
+    // A navigation that the viewer cancels leaves Home on the screen.
     leaveUnlessWithin(pathname: string) {
-      if (pathname !== '/' && !isTitlePage(pathname)) release()
+      keptOpen = pathname === '/' || isTitlePage(pathname)
+      if (!keptOpen && !home) release()
     },
     dispose: release,
   }
 }
 
-function keepShelfCurrent(client: ApolloClient, libraryId: string): () => void {
+function keepShelfCurrent(
+  client: ApolloClient,
+  libraryId: string,
+  onEnded: (error?: unknown) => void,
+): () => void {
   const { cache } = client
   const bounds: WindowBounds = { first: null, last: null }
   let loadedTitles = 0
@@ -107,7 +142,7 @@ function keepShelfCurrent(client: ApolloClient, libraryId: string): () => void {
     return loaded
   }
 
-  const listener = { variables: { libraryId }, onRefused: () => {}, onCompleted: () => {} }
+  const listener = { variables: { libraryId }, onRefused: onEnded, onCompleted: onEnded }
   const stops = [
     listenForChanges(client, {
       ...listener,
@@ -128,6 +163,13 @@ function keepShelfCurrent(client: ApolloClient, libraryId: string): () => void {
     queue.stop()
     for (const stop of stops) stop()
   }
+}
+
+function hideShelf(cache: ApolloCache, libraryId: string) {
+  cache.modify<{ recentlyAdded: StoredShelf | null }>({
+    id: cache.identify({ __typename: 'Library', id: libraryId }),
+    fields: { recentlyAdded: () => null },
+  })
 }
 
 function placeChange(

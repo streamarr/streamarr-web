@@ -142,8 +142,12 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
     }))
   }
 
+  // A shelf without its first read, or one the server refused, has nothing to keep current.
   function followShelves() {
-    live?.follow((current()?.libraries ?? []).filter(hasShelf).map((library) => library.id))
+    const shown = current()?.libraries?.filter(
+      (library) => hasShelf(library) && library.recentlyAdded !== null,
+    )
+    live?.follow((shown ?? []).map((library) => library.id))
   }
 
   async function load(key: string, signal: AbortSignal) {
@@ -183,6 +187,7 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
         },
       })
       followShelves()
+      if (!error) live?.caughtUp()
       return
     }
     if (key === watching) {
@@ -211,8 +216,9 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
     if (signal.aborted || !current()?.libraries?.some((lib) => lib.id === key)) return
     const problem = problemAt(error, 'library', 'recentlyAdded')
     const shelf = resolveRecentlyAdded(key, data?.library?.recentlyAdded, null, problem)
-    if (shelf && data)
-      cache.writeQuery({ query: RecentlyAddedDocument, variables: { libraryId: key }, data })
+    if (!shelf || !data) return
+    cache.writeQuery({ query: RecentlyAddedDocument, variables: { libraryId: key }, data })
+    followShelves()
   }
 
   function cancel() {
@@ -251,6 +257,10 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
   }
   function subscribe(renew: () => void) {
     const release = showContinueWatching(cache)
+    const leave = live?.visit((libraryId, error) => {
+      problems.set(libraryId, problemAt(error))
+      changed()
+    })
     const stopClear = client.onClearStore(reset)
     const stopReset = client.onResetStore(() => {
       renew()
@@ -260,11 +270,12 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
       cancel()
       stopClear()
       stopReset()
+      leave?.()
       release()
     }
   }
   function visit() {
-    const keptUp = live ? live.resume() : true
+    const keptUp = !live || live.isCurrent()
     const data = cache.readQuery(home)
     const complete =
       data?.continueWatching && data.libraries?.every((library) => library.recentlyAdded)
