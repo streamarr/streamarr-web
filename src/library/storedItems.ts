@@ -9,7 +9,7 @@ import {
 
 type Items = NonNullable<LibraryPageQuery['library']['items']>
 // Stored edges are embedded objects whose nodes are references to normalized items.
-export type StoredEdge = {
+type StoredEdge = {
   __typename: 'MediaEdge'
   cursor: string
   orderKey: string

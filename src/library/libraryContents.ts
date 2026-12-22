@@ -18,21 +18,20 @@ import {
   type LibraryPageQuery,
   type LibraryPageQueryVariables,
 } from '../graphql/generated/graphql'
-import { definedEdges } from '../media/edges'
 import { responsePathHasError } from '../graphql/responseErrors'
+import {
+  expandBounds,
+  placeInWindow,
+  withoutEntity,
+  type WindowBounds,
+} from '../media/loadedWindow'
 import { retainLibraryItemsConnection } from '../media/watchedState'
-import { modifyLoadedItems, writeTitle, type StoredEdge, type StoredItems } from './storedItems'
+import { modifyLoadedItems, writeTitle, type StoredItems } from './storedItems'
 
 type Items = NonNullable<LibraryPageQuery['library']['items']>
 type View = {
   variables: LibraryPageQueryVariables & { libraryId: string }
   onItemsChanged: (previous: Items, next: Items) => void
-}
-type Bounds = {
-  first: string | null
-  last: string | null
-  startCursor?: string | null
-  endCursor?: string | null
 }
 
 /** Owns one library view through its detail routes. Query recovery uses the retained observer. */
@@ -151,7 +150,7 @@ function subscribeToLibraryContents({
   const { libraryId, sort, filter } = variables
   let stopped = false
   const subscriptions: { unsubscribe: () => void }[] = []
-  const bounds: Bounds = { first: null, last: null }
+  const bounds: WindowBounds = { first: null, last: null }
   const releaseConnection = retainLibraryItemsConnection(client.cache, {
     libraryId,
     args: { sort: sort ?? {}, filter: filter ?? {} },
@@ -286,21 +285,6 @@ function subscribeToLibraryContents({
   }
 }
 
-function expandBounds(bounds: Bounds, items: Items) {
-  const startCursor = items.pageInfo.hasPreviousPage ? items.pageInfo.startCursor : null
-  const endCursor = items.pageInfo.hasNextPage ? items.pageInfo.endCursor : null
-  // Server anchors change on recovery and continuation, but survive live removals.
-  if (bounds.startCursor !== startCursor) bounds.first = null
-  if (bounds.endCursor !== endCursor) bounds.last = null
-  bounds.startCursor = startCursor
-  bounds.endCursor = endCursor
-  const edges = definedEdges(items.edges)
-  for (const edge of edges) {
-    if (bounds.first === null || edge.orderKey < bounds.first) bounds.first = edge.orderKey
-    if (bounds.last === null || edge.orderKey > bounds.last) bounds.last = edge.orderKey
-  }
-}
-
 const LIST_WRITE_MS_PER_TITLE = 0.5
 const MAX_LIST_WRITE_INTERVAL_MS = 1000
 
@@ -325,7 +309,7 @@ function finallyRemoved(changes: readonly LiveChange[]) {
 function placeEdge(
   items: StoredItems,
   change: LiveChange,
-  bounds: Bounds,
+  bounds: WindowBounds,
   toReference: (item: StoreObject) => Reference | undefined,
 ): StoredItems {
   if (change.at === 'removed') return withoutEntity(items, change.entity)
@@ -333,42 +317,14 @@ function placeEdge(
   if (edge === null) return withoutEntity(items, change.entity)
   const node = edge?.node
   if (node?.__typename !== 'Movie' && node?.__typename !== 'Series') return items
-  const { orderKey, cursor } = edge
-  const { hasPreviousPage, hasNextPage } = items.pageInfo
-  const beforeWindow = hasPreviousPage && (bounds.first === null || orderKey < bounds.first)
-  const afterWindow = hasNextPage && (bounds.last === null || orderKey > bounds.last)
-  if (beforeWindow || afterWindow) return withoutEntity(items, change.entity)
-  const current = items.edges.find((stored) => stored?.node?.__ref === change.entity)
-  if (current?.cursor === cursor && current.orderKey === orderKey) return items
   const reference = toReference(node)
   if (!reference) return items
-  const others = withoutEntity(items, change.entity).edges
-  const index = others.findIndex((other) => other !== null && other.orderKey > orderKey)
-  const placed: StoredEdge = { __typename: 'MediaEdge', cursor, orderKey, node: reference }
-  return withEdges(items, others.toSpliced(index < 0 ? others.length : index, 0, placed))
-}
-
-function withoutEntity(items: StoredItems, entity: string) {
-  const index = items.edges.findIndex((stored) => stored?.node?.__ref === entity)
-  return index < 0 ? items : withEdges(items, items.edges.toSpliced(index, 1))
-}
-
-function withEdges(items: StoredItems, edges: StoredItems['edges']): StoredItems {
-  const placed = edges.filter((edge) => edge?.node)
-  return {
-    ...items,
-    edges,
-    pageInfo: {
-      ...items.pageInfo,
-      // A partial window can become empty. Its last server cursors still anchor continuation.
-      startCursor: items.pageInfo.hasPreviousPage
-        ? items.pageInfo.startCursor
-        : (placed[0]?.cursor ?? items.pageInfo.startCursor),
-      endCursor: items.pageInfo.hasNextPage
-        ? items.pageInfo.endCursor
-        : (placed.at(-1)?.cursor ?? items.pageInfo.endCursor),
-    },
-  }
+  const { cursor, orderKey } = edge
+  return placeInWindow(
+    items,
+    { __typename: 'MediaEdge', cursor, orderKey, node: reference },
+    bounds,
+  )
 }
 
 function isTerminalRefusal(error: unknown) {
