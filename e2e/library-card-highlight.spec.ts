@@ -86,7 +86,7 @@ test.beforeEach(async ({ page, request }) => {
 })
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`hovering a card in the ${colorScheme} appearance draws the selection ring, the scrim and the shadow`, async ({
+  test(`hovering a card in the ${colorScheme} appearance draws a white ring, the scrim and the shadow`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme })
@@ -96,7 +96,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
     await card(page, 'Bravo').hover()
 
-    await expectHighlight(page, 'Bravo', { ring: await selectionColor(page), atRest })
+    await expectHighlight(page, 'Bravo', { ring: WHITE, atRest })
     expect(await look(page, 'Alpha')).toMatchObject({ ring: GRAY, artBottom: GRAY })
   })
 
@@ -128,7 +128,7 @@ test('a card focused by a press of the pointer shows only the hover state', asyn
   await page.mouse.down()
 
   await expect(card(page, 'Bravo')).toBeFocused()
-  await expectHighlight(page, 'Bravo', { ring: await selectionColor(page), atRest })
+  await expectHighlight(page, 'Bravo', { ring: WHITE, atRest })
 })
 
 test('a series card and a movie card show the same state', async ({ page }) => {
@@ -148,13 +148,15 @@ test('the scrim leaves the progress bar as bright as before, with the ring drawn
     const { x, y, width, height } = await artBox(page, 'Delta')
     return {
       watched: await colorAt(page, x + width / 4, y + height - 3),
-      edge: await colorAt(page, x + width / 4, y + height - 1),
+      unwatchedEdge: await colorAt(page, x + (width * 3) / 4, y + height - 1),
     }
   }
-  expect(await bar()).toEqual({ watched: WHITE, edge: WHITE })
+  const atRest = await bar()
+  expect(atRest.watched).toEqual(WHITE)
+  expect(atRest.unwatchedEdge).not.toEqual(WHITE)
   await card(page, 'Delta').hover()
 
-  await expect.poll(bar).toEqual({ watched: WHITE, edge: await selectionColor(page) })
+  await expect.poll(bar).toEqual({ watched: WHITE, unwatchedEdge: WHITE })
 })
 
 test('the shadow stays beneath its card, clear of the next poster and of the edge of the grid', async ({
@@ -163,13 +165,13 @@ test('the shadow stays beneath its card, clear of the next poster and of the edg
   await page.emulateMedia({ colorScheme: 'light' })
   await openLibrary(page)
   await card(page, 'Bravo').hover()
-  await expectRing(page, 'Bravo', await selectionColor(page))
+  await expectRing(page, 'Bravo', WHITE)
   const alpha = await artBox(page, 'Alpha')
   const [nextPoster] = await colorAt(page, alpha.x + alpha.width - 2, alpha.y + alpha.height / 2)
   expect(GRAY[0] - nextPoster).toBeLessThanOrEqual(1)
 
   await card(page, 'Alpha').hover()
-  await expectRing(page, 'Alpha', await selectionColor(page))
+  await expectRing(page, 'Alpha', WHITE)
   const below = alpha.y + alpha.height + 3
   // One pixel clear of the edge on each side, which can fall inside a pixel.
   const [outside] = await colorAt(page, alpha.x - 2, below)
@@ -196,7 +198,7 @@ test('the highlighted card moves nothing and leaves its title as bright as befor
   const boxesAtRest = await boxes()
   const titleAtRest = await paintedPixels(title)
   await card(page, 'Bravo').hover()
-  await expectRing(page, 'Bravo', await selectionColor(page))
+  await expectRing(page, 'Bravo', WHITE)
 
   expect(await boxes()).toEqual(boxesAtRest)
   const highlighted = await paintedPixels(title)
@@ -225,7 +227,7 @@ for (const { reducedMotion, transitions } of [
         }),
     )
     await card(page, 'Bravo').hover()
-    await expectRing(page, 'Bravo', await selectionColor(page))
+    await expectRing(page, 'Bravo', WHITE)
     await page.evaluate(() => document.dispatchEvent(new Event('settled')))
 
     expect(await started).toBe(transitions)
@@ -286,18 +288,6 @@ async function colorAt(page: Page, x: number, y: number) {
   const clip = { x: Math.floor(x), y: Math.floor(y), width: 1, height: 1 }
   const [color] = await screenshotPixels(page, await page.screenshot({ clip }))
   return color
-}
-
-async function selectionColor(page: Page) {
-  const color = await page.evaluate(() => {
-    const probe = document.createElement('span')
-    probe.style.color = 'var(--selection-active)'
-    document.body.append(probe)
-    const resolved = getComputedStyle(probe).color
-    probe.remove()
-    return resolved
-  })
-  return channels(color)
 }
 
 function channels(color: string) {

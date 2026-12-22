@@ -29,7 +29,7 @@
   }
 
   &::after {
-    outline: 2px solid var(--selection-active);
+    outline: 2px solid var(--color-white);
     outline-offset: -2px;
   }
 
