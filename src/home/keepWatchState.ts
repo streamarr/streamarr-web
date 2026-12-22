@@ -1,36 +1,63 @@
 import type { ApolloCache } from '@apollo/client'
 import { CombinedGraphQLErrors } from '@apollo/client/errors'
+import type { GraphQLFormattedError } from 'graphql'
 import {
   HomeWatchStateFragmentDoc,
   type HomeWatchStateFragment,
 } from '../graphql/generated/graphql'
 
 type Title = HomeWatchStateFragment
+type Path = readonly (string | number)[]
+
+/** A field of a title that an error left null, by its path from the title. */
+interface LostField {
+  title: Title
+  path: Path
+  refused: boolean
+}
 
 /**
- * Both lists of Home share one stored title, so a watch state that failed in one list would erase
- * the state the other one brought. The failed one takes that state, or else the last known one.
+ * Both lists of Home share one stored title, so a field of its watch state that failed in one list
+ * would erase what the other one brought. That field takes the other value, or the last known one.
+ * A refusal in either list rules out the last known one.
  */
 export function keepWatchState<T>(cache: ApolloCache, data: T | undefined, error: unknown) {
   if (!data || !CombinedGraphQLErrors.is(error)) return data
   const answer = structuredClone(data)
-  const failed = new Set(error.errors.map(({ path }) => titleAt(answer, path ?? [])))
-  const arrived = titlesIn(answer).filter((title) => !failed.has(title))
-  for (const title of failed) {
-    if (!title) continue
-    const known = arrived.find(({ id }) => id === title.id) ?? lastKnown(cache, title)
-    if (known) title.selectedProfileState = known.selectedProfileState
+  const lost = error.errors.flatMap((entry) => lostField(answer, entry) ?? [])
+  const titles = titlesIn(answer)
+  for (const { title, path } of lost) {
+    const arrived = titles.find((copy) => copy.id === title.id && !isLost(lost, copy, path))
+    const refused = lost.some((field) => field.refused && field.title.id === title.id)
+    if (!arrived && refused) continue
+    const known = valueAt(arrived ?? lastKnown(cache, title), path)
+    if (known !== undefined) Reflect.set(valueAt(title, path.slice(0, -1))!, path.at(-1)!, known)
   }
   return answer
 }
 
-/** The title whose watch state an error path runs through. */
-function titleAt(answer: unknown, path: readonly (string | number)[]) {
+// An error nulls the nearest field that can be null, which is at or above the field that failed.
+function lostField(
+  answer: unknown,
+  { path = [], extensions }: GraphQLFormattedError,
+): LostField | undefined {
   const depth = path.indexOf('selectedProfileState')
-  if (depth < 0) return undefined
-  return path
-    .slice(0, depth)
-    .reduce<unknown>((value, key) => value && Reflect.get(value, key), answer) as Title | undefined
+  const title = depth < 0 ? null : (valueAt(answer, path.slice(0, depth)) as Title | null)
+  if (!title) return undefined
+  const below = path.slice(depth)
+  const end = below.findIndex((_, index) => valueAt(title, below.slice(0, index + 1)) === null)
+  if (end < 0) return undefined
+  return { title, path: below.slice(0, end + 1), refused: extensions?.code === 'FORBIDDEN' }
+}
+
+function isLost(lost: readonly LostField[], title: Title, path: Path) {
+  return lost.some(
+    (field) => field.title === title && field.path.every((part, index) => path[index] === part),
+  )
+}
+
+function valueAt(value: unknown, path: Path): object | null | undefined {
+  return path.reduce<unknown>((parent, key) => parent && Reflect.get(parent, key), value) as object
 }
 
 function titlesIn(value: unknown): Title[] {
