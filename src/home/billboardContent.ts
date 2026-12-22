@@ -1,11 +1,11 @@
 import type { ContinueWatchingItemFieldsFragment as ContinueWatchingItem } from '../graphql/generated/graphql'
 import { resolveAmbientColors } from '../media/ambientSource'
 import type { AmbientTheme } from '../media/ambientTheme'
-import { formatRelativeTime, formatRuntime } from '../media/formatting'
+import { formatEpisodeLabel, formatRelativeTime, formatRuntime } from '../media/formatting'
 import { pickImageVariant, type PickedImage } from '../media/images'
 import type { MediaTitleSearch } from '../streaming/usePlayerTitle'
 import { watchStateOf } from '../media/selectedProfileWatchState'
-import { episodeNumber, type ArrivedMedia } from './recentlyAdded'
+import type { ArrivedMedia } from './recentlyAdded'
 
 export interface BillboardMetadataEntry {
   label: string
@@ -92,7 +92,7 @@ function episodeBillboard(episode: ContinueWatchingEpisode): BillboardContent {
       { label: 'Added', value: series.addedAt ? formatRelativeTime(series.addedAt) : '—' },
     ],
     // Resume = mid-watch stream, Continue = next unwatched episode (principle 14).
-    ctaLabel: `${position ? 'Resume' : 'Continue'} S${episode.season.seasonNumber} E${episode.episodeNumber}`,
+    ctaLabel: `${position ? 'Resume' : 'Continue'} ${formatEpisodeLabel(episode.season.seasonNumber, episode.episodeNumber)}`,
     ctaFileId: episode.files.find((file) => file !== null)?.id ?? null,
     ctaMediaTitle: { episode: episode.id },
     ctaPositionSeconds: position,
@@ -121,7 +121,7 @@ function arrivedMovieBillboard(movie: ArrivedMovie, { addedAt }: ArrivedMedia): 
 }
 
 function arrivedEpisodeBillboard(episode: ArrivedEpisode, media: ArrivedMedia): BillboardContent {
-  const number = episodeNumber(episode)
+  const number = formatEpisodeLabel(episode.season.seasonNumber, episode.episodeNumber)
   return {
     ...arrivedSeriesBillboard(
       episode.season.series,

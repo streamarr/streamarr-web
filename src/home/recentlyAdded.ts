@@ -4,6 +4,7 @@ import type {
   RecentlyAddedShelfFragment,
 } from '../graphql/generated/graphql'
 import { definedEdges } from '../media/edges'
+import { formatEpisodeLabel } from '../media/formatting'
 import { pickImageVariant, type PickedImage } from '../media/images'
 import { watchStateOf } from '../media/selectedProfileWatchState'
 import { summarizeMedia } from '../media/summarizeMedia'
@@ -62,7 +63,7 @@ function describeArrival({ target, episodeCount }: ArrivedMedia): Omit<ArrivedSu
   if (target.__typename === 'Episode') {
     return {
       ...seriesTitleAndPoster(target.season),
-      meta: episodeNumber(target),
+      meta: formatEpisodeLabel(target.season.seasonNumber, target.episodeNumber),
       detail: target.title,
     }
   }
@@ -88,13 +89,6 @@ function seriesTitleAndPoster(season: Season) {
 
 export function seasonName(season: { title: string | null; seasonNumber: number }): string {
   return season.title ?? `Season ${season.seasonNumber}`
-}
-
-export function episodeNumber(episode: {
-  episodeNumber: number
-  season: { seasonNumber: number }
-}): string {
-  return `S${episode.season.seasonNumber} E${episode.episodeNumber}`
 }
 
 function newEpisodes(count: number | null): string | null {
