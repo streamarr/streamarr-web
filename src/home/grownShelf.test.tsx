@@ -437,6 +437,36 @@ describe('a Recently added shelf that grew past its first page', () => {
     expect(links.filter((href) => href?.startsWith('/play'))).toEqual([resumed, resumed])
   })
 
+  const watchingState = ['continueWatching', 'edges', 0, 'node', 'selectedProfileState']
+  const pageState = [
+    ...['library', 'recentlyAdded', 'edges', 4, 'node', 'target'],
+    'selectedProfileState',
+  ]
+  it.each([
+    ['InALaterPageOnly', () => [], refuseAt(pageState, 'Refused.')],
+    [
+      'InALaterPageAfterTheFirstAnswerLostIt',
+      failAt(watchingState, 'watchState', 'watchStatus'),
+      refuseAt(pageState, 'Refused.'),
+    ],
+    [
+      'InTheFirstAnswerAndALaterPageLosesIt',
+      refuseAt(watchingState, 'Refused.'),
+      failAt(pageState, 'watchState', 'watchStatus'),
+    ],
+  ])('shouldForgetAPositionThatTheServerRefuses%s', async (_order, first, later) => {
+    const { home } = await openGrownHome({ film7: stoppedAt(600) })
+    watchFilm7(home, 30, stoppedAt(900))
+    // Film 8 has left the server, which shows once the later page has come.
+    home.shelves.set(FILMS.id, home.shelves.get(FILMS.id)!.toSpliced(-8, 1))
+    home.failing = (answer) => [...first(answer), ...later(answer)]
+
+    returnToTheTab()
+
+    await waitFor(() => expect(shelf('Films')).not.toContain('Film 8'))
+    expect(playback()).toEqual({ starts: ['the start', 'the start'], badge: null })
+  })
+
   it('shouldNotBringBackAFilmThatWasDeletedBeforeALaterPageArrived', async () => {
     const { home } = await openGrownHome()
     const page = holdTheNextPage()

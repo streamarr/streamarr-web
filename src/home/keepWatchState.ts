@@ -18,17 +18,14 @@ interface LostField {
 
 /**
  * Both lists of Home share one stored title, so a field of its watch state that failed in one list
- * would erase what the other one brought. That field takes the other value, here or in an `earlier`
- * answer of the same refresh, or the last known one. A refusal rules out the last known one.
+ * would erase what the other one brought. That field takes the value from the other list of this
+ * answer, or else the last known one. A refusal rules out the last known one.
  */
-export function keepWatchState<T>(
-  cache: ApolloCache,
-  { data, error, earlier }: { data: T | undefined; error: unknown; earlier?: unknown },
-) {
+export function keepWatchState<T>(cache: ApolloCache, data: T | undefined, error: unknown) {
   if (!data || !CombinedGraphQLErrors.is(error)) return data
   const answer = structuredClone(data)
   const lost = error.errors.flatMap((entry) => lostField(answer, entry) ?? [])
-  const titles = titlesIn([answer, earlier])
+  const titles = titlesIn(answer)
   for (const { title, path } of lost) {
     const arrived = titles.find((copy) => copy.id === title.id && !isLost(lost, copy, path))
     const refused = lost.some((field) => field.refused && field.title.id === title.id)

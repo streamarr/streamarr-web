@@ -213,11 +213,7 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
   }
 
   async function load(key: string, signal: AbortSignal, settled: Set<string>) {
-    async function read<T, V extends OperationVariables>(
-      query: TypedDocumentNode<T, V>,
-      args: V,
-      earlier?: HomeQuery,
-    ) {
+    async function read<T, V extends OperationVariables>(query: TypedDocumentNode<T, V>, args: V) {
       const deadline = new AbortController()
       const timer = setTimeout(() => deadline.abort(), READ_DEADLINE_MS)
       const request = AbortSignal.any([signal, deadline.signal])
@@ -233,26 +229,18 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
         })
         .catch((error: unknown) => ({ data: undefined, error }))
         .finally(() => clearTimeout(timer))
-      return { data: keepWatchState(cache, { data, error, earlier }), error }
+      return { data: keepWatchState(cache, data, error), error }
     }
     /** Returns whether every page came whole. */
-    async function readTheRest(
-      { libraryId, pages }: { libraryId: string; pages: StoredShelf },
-      earlier: HomeQuery | undefined,
-    ): Promise<boolean> {
+    async function readTheRest(libraryId: string, pages: StoredShelf): Promise<boolean> {
       const first = nextPageSize(shownLibrary(libraryId)?.recentlyAdded, pages)
       const after = pages.pageInfo.endCursor!
-      const { data, error } = await read(
-        RecentlyAddedPageDocument,
-        { libraryId, first, after },
-        earlier,
-      )
+      const { data, error } = await read(RecentlyAddedPageDocument, { libraryId, first, after })
       if (signal.aborted) return false
       const problem = problemAt(error, 'library', 'recentlyAdded')
       const page = { libraryId, shelf: data?.library.recentlyAdded, problem }
       const more = applyPage(settled, page, pages)
-      if (more) return (await readTheRest({ libraryId, pages: more }, earlier)) && !problem.failed
-      return !problem.failed
+      return (!more || (await readTheRest(libraryId, more))) && !problem.failed
     }
     const loaded = loadedShelves()
     if (key === full) {
@@ -269,7 +257,7 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
       })
       // A later refresh reads all of Home again. It does not wait for a page of this one.
       settled.add(full)
-      const rest = Promise.all(growing.map((shelf) => readTheRest(shelf, data)))
+      const rest = Promise.all(growing.map(({ libraryId, pages }) => readTheRest(libraryId, pages)))
       const [whole] = await Promise.all([rest, followNewShelves(loaded)])
       if (!signal.aborted && !error && whole.every(Boolean)) live?.readSucceeded()
       return
