@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ContinueWatchingItemFieldsFragment as ContinueWatchingItem } from '../graphql/generated/graphql'
 import {
   episodeTarget,
@@ -108,6 +108,14 @@ function continueWatchingEpisode(
   }
 }
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-08-28T12:00:00Z') })
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 describe('billboardFromContinueWatching', () => {
   it('shouldDescribeAMovieAndOfferPlayWhenItWasNeverStarted', () => {
     const content = billboardFromContinueWatching(continueWatchingMovie())
@@ -115,7 +123,7 @@ describe('billboardFromContinueWatching', () => {
     expect(content.metadata).toEqual([
       { label: 'Runtime', value: '2h 22m' },
       { label: 'Genre', value: 'Drama' },
-      { label: 'Added', value: expect.stringContaining('ago') as string },
+      { label: 'Added', value: '2 days ago' },
     ])
     expect(content.ctaLabel).toBe('Play')
     expect(content.ctaFileId).toBe('file-1')
@@ -149,7 +157,7 @@ describe('billboardFromContinueWatching', () => {
     expect(content.metadata).toEqual([
       { label: 'Seasons', value: '4' },
       { label: 'Genre', value: 'Crime' },
-      { label: 'Added', value: expect.stringContaining('ago') as string },
+      { label: 'Added', value: '1 day ago' },
     ])
     expect(content.ctaLabel).toBe('Resume S2 E5')
     expect(content.ctaFileId).toBe('file-2')
@@ -201,7 +209,7 @@ describe('billboardFromContinueWatching', () => {
 })
 
 describe('billboardFromRecentlyAdded', () => {
-  const added = { label: 'Added', value: expect.stringContaining('ago') as string }
+  const added = { label: 'Added', value: '3 weeks ago' }
   const crime = { label: 'Genre', value: 'Crime' }
   const series = { title: 'Northern Line', genres: [{ id: 'g2', name: 'Crime' }] }
 

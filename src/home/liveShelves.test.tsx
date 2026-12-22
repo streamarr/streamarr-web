@@ -169,13 +169,53 @@ describe('live Recently added shelves', () => {
     expect(home.reads).toBe(2)
   })
 
-  it('shouldDropADeletedTitleFromEveryShelf', async () => {
-    const home = serveHome({
-      films: [film({ id: 'March', day: 20 }), film({ id: 'April', day: 10 })],
-    })
-    home.watching = [watchingMovie({ id: 'April', orderKey: null })]
+  it('shouldReplaceTheOnlyCardOfATitleThatIsRenamedCountedAgainOrSentTwice', async () => {
+    const arrival = (title: string, episodeCount: number) =>
+      recentlyAddedEdge({ target: seriesTarget({ id: 'line', title }), episodeCount })
+    const other = recentlyAddedEdge({ target: seriesTarget({ id: 'other', title: 'Mill Street' }) })
+    const home = serveHome({ shows: [other, arrival('Northern Line', 2)] })
     await openHome(home)
 
+    publish(home, SHOWS.id, 'line', arrival('Harbor Line', 2))
+    await waitFor(() => expect(shelf('TV')).toEqual(['Harbor Line', 'Mill Street']))
+
+    publish(home, SHOWS.id, 'line', arrival('Harbor Line', 3))
+    publish(home, SHOWS.id, 'line', arrival('Harbor Line', 3))
+    await screen.findByRole('link', { name: /Harbor Line.*3 new episodes/ })
+    expect(shelf('TV')).toEqual(['Harbor Line', 'Mill Street'])
+    expect(home.reads).toBe(2)
+  })
+
+  const pilot = watchingEpisode({ id: 'pilot', orderKey: null })
+  it.each([
+    [
+      'AMovie',
+      {
+        library: FILMS,
+        kind: 'MOVIE',
+        watching: watchingMovie({ id: 'April', orderKey: null }),
+        edge: film({ id: 'April', day: 10 }),
+      },
+    ],
+    [
+      'ASeriesWhoseEpisodeIsShown',
+      {
+        library: SHOWS,
+        kind: 'SERIES',
+        watching: pilot,
+        edge: recentlyAddedEdge({ target: episodeTarget(pilot) }),
+      },
+    ],
+  ])('shouldDropFromEveryShelf%sThatIsDeleted', async (_kind, deleted) => {
+    const { library, kind, watching, edge } = deleted
+    const home = serveHome({ films: [film({ id: 'March', day: 20 })] })
+    home.shelves.get(library.id)!.push(edge)
+    home.watching = [watching]
+    await openHome(home)
+    expect(screen.getByRole('heading', { name: 'Continue watching' })).toBeInTheDocument()
+
+    // The last change of the title can still wait when its deletion arrives.
+    publish(home, library.id, edge.node.id, { ...edge, orderKey: '0' })
     act(() =>
       home.socket.publish(
         'LibraryItemRemoved',
@@ -183,18 +223,20 @@ describe('live Recently added shelves', () => {
           data: {
             change: {
               __typename: 'RemovedLibraryItem',
-              libraryId: FILMS.id,
-              itemId: 'April',
-              kind: 'MOVIE',
+              libraryId: library.id,
+              itemId: edge.node.id,
+              kind,
             },
           },
         },
-        { libraryId: FILMS.id },
+        { libraryId: library.id },
       ),
     )
 
-    await waitFor(() => expect(shelf('Films')).toEqual(['March']))
-    expect(screen.queryByRole('heading', { name: 'Continue watching' })).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Continue watching' })).not.toBeInTheDocument(),
+    )
+    expect([...shelf('Films'), ...shelf('TV')]).toEqual(['March'])
   })
 
   it('shouldShowAShelfInLibraryOrderWithItsFirstMediaAndOmitItAfterItsLast', async () => {

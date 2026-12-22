@@ -125,7 +125,7 @@ const topOf = (page: Page, text: string) =>
 
 for (const [view, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP })) {
   test.describe(`on a ${view}`, () => {
-    test.use({ viewport })
+    test.use({ viewport, hasTouch: view === 'phone' })
 
     test('cards show their title, context and count inside their own column', async ({
       page,
@@ -135,6 +135,11 @@ for (const [view, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP }
       await expect(cards).toHaveCount(TARGETS.length)
       for (const [index, { says }] of TARGETS.entries())
         await expect(cards.nth(index)).toContainText(says)
+      // A long title ends in an ellipsis. What arrived always shows whole.
+      for (const { says } of TARGETS.slice(1)) {
+        const line = cards.getByText(says, { exact: true })
+        expect(await line.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
+      }
 
       const overflowing = await cards.evaluateAll((nodes) =>
         nodes.flatMap((node) =>
@@ -155,7 +160,7 @@ for (const [view, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP }
       await page.screenshot({ path: testInfo.outputPath(`recently-added-${view}.png`) })
     })
 
-    test('the keyboard and the pointer open the target of each card', async ({ page }) => {
+    test('the keyboard and a click or tap open the target of each card', async ({ page }) => {
       await openHome(page, { Films: ONE_OF_EACH })
       for (const [index, { opens }] of TARGETS.entries()) {
         const card = shelf(page, 'Films').locator('[data-home-card]').nth(index)
@@ -163,7 +168,7 @@ for (const [view, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP }
         await page.keyboard.press('Enter')
         await page.waitForURL((url) => url.pathname + url.search === opens)
         await page.goBack()
-        await card.click()
+        await (view === 'phone' ? card.tap() : card.click())
         await page.waitForURL((url) => url.pathname + url.search === opens)
         await page.goBack()
         await expect(card).toBeVisible()

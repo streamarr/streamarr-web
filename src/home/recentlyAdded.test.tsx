@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { watchingEpisode, watchingMovie } from '../test/continueWatchingFixtures'
@@ -122,6 +122,54 @@ describe('Recently added on Home', () => {
 
     expect(card).toHaveAttribute('href', '/play/file-5?episode=episode-5&position=600')
     expect(within(card).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40')
+  })
+
+  it.each([
+    ['Movie', movieTarget(), FILMS],
+    ['Episode', episodeTarget(), SHOWS],
+    ['Season', seasonTarget(), SHOWS],
+    ['Series', seriesTarget(), SHOWS],
+  ])('shouldMarkTheCardWatchedOnceTheServerSaysSo: %s', async (_kind, target, library) => {
+    const home = serveHome()
+    home.shelves.set(library.id, [recentlyAddedEdge({ target, episodeCount: 1 })])
+    await openHome(home)
+    const cards = await findShelf(library.name)
+    expect(cards.queryByLabelText('Watched')).not.toBeInTheDocument()
+
+    act(() =>
+      home.socket.publish('WatchStateChanged', {
+        data: {
+          watchStateChanged: {
+            __typename: 'WatchStateChange',
+            continueWatching: [],
+            items: [
+              {
+                ...target,
+                unmatched: false,
+                library: { __typename: 'Library', id: library.id },
+                selectedProfileState: selectedProfileState({ watchStatus: 'WATCHED' }),
+              },
+            ],
+          },
+        },
+      }),
+    )
+
+    expect(await cards.findByLabelText('Watched')).toBeVisible()
+    expect(home.reads).toBe(2)
+  })
+
+  it.each([
+    ['AMovie', { target: movieTarget() }, '/play/file-3?movie=movie-2'],
+    ['OneEpisode', { target: episodeTarget() }, '/play/file-5?episode=episode-5'],
+    ['AMovieWithoutAFile', { target: movieTarget({ files: [null] }) }, undefined],
+    ['SeveralEpisodes', { target: seasonTarget(), episodeCount: 3 }, undefined],
+  ])('shouldOfferOnTheBillboardOnlyWhatCanPlayFor%s', async (_arrival, edge, href) => {
+    await openHome(serveHome({ shows: [recentlyAddedEdge(edge)] }))
+
+    const billboard = within(screen.getByTestId('billboard-hero'))
+
+    expect(billboard.queryByRole('link')?.getAttribute('href')).toBe(href)
   })
 
   it('shouldOpenTheSeasonWhenNoFileOfTheEpisodeIsAvailable', async () => {
