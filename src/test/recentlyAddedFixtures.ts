@@ -156,7 +156,7 @@ export function recentlyAddedEdge({ orderKey, ...options }: RecentlyAddedOptions
   const key = orderKey ?? [time, sortTitleOf(node.target), node.id].join('|')
   return {
     __typename: 'RecentlyAddedEdge' as const,
-    cursor: `cursor-${node.id}-${key}`,
+    cursor: `cursor-${key}`,
     orderKey: key,
     node,
   }
@@ -177,6 +177,16 @@ export function recentlyAddedShelf<TEdge extends { cursor: string } | null = nev
       endCursor: edges.at(-1)?.cursor ?? null,
     },
   }
+}
+
+/** The page the server cuts from a whole shelf. A cursor is a position, which can outlive its media. */
+export function recentlyAddedPage<TEdge extends { cursor: string }>(
+  all: TEdge[],
+  { first = 18, after }: { first?: number; after?: string } = {},
+) {
+  const rest = after ? all.filter(({ cursor }) => cursor > after) : all
+  const page = recentlyAddedShelf(rest.slice(0, first), { hasNextPage: rest.length > first })
+  return { ...page, pageInfo: { ...page.pageInfo, hasPreviousPage: after !== undefined } }
 }
 
 /** What the server publishes when the media of one movie or series changes, or leaves the shelf. */

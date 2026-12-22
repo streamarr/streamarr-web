@@ -11,6 +11,7 @@ import {
   movieTarget,
   recentlyAddedChange,
   recentlyAddedEdge,
+  recentlyAddedPage,
   recentlyAddedShelf,
   type RecentlyAddedOptions,
 } from './recentlyAddedFixtures'
@@ -40,11 +41,7 @@ export function film({
  * Home as the server holds it. A test changes it before the server would answer another read, and
  * an answer that waits still holds what the server knew when the read arrived.
  */
-export function serveHome({
-  films = [],
-  shows = [],
-  hasNextPage = false,
-}: { films?: Edge[]; shows?: Edge[]; hasNextPage?: boolean } = {}) {
+export function serveHome({ films = [], shows = [] }: { films?: Edge[]; shows?: Edge[] } = {}) {
   const home = {
     shelves: new Map<string, Edge[]>([
       [FILMS.id, films],
@@ -63,7 +60,7 @@ export function serveHome({
   const libraryWithShelf = (library: Library) => ({
     __typename: 'Library',
     ...library,
-    recentlyAdded: recentlyAddedShelf(home.shelves.get(library.id), { hasNextPage }),
+    recentlyAdded: recentlyAddedPage(home.shelves.get(library.id) ?? []),
   })
   const answer = async (data: Record<string, unknown>) => {
     const sent = structuredClone(data)

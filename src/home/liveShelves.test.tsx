@@ -115,7 +115,7 @@ describe('live Recently added shelves', () => {
     const films = Array.from({ length: 18 }, (_, index) =>
       film({ id: `Film ${index}`, day: 28 - index }),
     )
-    const home = serveHome({ films, hasNextPage: true })
+    const home = serveHome({ films: [...films, film({ id: 'Next page', day: 2 })] })
     await openHome(home)
 
     publish(home, FILMS.id, 'Too old', film({ id: 'Too old', day: 5 }))
@@ -135,8 +135,8 @@ describe('live Recently added shelves', () => {
   })
 
   it('shouldKeepTheRangeOfThePageWhenItsLastTargetFailed', async () => {
-    const films = Array.from({ length: 18 }, (_, i) => film({ id: `Film ${i + 1}`, day: 28 - i }))
-    const home = serveHome({ films, hasNextPage: true })
+    const films = Array.from({ length: 19 }, (_, i) => film({ id: `Film ${i + 1}`, day: 28 - i }))
+    const home = serveHome({ films })
     home.failing = (answer) => {
       const { libraries } = answer as { libraries: { recentlyAdded: { edges: typeof films } }[] }
       libraries[0].recentlyAdded.edges[17].node.target = null

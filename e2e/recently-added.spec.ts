@@ -6,7 +6,7 @@ import {
   poster,
   recentlyAddedChange,
   recentlyAddedEdge,
-  recentlyAddedShelf,
+  recentlyAddedPage,
   seasonTarget,
   seriesTarget,
 } from '../src/test/recentlyAddedFixtures'
@@ -98,7 +98,7 @@ async function openHome(page: Page, shelves: Record<string, Edge[]>) {
           continueWatching: watchingConnection([]),
           libraries: libraries.map((library) => ({
             ...library,
-            recentlyAdded: recentlyAddedShelf(held.shelves[library.name]),
+            recentlyAdded: recentlyAddedPage(held.shelves[library.name]),
           })),
         },
       },
