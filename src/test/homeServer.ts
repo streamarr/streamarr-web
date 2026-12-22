@@ -18,9 +18,11 @@ import {
   type RecentlyAddedOptions,
 } from './recentlyAddedFixtures'
 import { renderAppAt } from './render'
+import { selectedProfileState } from './selectedProfileStateFixture'
 import { server } from './server'
 
 type Edge = ReturnType<typeof recentlyAddedEdge>
+type WatchState = ReturnType<typeof selectedProfileState>
 export type AnswerPath = (string | number)[]
 type PageArguments = Pick<RecentlyAddedPageQueryVariables, 'first' | 'after'>
 type Library = { id: string; name: string; type: 'MOVIE' | 'SERIES' }
@@ -28,14 +30,21 @@ type Library = { id: string; name: string; type: 'MOVIE' | 'SERIES' }
 export const FILMS: Library = { id: 'films', name: 'Films', type: 'MOVIE' }
 export const SHOWS: Library = { id: 'shows', name: 'TV', type: 'SERIES' }
 
-/** A film titled by its id, added on a day of August 2026 or at an exact time. */
+/** A film titled and sorted by its id, added on a day of August 2026 or at an exact time. */
 export function film({
   id,
   day = 1,
+  title = id,
+  state = selectedProfileState(),
   ...options
-}: { id: string; day?: number } & Omit<RecentlyAddedOptions, 'id'>) {
+}: { id: string; day?: number; title?: string; state?: WatchState } & Omit<
+  RecentlyAddedOptions,
+  'id'
+>) {
+  // Continue watching gives a movie the same file.
+  const files = [{ __typename: 'MediaFile' as const, id: `file-${id}` }]
   return recentlyAddedEdge({
-    target: movieTarget({ id, title: id }),
+    target: movieTarget({ id, title, titleSort: id, files, selectedProfileState: state }),
     addedAt: addedOn(day),
     ...options,
   })
