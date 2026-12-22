@@ -153,14 +153,19 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
     const library = shownLibrary(libraryId)
     if (!library || settled.has(libraryId)) return undefined
     const shown = library.recentlyAdded
-    const page = shelf && storePage(cache, shelf, { failed: problem.failed, shown })
-    const incoming = page && before ? joinPages(before, page) : page
-    if (incoming && nextPageSize(shown, incoming) > 0) return incoming
-    apply(settled, libraryId, {
-      incoming,
-      stored: shown,
-      problem,
-      write: (stored) => writeShelf(cache, libraryId, stored),
+    return cache.batch({
+      update() {
+        const page = shelf && storePage(cache, shelf, { failed: problem.failed, shown })
+        const incoming = page && before ? joinPages(before, page) : page
+        if (incoming && nextPageSize(shown, incoming) > 0) return incoming
+        apply(settled, libraryId, {
+          incoming,
+          stored: shown,
+          problem,
+          write: (stored) => writeShelf(cache, libraryId, stored),
+        })
+        return undefined
+      },
     })
   }
 

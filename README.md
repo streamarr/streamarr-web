@@ -66,7 +66,8 @@ room. For more Libraries, raise `GRAPHQL_SUBSCRIPTION_MAX_OPERATIONS_PER_CONNECT
 
 Each of these shelves opens with its 18 newest titles and grows with every arrival. When Home reads
 again, it reads a grown shelf in pages of at most 100 until it reaches the last title on screen. So
-the shelf gets shorter only when the server has fewer titles.
+the shelf gets shorter only when the server has fewer titles. The shelf keeps its cards until the
+last of these pages comes, then changes in one step. The rest of Home does not wait for it.
 
 Home's Continue Watching preview stays capped at 12. Removal leaves a shorter shelf without a
 backfill read, as proposed in [ADR 0046](https://github.com/streamarr/streamarr-adr/pull/57).
