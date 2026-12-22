@@ -23,12 +23,12 @@ type Library = { id: string; name: string; type: 'MOVIE' | 'SERIES' }
 export const FILMS: Library = { id: 'films', name: 'Films', type: 'MOVIE' }
 export const SHOWS: Library = { id: 'shows', name: 'TV', type: 'SERIES' }
 
-/** A film titled by its id, added on a day of August 2026. */
+/** A film titled by its id, added on a day of August 2026 or at an exact time. */
 export function film({
   id,
-  day,
+  day = 1,
   ...options
-}: { id: string; day: number } & Omit<RecentlyAddedOptions, 'id' | 'addedAt'>) {
+}: { id: string; day?: number } & Omit<RecentlyAddedOptions, 'id'>) {
   return recentlyAddedEdge({
     target: movieTarget({ id, title: id }),
     addedAt: addedOn(day),

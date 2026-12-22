@@ -133,6 +133,25 @@ describe('live Recently added shelves', () => {
     expect(home.reads).toBe(2)
   })
 
+  it('shouldKeepTheRangeOfThePageWhenItsLastTargetFailed', async () => {
+    const films = Array.from({ length: 18 }, (_, i) => film({ id: `Film ${i + 1}`, day: 28 - i }))
+    const home = serveHome({ films, hasNextPage: true })
+    home.failing = (answer) => {
+      const { libraries } = answer as { libraries: { recentlyAdded: { edges: typeof films } }[] }
+      libraries[0].recentlyAdded.edges[17].node.target = null
+      const path = ['libraries', 0, 'recentlyAdded', 'edges', 17, 'node', 'target', 'files', 0]
+      return [{ path, message: 'Files are unavailable.', extensions: { code: 'INTERNAL' } }]
+    }
+    await openHome(home)
+    expect(shelf('Films').at(-1)).toBe('Film 17')
+
+    publish(home, FILMS.id, 'Later', film({ id: 'Later', day: 10 }))
+    publish(home, FILMS.id, 'Between', film({ id: 'Between', addedAt: '2026-08-11T18:00:00Z' }))
+    publish(home, FILMS.id, 'Film 18', films[17])
+
+    await waitFor(() => expect(shelf('Films').slice(-3)).toEqual(['Film 17', 'Between', 'Film 18']))
+  })
+
   it('shouldRemoveOnlyTheMembershipWhenMediaLeavesTheShelfAndTakeItBack', async () => {
     const home = serveHome({
       films: [film({ id: 'March', day: 20 }), film({ id: 'April', day: 10 })],

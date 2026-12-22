@@ -1,5 +1,4 @@
 import type { Reference } from '@apollo/client'
-import { definedEdges } from './edges'
 
 interface PageAnchors {
   hasNextPage: boolean
@@ -40,7 +39,9 @@ export function expandBounds(
   if (bounds.endCursor !== endCursor) bounds.last = null
   bounds.startCursor = startCursor
   bounds.endCursor = endCursor
-  for (const edge of definedEdges(window.edges)) {
+  // An edge whose node failed or left still holds its place in the order.
+  for (const edge of window.edges ?? []) {
+    if (!edge) continue
     if (bounds.first === null || edge.orderKey < bounds.first) bounds.first = edge.orderKey
     if (bounds.last === null || edge.orderKey > bounds.last) bounds.last = edge.orderKey
   }
