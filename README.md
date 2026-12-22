@@ -54,6 +54,16 @@ an incomplete card; it deliberately delays a usable move or removal. Watch-state
 apply their other usable items. This is the clients' documented exception to applying every usable
 field immediately.
 
+Home follows the Recently added shelf of each movie and TV Library with two operations: its changes
+and its deletions. They stay open while a title is open, and any other page ends them. Every
+signed-in page runs three more operations, or four for a server administrator. So a server with N of
+these Libraries needs `2N + 3` operations on the one WebSocket, or `2N + 4` for an administrator.
+
+The server allows 32 operations by default, which is enough for 14 Libraries. Past that it refuses
+the last shelves. They stay on Home, but each is only as recent as Home's last read. Every visit,
+return to the browser tab and reconnect reads Home again, and follows a waiting shelf once there is
+room. For more Libraries, raise `GRAPHQL_SUBSCRIPTION_MAX_OPERATIONS_PER_CONNECTION` on the server.
+
 Home's Continue Watching preview stays capped at 12. Removal leaves a shorter shelf without a
 backfill read, as proposed in [ADR 0046](https://github.com/streamarr/streamarr-adr/pull/57).
 Successful watched/unwatched actions retain their explicit detail reread; refused actions do not.
