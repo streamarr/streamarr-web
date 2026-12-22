@@ -20,6 +20,7 @@ import { renderAppAt } from './render'
 import { server } from './server'
 
 type Edge = ReturnType<typeof recentlyAddedEdge>
+export type AnswerPath = (string | number)[]
 type PageArguments = Pick<RecentlyAddedPageQueryVariables, 'first' | 'after'>
 type Library = { id: string; name: string; type: 'MOVIE' | 'SERIES' }
 
@@ -182,6 +183,23 @@ export function refuse(home: ServedHome, libraryId: string, message: string) {
     )
     home.socket.complete('RecentlyAddedMediaChanged', { libraryId })
   })
+}
+
+/** Nulls the field at a path of an answer because a field below it failed. */
+export function failAt(path: AnswerPath, ...below: AnswerPath) {
+  return (answer: object) => {
+    const parent = path
+      .slice(0, -1)
+      .reduce<unknown>((value, key) => Reflect.get(value as object, key), answer)
+    Reflect.set(parent as object, path.at(-1)!, null)
+    return [
+      {
+        path: [...path, ...below],
+        message: 'The server cannot read this.',
+        extensions: { code: 'INTERNAL' },
+      },
+    ]
+  }
 }
 
 /** Fills Home up to this many Libraries. The added ones have no media yet. */

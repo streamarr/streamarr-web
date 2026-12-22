@@ -3,7 +3,16 @@ import { userEvent } from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { watchingEpisode, watchingMovie } from '../test/continueWatchingFixtures'
 import { comeBackOnline } from '../test/graphqlResponses'
-import { film, FILMS, isLive, openHome, serveHome, SHOWS } from '../test/homeServer'
+import {
+  failAt,
+  film,
+  FILMS,
+  isLive,
+  openHome,
+  serveHome,
+  SHOWS,
+  type AnswerPath,
+} from '../test/homeServer'
 import {
   addedOn,
   episodeTarget,
@@ -24,26 +33,7 @@ function shelfIn(answer: object) {
   return libraries[1].recentlyAdded
 }
 
-type Path = (string | number)[]
-
-/** Nulls the field at a path of an answer because a field below it failed. */
-function failAt(path: Path, ...below: Path) {
-  return (answer: object) => {
-    const parent = path
-      .slice(0, -1)
-      .reduce<unknown>((value, key) => Reflect.get(value as object, key), answer)
-    Reflect.set(parent as object, path.at(-1)!, null)
-    return [
-      {
-        path: [...path, ...below],
-        message: 'The server cannot read this.',
-        extensions: { code: 'INTERNAL' },
-      },
-    ]
-  }
-}
-
-function failWatchState(...title: Path) {
+function failWatchState(...title: AnswerPath) {
   return failAt([...title, 'selectedProfileState'], 'watchState', 'watchStatus')
 }
 

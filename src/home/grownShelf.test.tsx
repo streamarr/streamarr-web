@@ -6,6 +6,7 @@ import { deferred } from '../test/deferred'
 import { networkFailure, refusedWith } from '../test/graphqlResponses'
 import { SOCKET_RECONNECT_DEADLINE_MS } from '../test/graphqlSocket'
 import {
+  failAt,
   film,
   FILMS,
   goBack,
@@ -276,15 +277,11 @@ describe('a Recently added shelf that grew past its first page', () => {
   it('shouldKeepATitleThatFailsInALaterPage', async () => {
     const { home } = await openGrownHome()
     home.shelves.set(FILMS.id, films({ newest: 31 }))
-    home.failing = (answer) => {
-      if (!('library' in answer)) return []
-      const { library } = answer as {
-        library: { recentlyAdded: { edges: ReturnType<typeof films> } }
-      }
-      library.recentlyAdded.edges[0].node.target = null
-      const path = ['library', 'recentlyAdded', 'edges', 0, 'node', 'target', 'files']
-      return [{ path, message: 'Files are unavailable.', extensions: { code: 'INTERNAL' } }]
-    }
+    const failFirstTarget = failAt(
+      ['library', 'recentlyAdded', 'edges', 0, 'node', 'target'],
+      'files',
+    )
+    home.failing = (answer) => ('library' in answer ? failFirstTarget(answer) : [])
 
     returnToTheTab()
 
