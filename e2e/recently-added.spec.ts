@@ -1,0 +1,231 @@
+import { watchingConnection } from '../src/test/continueWatchingFixtures'
+import {
+  episodeTarget,
+  movieTarget,
+  poster,
+  recentlyAddedChange,
+  recentlyAddedEdge,
+  recentlyAddedShelf,
+  seasonTarget,
+  seriesTarget,
+} from '../src/test/recentlyAddedFixtures'
+import { expect, test, type Page } from '@playwright/test'
+import { routeGraphqlSocket } from './graphqlSocket'
+import { STUB_URL } from './ports'
+
+test.use({ serviceWorkers: 'block' })
+
+const PHONE = { width: 390, height: 844 }
+const DESKTOP = { width: 1440, height: 900 }
+const LONG_TITLE = 'The Remarkable and Entirely Unhurried Voyage of the Northern Lighthouse Keepers'
+
+type Edge = ReturnType<typeof recentlyAddedEdge>
+
+const at = (day: number) => `2026-08-${String(day).padStart(2, '0')}T12:00:00Z`
+const artwork = (hue: number) => [poster(`/fake-art/${hue}.svg`)]
+
+function film(index: number, day = 25 - index) {
+  return recentlyAddedEdge({
+    target: movieTarget({
+      id: `film-${index}`,
+      title: `Film ${index}`,
+      images: artwork(index * 37),
+    }),
+    addedAt: at(day),
+  })
+}
+
+const TARGETS = [
+  { opens: '/movie/voyage', says: LONG_TITLE },
+  { opens: '/play/file-5?episode=episode-5', says: 'Breakage' },
+  { opens: '/season/harbor-2', says: '8 new episodes' },
+  { opens: '/series/tidewater', says: '1,250 new episodes' },
+]
+
+const ONE_OF_EACH = [
+  recentlyAddedEdge({
+    target: movieTarget({ id: 'voyage', title: LONG_TITLE, images: artwork(20) }),
+    addedAt: at(24),
+  }),
+  recentlyAddedEdge({
+    target: episodeTarget({
+      season: { series: { id: 'line', title: 'Northern Line', images: artwork(110) } },
+    }),
+    addedAt: at(23),
+  }),
+  recentlyAddedEdge({
+    target: seasonTarget({
+      id: 'harbor-2',
+      images: artwork(200),
+      series: { id: 'harbor', title: 'Harbor Watch Investigations', images: artwork(200) },
+    }),
+    episodeCount: 8,
+    addedAt: at(22),
+  }),
+  recentlyAddedEdge({
+    target: seriesTarget({ id: 'tidewater', title: 'Tidewater', images: artwork(290) }),
+    episodeCount: 1250,
+    addedAt: at(21),
+  }),
+]
+
+async function openHome(page: Page, shelves: Record<string, Edge[]>) {
+  const libraries = Object.keys(shelves).map((name) => ({
+    __typename: 'Library' as const,
+    id: name,
+    name,
+    type: 'MOVIE' as const,
+  }))
+  const held = { shelves, reads: 0 }
+  await page.request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })
+  await page.request.post(`${STUB_URL}/api/auth/refresh`)
+  await page.route('**/fake-art/*.svg', (route) => {
+    const hue = /(\d+)\.svg/.exec(route.request().url())![1]
+    return route.fulfill({
+      contentType: 'image/svg+xml',
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="342" height="513"><rect width="342" height="513" fill="hsl(${hue} 45% 35%)"/><circle cx="171" cy="200" r="90" fill="hsl(${hue} 55% 60%)"/></svg>`,
+    })
+  })
+  await page.route('**/graphql', async (route) => {
+    const { operationName } = route.request().postDataJSON() as { operationName?: string }
+    if (operationName === 'Libraries') return route.fulfill({ json: { data: { libraries } } })
+    if (operationName !== 'Home') return route.continue()
+    held.reads++
+    return route.fulfill({
+      json: {
+        data: {
+          continueWatching: watchingConnection([]),
+          libraries: libraries.map((library) => ({
+            ...library,
+            recentlyAdded: recentlyAddedShelf(held.shelves[library.name]),
+          })),
+        },
+      },
+    })
+  })
+  const socket = await routeGraphqlSocket(page)
+  await page.goto('/')
+  // The socket's opening reads Home once more. Every later change is live.
+  await expect.poll(() => held.reads).toBe(2)
+  return {
+    publish(library: string, itemId: string, edge: Edge | null) {
+      socket.publish('RecentlyAddedMediaChanged', recentlyAddedChange(library, { itemId, edge }))
+    },
+  }
+}
+
+const shelf = (page: Page, name: string) =>
+  page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: `Recently added in ${name}`, exact: true }) })
+
+const topOf = (page: Page, text: string) =>
+  page.getByRole('link', { name: text }).evaluate((node) => node.getBoundingClientRect().top)
+
+for (const [view, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP })) {
+  test.describe(`on a ${view}`, () => {
+    test.use({ viewport })
+
+    test('cards show their title, context and count inside their own column', async ({
+      page,
+    }, testInfo) => {
+      await openHome(page, { Films: ONE_OF_EACH })
+      const cards = shelf(page, 'Films').locator('[data-home-card]')
+      await expect(cards).toHaveCount(TARGETS.length)
+      for (const [index, { says }] of TARGETS.entries())
+        await expect(cards.nth(index)).toContainText(says)
+
+      const overflowing = await cards.evaluateAll((nodes) =>
+        nodes.flatMap((node) =>
+          [node, ...node.querySelectorAll('*')]
+            .filter((part) => {
+              const column = node.getBoundingClientRect()
+              const rect = part.getBoundingClientRect()
+              return rect.right > column.right + 1 || rect.left < column.left - 1
+            })
+            .map((part) => part.textContent),
+        ),
+      )
+      expect(overflowing).toEqual([])
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true)
+      await shelf(page, 'Films').scrollIntoViewIfNeeded()
+      await page.screenshot({ path: testInfo.outputPath(`recently-added-${view}.png`) })
+    })
+
+    test('the keyboard and the pointer open the target of each card', async ({ page }) => {
+      await openHome(page, { Films: ONE_OF_EACH })
+      for (const [index, { opens }] of TARGETS.entries()) {
+        const card = shelf(page, 'Films').locator('[data-home-card]').nth(index)
+        await card.focus()
+        await page.keyboard.press('Enter')
+        await page.waitForURL((url) => url.pathname + url.search === opens)
+        await page.goBack()
+        await card.click()
+        await page.waitForURL((url) => url.pathname + url.search === opens)
+        await page.goBack()
+        await expect(card).toBeVisible()
+      }
+    })
+  })
+}
+
+test.describe('while a shelf changes', () => {
+  test.use({ viewport: PHONE })
+  const films = Array.from({ length: 18 }, (_, index) => film(index))
+
+  test('titles that arrive above leave a scrolled shelf where it is', async ({ page }) => {
+    const home = await openHome(page, { Films: films })
+    const reading = page.getByRole('link', { name: 'Film 9' })
+    await reading.scrollIntoViewIfNeeded()
+    await page.mouse.wheel(0, 0)
+    const before = await topOf(page, 'Film 9')
+
+    for (let index = 20; index < 26; index++)
+      home.publish('Films', `film-${index}`, film(index, 26))
+    await expect(shelf(page, 'Films').locator('[data-home-card]')).toHaveCount(24)
+
+    expect(Math.abs((await topOf(page, 'Film 9')) - before)).toBeLessThanOrEqual(1)
+  })
+
+  test('a focused card that moves to the front stays focused and visible', async ({ page }) => {
+    const home = await openHome(page, { Films: films, Shows: [film(30)] })
+    await page.getByRole('link', { name: 'Film 12' }).focus()
+    const headingTop = () =>
+      page
+        .getByRole('heading', { name: 'Recently added in Films' })
+        .evaluate((node) => node.getBoundingClientRect().top)
+    const before = await headingTop()
+
+    home.publish('Films', 'film-12', film(12, 28))
+    await expect(shelf(page, 'Films').locator('[data-home-card]').first()).toContainText('Film 12')
+
+    await expect(page.getByRole('link', { name: 'Film 12' })).toBeFocused()
+    await expect(page.getByRole('link', { name: 'Film 12' })).toBeInViewport({ ratio: 1 })
+    expect(Math.abs((await headingTop()) - before)).toBeLessThanOrEqual(1)
+  })
+
+  test('a shelf that appears above leaves the shelf being read where it is', async ({ page }) => {
+    const home = await openHome(page, { Films: [], Shows: films, Extras: [film(40)] })
+    const heading = page.getByRole('heading', { name: 'Recently added in Shows' })
+    const top = () => heading.evaluate((node) => node.getBoundingClientRect().top)
+    await heading.evaluate((node) => node.scrollIntoView({ block: 'start' }))
+    const before = await top()
+
+    home.publish('Films', 'film-50', film(50, 20))
+    await expect(page.getByRole('heading', { name: 'Recently added in Films' })).toBeAttached()
+
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1)
+  })
+
+  test('focus moves to the card that takes the place of a removed one', async ({ page }) => {
+    const home = await openHome(page, { Films: films })
+    await page.getByRole('link', { name: 'Film 12' }).focus()
+
+    home.publish('Films', 'film-12', null)
+
+    await expect(page.getByRole('link', { name: 'Film 13' })).toBeFocused()
+    await expect(page.getByRole('link', { name: 'Film 13' })).toBeInViewport({ ratio: 1 })
+  })
+})

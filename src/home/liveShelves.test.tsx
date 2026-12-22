@@ -615,6 +615,65 @@ describe('the subscriptions of the Recently added shelves', () => {
   })
 })
 
+describe('focus on the live Recently added shelves', () => {
+  const card = (name: string) => screen.getByRole('link', { name: new RegExp(name) })
+  const series = { id: 'line', title: 'Northern Line' }
+
+  it('shouldStayOnACardThatMovesAndOpensAnotherTarget', async () => {
+    const home = serveHome({
+      shows: [
+        recentlyAddedEdge({ target: seriesTarget({ id: 'other', title: 'Other' }) }),
+        recentlyAddedEdge({ target: seriesTarget(series), addedAt: '2026-08-01T00:00:00Z' }),
+      ],
+    })
+    await openHome(home)
+    act(() => card('Northern Line').focus())
+
+    publish(
+      home,
+      SHOWS.id,
+      'line',
+      recentlyAddedEdge({
+        target: seasonTarget({ series }),
+        episodeCount: 2,
+        addedAt: '2026-08-30T00:00:00Z',
+      }),
+    )
+
+    await waitFor(() => expect(shelf('TV')).toEqual(['Northern Line', 'Other']))
+    expect(card('Northern Line')).toHaveFocus()
+    expect(card('Northern Line')).toHaveAttribute('href', '/season/season-2')
+  })
+
+  it.each([
+    ['TheNextCard', 'May', 'March'],
+    ['ThePreviousCard', 'March', 'May'],
+  ])('shouldMoveTo%sWhenTheFocusedCardLeaves', async (_place, leaves, focused) => {
+    const home = serveHome({ films: [film('May', 21), film('March', 20)] })
+    await openHome(home)
+    act(() => card(leaves).focus())
+
+    publish(home, FILMS.id, leaves, null)
+
+    await waitFor(() => expect(shelf('Films')).toEqual([focused]))
+    expect(card(focused)).toHaveFocus()
+  })
+
+  it('shouldMoveToTheNextShelfWhenItsLastCardLeaves', async () => {
+    const home = serveHome({
+      films: [film('March', 20)],
+      shows: [recentlyAddedEdge({ target: seriesTarget(series) })],
+    })
+    await openHome(home)
+    act(() => card('March').focus())
+
+    publish(home, FILMS.id, 'March', null)
+
+    await waitFor(() => expect(shelf('Films')).toEqual([]))
+    expect(screen.getByRole('link', { name: 'See all' })).toHaveFocus()
+  })
+})
+
 function dropSubscription(home: ServedHome) {
   act(() =>
     home.socket.reject(
