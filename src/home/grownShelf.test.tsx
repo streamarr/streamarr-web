@@ -11,10 +11,13 @@ import {
   FILMS,
   goBack,
   goTo,
+  isLive,
   openHome,
   playback,
   publish,
+  publishDeletion,
   refuse,
+  refuseAt,
   series,
   serveHome,
   shelf,
@@ -233,6 +236,77 @@ describe('a Recently added shelf that grew past its first page', () => {
     await waitFor(() => expect(shelf('Films')).toEqual(titles({ newest: 31, oldest: 7 })))
   })
 
+  it('shouldRemoveAShelfThatEmptiedBeforeALaterPageArrives', async () => {
+    const { home } = await openGrownHome({ shows: [series({ id: 'Pilot' })] })
+    const page = holdTheNextPage()
+    home.shelves.set(SHOWS.id, [])
+
+    returnToTheTab()
+    await act(() => page.asked)
+
+    await waitFor(() => expect(shelf('TV')).toEqual([]))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(shelf('Films')).toEqual(titles({ newest: 30, oldest: 7 }))
+  })
+
+  describe('while its later page is out and the server refuses another shelf', () => {
+    const refusal = 'TV is no longer shared with you.'
+
+    async function openRefusedHome() {
+      const opened = await openGrownHome({ shows: [series({ id: 'Pilot', day: 31 })] })
+      expect(screen.getByRole('heading', { level: 1, name: 'Pilot' })).toBeVisible()
+      const page = holdTheNextPage()
+      opened.home.failing = refuseAt(['libraries', 1, 'recentlyAdded'], refusal)
+      returnToTheTab()
+      await act(() => page.asked)
+      return { ...opened, page }
+    }
+
+    it('shouldHideTheRefusedShelfAndItsBillboard', async () => {
+      const { page } = await openRefusedHome()
+
+      expect(await screen.findByText(refusal)).toBeVisible()
+      expect(shelf('TV')).toEqual([])
+      expect(screen.getByRole('heading', { level: 1, name: 'Film 30' })).toBeVisible()
+      page.release()
+    })
+
+    it('shouldTakeTheRefusedShelfBackOnRetry', async () => {
+      const { home, user, page } = await openRefusedHome()
+      home.failing = null
+
+      await user.click(await screen.findByRole('button', { name: 'Retry' }))
+
+      await waitFor(() => expect(shelf('TV')).toEqual(['Pilot']))
+      expect(screen.queryByText(refusal)).not.toBeInTheDocument()
+      home.shelves.set(FILMS.id, films({ newest: 30, oldest: 8 }))
+      page.release()
+      await waitFor(() => expect(shelf('Films')).toEqual(titles({ newest: 30, oldest: 8 })))
+      expect(shelf('TV')).toEqual(['Pilot'])
+    })
+
+    it('shouldKeepItHiddenAfterTheViewerLeavesAndTheNextReadFails', async () => {
+      const { home, router, page } = await openRefusedHome()
+      await goTo(router, '/movie/March')
+      await screen.findByRole('heading', { level: 1, name: 'March' })
+      page.release()
+      home.failing = null
+      let failed = false
+      server.use(
+        graphql.query('Home', () => {
+          failed = true
+          return networkFailure()
+        }),
+      )
+
+      await goBack(router)
+
+      await waitFor(() => expect(failed).toBe(true))
+      expect(shelf('TV')).toEqual([])
+      expect(shelf('Films')).toEqual(titles({ newest: 30, oldest: 7 }))
+    })
+  })
+
   it('shouldTakeArrivalsFromItsFrontToItsLastCardAfterAReadInPages', async () => {
     const { home } = await openGrownHome()
     home.watching = [watchingMovie({ id: 'Watched', orderKey: null })]
@@ -363,6 +437,62 @@ describe('a Recently added shelf that grew past its first page', () => {
     expect(links.filter((href) => href?.startsWith('/play'))).toEqual([resumed, resumed])
   })
 
+  it('shouldNotBringBackAFilmThatWasDeletedBeforeALaterPageArrived', async () => {
+    const { home } = await openGrownHome()
+    const page = holdTheNextPage()
+    returnToTheTab()
+    await act(() => page.asked)
+
+    act(() => publishDeletion(home, FILMS.id, { itemId: 'Film 20', kind: 'MOVIE' }))
+    await waitFor(() => expect(shelf('Films')).not.toContain('Film 20'))
+    home.shelves.set(FILMS.id, films({ newest: 30, oldest: 8 }))
+    page.release()
+
+    await waitFor(() => expect(shelf('Films')).not.toContain('Film 7'))
+    expect(shelf('Films')).not.toContain('Film 20')
+  })
+
+  it('shouldReadALibraryThatIsAddedBeforeALaterPageArrives', async () => {
+    const { home } = await openGrownHome()
+    const page = holdTheNextPage()
+    returnToTheTab()
+    await act(() => page.asked)
+    const extras = { id: 'extras', name: 'Extras', type: 'MOVIE' as const }
+    home.libraries = [FILMS, SHOWS, extras]
+    home.shelves.set(extras.id, [film({ id: 'April' })])
+
+    act(() =>
+      home.socket.publish('LibraryAdded', {
+        data: { libraryAdded: { __typename: 'Library', ...extras, backend: 'LOCAL' } },
+      }),
+    )
+
+    await waitFor(() => expect(shelf('Extras')).toEqual(['April']))
+    page.release()
+  })
+
+  it('shouldShowNothingFromTheLastProfileWhenALaterPageArrivesAfterASwitch', async () => {
+    const { home, router, apolloClient } = await openGrownHome({ film7: stoppedAt(600) })
+    const page = holdTheNextPage()
+    returnToTheTab()
+    await act(() => page.asked)
+    home.profile = 'sam'
+    home.watching = []
+    home.shelves.set(FILMS.id, films({ newest: 7 }))
+
+    act(() => {
+      router.options.context.subscriptions.replaceSocket()
+      void apolloClient.resetStore()
+    })
+    await waitFor(() => expect(shelf('Films')).toEqual(titles({ newest: 7 })))
+    await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
+    page.release()
+    publish(home, FILMS.id, 'Film 8', film({ id: 'Film 8', day: 8 }))
+
+    await waitFor(() => expect(shelf('Films')).toEqual(titles({ newest: 8 })))
+    expect(playback()).toEqual({ starts: ['the start'], badge: null })
+  })
+
   it('shouldNotTakeALaterPageThatArrivesAfterTheViewerLeft', async () => {
     const { home, router } = await openGrownHome()
     home.shelves.set(FILMS.id, films({ newest: 31 }))
@@ -374,6 +504,7 @@ describe('a Recently added shelf that grew past its first page', () => {
     await goTo(router, '/movie/March')
     await screen.findByRole('heading', { level: 1, name: 'March' })
     page.release()
+    await waitFor(() => expect(home.pages).toHaveLength(1))
     home.held = new Promise(() => {})
     await goBack(router)
 

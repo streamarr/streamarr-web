@@ -16,6 +16,7 @@ import {
   isLive,
   openHome,
   publish,
+  publishDeletion,
   refuse,
   series,
   serveHome,
@@ -121,7 +122,7 @@ describe('live Recently added shelves', () => {
       publishDeletion(home, FILMS.id, { libraryId: SHOWS.id, itemId: 'March', kind: 'MOVIE' })
       // One list write takes every waiting change, so these show that it also took those before.
       change(FILMS.id, 'May', film({ id: 'May', day: 15 }))
-      publishDeletion(home, FILMS.id, { libraryId: FILMS.id, itemId: 'April', kind: 'MOVIE' })
+      publishDeletion(home, FILMS.id, { itemId: 'April', kind: 'MOVIE' })
     })
 
     await waitFor(() => expect(shelf('Films')).toEqual(['March', 'May']))
@@ -228,9 +229,7 @@ describe('live Recently added shelves', () => {
 
     // The last change of the title can still wait when its deletion arrives.
     publish(home, library.id, edge.node.id, { ...edge, orderKey: '0' })
-    act(() =>
-      publishDeletion(home, library.id, { libraryId: library.id, itemId: edge.node.id, kind }),
-    )
+    act(() => publishDeletion(home, library.id, { itemId: edge.node.id, kind }))
 
     await waitFor(() =>
       expect(screen.queryByRole('heading', { name: 'Continue watching' })).not.toBeInTheDocument(),
@@ -933,18 +932,6 @@ describe('focus on the live Recently added shelves', () => {
 })
 
 /** Sends a deletion on the operation of one Library, whichever Library the deletion names. */
-function publishDeletion(
-  home: ServedHome,
-  operation: string,
-  change: { libraryId: string; itemId: string; kind: string },
-) {
-  home.socket.publish(
-    'LibraryItemRemoved',
-    { data: { change: { __typename: 'RemovedLibraryItem', ...change } } },
-    { libraryId: operation },
-  )
-}
-
 function dropSubscription(home: ServedHome) {
   act(() =>
     home.socket.reject(

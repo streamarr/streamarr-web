@@ -180,6 +180,19 @@ export function publish(home: ServedHome, libraryId: string, itemId: string, edg
   )
 }
 
+/** Deletes a title. The change can arrive on the operation of another Library. */
+export function publishDeletion(
+  home: ServedHome,
+  operation: string,
+  change: { libraryId?: string; itemId: string; kind: string },
+) {
+  home.socket.publish(
+    'LibraryItemRemoved',
+    { data: { change: { __typename: 'RemovedLibraryItem', libraryId: operation, ...change } } },
+    { libraryId: operation },
+  )
+}
+
 export function isLive(home: ServedHome, libraryId: string) {
   return home.socket.isLive('RecentlyAddedMediaChanged', { libraryId })
 }
@@ -211,6 +224,13 @@ export function failAt(path: AnswerPath, ...below: AnswerPath) {
       },
     ]
   }
+}
+
+/** Nulls the field at a path because the server refused it. */
+export function refuseAt(path: AnswerPath, message: string) {
+  const fail = failAt(path)
+  return (answer: object) =>
+    fail(answer).map((error) => ({ ...error, message, extensions: { code: 'FORBIDDEN' } }))
 }
 
 /** Fills Home up to this many Libraries. The added ones have no media yet. */

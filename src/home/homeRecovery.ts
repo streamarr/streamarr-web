@@ -108,7 +108,6 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
       write: (answer: T | null) => void
     },
   ) {
-    if (settled.has(key)) return
     settled.add(key)
     changed()
     if (incoming != null) {
@@ -270,11 +269,9 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
       })
       // A later refresh reads all of Home again. It does not wait for a page of this one.
       settled.add(full)
-      const following = followNewShelves(loaded)
-      const whole = await Promise.all(growing.map((shelf) => readTheRest(shelf, data)))
-      if (signal.aborted) return
-      if (!error && whole.every(Boolean)) live?.readSucceeded()
-      await following
+      const rest = Promise.all(growing.map((shelf) => readTheRest(shelf, data)))
+      const [whole] = await Promise.all([rest, followNewShelves(loaded)])
+      if (!signal.aborted && !error && whole.every(Boolean)) live?.readSucceeded()
       return
     }
     if (key === watching) {
