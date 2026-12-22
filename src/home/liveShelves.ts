@@ -8,6 +8,7 @@ import {
   type RecentlyAddedMediaChangedSubscription,
 } from '../graphql/generated/graphql'
 import { listenForChanges } from '../graphql/listenForChanges'
+import type { SubscriptionTransport } from '../graphql/subscriptionTransport'
 import { createChangeQueue } from '../media/changeQueue'
 import {
   expandBounds,
@@ -33,26 +34,34 @@ type RefusalListener = (libraryId: string, error: unknown) => void
  * Keeps the Recently added shelves in the cache current from Home through the titles opened from
  * it. Another page lets them go, and Home reads again on the next visit.
  */
-export function createLiveShelves({ client }: { client: ApolloClient }) {
+export function createLiveShelves({
+  client,
+  subscriptions,
+}: {
+  client: ApolloClient
+  subscriptions: Pick<SubscriptionTransport, 'reportMissedChangesOnceSubscribed'>
+}) {
   const shelves = new Map<string, () => void>()
-  // False from the first change a shelf may have missed until Home has read again.
-  let current = false
+  // Whether the shelves hold every change since their last read. One that a shelf may have missed
+  // leaves them behind until a read that began after it.
+  let state: 'behind' | 'reading' | 'current' = 'behind'
   let home: RefusalListener | null = null
   // The refusals that arrived while a title was open, for Home to explain on return.
   const unexplained = new Map<string, unknown>()
   let keptOpen = true
 
   function release() {
-    current = false
+    state = 'behind'
     for (const stop of shelves.values()) stop()
     shelves.clear()
   }
 
   function start(libraryId: string) {
+    state = 'behind'
     const stop = keepShelfCurrent(client, libraryId, (error) => {
       stop()
       shelves.delete(libraryId)
-      current = false
+      state = 'behind'
       if (!isForbidden(error)) return
       hideShelf(client.cache, libraryId)
       if (home) home(libraryId, error)
@@ -72,27 +81,33 @@ export function createLiveShelves({ client }: { client: ApolloClient }) {
         if (!keptOpen) release()
       }
     },
-    /** Subscribes to each of these Libraries once, and lets go of every other one. */
-    follow(libraryIds: readonly string[]) {
+    /**
+     * Subscribes to each of these Libraries once, and lets go of every other one. A refused one
+     * that a read already tried waits for the next read, so a full connection causes no loop.
+     * Returns whether a subscription began.
+     */
+    follow(libraryIds: readonly string[], tried: readonly string[] = []) {
       for (const [libraryId, stop] of shelves) {
         if (libraryIds.includes(libraryId)) continue
         stop()
         shelves.delete(libraryId)
       }
-      for (const libraryId of libraryIds) {
-        if (!shelves.has(libraryId)) start(libraryId)
-      }
+      const added = libraryIds.filter((id) => !shelves.has(id) && !tried.includes(id))
+      added.forEach(start)
+      return added.length > 0
     },
-    /** Every followed shelf now holds what the server held after it subscribed. */
-    caughtUp() {
-      current = true
+    readBegan() {
+      state = 'reading'
     },
-    isCurrent: () => current,
-    // Home reads again by itself while it shows.
+    readSucceeded() {
+      if (state === 'reading') state = 'current'
+    },
+    isCurrent: () => state === 'current',
+    /** The next visit reads again. While Home shows, it reads again by itself. */
     changesMissed() {
-      current = false
-      if (!home) release()
+      state = 'behind'
     },
+    readAgainOnceSubscribed: () => subscriptions.reportMissedChangesOnceSubscribed(),
     // A navigation that the viewer cancels leaves Home on the screen.
     leaveUnlessWithin(pathname: string) {
       keptOpen = pathname === '/' || isTitlePage(pathname)

@@ -1,16 +1,18 @@
 import type { ApolloClient } from '@apollo/client'
-import { createContext, useContext, useEffect, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, type ReactNode } from 'react'
 import type { SubscriptionTransport } from '../graphql/subscriptionTransport'
 import { useProfileScope } from '../media/useProfileScope'
 import { createLiveShelves, type LiveShelves } from './liveShelves'
 
 const LiveShelvesContext = createContext<LiveShelves | null>(null)
-const createShelves = (client: ApolloClient) => createLiveShelves({ client })
 
 interface LiveShelvesProviderProps {
   profileId: string | undefined
   pathname: string
-  subscriptions: Pick<SubscriptionTransport, 'onMissedChanges'>
+  subscriptions: Pick<
+    SubscriptionTransport,
+    'onMissedChanges' | 'reportMissedChangesOnceSubscribed'
+  >
   children: ReactNode
 }
 
@@ -20,7 +22,11 @@ export function LiveShelvesProvider({
   subscriptions,
   children,
 }: Readonly<LiveShelvesProviderProps>) {
-  const { identity, scope } = useProfileScope({ create: createShelves, profileId, pathname })
+  const create = useCallback(
+    (client: ApolloClient) => createLiveShelves({ client, subscriptions }),
+    [subscriptions],
+  )
+  const { identity, scope } = useProfileScope({ create, profileId, pathname })
   useEffect(
     () => subscriptions.onMissedChanges(() => scope?.changesMissed()),
     [subscriptions, scope],

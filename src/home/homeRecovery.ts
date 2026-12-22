@@ -154,11 +154,16 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
   }
 
   // A shelf without its first read, or one the server refused, has nothing to keep current.
-  function followShelves() {
-    const shown = current()?.libraries?.filter(
-      (library) => hasShelf(library) && library.recentlyAdded !== null,
+  function loadedShelves() {
+    const loaded = current()?.libraries?.filter(
+      (library) => hasShelf(library) && library.recentlyAdded,
     )
-    live?.follow((shown ?? []).map((library) => library.id))
+    return (loaded ?? []).map((library) => library.id)
+  }
+
+  // A shelf that a read brings subscribes after it, and may have missed a change in between.
+  async function followNewShelves(followed: readonly string[]) {
+    if (live?.follow(loadedShelves(), followed)) await live.readAgainOnceSubscribed()
   }
 
   async function load(key: string, signal: AbortSignal, refused: ReadonlySet<string>) {
@@ -180,9 +185,11 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
         .finally(() => clearTimeout(timer))
       return { data: keepWatchState(cache, data, error), error }
     }
+    const loaded = loadedShelves()
     if (key === full) {
-      // Subscribing first leaves no change between the read and the subscription.
-      followShelves()
+      // Subscribing first leaves no change between the subscription and the read.
+      live?.follow(loaded)
+      live?.readBegan()
       const { data, error } = await read(HomeDocument, variables)
       if (signal.aborted) return
       const previous = current()
@@ -198,8 +205,8 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
           libraries: libraries(data?.libraries, error, previous?.libraries, refused),
         },
       })
-      followShelves()
-      if (!error) live?.caughtUp()
+      if (!error) live?.readSucceeded()
+      await followNewShelves(loaded)
       return
     }
     if (key === watching) {
@@ -221,7 +228,7 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
         query: HomeLibrariesDocument,
         data: { libraries: libraries(data?.libraries, error, null, refused) },
       })
-      followShelves()
+      await followNewShelves(loaded)
       return
     }
     const { data, error } = await read(RecentlyAddedDocument, { libraryId: key })
@@ -230,7 +237,7 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
     const shelf = resolveRecentlyAdded(key, data?.library?.recentlyAdded, null, problem)
     if (!shelf || !data) return
     cache.writeQuery({ query: RecentlyAddedDocument, variables: { libraryId: key }, data })
-    followShelves()
+    await followNewShelves(loaded)
   }
 
   function cancel() {
@@ -307,7 +314,8 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
     visit,
     subscribe,
     refresh,
-    pending: () => pending.size > 0,
+    // A refresh joins a read of all of Home, and replaces any other one.
+    pending: () => pending.has(full),
     retry,
     failure: (key: string): SectionFailure => ({
       key,

@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
+import { userEvent } from '@testing-library/user-event'
 import { graphql } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { watchingMovie } from '../test/continueWatchingFixtures'
@@ -6,6 +7,7 @@ import { deferred } from '../test/deferred'
 import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
 import { SOCKET_RECONNECT_DEADLINE_MS } from '../test/graphqlSocket'
 import {
+  addLibraries,
   film,
   FILMS,
   goBack,
@@ -26,6 +28,7 @@ import {
   seasonTarget,
   seriesTarget,
 } from '../test/recentlyAddedFixtures'
+import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 
 describe('live Recently added shelves', () => {
@@ -392,22 +395,32 @@ describe('the subscriptions of the Recently added shelves', () => {
   it.each([
     ['TheServerDropsASubscription', dropSubscription],
     ['TheSocketCloses', closeSocket],
-  ])('shouldReadHomeAgainOnReturnWhenDuringATitle%s', async (_cause, interrupt) => {
+  ])('shouldStayLiveAndReadOnReturnWhenDuringATitle%s', async (_cause, interrupt) => {
     const home = serveHome({ films: [film({ id: 'March', day: 20 })] })
     const { router } = await openHome(home)
+    const operations = home.socket.liveOperations().toSorted()
     await goTo(router, '/movie/March')
     await screen.findByRole('heading', { level: 1, name: 'March' })
-    home.shelves.set(FILMS.id, [film({ id: 'May', day: 21 }), film({ id: 'March', day: 20 })])
-    const subscribes = home.socket.state.subscribes.length
     interrupt(home)
-    await waitFor(() => expect(home.socket.state.subscribes.length).toBeGreaterThan(subscribes), {
+    await waitFor(() => expect(home.socket.liveOperations().toSorted()).toEqual(operations), {
       timeout: SOCKET_RECONNECT_DEADLINE_MS,
     })
+    publish(home, FILMS.id, 'June', film({ id: 'June', day: 22 }))
+    const answer = deferred()
+    home.held = answer.promise
+    home.shelves.set(FILMS.id, [
+      film({ id: 'June', day: 22 }),
+      film({ id: 'May', day: 21 }),
+      film({ id: 'March', day: 20 }),
+    ])
 
     await goBack(router)
 
-    await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
-    await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
+    await waitFor(() => expect(shelf('Films')).toEqual(['June', 'March']))
+    answer.resolve()
+    await waitFor(() => expect(shelf('Films')).toEqual(['June', 'May', 'March']))
+    await goTo(router, '/library/films')
+    await waitFor(() => expect(isLive(home, FILMS.id)).toBe(false))
   })
 
   it('shouldFollowALibraryThatIsAddedAndLetGoOfOneThatIsRemoved', async () => {
@@ -581,6 +594,136 @@ describe('the subscriptions of the Recently added shelves', () => {
     await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
     publish(home, FILMS.id, 'May', film({ id: 'May', day: 21 }))
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
+  })
+})
+
+describe('a Recently added shelf that subscribes after its first read', () => {
+  const may = film({ id: 'May', day: 21 })
+  const march = film({ id: 'March', day: 20 })
+
+  /** Starts a read that the server answers from what it holds now. Returns what sends the answer. */
+  async function holdTheAnswerTo(read: () => unknown, home: ServedHome) {
+    const answer = deferred()
+    const asked = deferred()
+    home.held = answer.promise
+    home.failing = () => {
+      asked.resolve()
+      return []
+    }
+    await read()
+    await asked.promise
+    home.held = null
+    return answer.resolve
+  }
+
+  function arrive(home: ServedHome, libraryId: string, edge: ReturnType<typeof film>) {
+    home.shelves.set(libraryId, [edge, ...(home.shelves.get(libraryId) ?? [])])
+    publish(home, libraryId, edge.node.id, edge)
+  }
+
+  it('shouldShowAChangeMadeDuringTheFirstVisitToHome', async () => {
+    const home = serveHome({ films: [march] })
+    const { router } = renderAppAt('/movie/March')
+    await screen.findByRole('heading', { level: 1, name: 'March' })
+    await waitFor(() => expect(home.socket.isLive('LibraryRemoved')).toBe(true))
+
+    const sendAnswer = await holdTheAnswerTo(() => goTo(router, '/'), home)
+    arrive(home, FILMS.id, may)
+    sendAnswer()
+
+    await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
+    publish(home, FILMS.id, 'June', film({ id: 'June', day: 22 }))
+    await waitFor(() => expect(shelf('Films')).toEqual(['June', 'May', 'March']))
+    expect(home.reads).toBe(2)
+  })
+
+  it('shouldShowAChangeMadeDuringTheFirstReadOfAnAddedLibrary', async () => {
+    const home = serveHome({ films: [march] })
+    await openHome(home)
+    const extras = { id: 'extras', name: 'Extras', type: 'MOVIE' as const }
+    home.libraries = [FILMS, SHOWS, extras]
+    home.shelves.set(extras.id, [film({ id: 'April', day: 10 })])
+
+    const sendAnswer = await holdTheAnswerTo(
+      () =>
+        act(() =>
+          home.socket.publish('LibraryAdded', {
+            data: { libraryAdded: { __typename: 'Library', ...extras, backend: 'LOCAL' } },
+          }),
+        ),
+      home,
+    )
+    arrive(home, extras.id, may)
+    // Its place in Films shows that the client has also handled the change before it.
+    arrive(home, FILMS.id, film({ id: 'June', day: 22 }))
+    await waitFor(() => expect(shelf('Films')).toEqual(['June', 'March']))
+    sendAnswer()
+
+    await waitFor(() => expect(shelf('Extras')).toEqual(['May', 'April']))
+    expect(home.reads).toBe(4)
+  })
+
+  it('shouldShowAChangeMadeDuringTheRetryOfAShelfThatFailed', async () => {
+    const home = serveHome({ films: [march] })
+    home.failing = (answer) => {
+      Object.assign((answer as { libraries: object[] }).libraries[0], { recentlyAdded: null })
+      const path = ['libraries', 0, 'recentlyAdded']
+      return [{ path, message: 'Films are unavailable.', extensions: { code: 'INTERNAL' } }]
+    }
+    renderAppAt('/')
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    await waitFor(() => expect(home.reads).toBe(2))
+    await waitFor(() => expect(isLive(home, SHOWS.id)).toBe(true))
+
+    const sendAnswer = await holdTheAnswerTo(() => userEvent.setup().click(retry), home)
+    arrive(home, FILMS.id, may)
+    sendAnswer()
+
+    await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
+    expect(home.reads).toBe(3)
+  })
+
+  it('shouldNotReadInALoopWhenTheServerHasNoRoomForEveryShelf', async () => {
+    const home = serveHome({ films: [march] })
+    addLibraries(home, 15)
+    const { router } = await openHome(home)
+    await waitFor(() => expect(home.socket.liveOperations()).toHaveLength(31))
+
+    publish(home, FILMS.id, 'May', may)
+
+    await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
+    expect(home.reads).toBe(2)
+    expect(home.socket.state.refused).toHaveLength(2)
+    expect(isLive(home, home.libraries[14].id)).toBe(false)
+
+    // The shelf without a subscription is current again with every visit.
+    home.shelves.set(home.libraries[14].id, [film({ id: 'June', day: 22 })])
+    await goTo(router, '/movie/March')
+    await screen.findByRole('heading', { level: 1, name: 'March' })
+    await goBack(router)
+    await waitFor(() => expect(shelf(home.libraries[14].name)).toEqual(['June']))
+    expect(home.reads).toBe(3)
+  })
+
+  it('shouldFollowTheWaitingShelfOnceALibraryLeavesRoomForIt', async () => {
+    const home = serveHome({ films: [march] })
+    addLibraries(home, 15)
+    await openHome(home)
+    await waitFor(() => expect(home.socket.liveOperations()).toHaveLength(31))
+    const last = home.libraries[14]
+    home.libraries = home.libraries.filter(({ id }) => id !== SHOWS.id)
+
+    act(() => {
+      home.socket.publish('LibraryRemoved', { data: { libraryRemoved: { libraryId: SHOWS.id } } })
+      home.socket.complete('RecentlyAddedMediaChanged', { libraryId: SHOWS.id })
+      home.socket.complete('LibraryItemRemoved', { libraryId: SHOWS.id })
+    })
+    comeBackOnline()
+
+    await waitFor(() => expect(isLive(home, last.id)).toBe(true))
+    await waitFor(() => expect(home.socket.liveOperations()).toHaveLength(31))
+    publish(home, last.id, 'May', may)
+    await waitFor(() => expect(shelf(last.name)).toEqual(['May']))
   })
 })
 

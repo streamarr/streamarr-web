@@ -172,6 +172,12 @@ export function refuse(home: ServedHome, libraryId: string, message: string) {
   })
 }
 
+/** Fills Home up to this many Libraries. The added ones have no media yet. */
+export function addLibraries(home: ServedHome, total: number) {
+  for (let count = home.libraries.length + 1; count <= total; count++)
+    home.libraries.push({ id: `library-${count}`, name: `Library ${count}`, type: 'MOVIE' })
+}
+
 export async function goTo(router: Rendered['router'], to: string) {
   await act(() => router.navigate({ to }))
 }

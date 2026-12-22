@@ -476,8 +476,9 @@ describe('subscription transport', () => {
     const socket = await connectAndSubscribe(subscribe)
 
     subscribeToAdditions()
-    transport.reportMissedChangesOnceSubscribed()
+    const reported = transport.reportMissedChangesOnceSubscribed()
     await settle()
+    await reported
 
     expect(socket.subscriptionIds()).toHaveLength(2)
     expect(framesAtEachReport).toEqual([1, 2])
@@ -489,7 +490,7 @@ describe('subscription transport', () => {
     await settle()
     latestSocket().accept()
     subscribeToAdditions()
-    transport.reportMissedChangesOnceSubscribed()
+    void transport.reportMissedChangesOnceSubscribed()
     await settle()
 
     expect(framesAtEachReport).toEqual([2])
@@ -499,7 +500,7 @@ describe('subscription transport', () => {
     const { subscribe, transport, framesAtEachReport } = setup()
 
     subscribe()
-    transport.reportMissedChangesOnceSubscribed()
+    await transport.reportMissedChangesOnceSubscribed()
     await settle()
     latestSocket().accept()
     await settle()

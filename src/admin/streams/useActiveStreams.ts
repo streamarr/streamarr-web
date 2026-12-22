@@ -97,7 +97,7 @@ export function useActiveStreams() {
     void readStreams()
     // An open socket reports nothing for a new operation on its own; the read after its subscribe
     // frame covers the changes that committed before it.
-    subscriptions.reportMissedChangesOnceSubscribed()
+    void subscriptions.reportMissedChangesOnceSubscribed()
     return () => {
       stopped = true
       stopRevalidation()
