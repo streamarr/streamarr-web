@@ -1,9 +1,10 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './policyTest'
 import type { ManagedLibrary } from '../src/admin/libraries/libraryModel'
 import { meFixture, profileFixture } from '../src/test/meFixture'
 import { APP_PORT, STUB_URL } from './ports'
 
-// The one spec whose socket leaves the browser: it crosses the Vite dev proxy to the stub, which
+// The one spec whose socket leaves the browser: it crosses the Vite proxy to the stub, which
 // page.routeWebSocket can never prove.
 test.use({ serviceWorkers: 'block' })
 
@@ -26,7 +27,7 @@ interface SocketReport {
   live: string[]
 }
 
-test('the dev proxy carries the GraphQL socket and its cookie to the server', async ({
+test('the proxy carries the GraphQL socket and its cookie to the server', async ({
   page,
   context,
   request,
