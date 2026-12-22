@@ -3,7 +3,7 @@ import { userEvent } from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { watchingEpisode, watchingMovie } from '../test/continueWatchingFixtures'
 import { comeBackOnline } from '../test/graphqlResponses'
-import { film, FILMS, openHome, serveHome, SHOWS } from '../test/homeServer'
+import { film, FILMS, isLive, openHome, serveHome, SHOWS } from '../test/homeServer'
 import {
   addedOn,
   episodeTarget,
@@ -47,7 +47,11 @@ function failWatchState(...title: Path) {
   return failAt([...title, 'selectedProfileState'], 'watchState', 'watchStatus')
 }
 
-const firstTarget = ['recentlyAdded', 'edges', 0, 'node', 'target']
+/** Fails the watch state of the first TV title, whether all of Home or only that shelf is read. */
+function failArrivedWatchState(answer: object) {
+  const shelf = 'library' in answer ? ['library'] : ['libraries', 1]
+  return failWatchState(...shelf, 'recentlyAdded', 'edges', 0, 'node', 'target')(answer)
+}
 
 function playLinks() {
   const links = screen.getAllByRole('link').map((link) => link.getAttribute('href'))
@@ -267,7 +271,7 @@ describe('The watch state that Continue watching and Recently added share', () =
 
     it('shouldResumeWhenRecentlyAddedFailsToReadIt', async () => {
       const home = serveTitle()
-      home.failing = failWatchState('libraries', 1, ...firstTarget)
+      home.failing = failArrivedWatchState
 
       await openHome(home)
 
@@ -278,12 +282,17 @@ describe('The watch state that Continue watching and Recently added share', () =
       const home = serveTitle()
       home.failing = failAt(['libraries', 1, 'recentlyAdded'])
       renderAppAt('/')
+      await waitFor(() => expect(home.reads).toBe(2))
       const retry = await screen.findByRole('button', { name: 'Retry' })
-      home.failing = failWatchState('library', ...firstTarget)
+      await waitFor(() => expect(retry).toHaveAttribute('aria-busy', 'false'))
+      home.failing = failArrivedWatchState
 
       await userEvent.setup().click(retry)
 
       await findShelf('TV')
+      expect(playLinks()).toEqual(Array(links).fill(resumed(link)))
+      await waitFor(() => expect(home.reads).toBe(3))
+      await waitFor(() => expect(isLive(home, SHOWS.id)).toBe(true))
       expect(playLinks()).toEqual(Array(links).fill(resumed(link)))
     })
 
@@ -292,7 +301,7 @@ describe('The watch state that Continue watching and Recently added share', () =
       await openHome(home)
       home.failing = (answer) => [
         ...failWatchState('continueWatching', 'edges', 0, 'node')(answer),
-        ...failWatchState('libraries', 1, ...firstTarget)(answer),
+        ...failArrivedWatchState(answer),
       ]
 
       home.shelves.set(FILMS.id, [film({ id: 'april', day: 20 })])
