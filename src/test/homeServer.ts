@@ -195,9 +195,10 @@ export function refuse(home: ServedHome, libraryId: string, message: string) {
   })
 }
 
-/** Nulls the field at a path of an answer because a field below it failed. */
+/** Nulls the field at a path because a field below it failed, in each answer with such a path. */
 export function failAt(path: AnswerPath, ...below: AnswerPath) {
   return (answer: object) => {
+    if (!(path[0] in answer)) return []
     const parent = path
       .slice(0, -1)
       .reduce<unknown>((value, key) => Reflect.get(value as object, key), answer)

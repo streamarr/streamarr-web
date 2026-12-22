@@ -11,6 +11,13 @@ query HomeLibraries {
   ...HomeLibraryList
 }
 
+# Never sent. Home stores its list of Libraries with this, which leaves their shelves as they are.
+query HomeLibraryNames {
+  libraries {
+    ...HomeLibrary
+  }
+}
+
 query RecentlyAdded($libraryId: ID!) {
   library(id: $libraryId) {
     id
@@ -51,11 +58,15 @@ fragment WatchingShelf on Query {
 
 fragment HomeLibraryList on Query {
   libraries {
-    id
-    name
-    type
+    ...HomeLibrary
     ...RecentlyAddedShelf
   }
+}
+
+fragment HomeLibrary on Library {
+  id
+  name
+  type
 }
 
 fragment RecentlyAddedShelf on Library {

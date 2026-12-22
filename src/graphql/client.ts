@@ -262,7 +262,7 @@ export function createApolloClient(
               field?.selectionSet?.selections.some(
                 (selection) =>
                   selection.kind === Kind.FRAGMENT_SPREAD &&
-                  selection.name.value === 'RecentlyAddedShelf',
+                  selection.name.value === 'HomeLibrary',
               )
                 ? 'libraries:home'
                 : false,

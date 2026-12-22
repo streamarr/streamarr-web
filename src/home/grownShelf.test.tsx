@@ -12,6 +12,7 @@ import {
   goBack,
   goTo,
   openHome,
+  playback,
   publish,
   refuse,
   series,
@@ -20,20 +21,39 @@ import {
   SHOWS,
   type ServedHome,
 } from '../test/homeServer'
+import { movieTarget } from '../test/recentlyAddedFixtures'
+import { selectedProfileState, stoppedAt } from '../test/selectedProfileStateFixture'
 import { server } from '../test/server'
 
-/** Films named by their age, the newest first. */
-function films({ newest, oldest = 1 }: { newest: number; oldest?: number }) {
-  return Array.from({ length: newest - oldest + 1 }, (_, index) =>
-    film({ id: `Film ${newest - index}`, day: newest - index }),
-  )
+type State = ReturnType<typeof selectedProfileState>
+
+/** Films named by their age, the newest first. Film 7 ends a shelf that grew. */
+function films({ newest, oldest = 1, film7 }: { newest: number; oldest?: number; film7?: State }) {
+  return Array.from({ length: newest - oldest + 1 }, (_, index) => {
+    const id = `Film ${newest - index}`
+    const watched = id === 'Film 7' && film7 && { selectedProfileState: film7 }
+    return film({
+      id,
+      day: newest - index,
+      target: movieTarget({ id, title: id, ...watched }),
+    })
+  })
 }
 
 const titles = (range: Parameters<typeof films>[0]) => films(range).map(({ node }) => node.id)
 
+/** Sets the state of Film 7 in both lists of the server. */
+function watchFilm7(home: ServedHome, newest: number, film7: State) {
+  home.shelves.set(FILMS.id, films({ newest, film7 }))
+  home.watching = [
+    { ...watchingMovie({ id: 'Film 7', orderKey: null }), selectedProfileState: film7 },
+  ]
+}
+
 /** Opens Home on the first page of 24 films. Newer ones then arrive while it is live. */
-async function openGrownHome({ arrivals = 6 } = {}) {
+async function openGrownHome({ arrivals = 6, film7 }: { arrivals?: number; film7?: State } = {}) {
   const home = serveHome({ films: films({ newest: 24 }) })
+  if (film7) watchFilm7(home, 24, film7)
   const rendered = await openHome(home)
   expect(shelf('Films')).toEqual(titles({ newest: 24, oldest: 7 }))
   const newest = 24 + arrivals
@@ -300,11 +320,7 @@ describe('a Recently added shelf that grew past its first page', () => {
   it('shouldKeepATitleThatFailsInALaterPage', async () => {
     const { home } = await openGrownHome()
     home.shelves.set(FILMS.id, films({ newest: 31 }))
-    const failFirstTarget = failAt(
-      ['library', 'recentlyAdded', 'edges', 0, 'node', 'target'],
-      'files',
-    )
-    home.failing = (answer) => ('library' in answer ? failFirstTarget(answer) : [])
+    home.failing = failAt(['library', 'recentlyAdded', 'edges', 0, 'node', 'target'], 'files')
 
     returnToTheTab()
 
@@ -316,8 +332,7 @@ describe('a Recently added shelf that grew past its first page', () => {
     const { home } = await openGrownHome()
     home.watching = [watchingMovie({ id: 'Film 7', orderKey: null })]
     const film7 = ['library', 'recentlyAdded', 'edges', 5, 'node', 'target']
-    const failState = failAt([...film7, 'selectedProfileState'], 'watchState', 'watchStatus')
-    home.failing = (answer) => ('library' in answer ? failState(answer) : [])
+    home.failing = failAt([...film7, 'selectedProfileState'], 'watchState', 'watchStatus')
 
     returnToTheTab()
 
@@ -345,5 +360,46 @@ describe('a Recently added shelf that grew past its first page', () => {
     await waitFor(() => expect(home.reads).toBe(4))
     expect(shelf('Films')).toEqual(titles({ newest: 30, oldest: 7 }))
     expect(shelf('TV')).toEqual([])
+  })
+})
+
+const NEW = { starts: ['900', '900'], badge: '15' }
+const NONE = { starts: ['the start', 'the start'], badge: null }
+
+describe.each([
+  { brings: 'a new position', before: stoppedAt(600), after: stoppedAt(900), shown: NEW },
+  { brings: 'a first position', before: undefined, after: stoppedAt(900), shown: NEW },
+  {
+    brings: 'a cleared position',
+    before: stoppedAt(600),
+    after: selectedProfileState(),
+    shown: NONE,
+  },
+])('Continue watching with $brings', ({ before, after, shown }) => {
+  it.each([
+    ['ALaterPageFails', 30, failAt(['library', 'recentlyAdded'])],
+    [
+      'ALaterPageLosesTheTitle',
+      30,
+      failAt(['library', 'recentlyAdded', 'edges', 5, 'node', 'target'], 'files'),
+    ],
+    ['TheFirstPageFails', 30, failAt(['libraries', 0, 'recentlyAdded'])],
+    // The newer films left the server, so the title is on the first page again.
+    [
+      'TheFirstPageLosesTheTitle',
+      24,
+      failAt(['libraries', 0, 'recentlyAdded', 'edges', 17, 'node', 'target'], 'files'),
+    ],
+  ])('shouldKeepItWhen%s', async (_failure, newest, failing) => {
+    const { home } = await openGrownHome({ film7: before })
+    watchFilm7(home, newest, after)
+    home.shelves.set(SHOWS.id, [series({ id: 'Pilot' })])
+    home.failing = failing
+
+    returnToTheTab()
+
+    await waitFor(() => expect(shelf('TV')).toEqual(['Pilot']))
+    expect(shelf('Films')).toEqual(titles({ newest, oldest: 7 }))
+    expect(playback()).toEqual(shown)
   })
 })
