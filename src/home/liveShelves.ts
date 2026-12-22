@@ -3,7 +3,6 @@ import { isForbidden } from '../graphql/errorRouting'
 import {
   LibraryItemRemovedDocument,
   RecentlyAddedMediaChangedDocument,
-  RecentlyAddedMediaFieldsFragmentDoc,
   type LibraryItemRemovedSubscription,
   type RecentlyAddedMediaChangedSubscription,
 } from '../graphql/generated/graphql'
@@ -14,18 +13,14 @@ import {
   expandBounds,
   placeInWindow,
   withoutEntity,
-  type LoadedWindow,
   type WindowBounds,
 } from '../media/loadedWindow'
 import { isTitlePage } from '../media/useProfileScope'
-import { writeEntity } from '../media/writeEntity'
+import { writeTitle, type StoredShelf } from './storedShelf'
 
 type MediaChange = NonNullable<RecentlyAddedMediaChangedSubscription['change']>
 type Deletion = NonNullable<LibraryItemRemovedSubscription['change']>
 type ShelfChange = { at: 'changed'; change: MediaChange } | { at: 'deleted'; change: Deletion }
-type StoredShelf = LoadedWindow & {
-  edges: (NonNullable<LoadedWindow['edges'][number]> & { __typename: 'RecentlyAddedEdge' })[]
-}
 
 export type LiveShelves = ReturnType<typeof createLiveShelves>
 type RefusalListener = (libraryId: string, error: unknown) => void
@@ -132,7 +127,8 @@ function keepShelfCurrent(
           const loaded = placeChanges(batch, changes)
           for (const change of changes) {
             if (change.at === 'deleted') forgetTitle(batch, change.change)
-            else if (loaded) writeMedia(batch, change.change)
+            else if (loaded && change.change.edge?.node?.target)
+              writeTitle(batch, change.change.edge.node)
           }
         },
       })
@@ -206,15 +202,6 @@ function placeChange(
   if (!change.edge?.node?.target) return shelf
   const { cursor, orderKey } = change.edge
   return placeInWindow(shelf, { __typename: 'RecentlyAddedEdge', cursor, orderKey, node }, bounds)
-}
-
-function writeMedia(cache: ApolloCache, { edge }: MediaChange) {
-  if (!edge?.node?.target) return
-  writeEntity(cache, {
-    fragment: RecentlyAddedMediaFieldsFragmentDoc,
-    fragmentName: 'RecentlyAddedMediaFields',
-    data: edge.node,
-  })
 }
 
 // The media and its movie or series share one id, so one receipt removes both.
