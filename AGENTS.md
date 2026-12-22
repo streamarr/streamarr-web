@@ -16,6 +16,10 @@
 - `npm run typecheck` — TypeScript, no emit, for both the app and the `tsconfig.e2e.json` project
 - `npm run build` — production bundle (Vite)
 - `npx playwright test -c e2e/playwright.production.config.ts` — build the app and check the Content Security Policy under Vite preview. The Chromium, Firefox and WebKit runs cover the HTTP header, static HTML fallback, session worker, WebSocket, artwork, fonts and playback.
+- `WEB_IMAGE=streamarr-web:local bash e2e/image/check.sh` — after `npm run build` and `docker build -t streamarr-web:local .`, check the restricted Caddy image, its proxy with the API stub, production Chromium, rollback and the release gate.
+- `node --test e2e/image/publication.test.mjs` — run the workflow event, receipt and retry checks with command fakes. Requires Bash, jq, tar, sha256sum and awk. Use only isolated fixtures. Never trigger a release or a preview to run these tests.
+- `WEB_IMAGE=streamarr-web:local SERVER_IMAGE=streamarr-server:local bash e2e/image/check-server.sh` — run the HTTPS deployment suite with disposable containers. Build the test server from the revision in `src/graphql/schema.pin.json` with Java 25 as in [check-image](.github/actions/check-image/action.yml).
+- `bash e2e/image/deployment.sh` — run the same Chromium cases against a supplied disposable `DEPLOYMENT_ORIGIN` with `NODE_EXTRA_CA_CERTS` and `DEPLOYMENT_LIBRARY`. Follow the [deployment prerequisites](README.md#test-a-deployment-or-prepare-a-release) for Linux, NSS, the test CA and server settings. This starts neither Vite nor the stub.
 - `npm run schema:pull` — refresh `src/graphql/schema/` (the server's `.graphqls` files + `PROVENANCE`) from the pinned server commit
 - `npm run openapi:pull` — refresh `src/api/openapi.json` (the server's OpenAPI document) from the same pinned commit
 - `npm run codegen` — regenerate `src/graphql/generated/` from the schema and `.graphql` documents, and `src/api/generated/` from the OpenAPI document
@@ -24,7 +28,7 @@
 - `npm run tokens:check` — CI drift gate: fail if the committed tokens differ from streamarr-ux
 - `TOKENS_REF` pins the streamarr-ux commit the tokens come from; `npm run tokens` is the only way
   `src/styles/tokens.generated.css` changes — never edit it by hand
-- CI (`.github/workflows/ci.yml`) runs its jobs side by side, and each installs with `npm ci --ignore-scripts` — no dependency needs its lifecycle scripts. One job runs `format:check`, `lint`, `typecheck` and `build`. One runs `codegen:check` and `tokens:check`. One runs `test:coverage` and the SonarCloud analysis. Two share `test:e2e` in Chromium between them with `--shard`. One runs the capability specs in Firefox and WebKit. Chromium shard one and the Firefox and WebKit job also check the production bundle. The last job, `build`, is the check `main` requires, and it fails unless every other job succeeded
+- CI (`.github/workflows/ci.yml`) runs its jobs side by side, and each installs with `npm ci --ignore-scripts` — no dependency needs its lifecycle scripts. One job runs `format:check`, `lint`, `typecheck` and `build`. One runs `codegen:check` and `tokens:check`. One runs `test:coverage` and the SonarCloud analysis. Two share `test:e2e` in Chromium between them with `--shard`. One runs the capability specs in Firefox, WebKit and Chrome. Chromium shard one and the capability job also check the production bundle. The image job runs both Caddy and pinned-server checks, shared with the release workflow. The required `build` job fails unless every check succeeded. Only a successful `main` build proceeds to snapshot publication.
 
 ## Engineering Philosophy
 
@@ -197,6 +201,21 @@ race. Re-check the generation — or the `isCurrent()` callback a caller was han
 - Nothing enforces import direction — these rules are upheld by review and tests
 
 ## Server Contract
+
+The required CI image job checks Linux amd64 and arm64 natively. The same workflow verifies
+release images against the server pin. Preserve both compatibility receipts and publish the
+tested archives through the pinned shared workflows. See [maintainer setup](README.md#maintainer-setup-and-publication)
+for the release record, Docker Hub tags and credential boundaries. The initial snapshot uses
+the configured first version. Later snapshots advance the manifest patch. Preserve the
+release queue and retry only the original record job after a completed index publication.
+
+Only the shared [preview authorization](README.md#preview-a-pull-request) may select the HEAD
+of an open same-repository PR for an exact `/deploy-preview` request by a writer. The build
+runs the event revision's image action from `trusted` against the approved SHA in `web`.
+Keep PR-local actions, publishing secrets and Actions caches out of the preview build. Disable
+automatic package caching for both preview and release images. Only the shared publisher may
+publish a preview after it rechecks the head. Skip fork cleanup.
+
 - The server contract is pinned to an exact streamarr-server commit in `src/graphql/schema.pin.json`;
   the one pin covers both the SDL (`schemaDirectory`) and the REST document (`openapiDocument`,
   the server's `docs/openapi.json`). Bumping it is a deliberate, reviewed change.
@@ -256,9 +275,9 @@ race. Re-check the generation — or the `isCurrent()` callback a caller was han
 - No `vi.mock` of first-party modules — inject the collaborator instead. The one module mock is `hls.js`, which jsdom cannot run
 - A `vi.fn()` callback prop or injected collaborator is an output, so asserting its calls asserts the result. Don't spy on internals to assert how a result was produced
 - NEVER export a function solely for testing, or test implementation details that would break on refactoring
-- Tests never reach a real server: unit tests use MSW and browser tests use the stub
+- Unit tests use MSW. Default, Vite preview and Caddy production browser specs use the API stub. Only the separate `e2e/*.deployment.ts` suite uses a real server, exclusively on a disposable HTTPS origin with an empty database and synthetic fixtures. It creates a ServerAdmin, a Library and a device pairing. Never target a private or production deployment.
 - Tests find elements by role, label, text or `data-testid`, never by CSS Modules class names; a layout box with none of those gets a `data-testid`. ESLint rejects `[class*=…]`-style selectors in tests
-- Browser specs cannot run concurrently — the stub's mode is process-global (`workers: 1`)
+- Run browser specs with `workers: 1`. The stub mode is process-global and deployment cases share a fresh database.
 
 ### Conventions
 - Unit tests: `*.test.ts` / `*.test.tsx` beside the code; browser specs: `e2e/*.spec.ts`

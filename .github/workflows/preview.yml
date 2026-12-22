@@ -1,0 +1,71 @@
+name: Preview Image
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  authorize_preview:
+    if: >-
+      github.event.issue.pull_request
+      && github.event.comment.body == '/deploy-preview'
+      && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    permissions: { pull-requests: read }
+    uses: streamarr/streamarr-workflows/.github/workflows/authorize-preview.yml@a2938ac010d25133bcf1893160bc5ed104e6d8a7 # main
+
+  build_preview:
+    needs: authorize_preview
+    if: needs.authorize_preview.outputs.revision != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: { contents: read }
+    env:
+      BUILD_IMAGE: index.docker.io/${{ github.repository }}:build-${{ github.run_id }}-${{ github.run_attempt }}-x86_64
+    steps:
+      - name: Require an immutable authorized head
+        env:
+          REVISION: ${{ needs.authorize_preview.outputs.revision }}
+        shell: bash
+        run: '[[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          path: trusted
+          sparse-checkout: .github/actions/check-image
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.authorize_preview.outputs.revision }}
+          path: web
+          persist-credentials: false
+      - uses: ./trusted/.github/actions/check-image
+        with:
+          directory: web
+          image: ${{ env.BUILD_IMAGE }}
+          version: pr-${{ github.event.issue.number }}
+      - name: Save the tested preview
+        env:
+          WEB_IMAGE: ${{ env.BUILD_IMAGE }}
+          REVISION: ${{ needs.authorize_preview.outputs.revision }}
+        shell: bash
+        run: |
+          format='{{.Os}}/{{.Architecture}}:{{index .Config.Labels "org.opencontainers.image.revision"}}'
+          test "$(docker image inspect --format "$format" "$WEB_IMAGE")" = "linux/amd64:$REVISION"
+          docker save "$WEB_IMAGE" -o "$RUNNER_TEMP/preview-image.tar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-image
+          path: ${{ runner.temp }}/preview-image.tar
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  publish_preview:
+    needs: build_preview
+    permissions: { pull-requests: write }
+    uses: streamarr/streamarr-workflows/.github/workflows/publish-preview.yml@a2938ac010d25133bcf1893160bc5ed104e6d8a7 # main
+    secrets:
+      dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+      dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}

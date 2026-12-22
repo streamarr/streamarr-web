@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   # The FFmpeg build that the transcode worker ships, and the checksum of its x64 Linux archive.
@@ -30,6 +30,12 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
+
+  image:
+    name: Check the Caddy image with the pinned server
+    uses: ./.github/workflows/check-image.yml
+    with:
+      revision: ${{ github.sha }}
 
   contracts:
     name: Verify the server contract and the design tokens
@@ -202,7 +208,7 @@ jobs:
   # the required check.
   build:
     name: build
-    needs: [static, contracts, unit, browser, decoding-info]
+    needs: [static, image, contracts, unit, browser, decoding-info]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -210,3 +216,15 @@ jobs:
       - uses: streamarr/streamarr-workflows/.github/actions/require-jobs@76cd4dd76bce93283d0ccb7ba08429248b6f18f1 # main
         with:
           jobs: ${{ toJSON(needs) }}
+
+  publish_snapshot:
+    if: github.repository == 'streamarr/streamarr-web' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build, image]
+    uses: ./.github/workflows/publish-web.yml
+    with:
+      kind: snapshot
+      revision: ${{ github.sha }}
+      version: ${{ needs.image.outputs.version }}
+    secrets:
+      dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+      dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}

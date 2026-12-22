@@ -1,0 +1,125 @@
+name: Release Publisher
+
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable GitHub release tag to retry (vX.Y.Z)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: publish-release
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  validate_release:
+    if: >-
+      (github.event_name == 'release' && github.event.action == 'released'
+      && !github.event.release.draft && !github.event.release.prerelease)
+      || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.tag != '')
+    permissions: { contents: read }
+    uses: streamarr/streamarr-workflows/.github/workflows/validate-release.yml@a2938ac010d25133bcf1893160bc5ed104e6d8a7 # main
+    with:
+      project-type: node
+      tag: ${{ inputs.tag || '' }}
+
+  check_asset:
+    needs: validate_release
+    permissions: { contents: read }
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Refuse a second publication for a recorded release
+        env:
+          VERSION: ${{ needs.validate_release.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets |
+            jq -es 'length == 1 and (.[0].assets | type == "array" and
+              all(.[]; (.name | type == "string") and .name != "images.json"))' || {
+              echo "::error::Cannot verify that images.json is absent. Check the release before retrying."
+              exit 1
+            }
+          hub=https://hub.docker.com/v2/namespaces/streamarr/repositories/streamarr-web
+          curl --fail --silent --show-error --max-time 30 "$hub" |
+            jq -es 'length == 1 and (.[0] | .namespace == "streamarr" and
+              .name == "streamarr-web" and .is_private == false)'
+          status=$(curl --silent --show-error --max-time 30 --head --output /dev/null \
+            --write-out '%{http_code}' "$hub/tags/$VERSION")
+          if [[ "$status" != 404 ]]; then
+            echo "::error::Expected an unused Docker Hub tag for $VERSION (received HTTP $status). Check the original release run."
+            exit 1
+          fi
+
+  image:
+    needs: [validate_release, check_asset]
+    permissions: { contents: read }
+    uses: ./.github/workflows/check-image.yml
+    with:
+      revision: ${{ needs.validate_release.outputs.revision }}
+      version: ${{ needs.validate_release.outputs.version }}
+
+  publish:
+    needs: [validate_release, image]
+    permissions: { contents: read }
+    uses: ./.github/workflows/publish-web.yml
+    with:
+      kind: release
+      revision: ${{ needs.validate_release.outputs.revision }}
+      version: ${{ needs.validate_release.outputs.version }}
+    secrets:
+      dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+      dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
+
+  record:
+    needs: [validate_release, publish]
+    permissions: { contents: write }
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: web-compatibility-*
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: published-image-${{ needs.validate_release.outputs.revision }}
+      - name: Attach the tested release pair
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.validate_release.outputs.version }}
+          REVISION: ${{ needs.validate_release.outputs.revision }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]] || { echo '::error::Missing or invalid index digest'; exit 1; }
+          WEB_IMAGE="streamarr/streamarr-web@$DIGEST"
+          jq -es --arg revision "$REVISION" --arg image "$WEB_IMAGE" --arg version "$VERSION" '
+            length == 1 and (.[0] | .image == $image and .sourceRevision == $revision and .version == $version)
+          ' image.json
+          jq -es --arg revision "$REVISION" --arg image "$WEB_IMAGE" '
+            select($revision | test("\\A[0-9a-f]{40}\\z")) |
+            select(map(.architecture) == ["amd64", "arm64"]) |
+            select(.[0].serverRevision == .[1].serverRevision) |
+            select(all(.[]; .sourceRevision == $revision and
+              (.serverRevision | test("\\A[0-9a-f]{40}\\z")) and
+              (.serverManifest | test("\\Asha256:[0-9a-f]{64}\\z")))) |
+            {webRevision: $revision, serverRevision: .[0].serverRevision,
+              webImage: $image, serverManifest: .[0].serverManifest}
+          ' amd64-compatibility.json arm64-compatibility.json > images.json
+          gh release upload "v$VERSION" images.json --repo "$GITHUB_REPOSITORY"
+
+  complete:
+    needs: [publish, record]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - if: needs.publish.result != 'success' || needs.record.result != 'success'
+        run: |
+          echo "::error::Incomplete release. See README recovery instructions. If only the attachment failed, rerun the original record job. Start a fresh dispatch only if the tag and record are absent."
+          exit 1

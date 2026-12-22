@@ -1,0 +1,87 @@
+name: Publish verified web images
+
+on:
+  workflow_call:
+    outputs:
+      digest:
+        value: ${{ jobs.index.outputs.digest }}
+    inputs:
+      revision: { type: string, required: true }
+      version: { type: string, required: true }
+      kind: { type: string, required: true }
+    secrets:
+      dockerhub-username: { required: true }
+      dockerhub-token: { required: true }
+
+permissions: { contents: read }
+
+jobs:
+  native:
+    if: >-
+      github.repository == 'streamarr/streamarr-web' &&
+      ((inputs.kind == 'snapshot' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && inputs.revision == github.sha && endsWith(inputs.version, '-SNAPSHOT'))
+      || (inputs.kind == 'release' && github.run_attempt == '1'
+      && ((github.event_name == 'release' && github.event.action == 'released')
+      || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))))
+    strategy:
+      matrix:
+        architecture: [amd64, arm64]
+    runs-on: ${{ matrix.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    env:
+      ARCHITECTURE: ${{ matrix.architecture }}
+      REVISION: ${{ inputs.revision }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-archive-${{ matrix.architecture }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-compatibility-${{ matrix.architecture }}
+      - name: Verify the archive and load the tested image
+        shell: bash
+        run: |
+          checksum=$(sha256sum web.tar)
+          jq -e --arg arch "$ARCHITECTURE" --arg revision "$REVISION" --arg archive "sha256:${checksum%% *}" \
+            '.architecture == $arch and .sourceRevision == $revision and .archive == $archive' \
+            "$ARCHITECTURE-compatibility.json"
+          docker load -i web.tar
+          format='{{.Os}}/{{.Architecture}}:{{index .Config.Labels "org.opencontainers.image.revision"}}:{{index .Config.Labels "org.opencontainers.image.version"}}'
+          test "$(docker image inspect --format "$format" streamarr-web:test)" = "linux/$ARCHITECTURE:$REVISION:$VERSION"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          username: ${{ secrets.dockerhub-username }}
+          password: ${{ secrets.dockerhub-token }}
+      - name: Push the verified image and record its immutable reference
+        shell: bash
+        run: |
+          image="streamarr/streamarr-web:sha-$REVISION-$ARCHITECTURE"
+          docker tag streamarr-web:test "$image"
+          docker push "$image"
+          reference=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
+          digest=${reference##*@}
+          [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
+          jq -n --arg revision "$REVISION" --arg arch "$ARCHITECTURE" --arg image "streamarr/streamarr-web@$digest" \
+            '{sourceRevision: $revision, architecture: $arch, image: $image}' > "$ARCHITECTURE-image.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-native-${{ matrix.architecture }}
+          path: ${{ matrix.architecture }}-image.json
+          if-no-files-found: error
+          retention-days: 7
+
+  index:
+    needs: native
+    if: inputs.kind == 'snapshot' || github.run_attempt == '1'
+    uses: streamarr/streamarr-workflows/.github/workflows/publish-image.yml@a2938ac010d25133bcf1893160bc5ed104e6d8a7 # main
+    with:
+      image-repository: streamarr/streamarr-web
+      source-revision: ${{ inputs.revision }}
+      version: ${{ inputs.version }}
+      artifact-pattern: web-native-*
+      publication-kind: ${{ inputs.kind }}
+    secrets:
+      dockerhub-username: ${{ secrets.dockerhub-username }}
+      dockerhub-token: ${{ secrets.dockerhub-token }}
