@@ -44,7 +44,7 @@ function continueWatchingMovie(overrides: Record<string, unknown> = {}) {
     tagline: 'Change begins with a whisper.',
     summary: 'A quiet town discovers a secret.',
     runtime: 142,
-    createdOn: '2026-08-26T12:00:00Z',
+    addedAt: '2026-08-26T12:00:00Z',
     genres: [{ id: 'g1', name: 'Drama' }],
     images: [],
     selectedProfileState: selectedProfileState({
@@ -78,7 +78,7 @@ function continueWatchingEpisode(overrides: Record<string, unknown> = {}) {
         title: 'Northern Line',
         tagline: 'Their last resort.',
         summary: 'A crime drama.',
-        createdOn: '2026-08-27T09:00:00Z',
+        addedAt: '2026-08-27T09:00:00Z',
         genres: [{ id: 'g2', name: 'Crime' }],
         seasons: [{ id: 's1' }, { id: 's2' }],
         images: [],
@@ -86,6 +86,10 @@ function continueWatchingEpisode(overrides: Record<string, unknown> = {}) {
     },
     ...overrides,
   }
+}
+
+function daysAgo(days: number) {
+  return new Date(Date.now() - days * 86_400_000).toISOString()
 }
 
 function library(overrides: Record<string, unknown> = {}) {
@@ -1031,6 +1035,26 @@ describe('Home', () => {
       'href',
       '/play/file-1?movie=movie-1&position=10',
     )
+  })
+
+  it.each([
+    ['Movie', continueWatchingMovie({ addedAt: daysAgo(3) })],
+    [
+      'Episode',
+      continueWatchingEpisode({
+        season: {
+          ...continueWatchingEpisode().season,
+          series: {
+            ...continueWatchingEpisode().season.series,
+            addedAt: daysAgo(3),
+          },
+        },
+      }),
+    ],
+  ])('shouldSayWhenTheFilesOfAWatched%sArrived', async (_kind, media) => {
+    serve(homeData({ continueWatching: [media] }))
+    renderAppAt('/')
+    expect(await screen.findByTestId('billboard-hero')).toHaveTextContent('Added: 3 days ago')
   })
 
   it('shouldSetTheBillboardTaglineBelowTheTitle', async () => {

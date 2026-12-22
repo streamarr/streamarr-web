@@ -15,7 +15,7 @@ export function watchingMovie({ id }: Placement) {
     tagline: null,
     summary: null,
     runtime: 100,
-    createdOn: '2026-10-19T15:07:00Z',
+    addedAt: '2026-10-19T15:07:00Z',
     genres: [],
     images: [],
     selectedProfileState: selectedProfileState({
@@ -56,7 +56,7 @@ export function watchingEpisode(placement: Placement) {
         title: 'Series',
         tagline: null,
         summary: null,
-        createdOn: movie.createdOn,
+        addedAt: movie.addedAt,
         genres: [],
         images: [],
         seasons: [{ __typename: 'Season' as const, id: 'season' }],

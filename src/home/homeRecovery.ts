@@ -170,7 +170,7 @@ function createRecovery(client: ApolloClient, changed: () => void) {
     const { data, error } = await read(RecentlyAddedDocument, { libraryId: key })
     if (signal.aborted || !current()?.libraries?.some((lib) => lib.id === key)) return
     const problem = problemAt(error, 'library', 'recentlyAdded')
-    const shelf = resolveShelf(key, data?.library.recentlyAdded, null, problem)
+    const shelf = resolveShelf(key, data?.library?.recentlyAdded, null, problem)
     if (shelf && data)
       cache.writeQuery({ query: RecentlyAddedDocument, variables: { libraryId: key }, data })
   }

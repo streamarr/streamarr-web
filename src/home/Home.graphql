@@ -172,7 +172,7 @@ fragment ContinueWatchingItemFields on ContinueWatchingMedia {
     tagline
     summary
     runtime
-    createdOn
+    addedAt
     genres {
       id
       name
@@ -230,7 +230,7 @@ fragment ContinueWatchingItemFields on ContinueWatchingMedia {
         title
         tagline
         summary
-        createdOn
+        addedAt
         genres {
           id
           name

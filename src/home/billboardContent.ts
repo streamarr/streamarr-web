@@ -66,7 +66,7 @@ function movieBillboard(movie: ContinueWatchingMovie): BillboardContent {
     metadata: [
       { label: 'Runtime', value: movie.runtime != null ? formatRuntime(movie.runtime) : '—' },
       { label: 'Genre', value: genreLabel(movie.genres) },
-      { label: 'Added', value: formatRelativeTime(movie.createdOn) },
+      { label: 'Added', value: formatRelativeTime(movie.addedAt) },
     ],
     ctaLabel: position ? 'Resume' : 'Play',
     ctaFileId: movie.files.find((file) => file !== null)?.id ?? null,
@@ -89,7 +89,7 @@ function episodeBillboard(episode: ContinueWatchingEpisode): BillboardContent {
     metadata: [
       { label: 'Seasons', value: String(series.seasons.length) },
       { label: 'Genre', value: genreLabel(series.genres) },
-      { label: 'Added', value: formatRelativeTime(series.createdOn) },
+      { label: 'Added', value: series.addedAt ? formatRelativeTime(series.addedAt) : '—' },
     ],
     // Resume = mid-watch stream, Continue = next unwatched episode (principle 14).
     ctaLabel: `${position ? 'Resume' : 'Continue'} S${episode.season.seasonNumber} E${episode.episodeNumber}`,

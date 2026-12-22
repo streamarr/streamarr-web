@@ -26,7 +26,7 @@ function movie(index: number) {
       'A group of friends travels beyond familiar places and discovers a world full of surprises.',
     runtime: 142,
     releaseDate: '2024-01-01',
-    createdOn: '2026-08-26T12:00:00Z',
+    addedAt: '2026-08-26T12:00:00Z',
     genres: [
       { id: 'drama', name: 'Drama' },
       { id: 'adventure', name: 'Adventure' },

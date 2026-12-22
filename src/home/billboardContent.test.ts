@@ -47,7 +47,7 @@ function continueWatchingMovie(
     tagline: 'Change begins with a whisper.',
     summary: 'A quiet town discovers a secret.',
     runtime: 142,
-    createdOn: '2026-08-26T12:00:00Z',
+    addedAt: '2026-08-26T12:00:00Z',
     genres: [{ id: 'g1', name: 'Drama' }],
     images: [
       {
@@ -89,7 +89,7 @@ function continueWatchingEpisode(
         title: 'Northern Line',
         tagline: 'Their last resort.',
         summary: 'A crime drama.',
-        createdOn: '2026-08-27T09:00:00Z',
+        addedAt: '2026-08-27T09:00:00Z',
         genres: [{ id: 'g2', name: 'Crime' }],
         seasons: [{ id: 's1' }, { id: 's2' }, { id: 's3' }, { id: 's4' }],
         images: [
@@ -154,6 +154,16 @@ describe('billboardFromContinueWatching', () => {
     expect(content.ctaLabel).toBe('Resume S2 E5')
     expect(content.ctaFileId).toBe('file-2')
     expect(content.ctaPositionSeconds).toBe(600)
+  })
+
+  it('shouldLeaveTheAddedTimeOpenWhenTheSeriesHasNone', () => {
+    const episode = continueWatchingEpisode()
+    const series = { ...episode.season.series, addedAt: null }
+    const content = billboardFromContinueWatching({
+      ...episode,
+      season: { ...episode.season, series },
+    })
+    expect(content.metadata).toContainEqual({ label: 'Added', value: '—' })
   })
 
   it("falls the episode's synopsis back to the series summary when the episode has none", () => {

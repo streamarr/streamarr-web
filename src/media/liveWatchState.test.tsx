@@ -64,7 +64,7 @@ const CONTINUE_WATCHING_MOVIE = {
   tagline: null,
   summary: null,
   runtime: 100,
-  createdOn: '2026-08-26T12:00:00Z',
+  addedAt: '2026-08-26T12:00:00Z',
   genres: [],
   images: [],
   selectedProfileState: selectedProfileState({
