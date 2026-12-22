@@ -1,11 +1,6 @@
-// Records what real Safari reports and plays for synthetic HDR10, HLG and Dolby Vision 8.1 HLS
-// streams, on a Mac (streamarr/streamarr-server#395's measured table). CI runs Playwright's WebKit
-// build instead, which is not Safari. Allow remote automation once with `safaridriver --enable`,
-// then run:
-//   safaridriver -p 4444 &
-//   node e2e/record-safari-hdr.ts
-// Needs FFmpeg with libx265, and dovi_tool. It prints the recording as JSON and as the rows of
-// safari-hdr.md, and exits 1 when a fixture does not play through hls.js.
+// Records what real Safari on a Mac reports and plays for synthetic HDR10, HLG and Dolby Vision 8.1
+// streams, since Playwright's WebKit is not Safari. AGENTS.md lists the steps, and safari-hdr.md
+// keeps the results. It exits 1 when a stream does not play through hls.js.
 import { execFile } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'

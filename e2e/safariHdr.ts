@@ -3,11 +3,9 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
-// The synthetic HDR streams of record-safari-hdr.ts: four seconds of a 720p24 test pattern in HEVC
-// Main 10, tagged BT.2020 with PQ or HLG. The Dolby Vision 8.1 stream is the HDR10 stream with a
-// generated profile 8.1 RPU in every frame. Like the server's Dolby Vision copy, it keeps the hvc1
-// sample entry without a Dolby Vision configuration record, and its playlist names Dolby Vision in
-// SUPPLEMENTAL-CODECS.
+// The streams that safari-hdr.md describes. Like the server's Dolby Vision copy, the 8.1 stream
+// keeps the hvc1 sample entry without a Dolby Vision configuration record, and its playlist names
+// Dolby Vision in SUPPLEMENTAL-CODECS.
 
 export type HdrFixtureName = 'HDR10' | 'HLG' | 'DOLBY_VISION_8_1'
 

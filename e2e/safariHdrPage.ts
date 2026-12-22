@@ -7,10 +7,8 @@ import {
 } from '../src/streaming/playbackCapabilities'
 import type { HdrFixture, HdrRecord, Playback, SafariHdrRecording } from './safariHdr'
 
-// The page of record-safari-hdr.ts, which Vite's dev server serves. recordSafariHdr asks the
-// platform about each fixture, builds the web client's declaration, and plays each fixture muted,
-// first through hls.js with the player's settings and the declaration's video preference, then in
-// the element's own HLS player.
+// The page of record-safari-hdr.ts, which Vite's dev server serves. safari-hdr.md says what it asks
+// about each stream and how it plays them.
 
 declare global {
   interface Window {
@@ -128,13 +126,22 @@ function mutedVideo(): HTMLVideoElement {
 
 async function playThroughHlsJs(
   url: string,
-  videoPreference: Parameters<typeof hlsPlaybackConfig>[1],
+  videoPreference: Parameters<typeof hlsPlaybackConfig>[0]['videoPreference'],
 ): Promise<Playback> {
   const video = mutedVideo()
   const errors: string[] = []
   let sourceBufferCodec: string | null = null
   let videoRange: string | null = null
-  const hls: Hls = new Hls(hlsPlaybackConfig(() => hls, videoPreference))
+  const hls: Hls = new Hls(
+    hlsPlaybackConfig({
+      player: () => hls,
+      videoPreference,
+      // The fixtures carry no subtitles.
+      onSubtitleRenditionFailed: () => undefined,
+      // A failed request of a file the recorder serves fails again, so hls.js keeps to its own limits.
+      retryPeriod: { failed: () => undefined, retries: () => false },
+    }),
+  )
   hls.on(Hls.Events.BUFFER_CODECS, (_, data) => {
     sourceBufferCodec = data.video?.codec ?? null
   })
