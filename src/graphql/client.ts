@@ -261,8 +261,7 @@ export function createApolloClient(
             keyArgs: (_, { field }) =>
               field?.selectionSet?.selections.some(
                 (selection) =>
-                  selection.kind === Kind.FRAGMENT_SPREAD &&
-                  selection.name.value === 'HomeLibrary',
+                  selection.kind === Kind.FRAGMENT_SPREAD && selection.name.value === 'HomeLibrary',
               )
                 ? 'libraries:home'
                 : false,
