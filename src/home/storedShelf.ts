@@ -9,7 +9,7 @@ import type { LoadedWindow } from '../media/loadedWindow'
 import { writeEntity } from '../media/writeEntity'
 
 /** A shelf as the cache stores it. It refers to its titles, so storing it changes none of them. */
-export type StoredShelf = LoadedWindow & {
+export type StoredShelf = Omit<LoadedWindow, 'edges'> & {
   edges: (NonNullable<LoadedWindow['edges'][number]> & { __typename: 'RecentlyAddedEdge' })[]
 }
 
@@ -45,6 +45,18 @@ export function storePage(
       node: titleAt(cursor, node),
     }))
   return failed && !edges.some(({ node }) => node) ? null : { ...page, edges }
+}
+
+// A title that moved between the two reads can come with both.
+export function joinPages(before: StoredShelf, page: StoredShelf): StoredShelf {
+  const { hasNextPage, endCursor } = page.pageInfo
+  const held = new Set(before.edges.map(({ node }) => node?.__ref))
+  const added = page.edges.filter(({ node }) => !node || !held.has(node.__ref))
+  return {
+    ...before,
+    edges: [...before.edges, ...added],
+    pageInfo: { ...before.pageInfo, hasNextPage, endCursor },
+  }
 }
 
 export function writeShelf(cache: ApolloCache, libraryId: string, shelf: StoredShelf | null) {

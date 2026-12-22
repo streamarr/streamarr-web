@@ -19,8 +19,7 @@ import { keepWatchState } from './keepWatchState'
 import { useLiveShelves } from './LiveShelvesProvider'
 import type { LiveShelves } from './liveShelves'
 import { hasShelf } from './recentlyAdded'
-import { storePage, writeShelf } from './storedShelf'
-import { definedEdges } from '../media/edges'
+import { joinPages, storePage, writeShelf, type StoredShelf } from './storedShelf'
 import { CONTINUE_WATCHING_LIMIT, showContinueWatching } from '../media/watchStateLists'
 
 const READ_DEADLINE_MS = 15_000
@@ -49,8 +48,8 @@ interface ShelfAnswer {
 interface Attempt {
   controller: AbortController
   done: Promise<void>
-  /** The Libraries whose shelf the server refused after it was asked for this answer. */
-  refused: Set<string>
+  /** What it no longer answers for: a section it answered, or a shelf that was refused since. */
+  settled: Set<string>
 }
 
 function problemAt(error: unknown, ...path: (string | number)[]): Problem {
@@ -76,25 +75,13 @@ function shelvesIn(data: Pick<HomeQuery, 'libraries'> | undefined, error: unknow
 }
 
 /** How many titles to ask for next. None once the read holds the last one that was shown. */
-function nextPageSize(shown: RecentlyAdded | null | undefined, read: RecentlyAdded) {
-  if (!read.pageInfo.hasNextPage) return 0
-  const reached = read.edges?.at(-1)?.orderKey ?? ''
+function nextPageSize(shown: RecentlyAdded | null | undefined, read: StoredShelf) {
+  if (!read.pageInfo.hasNextPage || !read.pageInfo.endCursor) return 0
+  const reached = read.edges.at(-1)?.orderKey ?? ''
   const left = shown?.edges?.filter((edge) => edge && edge.orderKey > reached).length ?? 0
   // While nothing that was shown has come, the number of arrivals ahead of it is unknown.
   const onlyArrivals = left > 0 && left === shown?.edges?.length
-  return Math.min(onlyArrivals ? (read.edges?.length ?? left) : left, LARGEST_PAGE)
-}
-
-// A title that moved between the two reads can come with both.
-function joinPages(shelf: RecentlyAdded, page: RecentlyAdded): RecentlyAdded {
-  const { hasNextPage, endCursor } = page.pageInfo
-  const held = new Set(definedEdges(shelf.edges).map(({ node }) => node.id))
-  const added = page.edges?.filter((edge) => !edge?.node || !held.has(edge.node.id))
-  return {
-    ...shelf,
-    edges: [...(shelf.edges ?? []), ...(added ?? [])],
-    pageInfo: { ...shelf.pageInfo, hasNextPage, endCursor },
-  }
+  return Math.min(onlyArrivals ? read.edges.length : left, LARGEST_PAGE)
 }
 
 function createRecovery(client: ApolloClient, live: LiveShelves | null, changed: () => void) {
@@ -102,11 +89,12 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
   const problems = new Map<string, Problem>()
   const pending = new Map<string, Attempt>()
   const current = () => cache.readQuery({ ...home, returnPartialData: true })
-  const shownShelf = (libraryId: string) =>
-    current()?.libraries?.find(({ id }) => id === libraryId)?.recentlyAdded
+  const shownLibrary = (libraryId: string) =>
+    current()?.libraries?.find(({ id }) => id === libraryId)
 
   /** A section that fails keeps its last success in the cache, unless the server refused it. */
   function apply<T>(
+    settled: Set<string>,
     key: string,
     {
       incoming,
@@ -120,6 +108,9 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
       write: (answer: T | null) => void
     },
   ) {
+    if (settled.has(key)) return
+    settled.add(key)
+    changed()
     if (incoming != null) {
       problems.delete(key)
       return write(incoming)
@@ -129,12 +120,16 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
     write(null)
   }
 
-  function applyWatching(data: Pick<HomeQuery, 'continueWatching'> | undefined, error: unknown) {
+  function applyWatching(
+    settled: Set<string>,
+    data: Pick<HomeQuery, 'continueWatching'> | undefined,
+    error: unknown,
+  ) {
     const problem = problemAt(error, watching)
     const incoming = data?.continueWatching
     // A field error can null every title of a shelf whose connection still arrives.
     const lost = problem.failed && !incoming?.edges?.some((edge) => edge?.node)
-    apply(watching, {
+    apply(settled, watching, {
       incoming: lost ? null : incoming,
       stored: current()?.continueWatching,
       problem,
@@ -147,27 +142,38 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
     })
   }
 
-  function applyShelf({ libraryId, shelf, problem }: ShelfAnswer) {
-    const shown = shownShelf(libraryId)
-    apply(libraryId, {
-      incoming: shelf && storePage(cache, shelf, { failed: problem.failed, shown }),
+  /**
+   * Applies a page of a shelf after the pages before it. A shelf that grew changes once its last
+   * title has come. Until then this returns the pages so far, and only their titles are stored.
+   */
+  function applyPage(
+    settled: Set<string>,
+    { libraryId, shelf, problem }: ShelfAnswer,
+    before?: StoredShelf,
+  ): StoredShelf | undefined {
+    const library = shownLibrary(libraryId)
+    if (!library || settled.has(libraryId)) return undefined
+    const shown = library.recentlyAdded
+    const page = shelf && storePage(cache, shelf, { failed: problem.failed, shown })
+    const incoming = page && before ? joinPages(before, page) : page
+    if (incoming && nextPageSize(shown, incoming) > 0) return incoming
+    apply(settled, libraryId, {
+      incoming,
       stored: shown,
       problem,
       write: (stored) => writeShelf(cache, libraryId, stored),
     })
   }
 
+  /** Applies the list and each shelf. Returns the shelves that wait for more pages. */
   function applyLibraries(
+    settled: Set<string>,
     data: Pick<HomeQuery, 'libraries'> | undefined,
-    {
-      error,
-      shelves,
-      refused,
-    }: { error: unknown; shelves: ShelfAnswer[] | undefined; refused: ReadonlySet<string> },
+    error: unknown,
   ) {
     const stored = current()?.libraries
     const problem = problemAt(error, list)
-    apply(list, {
+    apply(settled, list, {
       incoming: data?.libraries,
       stored,
       problem,
@@ -177,13 +183,11 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
       },
     })
     // A Library added by subscription has a name but no shelf until the first read succeeds.
-    const unanswered = current()?.libraries?.map(({ id }) => ({
-      libraryId: id,
-      shelf: null,
-      problem,
-    }))
-    for (const answer of shelves ?? unanswered ?? [])
-      if (!refused.has(answer.libraryId)) applyShelf(answer)
+    const unanswered = (stored ?? []).map(({ id }) => ({ libraryId: id, shelf: null, problem }))
+    return (shelvesIn(data, error) ?? unanswered).flatMap((answer) => {
+      const pages = applyPage(settled, answer)
+      return pages ? [{ libraryId: answer.libraryId, pages }] : []
+    })
   }
 
   function forgetShelves(libraries: NonNullable<HomeQuery['libraries']>) {
@@ -209,7 +213,7 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
     if (live?.follow(loadedShelves(), followed)) await live.readAgainOnceSubscribed()
   }
 
-  async function load(key: string, signal: AbortSignal, refused: ReadonlySet<string>) {
+  async function load(key: string, signal: AbortSignal, settled: Set<string>) {
     async function read<T, V extends OperationVariables>(
       query: TypedDocumentNode<T, V>,
       args: V,
@@ -232,28 +236,24 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
         .finally(() => clearTimeout(timer))
       return { data: keepWatchState(cache, { data, error, earlier }), error }
     }
-    // A shelf that grew shows more than its first page. A read that ends earlier would drop the rest.
-    async function readToTheLastShown(
-      { libraryId, shelf, problem }: ShelfAnswer,
+    /** Returns whether every page came whole. */
+    async function readTheRest(
+      { libraryId, pages }: { libraryId: string; pages: StoredShelf },
       earlier: HomeQuery | undefined,
-    ): Promise<ShelfAnswer> {
-      const first = shelf ? nextPageSize(shownShelf(libraryId), shelf) : 0
-      if (!shelf?.pageInfo.endCursor || first === 0) return { libraryId, shelf, problem }
+    ): Promise<boolean> {
+      const first = nextPageSize(shownLibrary(libraryId)?.recentlyAdded, pages)
+      const after = pages.pageInfo.endCursor!
       const { data, error } = await read(
         RecentlyAddedPageDocument,
-        { libraryId, first, after: shelf.pageInfo.endCursor },
+        { libraryId, first, after },
         earlier,
       )
-      const page = data?.library.recentlyAdded
-      const pageProblem = problemAt(error, 'library', 'recentlyAdded')
-      return readToTheLastShown(
-        {
-          libraryId,
-          shelf: page ? joinPages(shelf, page) : null,
-          problem: pageProblem.failed ? pageProblem : problem,
-        },
-        earlier,
-      )
+      if (signal.aborted) return false
+      const problem = problemAt(error, 'library', 'recentlyAdded')
+      const page = { libraryId, shelf: data?.library.recentlyAdded, problem }
+      const more = applyPage(settled, page, pages)
+      if (more) return (await readTheRest({ libraryId, pages: more }, earlier)) && !problem.failed
+      return !problem.failed
     }
     const loaded = loadedShelves()
     if (key === full) {
@@ -261,39 +261,39 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
       live?.follow(loaded)
       live?.readBegan()
       const { data, error } = await read(HomeDocument, variables)
-      const firstPages = shelvesIn(data, error)
-      const shelves =
-        firstPages &&
-        (await Promise.all(firstPages.map((answer) => readToTheLastShown(answer, data))))
       if (signal.aborted) return
-      cache.batch({
+      const growing = cache.batch({
         update() {
-          applyWatching(data, error)
-          applyLibraries(data, { error, shelves, refused })
+          applyWatching(settled, data, error)
+          return applyLibraries(settled, data, error)
         },
       })
-      if (!error && !shelves?.some(({ problem }) => problem.failed)) live?.readSucceeded()
-      await followNewShelves(loaded)
+      // A later refresh reads all of Home again. It does not wait for a page of this one.
+      settled.add(full)
+      const following = followNewShelves(loaded)
+      const whole = await Promise.all(growing.map((shelf) => readTheRest(shelf, data)))
+      if (signal.aborted) return
+      if (!error && whole.every(Boolean)) live?.readSucceeded()
+      await following
       return
     }
     if (key === watching) {
       const { data, error } = await read(ContinueWatchingDocument, variables)
       if (signal.aborted) return
-      applyWatching(data, error)
+      applyWatching(settled, data, error)
       return
     }
     if (key === list) {
       const { data, error } = await read(HomeLibrariesDocument, {})
       if (signal.aborted) return
-      const shelves = shelvesIn(data, error)
-      cache.batch({ update: () => applyLibraries(data, { error, shelves, refused }) })
+      cache.batch({ update: () => applyLibraries(settled, data, error) })
       await followNewShelves(loaded)
       return
     }
     const { data, error } = await read(RecentlyAddedDocument, { libraryId: key })
-    if (signal.aborted || !current()?.libraries?.some((lib) => lib.id === key)) return
+    if (signal.aborted) return
     const problem = problemAt(error, 'library', 'recentlyAdded')
-    applyShelf({ libraryId: key, shelf: data?.library.recentlyAdded, problem })
+    applyPage(settled, { libraryId: key, shelf: data?.library.recentlyAdded, problem })
     await followNewShelves(loaded)
   }
 
@@ -302,34 +302,35 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
     pending.clear()
   }
   function attemptFor(key: string) {
-    const whole = pending.get(full)
-    return whole && !whole.refused.has(key) ? whole : pending.get(key)
+    const attempts = [pending.get(full), pending.get(key)]
+    return attempts.find((attempt) => attempt && !attempt.settled.has(key))
   }
   // An answer that the server owed before it refused a shelf cannot bring that shelf back.
   function refuse(libraryId: string, error: unknown) {
     problems.set(libraryId, problemAt(error))
     pending.get(libraryId)?.controller.abort()
     pending.delete(libraryId)
-    for (const attempt of pending.values()) attempt.refused.add(libraryId)
+    for (const attempt of pending.values()) attempt.settled.add(libraryId)
     changed()
   }
   function start(key: string) {
     const existing = attemptFor(key)
     if (existing) return existing.done
     if (key === full) cancel()
+    pending.get(key)?.controller.abort()
     const controller = new AbortController()
-    const refused = new Set<string>()
+    const settled = new Set<string>()
     // Strict Mode can retire the visit in the same turn that opened it.
     const done = Promise.resolve()
       .then(() => {
-        if (!controller.signal.aborted) return load(key, controller.signal, refused)
+        if (!controller.signal.aborted) return load(key, controller.signal, settled)
       })
       .finally(() => {
         if (controller.signal.aborted) return
         pending.delete(key)
         changed()
       })
-    pending.set(key, { controller, done, refused })
+    pending.set(key, { controller, done, settled })
     changed()
     return done
   }
@@ -372,7 +373,7 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
     subscribe,
     refresh,
     // A refresh joins a read of all of Home, and replaces any other one.
-    pending: () => pending.has(full),
+    pending: () => attemptFor(full) !== undefined,
     retry,
     failure: (key: string): SectionFailure => ({
       key,
