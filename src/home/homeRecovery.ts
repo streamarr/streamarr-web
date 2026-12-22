@@ -9,6 +9,7 @@ import {
   HomeLibrariesDocument,
   RecentlyAddedDocument,
   type HomeQuery,
+  type RecentlyAddedShelfFragment,
 } from '../graphql/generated/graphql'
 import { registerRevalidation } from '../graphql/readAgain'
 import { serverSentence } from '../graphql/requestErrors'
@@ -26,6 +27,7 @@ export interface SectionFailure {
   pending: boolean
 }
 
+type RecentlyAdded = NonNullable<RecentlyAddedShelfFragment['recentlyAdded']>
 type Problem = { message: string; forbidden: boolean; failed: boolean }
 
 function problemAt(error: unknown, ...path: (string | number)[]): Problem {
@@ -39,6 +41,23 @@ function problemAt(error: unknown, ...path: (string | number)[]): Problem {
     message: errors.map(serverSentence).find(Boolean) ?? '',
     forbidden: errors.some((entry) => entry.extensions?.code === 'FORBIDDEN'),
     failed: errors.length > 0,
+  }
+}
+
+// A title that failed keeps what the same place in the order last showed, or has no title.
+function withLastKnownTitles(
+  incoming: RecentlyAdded | null | undefined,
+  previous: RecentlyAdded | null | undefined,
+) {
+  if (!incoming) return incoming
+  const known = new Map(previous?.edges?.map((edge) => [edge?.cursor, edge?.node]))
+  return {
+    ...incoming,
+    edges:
+      incoming.edges?.map((edge) => {
+        if (!edge || edge.node?.target) return edge
+        return { ...edge, node: known.get(edge.cursor) ?? null }
+      }) ?? null,
   }
 }
 
@@ -74,6 +93,16 @@ function createRecovery(client: ApolloClient, changed: () => void) {
     return resolve(key, lost ? null : incoming, previous, problem)
   }
 
+  function resolveRecentlyAdded(
+    key: string,
+    incoming: RecentlyAdded | null | undefined,
+    previous: RecentlyAdded | null | undefined,
+    problem: Problem,
+  ) {
+    const usable = problem.failed ? withLastKnownTitles(incoming, previous) : incoming
+    return resolveShelf(key, usable, previous, problem)
+  }
+
   function forgetShelves(libraries: NonNullable<HomeQuery['libraries']>) {
     for (const library of libraries) {
       cache.evict({
@@ -101,7 +130,7 @@ function createRecovery(client: ApolloClient, changed: () => void) {
     const byId = new Map(previous?.map((library) => [library.id, library.recentlyAdded]))
     return data.map((library, index) => ({
       ...library,
-      recentlyAdded: resolveShelf(
+      recentlyAdded: resolveRecentlyAdded(
         library.id,
         library.recentlyAdded,
         byId.get(library.id),
@@ -170,7 +199,7 @@ function createRecovery(client: ApolloClient, changed: () => void) {
     const { data, error } = await read(RecentlyAddedDocument, { libraryId: key })
     if (signal.aborted || !current()?.libraries?.some((lib) => lib.id === key)) return
     const problem = problemAt(error, 'library', 'recentlyAdded')
-    const shelf = resolveShelf(key, data?.library?.recentlyAdded, null, problem)
+    const shelf = resolveRecentlyAdded(key, data?.library?.recentlyAdded, null, problem)
     if (shelf && data)
       cache.writeQuery({ query: RecentlyAddedDocument, variables: { libraryId: key }, data })
   }
