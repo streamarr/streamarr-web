@@ -18,6 +18,20 @@ query RecentlyAdded($libraryId: ID!) {
   }
 }
 
+# A departure has neither media nor an edge. The media tells it from a change that lacks its edge.
+subscription RecentlyAddedMediaChanged($libraryId: ID!) {
+  change: recentlyAddedMediaChanged(libraryId: $libraryId) {
+    libraryId
+    itemId
+    media {
+      id
+    }
+    edge {
+      ...RecentlyAddedEdgeFields
+    }
+  }
+}
+
 fragment WatchingShelf on Query {
   continueWatching(first: $continueWatchingFirst) {
     edges {

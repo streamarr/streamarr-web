@@ -145,3 +145,24 @@ export function recentlyAddedShelf<TEdge extends { cursor: string } | null = nev
     },
   }
 }
+
+/** What the server publishes when the media of one movie or series changes, or leaves the shelf. */
+export function recentlyAddedChange(
+  libraryId: string,
+  change: { itemId: string; edge: ReturnType<typeof recentlyAddedEdge> | null },
+) {
+  return {
+    data: {
+      change: {
+        __typename: 'RecentlyAddedMediaChange' as const,
+        libraryId,
+        itemId: change.itemId,
+        media: change.edge && {
+          __typename: 'RecentlyAddedMedia' as const,
+          id: change.edge.node.id,
+        },
+        edge: change.edge,
+      },
+    },
+  }
+}

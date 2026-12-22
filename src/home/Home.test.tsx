@@ -579,7 +579,7 @@ describe('Home', () => {
     expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
   })
 
-  it('shouldKeepRecentlyAddedCachedWhenReturningFromLibrary', async () => {
+  it('shouldShowTheCachedShelfWhileHomeReadsAgainAfterALibrary', async () => {
     const resume = deferred()
     let reads = 0
     const data = homeData({
@@ -603,7 +603,8 @@ describe('Home', () => {
     try {
       await visit.returnHome()
       expect(await screen.findByRole('heading', { name: 'Grid Movie' })).toBeInTheDocument()
-      expect(reads).toBe(2)
+      await waitFor(() => expect(reads).toBe(3))
+      expect(screen.getByRole('heading', { name: 'Grid Movie' })).toBeInTheDocument()
     } finally {
       resume.resolve()
     }
@@ -661,7 +662,6 @@ describe('Home', () => {
         screen.queryByRole('link', { name: new RegExp(episode.title) }),
       ).not.toBeInTheDocument()
       expect(screen.queryByText(removed.title)).not.toBeInTheDocument()
-      expect(reads).toBe(2)
     } finally {
       resume.resolve()
     }

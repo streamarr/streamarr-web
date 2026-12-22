@@ -90,8 +90,11 @@ function topBar() {
   return screen.getByRole('navigation', { name: 'Primary' })
 }
 
+// Home also follows the items of each Library, which these tests leave to the shelves.
 function libraryOperations(state: Served) {
-  return state.socket.state.subscribes.filter((name) => name.includes('Library')).sort()
+  return state.socket.state.subscribes
+    .filter((name) => name.includes('Library') && !name.startsWith('LibraryItem'))
+    .sort()
 }
 
 function selectsAdministration(state: Served, operationName: string) {

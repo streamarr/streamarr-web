@@ -5,7 +5,7 @@ import { billboardFromContinueWatching, billboardFromRecentlyAdded } from './bil
 import { BillboardHero } from './BillboardHero'
 import { ContinueWatchingShelf } from './ContinueWatchingShelf'
 import styles from './Home.module.css'
-import { addedLater, arrivedMedia } from './recentlyAdded'
+import { addedLater, arrivedMedia, hasShelf } from './recentlyAdded'
 import { RecentlyAddedRail } from './RecentlyAddedRail'
 import { useMe } from '../identity/useMe'
 import { canManageServer } from '../admin/access'
@@ -56,23 +56,21 @@ function useHomeContent() {
           fallback: "Couldn't load your libraries.",
         }
       : undefined
-  const sections = (data?.libraries ?? [])
-    .filter((lib) => lib.type === 'MOVIE' || lib.type === 'SERIES')
-    .map((library) => {
-      const name = library.name ?? 'Library'
-      return {
-        library,
-        media: arrivedMedia(library.recentlyAdded),
-        failed:
-          library.recentlyAdded === null
-            ? {
-                ...failure(library.id),
-                title: `Recently added in ${name}`,
-                fallback: `Couldn't load recently added titles in ${name}.`,
-              }
-            : undefined,
-      }
-    })
+  const sections = (data?.libraries ?? []).filter(hasShelf).map((library) => {
+    const name = library.name ?? 'Library'
+    return {
+      library,
+      media: arrivedMedia(library.recentlyAdded),
+      failed:
+        library.recentlyAdded === null
+          ? {
+              ...failure(library.id),
+              title: `Recently added in ${name}`,
+              fallback: `Couldn't load recently added titles in ${name}.`,
+            }
+          : undefined,
+    }
+  })
   const recent = sections.flatMap((section) => section.media.slice(0, 1))
   const failures = [resume, list, ...sections.map((section) => section.failed)].filter(
     (f) => f !== undefined,

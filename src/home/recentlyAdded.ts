@@ -1,4 +1,5 @@
 import type {
+  MediaType,
   RecentlyAddedMediaFieldsFragment,
   RecentlyAddedShelfFragment,
 } from '../graphql/generated/graphql'
@@ -25,6 +26,10 @@ interface ArrivedSummary {
 
 // The server can add a kind of target before this client knows how to open it.
 const KNOWN_TARGETS = new Set<string>(['Movie', 'Series', 'Season', 'Episode'])
+
+export function hasShelf(library: { type: MediaType }): boolean {
+  return library.type === 'MOVIE' || library.type === 'SERIES'
+}
 
 export function arrivedMedia(
   shelf: RecentlyAddedShelfFragment['recentlyAdded'] | undefined,

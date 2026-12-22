@@ -13,6 +13,9 @@ import {
 } from '../graphql/generated/graphql'
 import { registerRevalidation } from '../graphql/readAgain'
 import { serverSentence } from '../graphql/requestErrors'
+import { useLiveShelves } from './LiveShelvesProvider'
+import type { LiveShelves } from './liveShelves'
+import { hasShelf } from './recentlyAdded'
 import { CONTINUE_WATCHING_LIMIT, showContinueWatching } from '../media/watchStateLists'
 
 const READ_DEADLINE_MS = 15_000
@@ -61,7 +64,7 @@ function withLastKnownTitles(
   }
 }
 
-function createRecovery(client: ApolloClient, changed: () => void) {
+function createRecovery(client: ApolloClient, live: LiveShelves | null, changed: () => void) {
   const { cache } = client
   const problems = new Map<string, Problem>()
   const pending = new Map<string, { controller: AbortController; done: Promise<void> }>()
@@ -139,6 +142,10 @@ function createRecovery(client: ApolloClient, changed: () => void) {
     }))
   }
 
+  function followShelves() {
+    live?.follow((current()?.libraries ?? []).filter(hasShelf).map((library) => library.id))
+  }
+
   async function load(key: string, signal: AbortSignal) {
     async function read<T, V extends OperationVariables>(query: TypedDocumentNode<T, V>, args: V) {
       const deadline = new AbortController()
@@ -158,6 +165,8 @@ function createRecovery(client: ApolloClient, changed: () => void) {
         .finally(() => clearTimeout(timer))
     }
     if (key === full) {
+      // Subscribing first leaves no change between the read and the subscription.
+      followShelves()
       const { data, error } = await read(HomeDocument, variables)
       if (signal.aborted) return
       const previous = current()
@@ -173,6 +182,7 @@ function createRecovery(client: ApolloClient, changed: () => void) {
           libraries: libraries(data?.libraries, error, previous?.libraries),
         },
       })
+      followShelves()
       return
     }
     if (key === watching) {
@@ -194,6 +204,7 @@ function createRecovery(client: ApolloClient, changed: () => void) {
         query: HomeLibrariesDocument,
         data: { libraries: libraries(data?.libraries, error, null) },
       })
+      followShelves()
       return
     }
     const { data, error } = await read(RecentlyAddedDocument, { libraryId: key })
@@ -253,13 +264,11 @@ function createRecovery(client: ApolloClient, changed: () => void) {
     }
   }
   function visit() {
+    const keptUp = live ? live.resume() : true
     const data = cache.readQuery(home)
-    if (
-      !data?.continueWatching ||
-      !data.libraries ||
-      data.libraries.some((lib) => !lib.recentlyAdded)
-    )
-      void refresh()
+    const complete =
+      data?.continueWatching && data.libraries?.every((library) => library.recentlyAdded)
+    if (!keptUp || !complete) void refresh()
   }
   return {
     visit,
@@ -280,15 +289,16 @@ export function useHomeRecovery() {
   'use no memo'
   const client = useApolloClient()
   const [, changed] = useReducer((n: number) => n + 1, 0)
-  const [recovery, setRecovery] = useState(() => createRecovery(client, changed))
+  const live = useLiveShelves()
+  const [recovery, setRecovery] = useState(() => createRecovery(client, live, changed))
   const { observable, dataState } = useQuery(HomeDocument, {
     variables,
     fetchPolicy: 'cache-only',
     returnPartialData: true,
   })
   useLayoutEffect(
-    () => recovery.subscribe(() => setRecovery(createRecovery(client, changed))),
-    [recovery, client],
+    () => recovery.subscribe(() => setRecovery(createRecovery(client, live, changed))),
+    [recovery, client, live],
   )
   useLayoutEffect(() => registerRevalidation(observable, recovery), [observable, recovery])
   const result = client.cache.readQuery({ ...home, returnPartialData: true })

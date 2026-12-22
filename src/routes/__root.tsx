@@ -1,5 +1,6 @@
 import { useQuery } from '@apollo/client/react'
 import { MeDocument } from '../graphql/generated/graphql'
+import { LiveShelvesProvider } from '../home/LiveShelvesProvider'
 import { LibraryContentsProvider } from '../library/LibraryContentsProvider'
 import {
   createRootRouteWithContext,
@@ -60,7 +61,9 @@ function RootLayout() {
   return (
     <AmbientThemeProvider>
       <LibraryContentsProvider profileId={profileId} pathname={pathname}>
-        <RootFrame />
+        <LiveShelvesProvider profileId={profileId} pathname={pathname}>
+          <RootFrame />
+        </LiveShelvesProvider>
       </LibraryContentsProvider>
     </AmbientThemeProvider>
   )
