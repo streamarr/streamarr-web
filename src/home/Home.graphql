@@ -79,6 +79,9 @@ fragment RecentlyAddedMediaFields on RecentlyAddedMedia {
     ...HomeWatchState
     ... on Movie {
       ...MediaSummaryFields
+      # The billboard of a movie being watched shows this date. Series.addedAt can be null, so the
+      # two need different names here.
+      movieAddedAt: addedAt
       tagline
       summary
       genres {
@@ -140,6 +143,7 @@ fragment ArrivedSeasonFields on Season {
 fragment ArrivedSeriesFields on Series {
   id
   title
+  addedAt
   tagline
   summary
   genres {

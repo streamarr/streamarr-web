@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { graphql } from 'msw'
 import { describe, expect, it } from 'vitest'
-import { watchingMovie } from '../test/continueWatchingFixtures'
+import { watchingEpisode, watchingMovie } from '../test/continueWatchingFixtures'
 import { deferred } from '../test/deferred'
 import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
 import { SOCKET_RECONNECT_DEADLINE_MS } from '../test/graphqlSocket'
@@ -23,6 +23,7 @@ import {
 } from '../test/homeServer'
 import {
   episodeTarget,
+  movieTarget,
   recentlyAddedChange,
   recentlyAddedEdge,
   seasonTarget,
@@ -291,6 +292,40 @@ describe('live Recently added shelves', () => {
     publish(home, FILMS.id, 'May', film({ id: 'May', day: 25 }))
 
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March', 'April']))
+  })
+})
+
+describe('the billboard of a title that also arrives', () => {
+  const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
+  const movie = { ...watchingMovie({ id: 'march', orderKey: null }), addedAt: daysAgo(22) }
+  const episode = watchingEpisode({ id: 'pilot', orderKey: null })
+  const series = { ...episode.season.series, addedAt: daysAgo(22) }
+
+  it.each([
+    ['AMovie', { watching: movie, arrival: { target: movieTarget(movie) } }],
+    [
+      'ASeries',
+      {
+        watching: { ...episode, season: { ...episode.season, series } },
+        arrival: { target: seriesTarget(series), episodeCount: 5 },
+      },
+    ],
+  ])('shouldDate%sByItsNewestMedia', async (_kind, { watching, arrival }) => {
+    const home = serveHome()
+    home.watching = [watching]
+    await openHome(home)
+    const billboard = screen.getByTestId('billboard-hero')
+    expect(billboard).toHaveTextContent('Added: 3 weeks ago')
+
+    const newest = recentlyAddedEdge({ ...arrival, addedAt: daysAgo(2.5) })
+    publish(home, FILMS.id, newest.node.id, newest)
+    await waitFor(() => expect(billboard).toHaveTextContent('Added: 2 days ago'))
+
+    // The newest media can leave again, and the media before it is older.
+    const older = recentlyAddedEdge({ ...arrival, addedAt: daysAgo(15) })
+    publish(home, FILMS.id, older.node.id, older)
+    await waitFor(() => expect(billboard).toHaveTextContent('Added: 2 weeks ago'))
+    expect(home.reads).toBe(2)
   })
 })
 

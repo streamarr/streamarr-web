@@ -31,6 +31,7 @@ export function movieTarget(overrides: TitleOptions = {}) {
     titleSort: overrides.title ?? 'Grid Movie',
     releaseDate: '2024-01-01',
     runtime: 90,
+    movieAddedAt: '2026-08-01T00:00:00Z',
     tagline: null,
     summary: null,
     genres: [],
@@ -49,6 +50,7 @@ export function seriesTarget(overrides: TitleOptions = {}) {
     title: 'Grid Series',
     titleSort: overrides.title ?? 'Grid Series',
     firstAirDate: '2020-01-01',
+    addedAt: '2026-08-01T00:00:00Z',
     tagline: null,
     summary: null,
     genres: [],
@@ -115,7 +117,24 @@ export function recentlyAddedMedia({
   addedAt = '2026-08-01T00:00:00Z',
   episodeCount = null,
 }: RecentlyAddedOptions = {}) {
-  return { __typename: 'RecentlyAddedMedia' as const, id, addedAt, episodeCount, target }
+  return {
+    __typename: 'RecentlyAddedMedia' as const,
+    id,
+    addedAt,
+    episodeCount,
+    target: target && addedWith(target, addedAt),
+  }
+}
+
+/** The server gives a movie or series the date of its newest media. */
+function addedWith(target: Target, addedAt: string): Target {
+  if (target.__typename === 'Season') return { ...target, series: { ...target.series, addedAt } }
+  if (target.__typename === 'Episode') {
+    const { season } = target
+    return { ...target, season: { ...season, series: { ...season.series, addedAt } } }
+  }
+  if (target.__typename === 'Series') return { ...target, addedAt }
+  return { ...target, movieAddedAt: addedAt }
 }
 
 function titleOf(target: Target | null): string {
