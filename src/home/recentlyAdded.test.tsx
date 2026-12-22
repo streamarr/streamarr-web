@@ -115,13 +115,13 @@ describe('Recently added on Home', () => {
   })
 
   it.each([
-    ['Movie', movieTarget(), FILMS],
-    ['Episode', episodeTarget(), SHOWS],
-    ['Season', seasonTarget(), SHOWS],
-    ['Series', seriesTarget(), SHOWS],
-  ])('shouldMarkTheCardWatchedOnceTheServerSaysSo: %s', async (_kind, target, library) => {
+    ['Movie', { target: movieTarget() }, FILMS],
+    ['Episode', { target: episodeTarget(), episodeCount: 1 }, SHOWS],
+    ['Season', { target: seasonTarget(), episodeCount: 3 }, SHOWS],
+    ['Series', { target: seriesTarget(), episodeCount: 5 }, SHOWS],
+  ])('shouldMarkTheCardWatchedOnceTheServerSaysSo: %s', async (_kind, media, library) => {
     const home = serveHome()
-    home.shelves.set(library.id, [recentlyAddedEdge({ target, episodeCount: 1 })])
+    home.shelves.set(library.id, [recentlyAddedEdge(media)])
     await openHome(home)
     const cards = await findShelf(library.name)
     expect(cards.queryByLabelText('Watched')).not.toBeInTheDocument()
@@ -134,7 +134,7 @@ describe('Recently added on Home', () => {
             continueWatching: [],
             items: [
               {
-                ...target,
+                ...media.target,
                 unmatched: false,
                 library: { __typename: 'Library', id: library.id },
                 selectedProfileState: selectedProfileState({ watchStatus: 'WATCHED' }),

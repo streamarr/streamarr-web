@@ -8,6 +8,7 @@ import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
 import { SOCKET_RECONNECT_DEADLINE_MS } from '../test/graphqlSocket'
 import {
   addLibraries,
+  failAt,
   film,
   FILMS,
   goBack,
@@ -90,24 +91,29 @@ describe('live Recently added shelves', () => {
     expect(home.reads).toBe(2)
   })
 
-  it('shouldChangeOnlyTheShelfOfTheLibraryThatChanged', async () => {
+  it('shouldIgnoreTheChangesOfAnotherLibraryOnTheOperationsOfAShelf', async () => {
     const home = serveHome({
-      films: [film({ id: 'March', day: 20 })],
+      films: [film({ id: 'March', day: 20 }), film({ id: 'April', day: 10 })],
       shows: [recentlyAddedEdge({ target: seriesTarget() })],
     })
     await openHome(home)
-
-    // The wrong library can never claim the other one's media.
-    act(() =>
+    const change = (libraryId: string, itemId: string, edge: ReturnType<typeof film> | null) =>
       home.socket.publish(
         'RecentlyAddedMediaChanged',
-        recentlyAddedChange(SHOWS.id, { itemId: 'series-2', edge: null }),
+        recentlyAddedChange(libraryId, { itemId, edge }),
         { libraryId: FILMS.id },
-      ),
-    )
-    publish(home, FILMS.id, 'March', null)
+      )
 
-    await waitFor(() => expect(shelf('Films')).toEqual([]))
+    act(() => {
+      change(SHOWS.id, 'Stray', film({ id: 'Stray', day: 21 }))
+      change(SHOWS.id, 'March', null)
+      publishDeletion(home, FILMS.id, { libraryId: SHOWS.id, itemId: 'March', kind: 'MOVIE' })
+      // One list write takes every waiting change, so these show that it also took those before.
+      change(FILMS.id, 'May', film({ id: 'May', day: 15 }))
+      publishDeletion(home, FILMS.id, { libraryId: FILMS.id, itemId: 'April', kind: 'MOVIE' })
+    })
+
+    await waitFor(() => expect(shelf('Films')).toEqual(['March', 'May']))
     expect(shelf('TV')).toEqual(['Grid Series'])
   })
 
@@ -137,12 +143,7 @@ describe('live Recently added shelves', () => {
   it('shouldKeepTheRangeOfThePageWhenItsLastTargetFailed', async () => {
     const films = Array.from({ length: 19 }, (_, i) => film({ id: `Film ${i + 1}`, day: 28 - i }))
     const home = serveHome({ films })
-    home.failing = (answer) => {
-      const { libraries } = answer as { libraries: { recentlyAdded: { edges: typeof films } }[] }
-      libraries[0].recentlyAdded.edges[17].node.target = null
-      const path = ['libraries', 0, 'recentlyAdded', 'edges', 17, 'node', 'target', 'files', 0]
-      return [{ path, message: 'Files are unavailable.', extensions: { code: 'INTERNAL' } }]
-    }
+    home.failing = failAt(['libraries', 0, 'recentlyAdded', 'edges', 17, 'node', 'target'], 'files')
     await openHome(home)
     expect(shelf('Films').at(-1)).toBe('Film 17')
 
@@ -217,20 +218,7 @@ describe('live Recently added shelves', () => {
     // The last change of the title can still wait when its deletion arrives.
     publish(home, library.id, edge.node.id, { ...edge, orderKey: '0' })
     act(() =>
-      home.socket.publish(
-        'LibraryItemRemoved',
-        {
-          data: {
-            change: {
-              __typename: 'RemovedLibraryItem',
-              libraryId: library.id,
-              itemId: edge.node.id,
-              kind,
-            },
-          },
-        },
-        { libraryId: library.id },
-      ),
+      publishDeletion(home, library.id, { libraryId: library.id, itemId: edge.node.id, kind }),
     )
 
     await waitFor(() =>
@@ -261,7 +249,7 @@ describe('live Recently added shelves', () => {
     errors: [{ message: 'Timed out', path: ['change', ...path] }],
   })
   it.each([
-    { lost: 'the whole change', change: null, failure: failedAt('media') },
+    { lost: 'the whole change', change: null, failure: failedAt('itemId') },
     {
       lost: 'the edge',
       change: { ...recentlyAddedChange(FILMS.id, { itemId: 'April', edge: null }).data.change },
@@ -269,7 +257,7 @@ describe('live Recently added shelves', () => {
     },
     {
       lost: 'the node',
-      change: { edge: { ...film({ id: 'April', day: 30 }), node: null }, media: null },
+      change: { edge: { ...film({ id: 'April', day: 30 }), node: null }, media: { id: 'April' } },
       failure: failedAt('edge', 'node', 'addedAt'),
     },
     {
@@ -883,6 +871,19 @@ describe('focus on the live Recently added shelves', () => {
     expect(screen.getByRole('link', { name: 'See all' })).toHaveFocus()
   })
 })
+
+/** Sends a deletion on the operation of one Library, whichever Library the deletion names. */
+function publishDeletion(
+  home: ServedHome,
+  operation: string,
+  change: { libraryId: string; itemId: string; kind: string },
+) {
+  home.socket.publish(
+    'LibraryItemRemoved',
+    { data: { change: { __typename: 'RemovedLibraryItem', ...change } } },
+    { libraryId: operation },
+  )
+}
 
 function dropSubscription(home: ServedHome) {
   act(() =>
