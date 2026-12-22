@@ -36,40 +36,131 @@ fragment HomeLibraryList on Query {
 }
 
 fragment RecentlyAddedShelf on Library {
-  items(first: 18, sort: { by: ADDED, direction: DESC }) {
+  recentlyAdded(first: 18) {
     edges {
-      cursor
-      node {
-        ...MediaSummaryFields
-        ... on Movie {
-          tagline
-          summary
-          createdOn
-          genres {
-            id
-            name
-          }
-          files {
-            id
-          }
-          backdropImages: images(type: BACKDROP) {
-            ...ImageWithAmbientFields
-          }
-        }
-        ... on Series {
-          tagline
-          summary
-          createdOn
-          genres {
-            id
-            name
-          }
-          backdropImages: images(type: BACKDROP) {
-            ...ImageWithAmbientFields
+      ...RecentlyAddedEdgeFields
+    }
+    pageInfo {
+      hasNextPage
+      hasPreviousPage
+      startCursor
+      endCursor
+    }
+  }
+}
+
+fragment RecentlyAddedEdgeFields on RecentlyAddedEdge {
+  ...OrderedEdgeFields
+  node {
+    ...RecentlyAddedMediaFields
+  }
+}
+
+fragment RecentlyAddedMediaFields on RecentlyAddedMedia {
+  id
+  addedAt
+  episodeCount
+  target {
+    __typename
+    ... on Movie {
+      ...MediaSummaryFields
+      tagline
+      summary
+      genres {
+        id
+        name
+      }
+      files {
+        id
+      }
+      backdropImages: images(type: BACKDROP) {
+        ...ImageWithAmbientFields
+      }
+    }
+    ... on Series {
+      ...MediaSummaryFields
+      ...ArrivedSeriesFields
+    }
+    ... on Season {
+      id
+      title
+      overview
+      ...ArrivedSeasonFields
+      selectedProfileState {
+        watchState {
+          watchStatus
+          watchProgress {
+            percentComplete
           }
         }
       }
     }
+    ... on Episode {
+      id
+      title
+      episodeNumber
+      overview
+      files {
+        id
+      }
+      season {
+        ...ArrivedSeasonFields
+      }
+      selectedProfileState {
+        watchState {
+          watchStatus
+          watchProgress {
+            positionSeconds
+            percentComplete
+          }
+        }
+      }
+    }
+  }
+}
+
+fragment ArrivedSeasonFields on Season {
+  id
+  seasonNumber
+  images(type: POSTER) {
+    aspectRatio
+    blurHash
+    variants {
+      id
+      size
+      width
+      height
+      url
+    }
+  }
+  series {
+    ...ArrivedSeriesFields
+  }
+}
+
+# What a season or an episode shows of its series, and the billboard of the series itself.
+fragment ArrivedSeriesFields on Series {
+  id
+  title
+  tagline
+  summary
+  genres {
+    id
+    name
+  }
+  images(type: POSTER) {
+    aspectRatio
+    blurHash
+    variants {
+      id
+      size
+      width
+      height
+      url
+    }
+  }
+  backdropImages: images(type: BACKDROP) {
+    ...ImageWithAmbientFields
   }
 }
 

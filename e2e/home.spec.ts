@@ -1,6 +1,11 @@
 import { deferred } from '../src/test/deferred'
 import { selectedProfileState } from '../src/test/selectedProfileStateFixture'
 import { watchingConnection } from '../src/test/continueWatchingFixtures'
+import {
+  movieTarget,
+  recentlyAddedEdge,
+  recentlyAddedShelf,
+} from '../src/test/recentlyAddedFixtures'
 import { expect, test, type Page } from '@playwright/test'
 import type { HomeQuery } from '../src/graphql/generated/graphql'
 import { actionButtonRadius, cornerRadii } from './actionButton'
@@ -46,12 +51,14 @@ const home: HomeQuery = {
     id: `home-library-${libraryIndex}`,
     name,
     type: 'MOVIE',
-    items: {
-      edges: Array.from({ length: 18 }, (_, index) => {
-        const node = movie(10 + libraryIndex * 18 + index)
-        return { cursor: node.id, node }
-      }),
-    },
+    recentlyAdded: recentlyAddedShelf(
+      Array.from({ length: 18 }, (_, index) =>
+        recentlyAddedEdge({
+          target: movieTarget(movie(10 + libraryIndex * 18 + index)),
+          addedAt: new Date(Date.UTC(2026, 7, 28) - index * 3_600_000).toISOString(),
+        }),
+      ),
+    ),
   })),
 }
 
@@ -404,8 +411,8 @@ async function retryShelf(page: Page, empty = false) {
     if (operationName === 'Home')
       return route.fulfill({
         json: {
-          data: { ...home, libraries: [{ ...movies, items: null }, ...others] },
-          errors: [failed('libraries', 0, 'items')],
+          data: { ...home, libraries: [{ ...movies, recentlyAdded: null }, ...others] },
+          errors: [failed('libraries', 0, 'recentlyAdded')],
         },
       })
     if (operationName !== 'RecentlyAdded') return route.fallback()
@@ -416,7 +423,7 @@ async function retryShelf(page: Page, empty = false) {
           library: {
             __typename: 'Library',
             id: movies.id,
-            items: empty ? { edges: [] } : movies.items,
+            recentlyAdded: empty ? recentlyAddedShelf() : movies.recentlyAdded,
           },
         },
       },
@@ -447,8 +454,8 @@ for (const outcome of [
       if (!refreshing)
         return route.fulfill({
           json: {
-            data: { ...home, libraries: [{ ...movies, items: null }, ...others] },
-            errors: [failed('libraries', 0, 'items')],
+            data: { ...home, libraries: [{ ...movies, recentlyAdded: null }, ...others] },
+            errors: [failed('libraries', 0, 'recentlyAdded')],
           },
         })
       await response.promise
@@ -515,7 +522,9 @@ test('focus follows Retry from row to panel and then to Home navigation on empty
     if (operationName !== 'HomeLibraries') return route.fallback()
     await response.promise
     return route.fulfill({
-      json: { data: { libraries: [{ ...home.libraries![0], items: { edges: [] } }] } },
+      json: {
+        data: { libraries: [{ ...home.libraries![0], recentlyAdded: recentlyAddedShelf() }] },
+      },
     })
   })
   await page.reload()

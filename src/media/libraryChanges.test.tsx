@@ -7,9 +7,9 @@ import { deferred } from '../test/deferred'
 import { networkFailure } from '../test/graphqlResponses'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
 import { meFixture, profileFixture } from '../test/meFixture'
+import { movieTarget, recentlyAddedEdge, recentlyAddedShelf } from '../test/recentlyAddedFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
-import { selectedProfileState } from '../test/selectedProfileStateFixture'
 
 const VIEWER = meFixture({ scope: 'profile', profiles: [profileFixture({ selected: true })] })
 const VIEWING_ADMIN = meFixture({
@@ -33,25 +33,7 @@ const SHOWS: LibraryFieldsFragment = {
   type: 'SERIES',
 }
 
-const EVERLIGHT_EDGE = {
-  cursor: 'm1',
-  node: {
-    __typename: 'Movie',
-    id: 'm1',
-    title: 'Everlight',
-    titleSort: 'Everlight',
-    releaseDate: '2024-01-01',
-    runtime: 100,
-    selectedProfileState: selectedProfileState(),
-    images: [],
-    tagline: null,
-    summary: null,
-    createdOn: '2026-08-27T12:00:00Z',
-    genres: [],
-    files: [{ __typename: 'MediaFile', id: 'f1' }],
-    backdropImages: [],
-  },
-}
+const EVERLIGHT_EDGE = recentlyAddedEdge({ target: movieTarget({ title: 'Everlight' }) })
 
 const NO_ITEMS = {
   edges: [],
@@ -84,7 +66,10 @@ function serve(libraries = [MOVIES], me = VIEWER) {
       HttpResponse.json({
         data: {
           continueWatching: watchingConnection(state.watching),
-          libraries: state.libraries.map((library) => ({ ...library, items: { edges: [] } })),
+          libraries: state.libraries.map((library) => ({
+            ...library,
+            recentlyAdded: recentlyAddedShelf(),
+          })),
         },
       }),
     ),
@@ -221,7 +206,7 @@ describe('subscribeToLibraryChanges', () => {
             continueWatching: watchingConnection([]),
             libraries: state.libraries.map((library) => ({
               ...library,
-              items: { edges: library.id === MOVIES.id ? [EVERLIGHT_EDGE] : [] },
+              recentlyAdded: recentlyAddedShelf(library.id === MOVIES.id ? [EVERLIGHT_EDGE] : []),
             })),
           },
         })

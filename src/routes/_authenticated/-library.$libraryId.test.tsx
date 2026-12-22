@@ -19,6 +19,7 @@ import {
   serverFailure,
 } from '../../test/graphqlResponses'
 import { meFixture } from '../../test/meFixture'
+import { recentlyAddedEdge, recentlyAddedShelf } from '../../test/recentlyAddedFixtures'
 import { renderAppAt } from '../../test/render'
 import { server } from '../../test/server'
 import { JSDOM_ROW_HEIGHT } from '../../../vitest.setup'
@@ -318,22 +319,7 @@ describe('/library/$libraryId', () => {
             libraries: [
               {
                 ...library,
-                items: {
-                  edges: [
-                    {
-                      cursor: 'c1',
-                      node: {
-                        ...EVERLIGHT_CARD,
-                        createdOn: '2026-08-28T11:46:00Z',
-                        tagline: null,
-                        summary: null,
-                        genres: [],
-                        files: [],
-                        backdropImages: [],
-                      },
-                    },
-                  ],
-                },
+                recentlyAdded: recentlyAddedShelf([recentlyAddedEdge()]),
               },
             ],
           },

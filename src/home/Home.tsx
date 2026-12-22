@@ -5,6 +5,7 @@ import { billboardFromContinueWatching, billboardFromRecentlyAdded } from './bil
 import { BillboardHero } from './BillboardHero'
 import { ContinueWatchingShelf } from './ContinueWatchingShelf'
 import styles from './Home.module.css'
+import { addedLater, arrivedMedia } from './recentlyAdded'
 import { RecentlyAddedRail } from './RecentlyAddedRail'
 import { useMe } from '../identity/useMe'
 import { canManageServer } from '../admin/access'
@@ -61,9 +62,9 @@ function useHomeContent() {
       const name = library.name ?? 'Library'
       return {
         library,
-        head: definedEdges(library.items?.edges)[0]?.node,
+        media: arrivedMedia(library.recentlyAdded),
         failed:
-          library.items === null
+          library.recentlyAdded === null
             ? {
                 ...failure(library.id),
                 title: `Recently added in ${name}`,
@@ -72,7 +73,7 @@ function useHomeContent() {
             : undefined,
       }
     })
-  const recent = sections.flatMap((section) => (section.head ? [section.head] : []))
+  const recent = sections.flatMap((section) => section.media.slice(0, 1))
   const failures = [resume, list, ...sections.map((section) => section.failed)].filter(
     (f) => f !== undefined,
   )
@@ -81,7 +82,7 @@ function useHomeContent() {
     const missing =
       data?.continueWatching === undefined ||
       data.libraries === undefined ||
-      sections.some((s) => s.library.items === undefined)
+      sections.some((s) => s.library.recentlyAdded === undefined)
     if (missing) {
       return (
         <Center h={200}>
@@ -105,7 +106,7 @@ function useHomeContent() {
     )
   }
 
-  const newest = recent.reduce((a, b) => (a.createdOn > b.createdOn ? a : b), recent[0])
+  const newest = recent.reduce((a, b) => (addedLater(b, a) ? b : a), recent[0])
   const billboard = items[0]
     ? billboardFromContinueWatching(items[0])
     : newest && billboardFromRecentlyAdded(newest)
@@ -126,11 +127,11 @@ function useHomeContent() {
           <Row failure={list} retry={retry} />
         </div>
       )}
-      {sections.some((section) => section.head || section.failed) && (
+      {sections.some((section) => section.media.length > 0 || section.failed) && (
         <div className={styles.recentlyAdded}>
           {sections.map(
-            ({ library, head, failed }, index) =>
-              (head || failed) && (
+            ({ library, media, failed }, index) =>
+              (media.length > 0 || failed) && (
                 <div
                   key={library.id}
                   data-home-library={library.id}
@@ -139,7 +140,7 @@ function useHomeContent() {
                   {failed ? (
                     <Row failure={failed} retry={retry} />
                   ) : (
-                    <RecentlyAddedRail library={library} />
+                    <RecentlyAddedRail library={library} media={media} />
                   )}
                 </div>
               ),

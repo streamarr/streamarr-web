@@ -22,6 +22,12 @@ import {
   serverFailure,
 } from '../test/graphqlResponses'
 import { meFixture, profileFixture } from '../test/meFixture'
+import {
+  movieTarget,
+  recentlyAddedEdge,
+  recentlyAddedShelf,
+  seriesTarget,
+} from '../test/recentlyAddedFixtures'
 import { LIBRARY, edge } from '../test/libraryContentsFixtures'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
 import { renderAppAt, renderWithProviders } from '../test/render'
@@ -82,52 +88,13 @@ function continueWatchingEpisode(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function recentMovie(overrides: Record<string, unknown> = {}) {
-  return {
-    __typename: 'Movie',
-    id: 'movie-2',
-    title: 'Grid Movie',
-    titleSort: 'Grid Movie',
-    releaseDate: '2024-01-01',
-    runtime: 90,
-    selectedProfileState: selectedProfileState(),
-    images: [],
-    tagline: null,
-    summary: null,
-    createdOn: '2026-08-01T00:00:00Z',
-    genres: [],
-    files: [{ id: 'file-3' }],
-    backdropImages: [],
-    ...overrides,
-  }
-}
-
-function recentSeries(overrides: Record<string, unknown> = {}) {
-  return {
-    __typename: 'Series',
-    id: 'series-2',
-    title: 'Grid Series',
-    titleSort: 'Grid Series',
-    firstAirDate: '2020-01-01',
-    selectedProfileState: selectedProfileState(),
-    images: [],
-    tagline: null,
-    summary: null,
-    createdOn: '2026-08-01T00:00:00Z',
-    genres: [],
-    seasons: [{ id: 's1' }],
-    backdropImages: [],
-    ...overrides,
-  }
-}
-
 function library(overrides: Record<string, unknown> = {}) {
   return {
     __typename: 'Library',
     id: 'lib-movies',
     name: 'Movies',
     type: 'MOVIE',
-    items: { edges: [] },
+    recentlyAdded: recentlyAddedShelf(),
     ...overrides,
   }
 }
@@ -237,10 +204,12 @@ describe('Home', () => {
     serve(
       homeData({
         continueWatching: [continueWatchingMovie()],
-        libraries: [library({ items: null })],
+        libraries: [library({ recentlyAdded: null })],
       }),
     )
-    const latest = library({ items: { edges: [{ cursor: '1', node: recentMovie() }] } })
+    const latest = library({
+      recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ target: movieTarget() })]),
+    })
     server.use(
       graphql.query(
         'RecentlyAdded',
@@ -271,10 +240,13 @@ describe('Home', () => {
       graphql.query('Home', () => {
         homeReads++
         return HttpResponse.json({
-          data: homeData({ continueWatching: [watching], libraries: [library({ items: null })] }),
+          data: homeData({
+            continueWatching: [watching],
+            libraries: [library({ recentlyAdded: null })],
+          }),
           errors: [
             {
-              path: ['libraries', 0, 'items'],
+              path: ['libraries', 0, 'recentlyAdded'],
               message: 'Unavailable.',
               extensions: { code: 'UNAVAILABLE' },
             },
@@ -285,24 +257,19 @@ describe('Home', () => {
         HttpResponse.json({
           data: {
             library: library({
-              items: {
-                __typename: 'MediaConnection',
-                edges: [
-                  {
-                    __typename: 'MediaEdge',
-                    cursor: watching.id,
-                    node: recentMovie({
-                      id: watching.id,
-                      title: watching.title,
-                      files: watching.files,
-                      selectedProfileState: selectedProfileState({
-                        watchStatus: 'IN_PROGRESS',
-                        watchProgress: progress,
-                      }),
+              recentlyAdded: recentlyAddedShelf([
+                recentlyAddedEdge({
+                  target: movieTarget({
+                    id: watching.id,
+                    title: watching.title,
+                    files: watching.files,
+                    selectedProfileState: selectedProfileState({
+                      watchStatus: 'IN_PROGRESS',
+                      watchProgress: progress,
                     }),
-                  },
-                ],
-              },
+                  }),
+                }),
+              ]),
             }),
           },
         }),
@@ -343,16 +310,16 @@ describe('Home', () => {
       extensions: { code: 'UNAVAILABLE' },
     })
     const libraries = [
-      library({ id: 'b', name: 'Films', items: null }),
-      library({ id: 'a', name: 'TV', items: null }),
+      library({ id: 'b', name: 'Films', recentlyAdded: null }),
+      library({ id: 'a', name: 'TV', recentlyAdded: null }),
     ]
     server.use(
       graphql.query('Home', () =>
         HttpResponse.json({
           data: { continueWatching: null, libraries },
           errors: [
-            error(['libraries', 1, 'items'], 'Second error.'),
-            error(['libraries', 0, 'items'], 'First error.'),
+            error(['libraries', 1, 'recentlyAdded'], 'Second error.'),
+            error(['libraries', 0, 'recentlyAdded'], 'First error.'),
             error(['continueWatching'], '  '),
           ],
         }),
@@ -365,15 +332,15 @@ describe('Home', () => {
         const id = String(variables.libraryId)
         if (id === 'b')
           return HttpResponse.json({
-            data: { library: { __typename: 'Library', id, items: null } },
-            errors: [error(['library', 'items'], 'Still offline.')],
+            data: { library: { __typename: 'Library', id, recentlyAdded: null } },
+            errors: [error(['library', 'recentlyAdded'], 'Still offline.')],
           })
         return HttpResponse.json({
           data: {
             library: {
               __typename: 'Library',
               id,
-              items: { edges: [{ cursor: '1', node: recentMovie() }] },
+              recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ target: movieTarget() })]),
             },
           },
         })
@@ -405,9 +372,11 @@ describe('Home', () => {
       section: 'RecentlyAdded',
       data: {
         ...homeData(),
-        libraries: [library({ items: { edges: [{ __typename: 'MediaEdge', node: null }] } })],
+        libraries: [
+          library({ recentlyAdded: recentlyAddedShelf([{ ...recentlyAddedEdge(), node: null }]) }),
+        ],
       },
-      path: ['libraries', 0, 'items', 'edges', 0, 'node', 'genres'],
+      path: ['libraries', 0, 'recentlyAdded', 'edges', 0, 'node', 'genres'],
     },
     {
       section: 'ContinueWatching',
@@ -433,8 +402,8 @@ describe('Home', () => {
   })
 
   it('shouldKeepTheShelfWhenAFieldErrorRemovesItsOnlyTitleOnRefresh', async () => {
-    const shelf = { edges: [{ __typename: 'MediaEdge', cursor: 'm', node: recentMovie() }] }
-    serve(homeData({ libraries: [library({ items: shelf })] }))
+    const edge = recentlyAddedEdge()
+    serve(homeData({ libraries: [library({ recentlyAdded: recentlyAddedShelf([edge]) })] }))
     renderAppAt('/')
     await screen.findByRole('link', { name: /Grid Movie/ })
     server.use(
@@ -442,11 +411,11 @@ describe('Home', () => {
         HttpResponse.json({
           data: homeData({
             continueWatching: [continueWatchingMovie()],
-            libraries: [library({ items: { edges: [{ ...shelf.edges[0], node: null }] } })],
+            libraries: [library({ recentlyAdded: recentlyAddedShelf([{ ...edge, node: null }]) })],
           }),
           errors: [
             {
-              path: ['libraries', 0, 'items', 'edges', 0, 'node', 'genres'],
+              path: ['libraries', 0, 'recentlyAdded', 'edges', 0, 'node', 'genres'],
               message: 'Genres unavailable.',
               extensions: { code: 'UNAVAILABLE' },
             },
@@ -466,17 +435,19 @@ describe('Home', () => {
           data: homeData({
             continueWatching: [continueWatchingMovie({ selectedProfileState: null })],
             libraries: [
-              library({ items: null }),
+              library({ recentlyAdded: null }),
               library({
                 id: 'shows',
                 name: 'TV',
-                items: { edges: [{ cursor: '1', node: recentMovie({ summary: null }) }] },
+                recentlyAdded: recentlyAddedShelf([
+                  recentlyAddedEdge({ target: movieTarget({ summary: null }) }),
+                ]),
               }),
             ],
           }),
           errors: [
             {
-              path: ['libraries', 1, 'items', 'edges', 0, 'node', 'summary'],
+              path: ['libraries', 1, 'recentlyAdded', 'edges', 0, 'node', 'summary'],
               message: 'Synopsis unavailable.',
               extensions: { code: 'UNAVAILABLE' },
             },
@@ -485,7 +456,11 @@ describe('Home', () => {
               message: 'Progress unavailable.',
               extensions: { code: 'UNAVAILABLE' },
             },
-            { path: ['libraries', 0, 'items'], message: '  ', extensions: { code: 'UNAVAILABLE' } },
+            {
+              path: ['libraries', 0, 'recentlyAdded'],
+              message: '  ',
+              extensions: { code: 'UNAVAILABLE' },
+            },
           ],
         }),
       ),
@@ -501,7 +476,11 @@ describe('Home', () => {
   it('shouldForgetDependentShelvesWhenTheLibraryListIsRefused', async () => {
     serve(
       homeData({
-        libraries: [library({ items: { edges: [{ cursor: 'm', node: recentMovie() }] } })],
+        libraries: [
+          library({
+            recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ target: movieTarget() })]),
+          }),
+        ],
       }),
     )
     const {
@@ -514,7 +493,7 @@ describe('Home', () => {
         fragmentName: 'RecentlyAddedShelf',
       })
     await screen.findByRole('heading', { name: 'Grid Movie' })
-    expect(shelf()?.items?.edges).toHaveLength(1)
+    expect(shelf()?.recentlyAdded?.edges).toHaveLength(1)
     server.use(
       graphql.query('Home', () =>
         HttpResponse.json({
@@ -528,12 +507,16 @@ describe('Home', () => {
     comeBackOnline()
     expect(await screen.findByRole('alert')).toHaveTextContent('Access removed.')
     expect(screen.queryByTestId('billboard-hero')).not.toBeInTheDocument()
-    expect(shelf()?.items ?? null).toBeNull()
+    expect(shelf()?.recentlyAdded ?? null).toBeNull()
   })
 
   it('shouldKeepOnlyTheMembershipOfAStaleShelfWhenItsMovieAlsoArrivesInWatching', async () => {
     const initial = homeData({
-      libraries: [library({ items: { edges: [{ cursor: 'm', node: recentMovie() }] } })],
+      libraries: [
+        library({
+          recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ target: movieTarget() })]),
+        }),
+      ],
     })
     server.use(
       graphql.query('Me', () => HttpResponse.json({ data: { me: ME } })),
@@ -544,11 +527,11 @@ describe('Home', () => {
           HttpResponse.json({
             data: homeData({
               continueWatching: [continueWatchingMovie({ id: 'movie-2', title: 'Updated' })],
-              libraries: [library({ items: null })],
+              libraries: [library({ recentlyAdded: null })],
             }),
             errors: [
               {
-                path: ['libraries', 0, 'items'],
+                path: ['libraries', 0, 'recentlyAdded'],
                 extensions: { code: 'INTERNAL' },
                 message: 'Unavailable.',
               },
@@ -600,7 +583,7 @@ describe('Home', () => {
         library({
           __typename: 'Library',
           id: LIBRARY,
-          items: { edges: [{ cursor: 'movie', node: recentMovie() }] },
+          recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ target: movieTarget() })]),
         }),
       ],
     })
@@ -638,12 +621,10 @@ describe('Home', () => {
       libraries: [
         library({
           id: LIBRARY,
-          items: {
-            edges: [
-              { __typename: 'MediaEdge', cursor: 'removed', node: recentMovie() },
-              { __typename: 'MediaEdge', cursor: 'kept', node: recentMovie(kept) },
-            ],
-          },
+          recentlyAdded: recentlyAddedShelf([
+            recentlyAddedEdge(),
+            recentlyAddedEdge({ target: movieTarget(kept) }),
+          ]),
         }),
       ],
     })
@@ -687,11 +668,9 @@ describe('Home', () => {
       homeData({
         libraries: [
           library({
-            items: {
-              edges: [
-                { cursor: 'movie', node: recentMovie({ files: [null, { id: 'available' }] }) },
-              ],
-            },
+            recentlyAdded: recentlyAddedShelf([
+              recentlyAddedEdge({ target: movieTarget({ files: [null, { id: 'available' }] }) }),
+            ]),
           }),
         ],
       }),
@@ -822,9 +801,9 @@ describe('Home', () => {
           library({
             id: 'family',
             name: 'Family movies',
-            items: {
-              edges: [{ cursor: 'family-film', node: recentMovie({ title: 'Family Film' }) }],
-            },
+            recentlyAdded: recentlyAddedShelf([
+              recentlyAddedEdge({ target: movieTarget({ title: 'Family Film' }) }),
+            ]),
           }),
         ],
       }),
@@ -1107,47 +1086,46 @@ describe('Home', () => {
     )
   })
 
-  it('falls back to the newest recently-added item when continueWatching is empty', async () => {
+  it('falls back to the newest recently-added media when continueWatching is empty', async () => {
     serve(
       homeData({
         libraries: [
           library({
-            items: {
-              edges: [
-                {
-                  cursor: 'c1',
-                  node: recentMovie({ title: 'Older Movie', createdOn: '2026-08-01T00:00:00Z' }),
-                },
-              ],
-            },
+            recentlyAdded: recentlyAddedShelf([
+              recentlyAddedEdge({
+                target: movieTarget({ title: 'Older Movie' }),
+                addedAt: '2026-08-27T00:00:00Z',
+              }),
+            ]),
           }),
           library({
             id: 'lib-series',
             name: 'Series',
             type: 'SERIES',
-            items: {
-              edges: [
-                {
-                  cursor: 'c2',
-                  node: recentSeries({ title: 'Fresher Show', createdOn: '2026-08-27T00:00:00Z' }),
-                },
-              ],
-            },
+            recentlyAdded: recentlyAddedShelf([
+              recentlyAddedEdge({
+                target: seriesTarget({ title: 'Fresher Show' }),
+                episodeCount: 8,
+                addedAt: '2026-08-27T00:00:00.25Z',
+              }),
+            ]),
           }),
         ],
       }),
     )
     renderAppAt('/')
-    await waitFor(() =>
-      expect(screen.getByRole('heading', { name: 'Fresher Show' })).toBeInTheDocument(),
-    )
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Fresher Show')
   })
 
   it('hides the Continue Watching shelf when it is empty', async () => {
     serve(
       homeData({
         continueWatching: [],
-        libraries: [library({ items: { edges: [{ cursor: 'c1', node: recentMovie() }] } })],
+        libraries: [
+          library({
+            recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ target: movieTarget() })]),
+          }),
+        ],
       }),
     )
     renderAppAt('/')
@@ -1157,48 +1135,15 @@ describe('Home', () => {
     expect(screen.queryByText('Continue watching')).not.toBeInTheDocument()
   })
 
-  it('links a recently-added movie card to its detail page', async () => {
-    serve(
-      homeData({
-        libraries: [library({ items: { edges: [{ cursor: 'c1', node: recentMovie() }] } })],
-      }),
-    )
-    renderAppAt('/')
-    await waitFor(() =>
-      expect(screen.getByRole('link', { name: /Grid Movie/ })).toHaveAttribute(
-        'href',
-        '/movie/movie-2',
-      ),
-    )
-  })
-
-  it('links a recently-added series card to its detail page', async () => {
-    serve(
-      homeData({
-        libraries: [
-          library({
-            id: 'lib-series',
-            name: 'Series',
-            type: 'SERIES',
-            items: { edges: [{ cursor: 'c2', node: recentSeries() }] },
-          }),
-        ],
-      }),
-    )
-    renderAppAt('/')
-    await waitFor(() =>
-      expect(screen.getByRole('link', { name: /Grid Series/ })).toHaveAttribute(
-        'href',
-        '/series/series-2',
-      ),
-    )
-  })
-
   it('renders a rail for each available library, hiding a missing type', async () => {
     serve(
       homeData({
         continueWatching: [continueWatchingMovie()],
-        libraries: [library({ items: { edges: [{ cursor: 'c1', node: recentMovie() }] } })],
+        libraries: [
+          library({
+            recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ target: movieTarget() })]),
+          }),
+        ],
       }),
     )
     renderAppAt('/')

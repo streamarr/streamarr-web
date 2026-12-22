@@ -78,8 +78,7 @@ function createRecovery(client: ApolloClient, changed: () => void) {
     for (const library of libraries) {
       cache.evict({
         id: cache.identify(library),
-        fieldName: 'items',
-        args: { sort: { by: 'ADDED', direction: 'DESC' } },
+        fieldName: 'recentlyAdded',
         broadcast: false,
       })
     }
@@ -93,16 +92,20 @@ function createRecovery(client: ApolloClient, changed: () => void) {
     const problem = problemAt(error, list)
     const next = resolve(list, data, previous, problem)
     if (!next && previous && problem.forbidden) forgetShelves(previous)
-    // A Library added by subscription has a name but no items until the first read succeeds.
-    if (!data) return next?.map((library) => ({ ...library, items: library.items ?? null })) ?? null
-    const byId = new Map(previous?.map((library) => [library.id, library.items]))
+    // A Library added by subscription has a name but no shelf until the first read succeeds.
+    if (!data)
+      return (
+        next?.map((library) => ({ ...library, recentlyAdded: library.recentlyAdded ?? null })) ??
+        null
+      )
+    const byId = new Map(previous?.map((library) => [library.id, library.recentlyAdded]))
     return data.map((library, index) => ({
       ...library,
-      items: resolveShelf(
+      recentlyAdded: resolveShelf(
         library.id,
-        library.items,
+        library.recentlyAdded,
         byId.get(library.id),
-        problemAt(error, list, index, 'items'),
+        problemAt(error, list, index, 'recentlyAdded'),
       ),
     }))
   }
@@ -166,9 +169,9 @@ function createRecovery(client: ApolloClient, changed: () => void) {
     }
     const { data, error } = await read(RecentlyAddedDocument, { libraryId: key })
     if (signal.aborted || !current()?.libraries?.some((lib) => lib.id === key)) return
-    const problem = problemAt(error, 'library', 'items')
-    const items = resolveShelf(key, data?.library?.items, null, problem)
-    if (items && data)
+    const problem = problemAt(error, 'library', 'recentlyAdded')
+    const shelf = resolveShelf(key, data?.library.recentlyAdded, null, problem)
+    if (shelf && data)
       cache.writeQuery({ query: RecentlyAddedDocument, variables: { libraryId: key }, data })
   }
 
@@ -222,7 +225,11 @@ function createRecovery(client: ApolloClient, changed: () => void) {
   }
   function visit() {
     const data = cache.readQuery(home)
-    if (!data?.continueWatching || !data.libraries || data.libraries.some((lib) => !lib.items))
+    if (
+      !data?.continueWatching ||
+      !data.libraries ||
+      data.libraries.some((lib) => !lib.recentlyAdded)
+    )
       void refresh()
   }
   return {
