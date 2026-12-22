@@ -25,6 +25,7 @@
   }
 
   &::before {
+    inset: 1px;
     background: linear-gradient(180deg, rgba(0, 0, 0, 0) 50%, rgba(0, 0, 0, 0.75));
   }
 
@@ -55,6 +56,11 @@
     &::before,
     &::after {
       opacity: 1;
+    }
+
+    /* Ends the poster under the ring, or its color shows past the ring at the corners. */
+    & .posterImage {
+      clip-path: inset(1px round calc(var(--radius-lg) - 1px));
     }
   }
 

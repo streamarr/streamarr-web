@@ -159,6 +159,20 @@ test('the scrim leaves the progress bar as bright as before, with the ring drawn
   await expect.poll(bar).toEqual({ watched: WHITE, unwatchedEdge: WHITE })
 })
 
+test('no poster color shows past the ring at the rounded corners', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  await openLibrary(page)
+  await card(page, 'Bravo').hover()
+  await expectRing(page, 'Bravo', WHITE)
+
+  const { x, y } = await artBox(page, 'Bravo')
+  const [ground] = await colorAt(page, x + 1, y - 8)
+  // This square holds only the page, the ring and the smoothed edge between them.
+  const clip = { x: Math.round(x), y: Math.round(y), width: 4, height: 4 }
+  const corner = await screenshotPixels(page, await page.screenshot({ clip }))
+  expect(Math.min(...corner.map(([red]) => red))).toBeGreaterThanOrEqual(ground - 5)
+})
+
 test('the shadow stays beneath its card, clear of the next poster and of the edge of the grid', async ({
   page,
 }) => {
