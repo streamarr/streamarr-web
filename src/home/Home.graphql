@@ -76,6 +76,7 @@ fragment RecentlyAddedMediaFields on RecentlyAddedMedia {
   episodeCount
   target {
     __typename
+    ...HomeWatchState
     ... on Movie {
       ...MediaSummaryFields
       tagline
@@ -100,14 +101,6 @@ fragment RecentlyAddedMediaFields on RecentlyAddedMedia {
       title
       overview
       ...ArrivedSeasonFields
-      selectedProfileState {
-        watchState {
-          watchStatus
-          watchProgress {
-            percentComplete
-          }
-        }
-      }
     }
     ... on Episode {
       id
@@ -119,15 +112,6 @@ fragment RecentlyAddedMediaFields on RecentlyAddedMedia {
       }
       season {
         ...ArrivedSeasonFields
-      }
-      selectedProfileState {
-        watchState {
-          watchStatus
-          watchProgress {
-            positionSeconds
-            percentComplete
-          }
-        }
       }
     }
   }
@@ -178,8 +162,35 @@ fragment ArrivedSeriesFields on Series {
   }
 }
 
+# Both lists read the same state fields, so either answer can stand in when the other one fails.
+fragment HomeWatchState on RecentlyAddedTarget {
+  ... on Movie {
+    ...MovieWatchState
+    selectedProfileState {
+      watchState {
+        lastWatchedAt
+      }
+    }
+  }
+  ... on Series {
+    ...SeriesWatchState
+    selectedProfileState {
+      watchState {
+        lastWatchedAt
+      }
+    }
+  }
+  ... on Season {
+    ...SeasonWatchState
+  }
+  ... on Episode {
+    ...EpisodeWatchState
+  }
+}
+
 fragment ContinueWatchingItemFields on ContinueWatchingMedia {
   __typename
+  ...HomeWatchState
   ... on Movie {
     id
     title
@@ -193,15 +204,6 @@ fragment ContinueWatchingItemFields on ContinueWatchingMedia {
     }
     images(type: BACKDROP) {
       ...ImageWithAmbientFields
-    }
-    selectedProfileState {
-      watchState {
-        watchProgress {
-          positionSeconds
-          percentComplete
-          durationSeconds
-        }
-      }
     }
     files {
       id
@@ -222,15 +224,6 @@ fragment ContinueWatchingItemFields on ContinueWatchingMedia {
         width
         height
         url
-      }
-    }
-    selectedProfileState {
-      watchState {
-        watchProgress {
-          positionSeconds
-          percentComplete
-          durationSeconds
-        }
       }
     }
     files {

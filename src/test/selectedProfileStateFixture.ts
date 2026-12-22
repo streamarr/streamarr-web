@@ -16,6 +16,14 @@ export function selectedProfileState<Progress = never>({
 }: WatchStateOverrides<Progress> = {}) {
   return {
     __typename: 'SelectedProfileState' as const,
-    watchState: { __typename: 'WatchState' as const, watchStatus, watchProgress, lastWatchedAt },
+    watchState: {
+      __typename: 'WatchState' as const,
+      watchStatus,
+      watchProgress: watchProgress && {
+        __typename: 'WatchProgress' as const,
+        ...watchProgress,
+      },
+      lastWatchedAt,
+    },
   }
 }

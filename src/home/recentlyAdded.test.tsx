@@ -1,7 +1,9 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
+import { userEvent } from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
+import { watchingEpisode, watchingMovie } from '../test/continueWatchingFixtures'
 import { comeBackOnline } from '../test/graphqlResponses'
-import { openHome, serveHome, SHOWS } from '../test/homeServer'
+import { film, FILMS, openHome, serveHome, SHOWS } from '../test/homeServer'
 import {
   addedOn,
   episodeTarget,
@@ -20,6 +22,36 @@ type AnswerEdge = { node: { target: object | null } | null }
 function shelfIn(answer: object) {
   const { libraries } = answer as { libraries: { recentlyAdded: { edges: AnswerEdge[] } }[] }
   return libraries[1].recentlyAdded
+}
+
+type Path = (string | number)[]
+
+/** Nulls the field at a path of an answer because a field below it failed. */
+function failAt(path: Path, ...below: Path) {
+  return (answer: object) => {
+    const parent = path
+      .slice(0, -1)
+      .reduce<unknown>((value, key) => Reflect.get(value as object, key), answer)
+    Reflect.set(parent as object, path.at(-1)!, null)
+    return [
+      {
+        path: [...path, ...below],
+        message: 'The server cannot read this.',
+        extensions: { code: 'INTERNAL' },
+      },
+    ]
+  }
+}
+
+function failWatchState(...title: Path) {
+  return failAt([...title, 'selectedProfileState'], 'watchState', 'watchStatus')
+}
+
+const firstTarget = ['recentlyAdded', 'edges', 0, 'node', 'target']
+
+function playLinks() {
+  const links = screen.getAllByRole('link').map((link) => link.getAttribute('href'))
+  return links.filter((href) => href?.startsWith('/play'))
 }
 
 async function findShelf(name: string) {
@@ -201,5 +233,86 @@ describe('Recently added on Home', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Titles unavailable.')
     expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible()
+  })
+})
+
+describe('The watch state that Continue watching and Recently added share', () => {
+  const movie = watchingMovie({ id: 'march', orderKey: null })
+  const episode = watchingEpisode({ id: 'pilot', orderKey: null })
+  // The billboard and the Continue watching card play either one. A shelf plays only an episode.
+  const titles = [
+    {
+      kind: 'Movie',
+      watching: movie,
+      target: movieTarget(movie),
+      link: '/play/file-march?movie=march',
+      links: 2,
+    },
+    {
+      kind: 'Episode',
+      watching: episode,
+      target: episodeTarget(episode),
+      link: '/play/file-pilot?episode=pilot',
+      links: 3,
+    },
+  ]
+  const resumed = (link: string) => `${link}&position=600`
+
+  describe.each(titles)('of one $kind', ({ watching, target, link, links }) => {
+    function serveTitle() {
+      const home = serveHome({ shows: [recentlyAddedEdge({ target })] })
+      home.watching = [watching]
+      return home
+    }
+
+    it('shouldResumeWhenRecentlyAddedFailsToReadIt', async () => {
+      const home = serveTitle()
+      home.failing = failWatchState('libraries', 1, ...firstTarget)
+
+      await openHome(home)
+
+      expect(playLinks()).toEqual(Array(links).fill(resumed(link)))
+    })
+
+    it('shouldResumeWhenTheRetryOfTheShelfFailsToReadIt', async () => {
+      const home = serveTitle()
+      home.failing = failAt(['libraries', 1, 'recentlyAdded'])
+      renderAppAt('/')
+      const retry = await screen.findByRole('button', { name: 'Retry' })
+      home.failing = failWatchState('library', ...firstTarget)
+
+      await userEvent.setup().click(retry)
+
+      await findShelf('TV')
+      expect(playLinks()).toEqual(Array(links).fill(resumed(link)))
+    })
+
+    it('shouldResumeAtTheLastKnownPositionWhenNeitherListCanReadIt', async () => {
+      const home = serveTitle()
+      await openHome(home)
+      home.failing = (answer) => [
+        ...failWatchState('continueWatching', 'edges', 0, 'node')(answer),
+        ...failWatchState('libraries', 1, ...firstTarget)(answer),
+      ]
+
+      home.shelves.set(FILMS.id, [film({ id: 'april', day: 20 })])
+
+      comeBackOnline()
+
+      await findShelf('Films')
+      expect(playLinks()).toEqual(Array(links).fill(resumed(link)))
+    })
+
+    it('shouldStartOverWhenTheServerClearsThePosition', async () => {
+      const home = serveTitle()
+      await openHome(home)
+      const cleared = { selectedProfileState: selectedProfileState() }
+      home.watching = [{ ...watching, ...cleared }]
+      home.shelves.set(SHOWS.id, [recentlyAddedEdge({ target: { ...target, ...cleared } })])
+
+      comeBackOnline()
+
+      await waitFor(() => expect(playLinks()).toEqual(Array(links).fill(link)))
+    })
   })
 })

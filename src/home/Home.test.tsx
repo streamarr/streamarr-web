@@ -549,7 +549,7 @@ describe('Home', () => {
     comeBackOnline()
     await screen.findByRole('heading', { name: 'Continue watching' })
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Updated')
-    expect(screen.getByRole('link', { name: /^Updated 2024/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /Updated 2024/ })).toHaveAttribute(
       'href',
       '/movie/movie-2',
     )

@@ -13,6 +13,7 @@ import {
 } from '../graphql/generated/graphql'
 import { registerRevalidation } from '../graphql/readAgain'
 import { serverSentence } from '../graphql/requestErrors'
+import { keepWatchState } from './keepWatchState'
 import { useLiveShelves } from './LiveShelvesProvider'
 import type { LiveShelves } from './liveShelves'
 import { hasShelf } from './recentlyAdded'
@@ -165,7 +166,7 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
       const deadline = new AbortController()
       const timer = setTimeout(() => deadline.abort(), READ_DEADLINE_MS)
       const request = AbortSignal.any([signal, deadline.signal])
-      return client
+      const { data, error } = await client
         .query({
           query,
           variables: args,
@@ -177,6 +178,7 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
         })
         .catch((error: unknown) => ({ data: undefined, error }))
         .finally(() => clearTimeout(timer))
+      return { data: keepWatchState(cache, data, error), error }
     }
     if (key === full) {
       // Subscribing first leaves no change between the read and the subscription.
