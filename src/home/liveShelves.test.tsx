@@ -367,6 +367,10 @@ describe('live Recently added shelves', () => {
 
   it.each([
     ['its edge has no node', { edge: { ...film('April', 30), node: null }, media: null }],
+    [
+      'its media has no target',
+      { edge: recentlyAddedEdge({ id: 'April', target: null }), media: { id: 'April' } },
+    ],
     ['only its edge is missing', { edge: null, media: { id: 'April' } }],
   ])('shouldNotTakeAChangeForADepartureWhen %s', async (_case, change) => {
     const home = serveHome({ films: [film('March', 20), film('April', 10)] })

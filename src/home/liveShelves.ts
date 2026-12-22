@@ -182,14 +182,14 @@ function placeChange(
   if (!node) return shelf
   if (at === 'deleted' || (change.edge === null && change.media === null))
     return withoutEntity(shelf, node.__ref)
-  // An edge without its node, or media without its edge, says nothing about membership.
-  if (!change.edge?.node) return shelf
+  // A change that lacks a part, though no error says so, leaves the shelf as it is.
+  if (!change.edge?.node?.target) return shelf
   const { cursor, orderKey } = change.edge
   return placeInWindow(shelf, { __typename: 'RecentlyAddedEdge', cursor, orderKey, node }, bounds)
 }
 
 function writeMedia(cache: ApolloCache, { edge }: MediaChange) {
-  if (!edge?.node) return
+  if (!edge?.node?.target) return
   writeEntity(cache, {
     fragment: RecentlyAddedMediaFieldsFragmentDoc,
     fragmentName: 'RecentlyAddedMediaFields',
