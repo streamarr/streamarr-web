@@ -1275,6 +1275,9 @@ function distanceFromTheTop(page: Page, title: string) {
     // A virtual row can be between removal and re-render for an instant; poll again then.
     const gridElement = card.closest('[data-scroll-restoration-id="library-grid"]')
     if (!gridElement) return Number.POSITIVE_INFINITY
-    return Math.abs(card.getBoundingClientRect().top - gridElement.getBoundingClientRect().top)
+    const start =
+      gridElement.getBoundingClientRect().top +
+      Number.parseFloat(getComputedStyle(gridElement).paddingTop)
+    return Math.abs(card.getBoundingClientRect().top - start)
   })
 }

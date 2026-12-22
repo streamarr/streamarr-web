@@ -2,23 +2,26 @@ import { expect, test, type Page } from '@playwright/test'
 import type { LibraryPageQuery } from '../src/graphql/generated/graphql'
 import { LIBRARY, mediaEdge, movie } from '../src/test/libraryContentsFixtures'
 import { selectedProfileState } from '../src/test/selectedProfileStateFixture'
-import { paintedPixels, screenshotPixels } from './contrast'
-import { RING } from './focusRing'
+import { contrast, paintedPixels, screenshotPixels } from './contrast'
+import { LIGHT_RING, RING } from './focusRing'
 import { STUB_URL } from './ports'
 
 test.use({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' })
 
 const GRAY = [128, 128, 128]
 const WHITE = [255, 255, 255]
-const FOCUS_COLOR = channels(RING.outline.slice('2px solid '.length))
+const BLACK = [0, 0, 0]
+// From the art to the middle of the focus ring, which is two pixels wide and two pixels away.
+const RING_DISTANCE = 3
+const FOCUS_COLOR = { light: ringColor(LIGHT_RING), dark: ringColor(RING) }
 
 // Fragment spreads on Image only match in the cache when the object carries its __typename.
-const GRAY_POSTER = {
+const POSTER = {
   __typename: 'Image' as const,
   aspectRatio: 0.67,
   blurHash: null,
   variants: [
-    { id: 'gray', size: 'MEDIUM' as const, width: 400, height: 600, url: '/gray-poster.svg' },
+    { id: 'plain', size: 'MEDIUM' as const, width: 400, height: 600, url: '/plain-poster.svg' },
   ],
 }
 
@@ -30,7 +33,7 @@ const series = {
   firstAirDate: '2024-01-01',
   seasons: [{ __typename: 'Season' as const, id: 'c-1' }],
   selectedProfileState: selectedProfileState(),
-  images: [GRAY_POSTER],
+  images: [POSTER],
 }
 
 const halfWatched = {
@@ -39,48 +42,40 @@ const halfWatched = {
     watchStatus: 'IN_PROGRESS',
     watchProgress: { __typename: 'WatchProgress' as const, percentComplete: 50 },
   }),
-  images: [GRAY_POSTER],
+  images: [POSTER],
 }
 
 const nodes = [
-  { ...movie({ id: 'a', title: 'Alpha' }), images: [GRAY_POSTER] },
-  { ...movie({ id: 'b', title: 'Bravo' }), images: [GRAY_POSTER] },
+  { ...movie({ id: 'a', title: 'Alpha' }), images: [POSTER] },
+  { ...movie({ id: 'b', title: 'Bravo' }), images: [POSTER] },
   series,
   halfWatched,
 ]
 
-const library: LibraryPageQuery = {
-  library: {
-    ...{ __typename: 'Library' as const },
-    id: LIBRARY,
-    name: 'Everything',
-    itemCount: nodes.length,
-    alphabetIndex: [],
-    items: {
-      edges: nodes.map((node) => mediaEdge({ cursor: `cursor-${node.id}`, node })),
-      pageInfo: {
-        hasNextPage: false,
-        hasPreviousPage: false,
-        startCursor: 'cursor-a',
-        endCursor: 'cursor-d',
-      },
-    },
-  },
-}
+// More rows than the screen holds, at any width.
+const manyMovies = Array.from({ length: 60 }, (_, index) => ({
+  ...movie({ id: `many-${index}`, title: `Movie ${index}` }),
+  images: [POSTER],
+}))
+
+let poster: number[]
+let titles: (typeof nodes)[number][]
 
 test.beforeEach(async ({ page, request }) => {
+  poster = GRAY
+  titles = nodes
   await request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })
   await request.post(`${STUB_URL}/api/auth/refresh`)
-  await page.route('**/gray-poster.svg', (route) =>
+  await page.route('**/plain-poster.svg', (route) =>
     route.fulfill({
       contentType: 'image/svg+xml',
-      body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><rect width="100%" height="100%" fill="rgb(128, 128, 128)"/></svg>',
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><rect width="100%" height="100%" fill="rgb(${poster.join()})"/></svg>`,
     }),
   )
   await page.route('**/graphql', async (route) => {
     const { operationName } = route.request().postDataJSON() as { operationName?: string }
     if (operationName !== 'LibraryPage') return route.continue()
-    return route.fulfill({ json: { data: library } })
+    return route.fulfill({ json: { data: libraryOf(titles) } })
   })
   await page.emulateMedia({ reducedMotion: 'reduce' })
 })
@@ -92,15 +87,16 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme })
     await openLibrary(page)
     const atRest = await look(page, 'Bravo')
-    expect(atRest).toMatchObject({ ring: GRAY, art: GRAY, artBottom: GRAY })
+    expect(atRest).toMatchObject({ edge: GRAY, art: GRAY, artBottom: GRAY })
 
     await card(page, 'Bravo').hover()
 
-    await expectHighlight(page, 'Bravo', { ring: WHITE, atRest })
-    expect(await look(page, 'Alpha')).toMatchObject({ ring: GRAY, artBottom: GRAY })
+    await expectHoverState(page, 'Bravo', atRest)
+    expect(await around(page, 'Bravo', RING_DISTANCE)).not.toContainEqual(FOCUS_COLOR[colorScheme])
+    expect(await look(page, 'Alpha')).toMatchObject({ edge: GRAY, artBottom: GRAY })
   })
 
-  test(`keyboard focus in the ${colorScheme} appearance draws the focus ring on the card, also under the pointer`, async ({
+  test(`keyboard focus in the ${colorScheme} appearance draws the focus ring around the poster, also under the pointer`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme })
@@ -111,13 +107,63 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.keyboard.press('ArrowRight')
 
     await expect(card(page, 'Bravo')).toBeFocused()
-    // The art keeps the dark palette in both appearances, so its ring is the dark surfaces' one.
-    await expectHighlight(page, 'Bravo', { ring: FOCUS_COLOR, atRest })
+    await expectFocusState(page, 'Bravo', { ring: FOCUS_COLOR[colorScheme], atRest })
     await expect(card(page, 'Bravo')).toHaveCSS('outline-style', 'none')
-    expect(await look(page, 'Alpha')).toMatchObject({ ring: GRAY, artBottom: GRAY })
+    expect(await look(page, 'Alpha')).toMatchObject({ edge: GRAY, artBottom: GRAY })
 
     await card(page, 'Bravo').hover()
-    await expectHighlight(page, 'Bravo', { ring: FOCUS_COLOR, atRest })
+    await expectFocusState(page, 'Bravo', { ring: FOCUS_COLOR[colorScheme], atRest })
+  })
+
+  for (const [shade, color] of [
+    ['dark', BLACK],
+    ['pale', WHITE],
+  ] as const) {
+    test(`the focus ring stands out around a ${shade} poster in the ${colorScheme} appearance`, async ({
+      page,
+    }) => {
+      poster = color
+      await page.emulateMedia({ colorScheme })
+      await openLibrary(page)
+      await card(page, 'Alpha').focus()
+      await page.keyboard.press('ArrowRight')
+      await expectFocusRing(page, 'Bravo', FOCUS_COLOR[colorScheme])
+
+      const besideTheRing = [
+        ...(await around(page, 'Bravo', RING_DISTANCE - 2)),
+        ...(await around(page, 'Bravo', RING_DISTANCE + 2)),
+      ]
+      const ratios = besideTheRing.map((beside) => contrast(FOCUS_COLOR[colorScheme], beside))
+      // WCAG 1.4.11 asks for 3:1 between a focus indicator and the colors beside it.
+      expect(Math.min(...ratios)).toBeGreaterThanOrEqual(3)
+    })
+  }
+}
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 375, height: 667 },
+]) {
+  test(`the grid never cuts the focus ring off at ${viewport.width}x${viewport.height}`, async ({
+    page,
+  }) => {
+    titles = manyMovies
+    await page.setViewportSize(viewport)
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await openLibrary(page)
+    const columns = await grid(page).getByRole('row').first().getByRole('gridcell').count()
+    const press = async (key: string, index: number) => {
+      await page.keyboard.press(key)
+      await expect(card(page, `Movie ${index}`)).toBeFocused()
+      await expectFocusRing(page, `Movie ${index}`, FOCUS_COLOR.dark)
+    }
+
+    await card(page, 'Movie 1').focus()
+    await press('Home', 0)
+    await press('End', columns - 1)
+    // Down past the bottom of the screen, then up past its top, so the grid scrolls both ways.
+    for (const row of [1, 2, 3, 4]) await press('ArrowDown', (row + 1) * columns - 1)
+    for (const row of [3, 2, 1, 0]) await press('ArrowUp', (row + 1) * columns - 1)
   })
 }
 
@@ -128,7 +174,7 @@ test('a card focused by a press of the pointer shows only the hover state', asyn
   await page.mouse.down()
 
   await expect(card(page, 'Bravo')).toBeFocused()
-  await expectHighlight(page, 'Bravo', { ring: WHITE, atRest })
+  await expectHoverState(page, 'Bravo', atRest)
 })
 
 test('a series card and a movie card show the same state', async ({ page }) => {
@@ -159,11 +205,11 @@ test('the scrim leaves the progress bar as bright as before, with the ring drawn
   await expect.poll(bar).toEqual({ watched: WHITE, unwatchedEdge: WHITE })
 })
 
-test('no poster color shows past the ring at the rounded corners', async ({ page }) => {
+test('no poster color shows past the hover ring at the rounded corners', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' })
   await openLibrary(page)
   await card(page, 'Bravo').hover()
-  await expectRing(page, 'Bravo', WHITE)
+  await expectHoverRing(page, 'Bravo')
 
   const { x, y } = await artBox(page, 'Bravo')
   const [ground] = await colorAt(page, x + 1, y - 8)
@@ -179,18 +225,19 @@ test('the shadow stays beneath its card, clear of the next poster and of the edg
   await page.emulateMedia({ colorScheme: 'light' })
   await openLibrary(page)
   await card(page, 'Bravo').hover()
-  await expectRing(page, 'Bravo', WHITE)
+  await expectHoverRing(page, 'Bravo')
   const alpha = await artBox(page, 'Alpha')
   const [nextPoster] = await colorAt(page, alpha.x + alpha.width - 2, alpha.y + alpha.height / 2)
   expect(GRAY[0] - nextPoster).toBeLessThanOrEqual(1)
 
   await card(page, 'Alpha').hover()
-  await expectRing(page, 'Alpha', WHITE)
+  await expectHoverRing(page, 'Alpha')
   const below = alpha.y + alpha.height + 3
+  const gridEdge = alpha.x - 4
   // One pixel clear of the edge on each side, which can fall inside a pixel.
-  const [outside] = await colorAt(page, alpha.x - 2, below)
-  const [inside] = await colorAt(page, alpha.x + 1, below)
-  // The grid clips at the card's left edge, where a step this small does not read as a line.
+  const [outside] = await colorAt(page, gridEdge - 2, below)
+  const [inside] = await colorAt(page, gridEdge + 1, below)
+  // The grid clips the shadow there, where a step this small does not read as a line.
   expect(outside - inside).toBeLessThanOrEqual(10)
 })
 
@@ -212,7 +259,7 @@ test('the highlighted card moves nothing and leaves its title as bright as befor
   const boxesAtRest = await boxes()
   const titleAtRest = await paintedPixels(title)
   await card(page, 'Bravo').hover()
-  await expectRing(page, 'Bravo', WHITE)
+  await expectHoverRing(page, 'Bravo')
 
   expect(await boxes()).toEqual(boxesAtRest)
   const highlighted = await paintedPixels(title)
@@ -241,18 +288,42 @@ for (const { reducedMotion, transitions } of [
         }),
     )
     await card(page, 'Bravo').hover()
-    await expectRing(page, 'Bravo', WHITE)
+    await expectHoverRing(page, 'Bravo')
     await page.evaluate(() => document.dispatchEvent(new Event('settled')))
 
     expect(await started).toBe(transitions)
   })
 }
 
-// Opens the library and waits until every poster has faded in.
+function libraryOf(items: typeof titles): LibraryPageQuery {
+  return {
+    library: {
+      ...{ __typename: 'Library' as const },
+      id: LIBRARY,
+      name: 'Everything',
+      itemCount: items.length,
+      alphabetIndex: [],
+      items: {
+        edges: items.map((node) => mediaEdge({ cursor: `cursor-${node.id}`, node })),
+        pageInfo: {
+          hasNextPage: false,
+          hasPreviousPage: false,
+          startCursor: `cursor-${items[0].id}`,
+          endCursor: `cursor-${items.at(-1)!.id}`,
+        },
+      },
+    },
+  }
+}
+
+// Opens the library and waits until the posters of the first row have faded in.
 async function openLibrary(page: Page) {
   await page.goto(`/library/${LIBRARY}`)
-  for (const { title } of nodes) {
-    await expect.poll(async () => (await look(page, title)).art).toEqual(GRAY)
+  const firstRow = grid(page).getByRole('row').first().getByRole('img')
+  await expect(firstRow.first()).toBeVisible()
+  for (const image of await firstRow.all()) {
+    const title = (await image.getAttribute('alt'))!
+    await expect.poll(async () => (await look(page, title)).art).toEqual(poster)
   }
 }
 
@@ -261,7 +332,7 @@ function grid(page: Page) {
 }
 
 function card(page: Page, title: string) {
-  return grid(page).getByRole('link', { name: new RegExp(title) })
+  return grid(page).getByRole('link', { name: new RegExp(`^${title}\\b`) })
 }
 
 async function artBox(page: Page, title: string) {
@@ -270,32 +341,59 @@ async function artBox(page: Page, title: string) {
   return (await image.boundingBox())!
 }
 
-/** The colors painted on and around a card's art, at the places where its state shows. */
+/** The colors painted on and beneath a card's art, at the places where its state shows. */
 async function look(page: Page, title: string) {
   const { x, y, width, height } = await artBox(page, title)
   const center = x + width / 2
   return {
-    ring: await colorAt(page, x + 1, y + height / 4),
+    edge: await colorAt(page, x + 1, y + height / 4),
     art: await colorAt(page, x + 6, y + height / 4),
     artBottom: await colorAt(page, center, y + height - 12),
-    beneath: await colorAt(page, center, y + height + 3),
+    beneath: await colorAt(page, center, y + height + 5),
   }
 }
 
-async function expectRing(page: Page, title: string, color: number[]) {
-  await expect.poll(async () => (await look(page, title)).ring).toEqual(color)
+/** The color this far outside a card's art, above it, to its right, beneath it and to its left. */
+async function around(page: Page, title: string, distance: number) {
+  const { x, y, width, height } = await artBox(page, title)
+  return [
+    await colorAt(page, x + width / 2, y - distance),
+    await colorAt(page, x + width + distance, y + height / 4),
+    await colorAt(page, x + width / 2, y + height + distance),
+    await colorAt(page, x - distance, y + height / 4),
+  ]
 }
 
-async function expectHighlight(
-  page: Page,
-  title: string,
-  { ring, atRest }: { ring: number[]; atRest: Awaited<ReturnType<typeof look>> },
-) {
-  await expectRing(page, title, ring)
+async function expectFocusRing(page: Page, title: string, color: number[]) {
+  await expect
+    .poll(() => around(page, title, RING_DISTANCE))
+    .toEqual(Array.from({ length: 4 }, () => color))
+}
+
+async function expectHoverRing(page: Page, title: string) {
+  await expect.poll(async () => (await look(page, title)).edge).toEqual(WHITE)
+}
+
+type Look = Awaited<ReturnType<typeof look>>
+
+async function expectHoverState(page: Page, title: string, atRest: Look) {
+  await expectHoverRing(page, title)
   const { art, artBottom, beneath } = await look(page, title)
   expect(art).toEqual(GRAY)
   expect(artBottom[0]).toBeLessThan(GRAY[0] / 2)
   expect(beneath[0]).toBeLessThan(atRest.beneath[0])
+}
+
+// No shadow: it would darken the page beside the ring.
+async function expectFocusState(
+  page: Page,
+  title: string,
+  { ring, atRest }: { ring: number[]; atRest: Look },
+) {
+  await expectFocusRing(page, title, ring)
+  const { artBottom, ...elsewhere } = await look(page, title)
+  expect(artBottom[0]).toBeLessThan(GRAY[0] / 2)
+  expect(elsewhere).toEqual({ edge: GRAY, art: GRAY, beneath: atRest.beneath })
 }
 
 async function colorAt(page: Page, x: number, y: number) {
@@ -304,6 +402,6 @@ async function colorAt(page: Page, x: number, y: number) {
   return color
 }
 
-function channels(color: string) {
-  return color.match(/\d+/g)!.map(Number)
+function ringColor({ outline }: { outline: string }) {
+  return outline.slice('2px solid '.length).match(/\d+/g)!.map(Number)
 }

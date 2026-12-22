@@ -12,7 +12,7 @@
   overflow: hidden;
   transition: box-shadow 200ms ease;
 
-  /* The scrim lies over the poster and under the badges, and the ring over them all. */
+  /* The scrim lies over the poster and under the badges, and the hover ring over them all. */
   &::before,
   &::after {
     content: '';
@@ -25,7 +25,6 @@
   }
 
   &::before {
-    inset: 1px;
     background: linear-gradient(180deg, rgba(0, 0, 0, 0) 50%, rgba(0, 0, 0, 0.75));
   }
 
@@ -49,26 +48,37 @@
 
 /* A link around a card composes this to highlight the art on hover and keyboard focus. */
 .highlightsArt {
-  &:is(:hover, :focus-visible) .posterArt {
+  &:is(:hover, :focus-visible) .posterArt::before {
+    opacity: 1;
+  }
+
+  &:hover:not(:focus-visible) .posterArt {
     /* Kept beneath the art: the library grid would cut a wider shadow off at its edges. */
     box-shadow: 0 18px 24px -14px rgba(0, 0, 0, 0.5);
 
-    &::before,
     &::after {
       opacity: 1;
     }
 
-    /* Ends the poster under the ring, or its color shows past the ring at the corners. */
+    /* End the poster and the scrim under the ring, or they show past it at the corners. */
+    &::before {
+      inset: 1px;
+    }
+
     & .posterImage {
       clip-path: inset(1px round calc(var(--radius-lg) - 1px));
     }
   }
 
   &:focus-visible {
+    /* Read here, where the page's palette applies: the art keeps the dark one. */
+    --focus-ring-color: var(--indicator-active-track);
     outline: none;
 
-    & .posterArt::after {
-      outline-color: var(--indicator-active-track);
+    /* No shadow: it would darken the page beside the ring. */
+    & .posterArt {
+      outline: 2px solid var(--focus-ring-color);
+      outline-offset: 2px;
     }
   }
 }
