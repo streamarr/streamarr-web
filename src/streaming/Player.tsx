@@ -508,6 +508,7 @@ export function Player({
                 dynamicRange: choice.dynamicRange,
                 audioLanguage: audioLanguageFrom(playingAudioLanguage.current, choice.start),
               },
+              networkRoute: 'INTERNET',
             },
           },
         })
