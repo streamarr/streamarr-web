@@ -7,7 +7,7 @@ import {
   seasonTarget,
   seriesTarget,
 } from '../test/recentlyAddedFixtures'
-import { selectedProfileState } from '../test/selectedProfileStateFixture'
+import { selectedProfileState, stoppedAt } from '../test/selectedProfileStateFixture'
 import { billboardFromContinueWatching, billboardFromRecentlyAdded } from './billboardContent'
 import type { ArrivedMedia } from './recentlyAdded'
 
@@ -263,6 +263,17 @@ describe('billboardFromRecentlyAdded', () => {
     const content = billboardFromRecentlyAdded(media as ArrivedMedia)
     expect(content).toMatchObject({ title, ...action, ctaPositionSeconds: null })
     expect(content.metadata).toEqual(metadata)
+  })
+
+  it.each([
+    { target: movieTarget({ selectedProfileState: stoppedAt(600) }), label: 'Resume' },
+    { target: episodeTarget({ selectedProfileState: stoppedAt(600) }), label: 'Resume S2 E5' },
+  ])('shouldOfferResumeAtTheSavedPositionWhenATitleThatArrivedIsInProgress: $label', (arrived) => {
+    const media = recentlyAddedMedia({ target: arrived.target }) as ArrivedMedia
+    expect(billboardFromRecentlyAdded(media)).toMatchObject({
+      ctaLabel: arrived.label,
+      ctaPositionSeconds: 600,
+    })
   })
 
   it.each([

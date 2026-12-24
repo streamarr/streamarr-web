@@ -101,6 +101,7 @@ function episodeBillboard(episode: ContinueWatchingEpisode): BillboardContent {
 
 function arrivedMovieBillboard(movie: ArrivedMovie, { addedAt }: ArrivedMedia): BillboardContent {
   const backdrop = movie.backdropImages[0] ?? null
+  const position = resumePosition(watchStateOf(movie)?.watchProgress)
   return {
     title: movie.title ?? 'Untitled',
     tagline: movie.tagline,
@@ -113,15 +114,16 @@ function arrivedMovieBillboard(movie: ArrivedMovie, { addedAt }: ArrivedMedia): 
       { label: 'Genre', value: genreLabel(movie.genres) },
       { label: 'Added', value: formatRelativeTime(addedAt) },
     ],
-    ctaLabel: 'Play',
+    ctaLabel: position ? 'Resume' : 'Play',
     ctaFileId: movie.files.find((file) => file !== null)?.id ?? null,
     ctaMediaTitle: { movie: movie.id },
-    ctaPositionSeconds: null,
+    ctaPositionSeconds: position,
   }
 }
 
 function arrivedEpisodeBillboard(episode: ArrivedEpisode, media: ArrivedMedia): BillboardContent {
   const number = formatEpisodeLabel(episode.season.seasonNumber, episode.episodeNumber)
+  const position = resumePosition(watchStateOf(episode)?.watchProgress)
   return {
     ...arrivedSeriesBillboard(
       episode.season.series,
@@ -134,9 +136,10 @@ function arrivedEpisodeBillboard(episode: ArrivedEpisode, media: ArrivedMedia): 
         },
       },
     ),
-    ctaLabel: `Play ${number}`,
+    ctaLabel: `${position ? 'Resume' : 'Play'} ${number}`,
     ctaFileId: episode.files.find((file) => file !== null)?.id ?? null,
     ctaMediaTitle: { episode: episode.id },
+    ctaPositionSeconds: position,
   }
 }
 

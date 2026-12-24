@@ -88,7 +88,7 @@ describe('A watch state that the server read only in part', () => {
       when: 'Recently added lacks only its date',
       answer: { arrived: stoppedAt(900) },
       failing: [failDate(ARRIVED)],
-      expected: { starts: ['the start'], badge: '15' },
+      expected: { starts: ['900'], badge: '15' },
     },
     {
       kind: 'movie',
