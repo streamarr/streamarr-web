@@ -473,7 +473,8 @@
     ],
     "OrderedEdge": [
       "ContinueWatchingEdge",
-      "MediaEdge"
+      "MediaEdge",
+      "RecentlyAddedEdge"
     ],
     "PlaybackFormatAttempt": [
       "FailedPlaybackFormatAttempt",
@@ -494,6 +495,12 @@
       "PlaybackStartupFailedError",
       "StartPositionOutOfRangeError",
       "TranscodeCapacityUnavailableError"
+    ],
+    "RecentlyAddedTarget": [
+      "Episode",
+      "Movie",
+      "Season",
+      "Series"
     ],
     "RejectProfileShareError": [
       "ShareNotFoundError",

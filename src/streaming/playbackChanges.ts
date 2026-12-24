@@ -71,7 +71,7 @@ export function followPlaybackChanges({
         }
         const session = data?.playbackSessionChanged
         if (isPlaybackUpdate(session, playbackSessionId)) return onChange(session)
-        subscriptions.reportMissedChangesOnceSubscribed()
+        void subscriptions.reportMissedChangesOnceSubscribed()
       },
       error: onClosed,
       complete: () => onClosed(),
@@ -83,7 +83,7 @@ export function followPlaybackChanges({
     window,
     document,
   })
-  subscriptions.reportMissedChangesOnceSubscribed()
+  void subscriptions.reportMissedChangesOnceSubscribed()
   return () => {
     stopOnReset()
     stopOnClear()

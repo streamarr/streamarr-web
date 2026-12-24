@@ -1,9 +1,15 @@
 import { deferred } from '../src/test/deferred'
 import { selectedProfileState } from '../src/test/selectedProfileStateFixture'
 import { watchingConnection } from '../src/test/continueWatchingFixtures'
+import {
+  movieTarget,
+  recentlyAddedEdge,
+  recentlyAddedShelf,
+} from '../src/test/recentlyAddedFixtures'
 import { expect, test, type Page } from '@playwright/test'
 import type { HomeQuery } from '../src/graphql/generated/graphql'
 import { actionButtonRadius, cornerRadii } from './actionButton'
+import { routeGraphqlSocket } from './graphqlSocket'
 import { STUB_URL } from './ports'
 
 test.use({ viewport: { width: 375, height: 667 }, serviceWorkers: 'block' })
@@ -21,7 +27,7 @@ function movie(index: number) {
       'A group of friends travels beyond familiar places and discovers a world full of surprises.',
     runtime: 142,
     releaseDate: '2024-01-01',
-    createdOn: '2026-08-26T12:00:00Z',
+    addedAt: '2026-08-26T12:00:00Z',
     genres: [
       { id: 'drama', name: 'Drama' },
       { id: 'adventure', name: 'Adventure' },
@@ -46,12 +52,14 @@ const home: HomeQuery = {
     id: `home-library-${libraryIndex}`,
     name,
     type: 'MOVIE',
-    items: {
-      edges: Array.from({ length: 18 }, (_, index) => {
-        const node = movie(10 + libraryIndex * 18 + index)
-        return { cursor: node.id, node }
-      }),
-    },
+    recentlyAdded: recentlyAddedShelf(
+      Array.from({ length: 18 }, (_, index) =>
+        recentlyAddedEdge({
+          target: movieTarget(movie(10 + libraryIndex * 18 + index)),
+          addedAt: new Date(Date.UTC(2026, 7, 28) - index * 3_600_000).toISOString(),
+        }),
+      ),
+    ),
   })),
 }
 
@@ -404,8 +412,8 @@ async function retryShelf(page: Page, empty = false) {
     if (operationName === 'Home')
       return route.fulfill({
         json: {
-          data: { ...home, libraries: [{ ...movies, items: null }, ...others] },
-          errors: [failed('libraries', 0, 'items')],
+          data: { ...home, libraries: [{ ...movies, recentlyAdded: null }, ...others] },
+          errors: [failed('libraries', 0, 'recentlyAdded')],
         },
       })
     if (operationName !== 'RecentlyAdded') return route.fallback()
@@ -416,7 +424,7 @@ async function retryShelf(page: Page, empty = false) {
           library: {
             __typename: 'Library',
             id: movies.id,
-            items: empty ? { edges: [] } : movies.items,
+            recentlyAdded: empty ? recentlyAddedShelf() : movies.recentlyAdded,
           },
         },
       },
@@ -447,8 +455,8 @@ for (const outcome of [
       if (!refreshing)
         return route.fulfill({
           json: {
-            data: { ...home, libraries: [{ ...movies, items: null }, ...others] },
-            errors: [failed('libraries', 0, 'items')],
+            data: { ...home, libraries: [{ ...movies, recentlyAdded: null }, ...others] },
+            errors: [failed('libraries', 0, 'recentlyAdded')],
           },
         })
       await response.promise
@@ -501,33 +509,47 @@ test('a late shelf leaves focus and the reading position on another poster', asy
 test('focus follows Retry from row to panel and then to Home navigation on empty success', async ({
   page,
 }) => {
-  const response = deferred()
-  let first = true
+  const failing = { data: { ...home, libraries: null }, errors: [failed('libraries')] }
+  const empty = { libraries: [{ ...home.libraries![0], recentlyAdded: recentlyAddedShelf() }] }
+  const server = { answer: failing as object, reads: 0 }
+  const asked = deferred()
+  const release = deferred()
   await page.route('**/graphql', async (route) => {
     const { operationName } = route.request().postDataJSON() as { operationName: string }
     if (operationName === 'Home') {
-      const continueWatching = first ? home.continueWatching : watchingConnection([])
-      first = false
-      return route.fulfill({
-        json: { data: { continueWatching, libraries: null }, errors: [failed('libraries')] },
-      })
+      server.reads++
+      return route.fulfill({ json: server.answer })
     }
     if (operationName !== 'HomeLibraries') return route.fallback()
-    await response.promise
-    return route.fulfill({
-      json: { data: { libraries: [{ ...home.libraries![0], items: { edges: [] } }] } },
-    })
+    asked.resolve()
+    await release.promise
+    return route.fulfill({ json: { data: empty } })
   })
+  await routeGraphqlSocket(page)
   await page.reload()
+  // The socket's opening reads Home once more. After that, only this test starts a read.
+  await expect.poll(() => server.reads).toBe(2)
   const retry = page.getByRole('button', { name: 'Retry' })
+  await expect(retry).toHaveAttribute('aria-busy', 'false')
   await retry.focus()
+
+  // Without a title being watched, the failure takes the whole panel.
+  server.answer = {
+    ...failing,
+    data: { ...failing.data, continueWatching: watchingConnection([]) },
+  }
   await page.evaluate(() => window.dispatchEvent(new Event('online')))
   await expect(page.getByRole('main').getByRole('button', { name: 'Sign out' })).toBeVisible()
+  await expect(retry).toHaveAttribute('aria-busy', 'false')
   await expect(retry).toBeFocused()
+
   await page.keyboard.press('Enter')
+  await asked.promise
   await expect(retry).toHaveAttribute('aria-busy', 'true')
   await expect(retry).toBeFocused()
-  response.resolve()
+  // The recovered shelf subscribes and reads Home again, which must agree with the retry.
+  server.answer = { data: { continueWatching: watchingConnection([]), ...empty } }
+  release.resolve()
   await expect(page.getByRole('link', { name: 'Home' })).toBeFocused()
 })
 

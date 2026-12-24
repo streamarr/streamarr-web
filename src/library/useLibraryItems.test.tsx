@@ -219,8 +219,9 @@ function LiveHarness({ filter }: { filter: MediaFilter }) {
   )
 }
 
-// A library of `count` titles served by cursor, as the server pages it in either direction.
-function serveLibraryOf(count: number) {
+// A library of `count` titles served by cursor, as the server pages it in either direction. The
+// title at `missing` leaves only its place.
+function serveLibraryOf(count: number, { missing }: { missing?: number } = {}) {
   const titles = movieEdges(count)
   const requested: LibraryPageQueryVariables[] = []
   const served = { count: 0 }
@@ -236,19 +237,28 @@ function serveLibraryOf(count: number) {
         ? positionOf(variables.before)
         : Math.min(count, start + (variables.first ?? 0))
       served.count += 1
-      return HttpResponse.json({
-        data: libraryResponse({
-          edges: titles.slice(start, end),
-          hasPreviousPage: start > 0,
-          hasNextPage: end < count,
-        }),
+      const data = libraryResponse({
+        edges: titles.slice(start, end),
+        hasPreviousPage: start > 0,
+        hasNextPage: end < count,
       })
+      const place = data.library.items.edges?.find((edge) => edge?.cursor === `c${missing}`)
+      if (place) place.node = null
+      return HttpResponse.json({ data })
     }),
   )
   return { requested, served }
 }
 
-function liveAddition(id: string, title: string) {
+function liveRemoval(itemId: string) {
+  return {
+    data: {
+      change: { __typename: 'RemovedLibraryItem', libraryId: LIBRARY_ID, itemId, kind: 'MOVIE' },
+    },
+  }
+}
+
+function liveAddition(id: string, title: string, cursor = id) {
   return {
     data: {
       change: {
@@ -257,7 +267,7 @@ function liveAddition(id: string, title: string) {
         itemId: id,
         kind: 'MOVIE',
         item: movieNode(id, title),
-        edge: { __typename: 'MediaEdge', cursor: id, orderKey: title, node: movieNode(id, title) },
+        edge: { __typename: 'MediaEdge', cursor, orderKey: title, node: movieNode(id, title) },
       },
     },
   }
@@ -1083,6 +1093,49 @@ describe('useLibraryItems', () => {
     await waitFor(() => expect(screen.getByTestId('counts')).toHaveTextContent('602 T:602'))
   })
 
+  it('shouldCountATitleThatFillsItsEmptyPlaceOnceWhenUnloadingAndLoadingAgain', async () => {
+    const { requested } = serveLibraryOf(600, { missing: 240 })
+    const socket = serveGraphqlSocket()
+    const { user } = renderWithProviders(
+      <LibraryContentsProvider profileId="profile" pathname={`/library/${LIBRARY_ID}`}>
+        <Harness />
+      </LibraryContentsProvider>,
+    )
+    await loadTitlesThrough(user, 'Title 527')
+    expect(screen.queryByText('Title 240')).not.toBeInTheDocument()
+
+    act(() => socket.publish('LibraryItemUpdated', liveAddition('240', 'Title 240', 'c240')))
+    await screen.findByText('Title 240')
+    await user.click(screen.getByText('View the first title'))
+
+    await waitFor(() => expect(screen.queryByText('Title 241')).not.toBeInTheDocument())
+    expect(screen.getAllByRole('listitem').at(-1)).toHaveTextContent('Title 240')
+    await user.click(screen.getByText('Load more'))
+    await screen.findByText('Title 241')
+    expect(requested.at(-1)).toMatchObject({ after: 'c240' })
+    expect(screen.getAllByText('Title 240')).toHaveLength(1)
+  })
+
+  it('shouldContinueFromThePlaceOfTheLastTitleWhenThatTitleIsRemoved', async () => {
+    const { requested } = serveLibraryOf(600)
+    const socket = serveGraphqlSocket()
+    const { user } = renderWithProviders(
+      <LibraryContentsProvider profileId="profile" pathname={`/library/${LIBRARY_ID}`}>
+        <Harness />
+      </LibraryContentsProvider>,
+    )
+    await screen.findByText('Title 047')
+    await waitFor(() => expect(socket.isLive('LibraryItemRemoved')).toBe(true))
+
+    act(() => socket.publish('LibraryItemRemoved', liveRemoval('47')))
+    await waitFor(() => expect(screen.queryByText('Title 047')).not.toBeInTheDocument())
+    await user.click(screen.getByText('Load more'))
+
+    await screen.findByText('Title 048')
+    expect(requested.at(-1)).toMatchObject({ after: 'c47' })
+    expect(screen.queryByText('Title 047')).not.toBeInTheDocument()
+  })
+
   it('shouldReleaseTheTitlesItUnloadsFromTheCache', async () => {
     serveLibraryOf(600)
     const { user } = renderWithProviders(<Harness />)
@@ -1147,16 +1200,7 @@ describe('useLibraryItems', () => {
     await waitFor(() => expect(screen.getByTestId('firstPosition')).toHaveTextContent('287'))
     await waitFor(() => expect(socket.isLive('LibraryItemRemoved')).toBe(true))
 
-    socket.publish('LibraryItemRemoved', {
-      data: {
-        change: {
-          __typename: 'RemovedLibraryItem',
-          libraryId: LIBRARY_ID,
-          itemId: '287',
-          kind: 'MOVIE',
-        },
-      },
-    })
+    socket.publish('LibraryItemRemoved', liveRemoval('287'))
     await waitFor(() => expect(screen.queryByText('Title 287')).not.toBeInTheDocument())
     const removedAt = requested.length
     await user.click(screen.getByText('Read again'))

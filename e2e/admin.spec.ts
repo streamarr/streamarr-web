@@ -9,6 +9,7 @@ import type {
 import type { LibraryAdministration, ManagedLibrary } from '../src/admin/libraries/libraryModel'
 import { meFixture, profileFixture } from '../src/test/meFixture'
 import { LIGHT_RING, ringOnActiveElement } from './focusRing'
+import { recentlyAddedShelf } from '../src/test/recentlyAddedFixtures'
 import { routeGraphqlSocket } from './graphqlSocket'
 
 test.use({ serviceWorkers: 'block' })
@@ -81,7 +82,10 @@ async function fixture(page: Page, libraries = [movie, shows]) {
     if (operationName === 'Home')
       return reply({
         continueWatching: watchingConnection([]),
-        libraries: state.libraries.map((library) => ({ ...library, items: { edges: [] } })),
+        libraries: state.libraries.map((library) => ({
+          ...library,
+          recentlyAdded: recentlyAddedShelf(),
+        })),
       })
     if (operationName === 'AddLibrary') {
       const input = variables.input as AddLibraryInput

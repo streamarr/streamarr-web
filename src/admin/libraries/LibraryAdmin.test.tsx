@@ -6,6 +6,7 @@ import { deferred } from '../../test/deferred'
 import { serveGraphqlSocket, SOCKET_RECONNECT_DEADLINE_MS } from '../../test/graphqlSocket'
 import { comeBackOnline } from '../../test/graphqlResponses'
 import { meFixture, profileFixture } from '../../test/meFixture'
+import { recentlyAddedShelf } from '../../test/recentlyAddedFixtures'
 import { renderAppAt } from '../../test/render'
 import { server } from '../../test/server'
 import type {
@@ -74,7 +75,10 @@ function serve(libraries = [MOVIES, SHOWS], me = ADMIN) {
       HttpResponse.json({
         data: {
           continueWatching: watchingConnection([]),
-          libraries: state.libraries.map((library) => ({ ...library, items: { edges: [] } })),
+          libraries: state.libraries.map((library) => ({
+            ...library,
+            recentlyAdded: recentlyAddedShelf(),
+          })),
         },
       }),
     ),

@@ -1,5 +1,6 @@
 import { useQuery } from '@apollo/client/react'
 import { MeDocument } from '../graphql/generated/graphql'
+import { LiveShelvesProvider } from '../home/LiveShelvesProvider'
 import { LibraryContentsProvider } from '../library/LibraryContentsProvider'
 import {
   createRootRouteWithContext,
@@ -57,10 +58,17 @@ function RootLayout() {
   const me = useQuery(MeDocument, { skip: !signedIn })
   const profileId = (me.data ?? me.previousData)?.me.selectedProfile?.id
   const pathname = useLocation({ select: (location) => location.pathname })
+  const { subscriptions } = Route.useRouteContext()
   return (
     <AmbientThemeProvider>
       <LibraryContentsProvider profileId={profileId} pathname={pathname}>
-        <RootFrame />
+        <LiveShelvesProvider
+          profileId={profileId}
+          pathname={pathname}
+          subscriptions={subscriptions}
+        >
+          <RootFrame />
+        </LiveShelvesProvider>
       </LibraryContentsProvider>
     </AmbientThemeProvider>
   )

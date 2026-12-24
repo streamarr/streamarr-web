@@ -1,18 +1,14 @@
 import { Link } from '@tanstack/react-router'
-import type { HomeQuery } from '../graphql/generated/graphql'
-import { definedEdges } from '../media/edges'
 import { PosterCard } from '../media/PosterCard'
+import { watchStateOf } from '../media/selectedProfileWatchState'
 import { StickySectionContainer } from '../media/StickySectionContainer'
-import { summarizeMedia } from '../media/summarizeMedia'
-import { badgeFromWatchState } from '../media/WatchedBadge'
+import { summarizeArrival, type ArrivedMedia } from './recentlyAdded'
 import styles from './RecentlyAddedRail.module.css'
 
-type LibraryWithItems = NonNullable<HomeQuery['libraries']>[number]
-
-export function RecentlyAddedRail({ library }: Readonly<{ library: LibraryWithItems }>) {
-  const edges = definedEdges(library.items?.edges)
-  if (edges.length === 0) return null
-
+export function RecentlyAddedRail({
+  library,
+  media,
+}: Readonly<{ library: { id: string; name: string | null }; media: readonly ArrivedMedia[] }>) {
   return (
     <StickySectionContainer
       title={`Recently added in ${library.name ?? 'Library'}`}
@@ -28,40 +24,50 @@ export function RecentlyAddedRail({ library }: Readonly<{ library: LibraryWithIt
       }
     >
       <div className={styles.grid}>
-        {edges.map((edge) => {
-          const summary = summarizeMedia(edge.node)
-          const card = (
-            <PosterCard
-              title={summary.title}
-              meta={summary.meta}
-              image={summary.poster}
-              blurHash={summary.blurHash}
-              badge={badgeFromWatchState(summary.watchStatus, summary.percentComplete)}
-            />
-          )
-          return edge.node.__typename === 'Movie' ? (
-            <Link
-              key={edge.cursor}
-              data-home-card=""
-              to="/movie/$movieId"
-              params={{ movieId: summary.id }}
-              className={styles.cardLink}
-            >
-              {card}
-            </Link>
-          ) : (
-            <Link
-              key={edge.cursor}
-              data-home-card=""
-              to="/series/$seriesId"
-              params={{ seriesId: summary.id }}
-              className={styles.cardLink}
-            >
-              {card}
-            </Link>
-          )
-        })}
+        {media.map((item) => (
+          <ArrivalLink key={item.id} media={item} />
+        ))}
       </div>
     </StickySectionContainer>
+  )
+}
+
+function ArrivalLink({ media }: Readonly<{ media: ArrivedMedia }>) {
+  const { target } = media
+  const { title, meta, detail, poster, blurHash, badge } = summarizeArrival(media)
+  const link = {
+    'data-home-card': '',
+    className: styles.cardLink,
+    children: (
+      <PosterCard
+        title={title}
+        meta={meta}
+        detail={detail}
+        image={poster}
+        blurHash={blurHash}
+        badge={badge}
+      />
+    ),
+  }
+  if (target.__typename === 'Movie')
+    return <Link {...link} to="/movie/$movieId" params={{ movieId: target.id }} />
+  if (target.__typename === 'Series')
+    return <Link {...link} to="/series/$seriesId" params={{ seriesId: target.id }} />
+  if (target.__typename === 'Season')
+    return <Link {...link} to="/season/$seasonId" params={{ seasonId: target.id }} />
+  // An episode has no page of its own: it plays, or its season opens when no file is available.
+  const fileId = target.files.find((file) => file !== null)?.id
+  if (!fileId)
+    return <Link {...link} to="/season/$seasonId" params={{ seasonId: target.season.id }} />
+  return (
+    <Link
+      {...link}
+      to="/play/$mediaFileId"
+      params={{ mediaFileId: fileId }}
+      search={{
+        episode: target.id,
+        position: watchStateOf(target)?.watchProgress?.positionSeconds || undefined,
+      }}
+    />
   )
 }

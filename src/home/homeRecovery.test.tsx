@@ -11,6 +11,7 @@ import { watchingConnection, watchingMovie } from '../test/continueWatchingFixtu
 import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
 import { GRAPHQL_SOCKET_URL } from '../test/graphqlSocket'
 import { meFixture, profileFixture } from '../test/meFixture'
+import { movieTarget, recentlyAddedEdge, recentlyAddedShelf } from '../test/recentlyAddedFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 
@@ -40,14 +41,13 @@ function shelf({ id, items }: Library) {
   return {
     __typename: 'Library',
     id,
-    items: items && {
-      __typename: 'MediaConnection',
-      edges: items.map((title) => ({
-        __typename: 'MediaEdge',
-        cursor: title,
-        node: { ...movie(title), backdropImages: [] },
-      })),
-    },
+    recentlyAdded:
+      items &&
+      recentlyAddedShelf(
+        items.map((title) =>
+          recentlyAddedEdge({ target: movieTarget({ id: title, title }), orderKey: title }),
+        ),
+      ),
   }
 }
 
@@ -57,15 +57,20 @@ function answer({ data, errors, networkError }: Step) {
   const paths: (string | number)[][] = []
   if (data.continueWatching === null) paths.push(['continueWatching'])
   if (data.libraries === null) paths.push(['libraries'])
-  if (data.library?.items === null) paths.push(['library', 'items'])
+  if (data.library?.items === null) paths.push(['library', 'recentlyAdded'])
   data.libraries?.forEach(({ items }, index) => {
-    if (items === null) paths.push(['libraries', index, 'items'])
+    if (items === null) paths.push(['libraries', index, 'recentlyAdded'])
   })
-  const actual = errors?.map((error) => error.path) ?? []
+  // The shared scenarios call a shelf's titles its items, whichever field a client reads.
+  const failed = errors?.map((error) => ({
+    ...error,
+    path: error.path.map((part) => (part === 'items' ? 'recentlyAdded' : part)),
+  }))
+  const actual = failed?.map((error) => error.path) ?? []
   expect(actual).toHaveLength(paths.length)
   for (const path of paths) expect(actual).toContainEqual(path)
   return HttpResponse.json({
-    errors,
+    errors: failed,
     data: {
       ...('continueWatching' in data && {
         continueWatching:
@@ -213,7 +218,10 @@ function checkCache({ cache }: ApolloClient, expected: Checkpoint) {
   }
   expect(data).not.toBeNull()
   const libraries = data!.libraries
-  const sections = [{ id: 'continueWatching', items: data!.continueWatching }, ...(libraries ?? [])]
+  const sections = [
+    { id: 'continueWatching', items: data!.continueWatching },
+    ...(libraries ?? []).map(({ id, recentlyAdded }) => ({ id, items: recentlyAdded })),
+  ]
   expect(sections.filter(({ items }) => items?.edges?.length).map(({ id }) => id)).toEqual(
     expected.visible,
   )

@@ -100,6 +100,18 @@ const libraries = [
   { __typename: 'Library', id: 'series', name: 'TV Series', type: 'SERIES' },
 ]
 
+const emptyShelf = {
+  __typename: 'RecentlyAddedConnection',
+  edges: [],
+  pageInfo: {
+    __typename: 'PageInfo',
+    hasNextPage: false,
+    hasPreviousPage: false,
+    startCursor: null,
+    endCursor: null,
+  },
+}
+
 const json = (response, status, body) => {
   response.writeHead(status, { 'Content-Type': 'application/json' })
   response.end(JSON.stringify(body))
@@ -162,8 +174,46 @@ function publish({ operationName, payload }) {
   }
 }
 
+let rangeResponse
+
 function route(request, response, raw) {
+  if (
+    request.url === '/api/stream/test/source.mp4?ps=test&t=synthetic%2Bvalue' &&
+    request.headers.range === 'bytes=1-4'
+  ) {
+    response.writeHead(206, { 'Content-Range': 'bytes 1-4/6', 'Content-Length': 4 })
+    response.write('12')
+    rangeResponse = response
+    return
+  }
+  if (request.url === '/api/finish' && rangeResponse) {
+    rangeResponse.end('34')
+    rangeResponse = undefined
+    response.writeHead(204).end()
+    return
+  }
+  if (request.url === '/api/interrupt' && rangeResponse) {
+    rangeResponse.destroy()
+    rangeResponse = undefined
+    response.writeHead(204).end()
+    return
+  }
   const { pathname } = new URL(request.url, `http://localhost:${port}`)
+
+  if (request.headers['x-image-probe'] === 'echo') {
+    const { host, cookie, origin } = request.headers
+    response.setHeader('Set-Cookie', 'session=changed; Secure; HttpOnly')
+    return json(response, 409, {
+      path: request.url,
+      method: request.method,
+      host,
+      cookie,
+      origin,
+      body: raw,
+      proto: request.headers['x-forwarded-proto'],
+      forwardedHost: request.headers['x-forwarded-host'],
+    })
+  }
 
   if (request.method === 'POST' && pathname === '/__test/mode') {
     let body
@@ -239,7 +289,7 @@ function route(request, response, raw) {
       return json(response, 200, {
         data: {
           continueWatching: { edges: [] },
-          libraries: libraries.map((library) => ({ ...library, items: { edges: [] } })),
+          libraries: libraries.map((library) => ({ ...library, recentlyAdded: emptyShelf })),
         },
       })
     }

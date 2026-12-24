@@ -16,6 +16,27 @@ export function selectedProfileState<Progress = never>({
 }: WatchStateOverrides<Progress> = {}) {
   return {
     __typename: 'SelectedProfileState' as const,
-    watchState: { __typename: 'WatchState' as const, watchStatus, watchProgress, lastWatchedAt },
+    watchState: {
+      __typename: 'WatchState' as const,
+      watchStatus,
+      watchProgress: watchProgress && {
+        __typename: 'WatchProgress' as const,
+        ...watchProgress,
+      },
+      lastWatchedAt,
+    },
   }
+}
+
+/** A movie of 100 minutes, stopped after some seconds. */
+export function stoppedAt(positionSeconds: number, watchStatus: WatchStatus = 'IN_PROGRESS') {
+  return selectedProfileState({
+    watchStatus,
+    watchProgress: {
+      positionSeconds,
+      percentComplete: positionSeconds / 60,
+      durationSeconds: 6000,
+    },
+    lastWatchedAt: '2026-10-20T15:07:00Z',
+  })
 }

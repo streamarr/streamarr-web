@@ -476,10 +476,15 @@ describe('subscription transport', () => {
     const socket = await connectAndSubscribe(subscribe)
 
     subscribeToAdditions()
-    transport.reportMissedChangesOnceSubscribed()
+    const reported = vi.fn()
+    void transport.reportMissedChangesOnceSubscribed().then(reported)
+    await Promise.resolve()
+    expect(socket.subscriptionIds()).toHaveLength(1)
+    expect(reported).not.toHaveBeenCalled()
     await settle()
 
     expect(socket.subscriptionIds()).toHaveLength(2)
+    expect(reported).toHaveBeenCalledOnce()
     expect(framesAtEachReport).toEqual([1, 2])
   })
 
@@ -489,7 +494,7 @@ describe('subscription transport', () => {
     await settle()
     latestSocket().accept()
     subscribeToAdditions()
-    transport.reportMissedChangesOnceSubscribed()
+    void transport.reportMissedChangesOnceSubscribed()
     await settle()
 
     expect(framesAtEachReport).toEqual([2])
@@ -499,7 +504,7 @@ describe('subscription transport', () => {
     const { subscribe, transport, framesAtEachReport } = setup()
 
     subscribe()
-    transport.reportMissedChangesOnceSubscribed()
+    await transport.reportMissedChangesOnceSubscribed()
     await settle()
     latestSocket().accept()
     await settle()

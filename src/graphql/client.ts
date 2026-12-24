@@ -3,6 +3,7 @@ import {
   ApolloLink,
   HttpLink,
   InMemoryCache,
+  type FieldFunctionOptions,
   type FieldReadFunction,
   type Reference,
 } from '@apollo/client'
@@ -48,15 +49,26 @@ class ResetCountingCache extends InMemoryCache {
 const readableNode: FieldReadFunction<Reference | null> = (node, { canRead }) =>
   canRead(node) ? node : null
 
-// Removing a series evicts it while its episodes stay; such an episode is not readable either.
-const readableWatchingNode: FieldReadFunction<Reference | null> = (
-  node,
-  { canRead, readField },
-) => {
-  if (!node || !canRead(node)) return null
-  if (readField('__typename', node) !== 'Episode') return node
-  const season = readField<Reference>('season', node)
-  return season && canRead(readField<Reference>('series', season)) ? node : null
+// Removing a series evicts it while its seasons and episodes stay; they are not readable either.
+function isReadableTitle(
+  title: Reference,
+  { canRead, readField }: Pick<FieldFunctionOptions, 'canRead' | 'readField'>,
+): boolean {
+  if (!canRead(title)) return false
+  const parent = { Episode: 'season', Season: 'series' }[String(readField('__typename', title))]
+  if (!parent) return true
+  const reference = readField<Reference>(parent, title)
+  return !!reference && isReadableTitle(reference, { canRead, readField })
+}
+
+const readableWatchingNode: FieldReadFunction<Reference | null> = (node, options) =>
+  node && isReadableTitle(node, options) ? node : null
+
+// The media outlives its target, so an evicted movie or series hides the media that opens it.
+const readableRecentlyAddedNode: FieldReadFunction<Reference | null> = (node, options) => {
+  if (!node || !options.canRead(node)) return null
+  const target = options.readField<Reference | null>('target', node)
+  return target && !isReadableTitle(target, options) ? null : node
 }
 
 function discardResponsesSentBeforeStoreReset(cache: ResetCountingCache) {
@@ -249,8 +261,7 @@ export function createApolloClient(
             keyArgs: (_, { field }) =>
               field?.selectionSet?.selections.some(
                 (selection) =>
-                  selection.kind === Kind.FRAGMENT_SPREAD &&
-                  selection.name.value === 'RecentlyAddedShelf',
+                  selection.kind === Kind.FRAGMENT_SPREAD && selection.name.value === 'HomeLibrary',
               )
                 ? 'libraries:home'
                 : false,
@@ -264,9 +275,11 @@ export function createApolloClient(
           alphabetIndex: { merge: false },
           // One loaded window per ordering and filter, however many titles each page asked for.
           items: { keyArgs: ['sort', 'filter'] },
+          recentlyAdded: { keyArgs: false },
         },
       },
       MediaEdge: { fields: { node: { read: readableNode } } },
+      RecentlyAddedEdge: { fields: { node: { read: readableRecentlyAddedNode } } },
       ContinueWatchingEdge: { fields: { node: { read: readableWatchingNode } } },
       // None of these types has an id, so each is stored inside its title. Merging keeps the fields
       // one query read when another query writes different ones.

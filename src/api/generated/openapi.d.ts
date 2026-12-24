@@ -180,38 +180,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/auth/recovery-code": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["replaceRecoveryCode"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/auth/recovery-code/redeem": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["recover"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/auth/refresh": {
         parameters: {
             query?: never;
@@ -583,7 +551,6 @@ export interface components {
             accessToken?: string;
             /** Format: date-time */
             accessTokenExpiresAt?: string;
-            recoveryCode?: string;
             refreshToken?: string;
             scope?: string;
         };
@@ -658,22 +625,13 @@ export interface components {
             cookieMode: boolean;
             deviceName?: string;
             email: string;
-            loginProof?: string;
             password: string;
         };
         ReauthRequest: {
             password: string;
         };
-        RecoveryCodeRequest: {
-            currentPassword: string;
-        };
-        RecoveryResponse: {
-            loginProof?: string;
-            recoveryCode?: string;
-        };
         RedeemPasswordResetRequest: {
             code: string;
-            cookieMode?: boolean;
             newPassword: string;
         };
         RefreshRequest: {
@@ -1018,14 +976,12 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "*/*": components["schemas"]["RecoveryResponse"];
-                };
+                content?: never;
             };
             /** @description Refusal: route on `code`, `message` is displayable */
             default: {
@@ -1058,72 +1014,6 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["AuthTokensResponse"];
-                };
-            };
-            /** @description Refusal: route on `code`, `message` is displayable */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AuthErrorResponse"];
-                };
-            };
-        };
-    };
-    replaceRecoveryCode: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RecoveryCodeRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["RecoveryResponse"];
-                };
-            };
-            /** @description Refusal: route on `code`, `message` is displayable */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AuthErrorResponse"];
-                };
-            };
-        };
-    };
-    recover: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RedeemPasswordResetRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["RecoveryResponse"];
                 };
             };
             /** @description Refusal: route on `code`, `message` is displayable */

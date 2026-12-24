@@ -1,0 +1,77 @@
+{
+	admin off
+	persist_config off
+	auto_https off
+	servers {
+		protocols h1 h2
+	}
+	log default {
+		exclude http.log http.handlers.reverse_proxy
+	}
+}
+
+(https) {
+	https://:8443 {
+		tls /tls/tls.crt /tls/tls.key
+		import proxy
+		import app
+	}
+}
+
+(http) {
+	:8080 {
+		import proxy
+		import app
+	}
+}
+
+(proxy) {
+	@api path /api /api/* /graphql /.well-known/jwks.json /actuator/health /actuator/health/*
+	handle @api {
+		reverse_proxy {$API_UPSTREAM:streamarr-server:8080} {
+			flush_interval 100ms
+			header_up X-Forwarded-Proto https
+			header_up -Forwarded
+		}
+	}
+}
+
+(static) {
+	:8080 {
+		import app
+	}
+}
+
+(app) {
+	@reserved path /api /api/* /graphql /graphql/* /.well-known /.well-known/* /actuator /actuator/*
+	handle @reserved {
+		respond 404
+	}
+	handle {
+		root * /srv
+		import policy
+		@hashed path_regexp ^/assets/[^/]+-[A-Za-z0-9_-]{8}\.[^/]+$
+		header Cache-Control no-store
+		header @hashed {
+			Cache-Control "public, max-age=31536000, immutable"
+			match status 2xx
+		}
+		header {
+			-ETag
+			-Last-Modified
+		}
+		request_header -If-None-Match
+		request_header -If-Modified-Since
+		@page {
+			method GET HEAD
+			not path /assets/* /fonts/* /licenses/* /_headers
+			not path_regexp \.[^/]+$
+		}
+		rewrite @page /index.html
+		file_server {
+			disable_canonical_uris
+		}
+	}
+}
+
+import {$WEB_MODE:https}

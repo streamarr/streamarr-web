@@ -5,7 +5,7 @@ const HDR_UNAVAILABLE = "HDR isn't available on this playback setup."
 const ORIGINAL_PLAYS_AS_IT_IS = 'Original plays the video as it is.'
 
 // Auto adapts by itself and Original plays the source as it is, so only a fixed quality takes the
-// viewer's HDR choice (ADR 0013).
+// viewer's HDR choice (ADR 0086).
 const CHOICES_WITHOUT_HDR_CHOICE = new Set<VideoQuality>(['AUTO', 'ORIGINAL'])
 
 /** The dynamic ranges of the stream that plays, and whether this player can show HDR at all. */
@@ -31,7 +31,7 @@ export function takesHdrChoice(choice: VideoQuality): boolean {
 
 /**
  * The HDR toggle for an HDR source in a fixed quality or in Original, where it stays unavailable
- * because Original plays the source's own range (ADR 0013); none in Auto or for an SDR source.
+ * because Original plays the source's own range (ADR 0086); none in Auto or for an SDR source.
  */
 export function hdrControlFor(ranges: PlayingRanges): HdrControl | undefined {
   if (ranges.choice === 'AUTO' || !isHdr(ranges.source)) {

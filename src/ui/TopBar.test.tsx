@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
 import { deferred } from '../test/deferred'
 import { meFixture, profileFixture } from '../test/meFixture'
+import { recentlyAddedShelf } from '../test/recentlyAddedFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 import { signIn } from '../test/signIn'
@@ -51,7 +52,10 @@ describe('TopBar', () => {
     'shouldUseCurrentLibrariesWhenTheFirstNavigationReadFailsAndClearThemOnReset($cause)',
     async ({ failure }) => {
       serveMe()
-      const available = LIBRARIES.map((library) => ({ ...library, items: { edges: [] } }))
+      const available = LIBRARIES.map((library) => ({
+        ...library,
+        recentlyAdded: recentlyAddedShelf(),
+      }))
       server.use(
         graphql.query('Libraries', failure),
         graphql.query('Home', () =>

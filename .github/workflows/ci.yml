@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   # The FFmpeg build that the transcode worker ships, and the checksum of its x64 Linux archive.
@@ -30,6 +30,12 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
+
+  image:
+    name: Check the Caddy image with the pinned server
+    uses: ./.github/workflows/check-image.yml
+    with:
+      revision: ${{ github.sha }}
 
   contracts:
     name: Verify the server contract and the design tokens
@@ -121,6 +127,11 @@ jobs:
           release: ${{ env.FFMPEG_RELEASE }}
           sha256: ${{ env.FFMPEG_SHA256 }}
       - run: npm run test:e2e -- --project=chromium --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - name: Check the production Content Security Policy in Chromium
+        if: ${{ !cancelled() && matrix.shard == 1 }}
+        run: npm run test:e2e -- -c e2e/playwright.production.config.ts --project=chromium --output=test-results/production
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/production
       - name: Upload browser test output
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -162,6 +173,11 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends pulseaudio
       # WebKit stalled Opus streams under PulseAudio in a local container, so it runs before it starts.
       - run: npm run test:e2e -- --project=webkit --project=chrome
+      - name: Check the production Content Security Policy in WebKit
+        if: ${{ !cancelled() }}
+        run: npm run test:e2e -- -c e2e/playwright.production.config.ts --project=webkit --output=test-results/production-webkit
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/production-webkit
       # Firefox runs no audio graph without an audio server; PulseAudio gives it a null sink.
       - name: Start PulseAudio
         if: ${{ !cancelled() }}
@@ -172,6 +188,11 @@ jobs:
         run: npm run test:e2e -- --project=firefox --output=test-results/firefox
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/firefox
+      - name: Check the production Content Security Policy in Firefox
+        if: ${{ !cancelled() }}
+        run: npm run test:e2e -- -c e2e/playwright.production.config.ts --project=firefox --output=test-results/production-firefox
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/production-firefox
       - name: Upload the decodingInfo answers
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -187,7 +208,7 @@ jobs:
   # the required check.
   build:
     name: build
-    needs: [static, contracts, unit, browser, decoding-info]
+    needs: [static, image, contracts, unit, browser, decoding-info]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -195,3 +216,15 @@ jobs:
       - uses: streamarr/streamarr-workflows/.github/actions/require-jobs@76cd4dd76bce93283d0ccb7ba08429248b6f18f1 # main
         with:
           jobs: ${{ toJSON(needs) }}
+
+  publish_snapshot:
+    if: github.repository == 'streamarr/streamarr-web' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build, image]
+    uses: ./.github/workflows/publish-web.yml
+    with:
+      kind: snapshot
+      revision: ${{ github.sha }}
+      version: ${{ needs.image.outputs.version }}
+    secrets:
+      dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+      dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
