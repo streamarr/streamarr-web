@@ -254,7 +254,8 @@ describe('subscribeToWatchStateChanges', () => {
         payload: {
           data: {
             watchStateChanged: {
-              items: [movie],
+              // The movie's own update would hide what the placement did to its watch state.
+              items: [],
               continueWatching: [placement, removedFromList('m2')],
             },
           },
@@ -293,6 +294,12 @@ describe('subscribeToWatchStateChanges', () => {
       },
     })
     const socket = await connectAndSubscribe(() => subscribeToWatchStateChanges(client))
+    const update = (id: string) => ({
+      __typename: 'Movie',
+      id,
+      selectedProfileState: selectedProfileState({ watchStatus: 'WATCHED', watchProgress: null }),
+    })
+    const itemFailed = scenario.errorPaths.some(([, field]) => field === 'items')
     socket.deliver({
       type: 'next',
       id: socket.subscriptionIds()[0],
@@ -300,14 +307,7 @@ describe('subscribeToWatchStateChanges', () => {
         data: {
           watchStateChanged: {
             __typename: 'WatchStateChange',
-            items: [
-              {
-                __typename: 'Movie',
-                id: 'movie-1',
-                selectedProfileState: selectedProfileState({ watchStatus: 'WATCHED' }),
-              },
-              null,
-            ],
+            items: [update('movie-1'), ...(itemFailed ? [update('movie-2')] : [])],
             continueWatching: scenario.placements?.map(withCardData) ?? null,
           },
         },
@@ -316,6 +316,7 @@ describe('subscribeToWatchStateChanges', () => {
     })
     await settle()
     expect(watchStatusOf('movie-1')).toBe('WATCHED')
+    expect(watchStatusOf('a')).toBe('IN_PROGRESS')
     expect(
       client.cache.readQuery(query)?.continueWatching?.edges.map((edge) => edge?.node?.id),
     ).toEqual(scenario.expected)

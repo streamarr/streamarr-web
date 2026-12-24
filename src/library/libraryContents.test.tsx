@@ -204,6 +204,20 @@ describe('library contents', () => {
     expect(cachedMovie(apolloClient, 'a')).toBeNull()
   })
 
+  it('shouldKeepAnItemWhenALaterChangeStillHoldsItsFields', async () => {
+    const { reads, socket } = serve()
+    const { apolloClient } = await open(socket)
+    await waitFor(() => expect(reads.library).toBe(2))
+
+    act(() => {
+      socket.publish('LibraryItemRemoved', removal('a'))
+      socket.publish('LibraryItemUpdated', addition({ id: 'a', title: 'Alpha again' }))
+    })
+
+    await waitFor(() => expect(titles()).toEqual(['Alpha again', 'Delta']))
+    expect(cachedMovie(apolloClient, 'a')).toMatchObject({ title: 'Alpha again' })
+  })
+
   it('shouldShowAnItemFromItsEdgeWhenTheChangeHasNoItem', async () => {
     const { reads, socket } = serve()
     await open(socket)
@@ -576,7 +590,16 @@ describe('library contents', () => {
     expect(reads.library).toBe(2)
   })
 
-  it('shouldRecoverAPartialErrorPayloadWithoutTreatingItAsARemoval', async () => {
+  const changed = movie({ id: 'a', title: 'Alpha changed' })
+  it.each([
+    { lost: 'the placement', item: changed, placement: null, failed: ['placement', 'orderKey'] },
+    {
+      lost: 'a field of the card',
+      item: { ...changed, selectedProfileState: null },
+      placement: { ...edge({ id: 'a' }), node: { ...changed, selectedProfileState: null } },
+      failed: ['item', 'selectedProfileState'],
+    },
+  ])('shouldKeepAnItemAndReadAgainWhenAChangeLoses $lost', async ({ item, placement, failed }) => {
     const edges = [edge({ id: 'a', title: 'Alpha' }), edge({ id: 'd', title: 'Delta' })]
     let releaseRecovery = () => {}
     const recovery = new Promise<void>((resolve) => {
@@ -594,11 +617,11 @@ describe('library contents', () => {
             libraryId: LIBRARY,
             itemId: 'a',
             kind: 'MOVIE',
-            item: movie({ id: 'a', title: 'Alpha changed' }),
-            placement: null,
+            item,
+            placement,
           },
         },
-        errors: [{ message: 'Placement unavailable', path: ['change', 'placement', 'orderKey'] }],
+        errors: [{ message: 'Unavailable', path: ['change', ...failed] }],
       }),
     )
     await waitFor(() => expect(reads.library).toBe(3))

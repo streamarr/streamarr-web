@@ -220,6 +220,15 @@ describe('live Recently added shelves', () => {
         edge: recentlyAddedEdge({ item: episodeItem(pilot) }),
       },
     ],
+    [
+      'ASeriesWhoseSeasonIsShown',
+      {
+        library: SHOWS,
+        kind: 'SERIES',
+        watching: pilot,
+        edge: recentlyAddedEdge({ item: seasonItem(pilot.season) }),
+      },
+    ],
   ])('shouldDropFromEveryShelf%sThatIsDeleted', async (_kind, deleted) => {
     const { library, kind, watching, edge } = deleted
     const home = serveHome({ films: [film({ id: 'March', day: 20 })] })
@@ -282,7 +291,9 @@ describe('live Recently added shelves', () => {
     },
     {
       lost: 'a field of the card',
-      change: { placement: withoutWatchState(film({ id: 'April', day: 30 })) },
+      change: {
+        placement: withoutWatchState(film({ id: 'April', title: 'April changed', day: 30 })),
+      },
       failure: failedAt('placement', 'node', 'item', 'selectedProfileState'),
     },
   ])('shouldKeepMediaAndReadHomeAgainWhenAChangeLoses $lost', async ({ change, failure }) => {
