@@ -1,8 +1,5 @@
-const UNITS = [
-  ['day', 86_400_000],
-  ['hour', 3_600_000],
-  ['minute', 60_000],
-] as const
+const MINUTE = ['minute', 60_000] as const
+const UNITS = [['day', 86_400_000], ['hour', 3_600_000], MINUTE] as const
 
 /** How long ago a time within this reach reads; anything earlier reads as its date. */
 const RECENT = 7 * 86_400_000
@@ -33,7 +30,7 @@ export function nextLabelChange(at: string, now: Date): string | null {
   const time = new Date(at).getTime()
   const ago = now.getTime() - time
   if (ago >= RECENT) return null
-  const [, size] = UNITS.find(([, unit]) => ago >= unit) ?? UNITS[UNITS.length - 1]
+  const [, size] = UNITS.find(([, unit]) => ago >= unit) ?? MINUTE
   const next = time + (Math.floor(Math.max(ago, 0) / size) + 1) * size
   return new Date(Math.min(next, time + RECENT)).toISOString()
 }
