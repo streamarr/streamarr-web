@@ -15,6 +15,7 @@ import {
   comeBackOnlineUntil,
   failsOnceThen,
   heldAnswer,
+  networkFailure,
   readsThatCanBeHeld,
   serverFailure,
 } from '../test/graphqlResponses'
@@ -549,6 +550,29 @@ describe('Shared with us', () => {
     expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
   })
 
+  it('shouldSayTheTvsCouldNotLoadWhenReadingThemAfterAPersonalProfilesShareEndsFails', async () => {
+    const shares = [share({ profile: sharedProfile({ personalProfile: true }) })]
+    const tvs = { answer: answerWith(devicesData([device()])) }
+    serveLists(shares, [])
+    server.use(
+      graphql.query('VisitorDevices', () => tvs.answer()),
+      graphql.mutation('EndProfileShare', () => {
+        shares.splice(0)
+        tvs.answer = serverFailure
+        return HttpResponse.json({ data: { endProfileShare: endedPayload() } })
+      }),
+    )
+    const { user } = renderAppAt(VISITORS)
+    await screen.findByRole('button', { name: 'Unlink Living room TV' })
+
+    await user.click(await screen.findByRole('button', { name: 'End share of Alex' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
+
+    expect(await screen.findByText("Couldn't load the TVs linked here.")).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Unlink Living room TV' })).not.toBeInTheDocument()
+    await noticed('Sharing of Alex ended.')
+  })
+
   it('shouldTakeTheShareOutAndCloseTheConfirmationWhenTheSharesAreStillBeingReadAgain', async () => {
     const shares = [share()]
     serveLists(shares, [])
@@ -818,6 +842,58 @@ describe('Shared with us', () => {
       /^Couldn't update sharing\.$/,
     )
     expect(screen.queryByText('Living room TV unlinked.')).not.toBeInTheDocument()
+  })
+
+  it('shouldTakeTheTvOffTheListWhenTheServerUnlinkedItButItsAnswerIsLost', async () => {
+    const tvs = [device()]
+    serve([], tvs)
+    server.use(
+      graphql.mutation('RevokeDeviceRegistration', () => {
+        tvs.splice(0)
+        return networkFailure()
+      }),
+    )
+    const { user } = renderAppAt(VISITORS)
+
+    await user.click(await screen.findByRole('button', { name: 'Unlink Living room TV' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Unlink' }))
+
+    await noticed('Living room TV is no longer linked here.')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByText('No visitor has linked a TV here.')).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Shared with us' })).toHaveFocus()
+  })
+
+  it('shouldKeepTheConfirmationWithTheServersWordsWhenReadingTheTvsAfterARefusalFails', async () => {
+    const tvs = { calls: 0, answer: answerWith(devicesData([device()])) }
+    serveLists([], [])
+    server.use(
+      graphql.query('VisitorDevices', () => {
+        tvs.calls += 1
+        return tvs.answer()
+      }),
+      graphql.mutation('RevokeDeviceRegistration', () => {
+        tvs.answer = serverFailure
+        return HttpResponse.json({
+          data: unlinkRefused('RegistrationNotActiveError', 'That TV is no longer linked.'),
+        })
+      }),
+    )
+    const { user } = renderAppAt(VISITORS)
+    await user.click(await screen.findByRole('button', { name: 'Unlink Living room TV' }))
+    const readsBeforeTheRefusal = tvs.calls
+    const dialog = screen.getByRole('dialog')
+    const unlink = within(dialog).getByRole('button', { name: 'Unlink' })
+
+    await user.click(unlink)
+    await waitFor(() => expect(tvs.calls).toBeGreaterThan(readsBeforeTheRefusal))
+
+    // The confirmation takes another try only once the read has failed.
+    await waitFor(() => expect(unlink).toBeEnabled())
+    expect(dialog).toBeInTheDocument()
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('That TV is no longer linked.')
+    expect(screen.queryByText("Couldn't load the TVs linked here.")).not.toBeInTheDocument()
   })
 
   it('shouldShowWhatWasSharedAndLinkedWhileTheAdminWasAwayWhenTheyReturn', async () => {
