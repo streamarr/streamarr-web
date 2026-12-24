@@ -26,8 +26,9 @@ export function stepDownFromASlowFirstSegment({
   function startWatching(frag: Fragment) {
     stopWatching()
     if (video.readyState !== HTMLMediaElement.HAVE_NOTHING) return
-    // hls.js can remove a variant while the segment loads, and then an index can name another one.
-    const variant = hls.levels[frag.level]
+    // hls.js can remove a variant, and then the segment's index can name another one. hls.js sets the
+    // variant that it loads from right before it asks for a segment.
+    const variant = hls.loadLevelObj!
     timer = setInterval(() => check(frag, variant), LOAD_CHECK_MS)
   }
 

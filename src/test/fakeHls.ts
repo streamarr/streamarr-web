@@ -108,6 +108,7 @@ export const hls = {
   levels: [] as FakeHlsLevel[],
   currentLevel: -1,
   nextLoadLevel: -1,
+  loadLevelObj: null as FakeHlsLevel | null,
   bandwidthEstimate: Number.NaN,
 }
 
@@ -130,6 +131,7 @@ export function resetFakeHls() {
   hls.levels = []
   hls.currentLevel = -1
   hls.nextLoadLevel = -1
+  hls.loadLevelObj = null
   hls.bandwidthEstimate = Number.NaN
 }
 
@@ -243,6 +245,9 @@ class FakeHls {
   }
   set nextLoadLevel(level: number) {
     hls.nextLoadLevel = level
+  }
+  get loadLevelObj() {
+    return hls.loadLevelObj
   }
   get bandwidthEstimate() {
     return hls.bandwidthEstimate

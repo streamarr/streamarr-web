@@ -364,6 +364,37 @@ describe('stepDownFromASlowFirstSegment', () => {
     expect(loadingHeight(hls)).toBe(360)
   })
 
+  // hls.js gives the segments of a playlist the index that the variant had when it asked for the
+  // playlist. Once hls.js has removed 360p, that index names the copy.
+  it('shouldStayOnTheLowestVariantLeftWhenHlsRemovedALowerOneWhileItsPlaylistLoaded', async () => {
+    const { hls, segments, initializationSegment, firstSegment } = await startPlayer()
+    initializationSegment.arrive()
+    const answered = deferred()
+    server.use(
+      http.get(`${LADDER_URL}360p/stream.m3u8`, () => new HttpResponse(null, { status: 500 })),
+      http.get(`${LADDER_URL}720p/stream.m3u8`, async () => {
+        await answered.promise
+        return undefined
+      }),
+    )
+    // 360p fails for the last time 3 s after the step down, which comes at about 3 s.
+    await deliver(firstSegment, { ...TOO_SLOW, forMs: 8_000 })
+    // hls.js must not look for something else to load between the removal and the playlist.
+    const loaded = new Promise((resolve) => hls.once(Events.LEVEL_LOADED, resolve))
+    hls.removeLevel(0)
+    answered.resolve()
+    await loaded
+    await vi.waitFor(() => expect(segments).toHaveLength(4))
+    const [, , initializationOf720p, segmentOf720p] = segments
+    initializationOf720p.arrive()
+
+    // The segment needs 15 s at 1.5 Mb/s, and 20 s are left.
+    await deliver(segmentOf720p, { bitsPerSecond: 1_500_000, forMs: 5_000, contentLength: 0 })
+
+    expect(segmentOf720p.path).toBe('720p/segment0.m4s')
+    expect(segments).toHaveLength(4)
+  })
+
   it('shouldLeaveASegmentAloneWhenTheElementHasDataAlready', async () => {
     const { hls, firstSegment } = await startPlayer({ readyState: HTMLMediaElement.HAVE_METADATA })
 

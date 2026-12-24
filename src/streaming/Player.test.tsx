@@ -3948,7 +3948,6 @@ describe('Player', () => {
         frag: {
           type: 'main',
           sn: 0,
-          level: 1,
           duration: 6,
           byteLength: SEGMENT_BYTES,
           loader: {},
@@ -3969,6 +3968,7 @@ describe('Player', () => {
         { ...variant, height: 360, bitrate: 1_113_600 },
         { ...variant, height: 1080, bitrate: 20_000_000 },
       ]
+      hls.loadLevelObj = hls.levels[1]
       serveSession()
       const openedAt = performance.now()
       renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
