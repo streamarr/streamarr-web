@@ -901,6 +901,32 @@ describe('Shared with us', () => {
     expect(screen.queryByText('Last TV is no longer linked here.')).not.toBeInTheDocument()
   })
 
+  it.each<WayOut>(['Cancel', 'Escape'])(
+    'shouldMoveFocusToTheHeadingWhenTheAdminLeavesARefusedUnlinkWith%sAfterTheTvLeftTheList',
+    async (wayOut) => {
+      const tvs = [device()]
+      serveLists([], tvs)
+      server.use(
+        graphql.mutation('RevokeDeviceRegistration', () => {
+          tvs.splice(0)
+          return HttpResponse.json({
+            data: unlinkRefused('RegistrationNotActiveError', 'That TV is no longer linked.'),
+          })
+        }),
+      )
+      const { user } = renderAppAt(VISITORS)
+      await user.click(await screen.findByRole('button', { name: 'Unlink Living room TV' }))
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Unlink' }))
+      await screen.findByText('No visitor has linked a TV here.')
+
+      await leaveTheConfirmation(user, wayOut)
+
+      await waitFor(() =>
+        expect(screen.getByRole('heading', { level: 1, name: 'Shared with us' })).toHaveFocus(),
+      )
+    },
+  )
+
   it('shouldKeepTheConfirmationWithTheServersWordsWhenReadingTheTvsAfterARefusalFails', async () => {
     const tvs = { calls: 0, answer: answerWith(devicesData([device()])) }
     serveLists([], [])

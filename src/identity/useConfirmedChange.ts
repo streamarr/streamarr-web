@@ -1,6 +1,6 @@
 import type { ApolloClient, DocumentNode } from '@apollo/client'
 import { useApolloClient } from '@apollo/client/react'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useState, type RefObject } from 'react'
 import { readQueriesAgain, refetchAfterReadsInFlight } from '../graphql/readAgain'
 import { serverFailureSentence } from '../graphql/requestErrors'
 import { userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
@@ -18,6 +18,7 @@ export function useConfirmedChange<Row extends { id: string }>({
   listed,
   hasMore,
   onGone,
+  heading,
 }: {
   send: (row: Row) => Promise<readonly UserErrorLike[]>
   /** The queries of the lists that the change can alter. */
@@ -28,6 +29,8 @@ export function useConfirmedChange<Row extends { id: string }>({
   /** Whether rows are left to load, so that a row missing from `listed` can still exist. */
   hasMore: boolean
   onGone: (row: Row) => void
+  /** Takes focus when the person leaves a confirmation whose row, and so its button, is gone. */
+  heading: RefObject<HTMLElement | null>
 }) {
   const client = useApolloClient()
   const [pending, setPending] = useState<Row | null>(null)
@@ -97,6 +100,7 @@ export function useConfirmedChange<Row extends { id: string }>({
       setPending(row)
     },
     close: () => {
+      if (!listed?.some((row) => row.id === pending?.id)) heading.current?.focus()
       setPending(null)
       setRefusal(null)
     },
@@ -107,8 +111,8 @@ export function useConfirmedChange<Row extends { id: string }>({
 }
 
 // A read sent before the change can answer as if the change never happened, and a refetch now
-// would join that read. So a read already on its way settles first, and a fresh read follows. A
-// failed read keeps the list on screen, and the list's own query reports the failure.
+// would join that read. So a read already on its way settles first, and a fresh read follows. The
+// list's own query reports a failed read.
 function readListsAgain(client: ApolloClient, lists: DocumentNode[]): Promise<unknown> {
   return Promise.all(
     [...client.getObservableQueries(lists)].map((query) =>

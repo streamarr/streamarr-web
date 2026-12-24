@@ -1,6 +1,6 @@
 import { Button, Center, Loader } from '@mantine/core'
 import { useApolloClient, useMutation, useQuery } from '@apollo/client/react'
-import { useEffect, useRef, useState, type Ref } from 'react'
+import { useEffect, useRef, useState, type Ref, type RefObject } from 'react'
 import {
   EndProfileShareDocument,
   RevokeDeviceRegistrationDocument,
@@ -37,6 +37,7 @@ type Household = MeQuery['me']['household']
 type Announce = (notice: string) => void
 /** Where focus that a change takes away from a row returns to the page's heading. */
 type LiveList = Ref<HTMLUListElement>
+type PageHeading = RefObject<HTMLHeadingElement | null>
 
 const DAY = new Intl.DateTimeFormat('en', { dateStyle: 'medium' })
 
@@ -58,7 +59,7 @@ export function SharedWithUsScreen() {
       <PageNotice count={count} onDismiss={dismiss}>
         {notice}
       </PageNotice>
-      <SharedWithUsContent announce={announce} liveList={liveList} />
+      <SharedWithUsContent announce={announce} liveList={liveList} heading={heading} />
     </>
   )
 }
@@ -66,7 +67,8 @@ export function SharedWithUsScreen() {
 function SharedWithUsContent({
   announce,
   liveList,
-}: Readonly<{ announce: Announce; liveList: LiveList }>) {
+  heading,
+}: Readonly<{ announce: Announce; liveList: LiveList; heading: PageHeading }>) {
   const me = useMe()
 
   if (me.loading && !me.data) {
@@ -84,8 +86,13 @@ function SharedWithUsContent({
   const { household } = me.data.me
   return (
     <div className={styles.sections}>
-      <SharedProfiles household={household} announce={announce} liveList={liveList} />
-      <VisitorTvs household={household} announce={announce} liveList={liveList} />
+      <SharedProfiles
+        household={household}
+        announce={announce}
+        liveList={liveList}
+        heading={heading}
+      />
+      <VisitorTvs household={household} announce={announce} liveList={liveList} heading={heading} />
     </div>
   )
 }
@@ -94,10 +101,12 @@ function SharedProfiles({
   household,
   announce,
   liveList,
+  heading,
 }: Readonly<{
   household: Household
   announce: Announce
   liveList: LiveList
+  heading: PageHeading
 }>) {
   const client = useApolloClient()
   const variables = { householdId: household.id }
@@ -153,6 +162,7 @@ function SharedProfiles({
     listed: query.error ? undefined : active,
     hasMore: query.data?.householdShares.pageInfo.hasNextPage ?? false,
     onGone: (share) => announce(`${share.profile.name} is no longer shared here.`),
+    heading,
   })
 
   useEffect(() => rememberPersonalShares(personalShares.current, listed), [listed])
@@ -242,7 +252,13 @@ function VisitorTvs({
   household,
   announce,
   liveList,
-}: Readonly<{ household: Household; announce: Announce; liveList: LiveList }>) {
+  heading,
+}: Readonly<{
+  household: Household
+  announce: Announce
+  liveList: LiveList
+  heading: PageHeading
+}>) {
   // Visitors link TVs elsewhere, so a visit shows only the server's answer.
   const query = useQuery(VisitorDevicesDocument, {
     variables: { householdId: household.id },
@@ -269,6 +285,7 @@ function VisitorTvs({
     listed: query.error ? undefined : tvs,
     hasMore: query.data?.householdDevices.pageInfo.hasNextPage ?? false,
     onGone: (tv) => announce(`${tv.displayName} is no longer linked here.`),
+    heading,
   })
 
   if (query.loading && !query.data) {
