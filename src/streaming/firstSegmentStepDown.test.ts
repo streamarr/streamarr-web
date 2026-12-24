@@ -294,28 +294,32 @@ describe('stepDownFromASlowFirstSegment', () => {
     expect(loadingHeight(hls)).toBe(360)
   })
 
-  it('shouldKeepTheFirstListedVariantWhileHlsWaitsToAskAgainForItsFailedFirstSegment', async () => {
-    const { hls, mediaPlaylists, segments, initializationSegment } = await startPlayer()
-    initializationSegment.arrive()
+  // A server that is away fails as 503 does.
+  it.each([500, 503])(
+    'shouldKeepTheFirstListedVariantWhileHlsWaitsToAskAgainForItsFailedFirstSegmentAfterHttp%s',
+    async (status) => {
+      const { hls, mediaPlaylists, segments, initializationSegment } = await startPlayer()
+      initializationSegment.arrive()
 
-    // hls.js waits longer after each failure.
-    for (const waitMs of [1_000, 2_000, 4_000]) {
-      const request = segments.at(-1)!
-      await deliver(request, AN_ERROR_PAGE)
-      request.fail(500)
-      await vi.advanceTimersByTimeAsync(waitMs + HLS_TICK_MS)
-    }
+      // hls.js waits longer after each failure.
+      for (const waitMs of [1_000, 2_000, 4_000]) {
+        const request = segments.at(-1)!
+        await deliver(request, AN_ERROR_PAGE)
+        request.fail(status)
+        await vi.advanceTimersByTimeAsync(waitMs + HLS_TICK_MS)
+      }
 
-    expect(loadingHeight(hls)).toBe(1080)
-    expect(mediaPlaylists).toEqual(['stream.m3u8'])
-    expect(segments.map(({ path }) => path)).toEqual([
-      'init.mp4',
-      'segment0.m4s',
-      'segment0.m4s',
-      'segment0.m4s',
-      'segment0.m4s',
-    ])
-  })
+      expect(loadingHeight(hls)).toBe(1080)
+      expect(mediaPlaylists).toEqual(['stream.m3u8'])
+      expect(segments.map(({ path }) => path)).toEqual([
+        'init.mp4',
+        'segment0.m4s',
+        'segment0.m4s',
+        'segment0.m4s',
+        'segment0.m4s',
+      ])
+    },
+  )
 
   it.each([
     { failure: 'Fails', end: (request: SegmentRequest) => request.fail(500) },

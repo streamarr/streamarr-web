@@ -2557,7 +2557,9 @@ function attach(video: HTMLVideoElement, url: string, options: HlsSourceOptions)
   stepDownFromASlowFirstSegment({
     hls,
     video,
-    startupRemainingMs: options.startupDeadline.remainingMs,
+    // A retry period holds the startup deadline and ends the start itself when it runs out.
+    startupRemainingMs: () =>
+      Math.min(options.startupDeadline.remainingMs(), options.retryPeriod.remainingMs()),
   })
   hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, (_event, { id, attrs }) => {
     tracks.audioSwitched(id, attrs.NAME)

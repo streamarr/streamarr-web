@@ -100,6 +100,19 @@ describe('createRetryPeriod', () => {
     expect(period.active()).toBe(false)
   })
 
+  it('shouldCountWhatIsLeftFromTheFirstFailureOfAPeriod', () => {
+    const { period } = retryPeriod()
+    expect(period.remainingMs()).toBe(Number.POSITIVE_INFINITY)
+
+    period.failed()
+    vi.advanceTimersByTime(15_000)
+    period.failed()
+    expect(period.remainingMs()).toBe(45_000)
+    period.delivered()
+
+    expect(period.remainingMs()).toBe(Number.POSITIVE_INFINITY)
+  })
+
   it.each([
     { end: 'the period ends', endIt: () => vi.advanceTimersByTime(60_000) },
     { end: 'it stops', endIt: (period: RetryPeriod) => period.stop() },
@@ -110,6 +123,7 @@ describe('createRetryPeriod', () => {
     endIt(period)
 
     expect(period.active()).toBe(false)
+    expect(period.remainingMs()).toBe(Number.POSITIVE_INFINITY)
   })
 
   it('shouldNeverOutlastOnceStopped', () => {

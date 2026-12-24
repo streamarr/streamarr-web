@@ -113,6 +113,8 @@ interface LadderRoutes {
   choice?: string
   transcodeMode: string
   startPositionSeconds?: number
+  /** The first request for the multivariant playlist fails, as while the server restarts. */
+  restartsServer?: boolean
   /** Variants whose media playlist is answered with HTTP 500, on which the stream session stays. */
   failingPlaylists?: readonly Variant[]
   /** Once it settles, each variant's first media segment is answered; until then it is held. */
@@ -152,6 +154,7 @@ async function serveLadder(
     choice = 'AUTO',
     transcodeMode,
     startPositionSeconds,
+    restartsServer = false,
     failingPlaylists = [],
     firstSegmentAnswered,
     firstSegmentTransfer,
@@ -159,12 +162,17 @@ async function serveLadder(
 ): Promise<Requests> {
   const requests: Requests = { mediaPlaylists: [], segments: [] }
   await routeLadderPlayback(page, request, { choice, transcodeMode })
-  await page.route(`**${LADDER_STREAM_PATH}multivariant.m3u8*`, (route) =>
-    route.fulfill({
+  let serverIsAway = restartsServer
+  await page.route(`**${LADDER_STREAM_PATH}multivariant.m3u8*`, (route) => {
+    if (serverIsAway) {
+      serverIsAway = false
+      return route.fulfill({ status: 503 })
+    }
+    return route.fulfill({
       contentType: 'application/vnd.apple.mpegurl',
       body: multivariant(variants, startPositionSeconds),
-    }),
-  )
+    })
+  })
   await page.route(/\/api\/stream\/ladder\/(?:\w+\/)?stream\.m3u8/, (route) => {
     const playlist = underStream(route.request())
     requests.mediaPlaylists.push(playlist)
@@ -393,23 +401,29 @@ test('a seek while the first segment of the first-listed variant loads moves pla
 
 // Startup ends when the element has metadata, which it gets only from a whole first segment. The
 // first-listed copy's first segment is too large to cross the link before the startup limit,
-// while the 360p variant's crosses it in 3.3 s.
-test('Auto starts on the lowest variant within the startup limit on a link slower than the first-listed copy', async ({
-  page,
-  request,
-}) => {
-  const requests = await serveLadder(page, request, {
-    variants: COPY_LADDER,
-    transcodeMode: 'REMUX',
-    firstSegmentTransfer: overALink(SLOW_LINK_BITS_PER_SECOND),
+// while the 360p variant's crosses it in 3.3 s. After a server restart the limit is 60 s instead.
+for (const { circumstance, restartsServer } of [
+  { circumstance: '', restartsServer: false },
+  { circumstance: ' after the server restarts', restartsServer: true },
+]) {
+  test(`Auto starts on the lowest variant within the startup limit on a link slower than the first-listed copy${circumstance}`, async ({
+    page,
+    request,
+  }) => {
+    const requests = await serveLadder(page, request, {
+      variants: COPY_LADDER,
+      transcodeMode: 'REMUX',
+      restartsServer,
+      firstSegmentTransfer: overALink(SLOW_LINK_BITS_PER_SECOND),
+    })
+
+    const { outcome, afterMs } = await playUntilStartupEnds(page, requests)
+
+    expect(outcome).toBe('started')
+    expect(afterMs).toBeLessThan(STARTUP_LIMIT_MS)
+    expect(requests.segments.filter(isFirstSegment)).toEqual(['segment0.m4s', '360p/segment0.m4s'])
   })
-
-  const { outcome, afterMs } = await playUntilStartupEnds(page, requests)
-
-  expect(outcome).toBe('started')
-  expect(afterMs).toBeLessThan(STARTUP_LIMIT_MS)
-  expect(requests.segments.filter(isFirstSegment)).toEqual(['segment0.m4s', '360p/segment0.m4s'])
-})
+}
 
 // The lowest variant's first segment arrives at once, so hls.js, adapting as usual once it has
 // measured it, moves up to the copy for the next segment.

@@ -7,7 +7,7 @@ const LOAD_CHECK_MS = 100
 interface FirstSegmentStepDownOptions {
   hls: Hls
   video: Pick<HTMLMediaElement, 'readyState'>
-  /** How long playback has left to start before the startup limit. */
+  /** How long playback has left to start before the player gives up on this start. */
   startupRemainingMs: () => number
 }
 

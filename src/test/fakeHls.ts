@@ -24,6 +24,10 @@ export interface FakeHlsLevel {
   audioCodec?: string
   /** The SUPPLEMENTAL-CODECS of the variant, as Dolby Vision on a compatible base names it. */
   supplemental?: { videoCodec?: string }
+  codecSet?: string
+  videoRange?: string
+  /** How often the variant's playlist has failed since it last loaded. */
+  loadError?: number
 }
 
 /** An error as hls.js reports it, with the action its error controller chose for it. */
@@ -103,6 +107,7 @@ export const hls = {
   latestLevelDetails: null as { targetduration: number } | null,
   levels: [] as FakeHlsLevel[],
   currentLevel: -1,
+  nextLoadLevel: -1,
   bandwidthEstimate: Number.NaN,
 }
 
@@ -124,6 +129,7 @@ export function resetFakeHls() {
   hls.latestLevelDetails = null
   hls.levels = []
   hls.currentLevel = -1
+  hls.nextLoadLevel = -1
   hls.bandwidthEstimate = Number.NaN
 }
 
@@ -234,6 +240,9 @@ class FakeHls {
   }
   get currentLevel() {
     return hls.currentLevel
+  }
+  set nextLoadLevel(level: number) {
+    hls.nextLoadLevel = level
   }
   get bandwidthEstimate() {
     return hls.bandwidthEstimate
