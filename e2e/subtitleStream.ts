@@ -233,5 +233,9 @@ export async function watchFrom(page: Page, seconds: number) {
   await video.evaluate((element: HTMLVideoElement, at) => {
     element.currentTime = at
   }, seconds)
-  await expect.poll(() => playhead(page)).toBe(seconds)
+  await expect
+    .poll(() =>
+      video.evaluate(({ currentTime, paused }: HTMLVideoElement) => ({ currentTime, paused })),
+    )
+    .toEqual({ currentTime: seconds, paused: true })
 }
