@@ -25,8 +25,6 @@ const OFF: UploadBudgetSettingFieldsFragment = {
   minimumInternetUploadMegabitsPerSecond: 1,
   maximumInternetUploadMegabitsPerSecond: 10_000,
 }
-const DESCRIPTION =
-  "The server's internet upload speed, from a speed test. Viewers outside your home network share it, and new streams offer fewer qualities when it runs short. Playback is never blocked. Leave the field empty to turn this off."
 const UNCONFIRMED =
   "Couldn't confirm the change. Refresh the page to check the saved upload speed before trying again."
 
@@ -126,7 +124,7 @@ describe('upload budget settings', () => {
     expect(field).toHaveValue('')
     expect(field).toHaveAttribute('placeholder', 'Off')
     expect(field).toHaveAccessibleDescription(
-      `${DESCRIPTION} Valid speeds are from 1 to 10,000 Mb/s.`,
+      'Your network upload speed, setting this enables quality of service for your users. Leave it empty for no limit, valid input is 1 Mb/s to 10,000 Mb/s.',
     )
     expect(screen.getByText('Mb/s')).toBeInTheDocument()
     expect(screen.getByText('Off: streams use as much upload as they need.')).toBeInTheDocument()
@@ -153,7 +151,7 @@ describe('upload budget settings', () => {
     })
     renderAppAt(ENCODING)
     expect(await speedField()).toHaveAccessibleDescription(
-      expect.stringContaining('Valid speeds are from 5 to 500 Mb/s.'),
+      expect.stringContaining('valid input is 5 Mb/s to 500 Mb/s.'),
     )
     expect(screen.getByText('Streams use up to 75%: 30 of 40 Mb/s.')).toBeInTheDocument()
   })

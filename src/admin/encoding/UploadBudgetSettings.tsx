@@ -11,9 +11,6 @@ import { userErrorMessage } from '../../graphql/userErrors'
 import { FailureRow } from '../../ui/Failure'
 import styles from '../../styles/settings.module.css'
 
-const DESCRIPTION =
-  "The server's internet upload speed, from a speed test. Viewers outside your home network share it, and new streams offer fewer qualities when it runs short. Playback is never blocked. Leave the field empty to turn this off."
-
 const UNCONFIRMED =
   "Couldn't confirm the change. Refresh the page to check the saved upload speed before trying again."
 
@@ -152,7 +149,7 @@ function UploadBudgetForm({
     <form className={styles.form} onSubmit={submit}>
       <NumberInput
         label="Internet upload speed"
-        description={`${DESCRIPTION} ${allowedRange(setting)}`}
+        description={description(setting)}
         placeholder="Off"
         value={value}
         onChange={onEdit}
@@ -200,10 +197,10 @@ function rangeRefusal(
   return null
 }
 
-function allowedRange(setting: UploadBudgetSettingFieldsFragment): string {
+function description(setting: UploadBudgetSettingFieldsFragment): string {
   const lowest = megabits(setting.minimumInternetUploadMegabitsPerSecond)
   const highest = megabits(setting.maximumInternetUploadMegabitsPerSecond)
-  return `Valid speeds are from ${lowest} to ${highest} Mb/s.`
+  return `Your network upload speed, setting this enables quality of service for your users. Leave it empty for no limit, valid input is ${lowest} Mb/s to ${highest} Mb/s.`
 }
 
 function shareLine(setting: UploadBudgetSettingFieldsFragment): string {
