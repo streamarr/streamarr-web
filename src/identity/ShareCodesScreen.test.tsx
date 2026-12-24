@@ -714,6 +714,22 @@ describe('Share codes', () => {
     expect(screen.queryByText("Couldn't withdraw the share code.")).not.toBeInTheDocument()
   })
 
+  it('shouldKeepTheIssuedCodeWhenTheLostWithdrawalOfAnotherCodeWentThrough', async () => {
+    const other = liveCode({ id: ANOTHER_CODE_ID, issuedByDisplayName: 'Ana' })
+    serveInTurn([other], [liveCode(), other], [liveCode()])
+    serveIssue()
+    server.use(graphql.mutation('WithdrawShareCode', networkFailure))
+    const { user } = renderAppAt(CODES)
+    await issue(user)
+
+    await withdrawWhenAllowed(user, /^Issued Nov 11, 2026 by Ana /)
+
+    expect(await screen.findByText('That share code no longer works.')).toBeVisible()
+    expect(screen.queryByText('Issued Nov 11, 2026 by Ana')).not.toBeInTheDocument()
+    expect(screen.getByText(SHARE_CODE)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled()
+  })
+
   it('shouldSayTheIssuedCodesStatusCouldNotBeCheckedWhenAnOutageMeetsItsWithdrawal', async () => {
     const outage = { on: false }
     serve()
