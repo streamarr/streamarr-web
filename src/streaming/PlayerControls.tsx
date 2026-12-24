@@ -593,7 +593,8 @@ function ChoicePicker<Id extends string | number | null>({
   const menu = choosable ? { id: menuId, open, toggle: () => onOpenChange(!open) } : undefined
 
   // A picker that loses its choices closes by itself, and the focus in its menu goes to the chip.
-  // When the viewer closes the menu, the picker stays choosable, and focus stays where they put it.
+  // When the viewer closes the menu, the focus has already left it or the picker stays choosable, so
+  // the focus stays where they put it.
   useLayoutEffect(() => {
     const lostFocus = menuHeldFocus.current && !choosable
     menuHeldFocus.current = false
