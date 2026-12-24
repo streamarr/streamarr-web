@@ -273,22 +273,25 @@ describe('ResetPasswordScreen', () => {
     expect(code).toHaveAttribute('type', 'password')
   })
 
-  it('shouldClearUnsubmittedSecretsWhenTheBrowserSuspendsTheForm', async () => {
-    const { user } = renderWithProviders(<ResetPasswordScreen />)
-    const code = screen.getByLabelText(/^password reset code/i)
-    const password = screen.getByLabelText(/^new password/i)
-    const confirm = screen.getByLabelText(/^confirm password/i)
-    await user.type(code, CODE)
-    await user.click(screen.getByRole('button', { name: 'Show password reset code' }))
-    expect(code).toHaveAttribute('type', 'text')
-    await user.type(password, 'example')
-    await user.type(confirm, 'example')
+  it.each([{ persisted: true }, { persisted: false }])(
+    'shouldClearUnsubmittedSecretsWhenThePersonLeavesThePage(persisted $persisted)',
+    async ({ persisted }) => {
+      const { user } = renderWithProviders(<ResetPasswordScreen />)
+      const code = screen.getByLabelText(/^password reset code/i)
+      const password = screen.getByLabelText(/^new password/i)
+      const confirm = screen.getByLabelText(/^confirm password/i)
+      await user.type(code, CODE)
+      await user.click(screen.getByRole('button', { name: 'Show password reset code' }))
+      expect(code).toHaveAttribute('type', 'text')
+      await user.type(password, 'example')
+      await user.type(confirm, 'example')
 
-    fireEvent(window, new PageTransitionEvent('pagehide', { persisted: true }))
+      fireEvent(window, new PageTransitionEvent('pagehide', { persisted }))
 
-    expect(code).toHaveValue('')
-    expect(code).toHaveAttribute('type', 'password')
-    expect(password).toHaveValue('')
-    expect(confirm).toHaveValue('')
-  })
+      expect(code).toHaveValue('')
+      expect(code).toHaveAttribute('type', 'password')
+      expect(password).toHaveValue('')
+      expect(confirm).toHaveValue('')
+    },
+  )
 })
