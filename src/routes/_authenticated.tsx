@@ -7,7 +7,7 @@ import { CSRF_REJECTION_CAUSE, isCsrfRejection } from '../auth/csrf'
 import { SessionUnconfirmedError, type SessionStore } from '../auth/session'
 import { extractAuthContext } from '../graphql/errorRouting'
 import { requestFailureMessage } from '../graphql/requestErrors'
-import { isReading, readActiveQueriesAgain } from '../graphql/readAgain'
+import { isReading, laterReadOfThoseReading, readActiveQueriesAgain } from '../graphql/readAgain'
 import { installRevalidation } from '../graphql/revalidation'
 import { canManageServer } from '../admin/access'
 import { useMe } from '../identity/useMe'
@@ -55,6 +55,7 @@ function Authenticated() {
         // Every read settles first: a refetch that joined a still-pending read would share it.
         refetchActive: () => readActiveQueriesAgain(client),
         isReading: () => [...client.getObservableQueries('active')].some(isReading),
+        laterReadOfThoseReading: () => laterReadOfThoseReading(client),
         onMissedChanges: (listener) => subscriptions.onMissedChanges(listener),
         window,
         document,
