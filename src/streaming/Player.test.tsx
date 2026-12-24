@@ -17379,7 +17379,10 @@ describe('Player', () => {
 
       await waitFor(() => expectNoCaution(subtitlesChip()))
       const menu = screen.getByRole('menu', { name: 'Subtitles' })
-      expect(within(menu).getByRole('menuitemradio', { name: 'Off' })).toHaveFocus()
+      // The menu moves the focus in an effect, which can run after the caution has gone.
+      await waitFor(() =>
+        expect(within(menu).getByRole('menuitemradio', { name: 'Off' })).toHaveFocus(),
+      )
     })
 
     it('shouldStopFollowingTheExtractionWhenThePlayerCloses', async () => {
