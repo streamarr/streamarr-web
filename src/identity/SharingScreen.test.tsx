@@ -891,7 +891,7 @@ describe('Sharing', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }))
 
     const question = await screen.findByRole('heading', { name: 'Offer Alex to Cabin?' })
-    expect(question).toHaveFocus()
+    await waitFor(() => expect(question).toHaveFocus())
     expect(screen.getByText('An admin of Cabin must accept it. The code works once.')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Send invitation' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled()
