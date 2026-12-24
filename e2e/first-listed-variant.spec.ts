@@ -240,13 +240,22 @@ function chunksOf(legs: Transfer['legs'], length: number) {
   })
 }
 
+// An MP4 box that players skip, as long as a real first segment of the 360p variant. hls.js measures
+// the link on that segment, and the fixture's 6 kB would measure how busy the host is instead.
+function padding(): Buffer {
+  const box = Buffer.alloc((ENCODED_360P.bandwidth * SEGMENT_SECONDS) / 8)
+  box.writeUInt32BE(box.length)
+  box.write('free', 4)
+  return box
+}
+
 // Answers with the fixture's media segment as the `transfer` that the query names, as a link
 // slower than the segment's bit rate delivers it. Counts the chunks it has written of each
 // `segment` that a query names.
 let trickle: { url: string; server: Server; chunksWritten: Map<string, number> }
 
 test.beforeAll(async () => {
-  const segment = await readFile(fixture('media-segment.m4s'))
+  const segment = Buffer.concat([await readFile(fixture('media-segment.m4s')), padding()])
   const chunksWritten = new Map<string, number>()
   const server = createServer((request, response) => {
     const query = new URL(request.url ?? '', 'http://trickle').searchParams
