@@ -92,7 +92,7 @@ const TILE_COLORS = [
 export function profileColor(profileId: string) {
   let picked = 0
   for (const character of profileId) {
-    picked = (picked * 31 + (character.codePointAt(0) ?? 0)) | 0
+    picked = (picked * 31 + (character.codePointAt(0) ?? 0)) % TILE_COLORS.length
   }
   return tileColor(picked)
 }
