@@ -30,7 +30,7 @@ export function keepWatchState<T>(cache: ApolloCache, data: T | undefined, error
     const arrived = titles.find((copy) => copy.id === title.id && !isLost(lost, copy, path))
     const refused = lost.some((field) => field.refused && field.title.id === title.id)
     if (!arrived && refused) continue
-    const known = valueAt(arrived ?? lastKnown(cache, title), path)
+    const known = arrived ? valueAt(arrived, path) : lastKnown(cache, title, path)
     if (known !== undefined) Reflect.set(valueAt(title, path.slice(0, -1))!, path.at(-1)!, known)
   }
   return answer
@@ -66,11 +66,15 @@ function titlesIn(value: unknown): Title[] {
   return 'selectedProfileState' in value ? [value as Title, ...below] : below
 }
 
-function lastKnown(cache: ApolloCache, title: Title) {
-  return cache.readFragment({
-    id: cache.identify(title),
-    fragment: HomeWatchStateFragmentDoc,
-    fragmentName: 'HomeWatchState',
-    returnPartialData: true,
-  })
+// Another page can have stored a part of the value, such as progress without a position.
+function lastKnown(cache: ApolloCache, title: Title, path: Path) {
+  const { data, missing } = cache
+    .watchFragment({
+      from: cache.identify(title)!,
+      fragment: HomeWatchStateFragmentDoc,
+      fragmentName: 'HomeWatchState',
+    })
+    .getCurrentResult()
+  const value = valueAt(data, path)
+  return value === undefined || valueAt(missing, path) === undefined ? value : undefined
 }

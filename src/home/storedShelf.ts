@@ -21,6 +21,53 @@ export function writeTitle(cache: ApolloCache, data: RecentlyAddedMediaFieldsFra
   })
 }
 
+/** Points a stored title at the media it shows now, and leaves the media itself as it is. */
+export function showMedia(
+  cache: ApolloCache,
+  { id, addedAt, episodeCount, item }: RecentlyAddedMediaFieldsFragment,
+) {
+  cache.modify<Omit<RecentlyAddedMediaFieldsFragment, 'item'> & { item: Reference }>({
+    id: cache.identify({ __typename: 'RecentlyAddedMedia', id }),
+    fields: {
+      addedAt: () => addedAt,
+      episodeCount: () => episodeCount,
+      item: (shown, { toReference }) => toReference(item!) ?? shown,
+    },
+  })
+}
+
+/** Whether the cache holds this media, or the season or the series that it belongs to. */
+export function isAnyPartStored(
+  cache: ApolloCache,
+  item: NonNullable<RecentlyAddedMediaFieldsFragment['item']>,
+): boolean {
+  const isSeasonOrSeriesStored = (season: { id: string; series: { id: string } }) =>
+    isStored(cache, { __typename: 'Season', id: season.id }) ||
+    isStored(cache, { __typename: 'Series', id: season.series.id })
+  switch (item.__typename) {
+    case 'Episode':
+      return isStored(cache, item) || isSeasonOrSeriesStored(item.season)
+    case 'Season':
+      return isSeasonOrSeriesStored(item)
+    default:
+      return isStored(cache, item)
+  }
+}
+
+export function isStored(cache: ApolloCache, item: { __typename: string; id: string }): boolean {
+  let stored = false
+  cache.modify<{ id: string }>({
+    id: cache.identify(item),
+    fields: {
+      id(value) {
+        stored = true
+        return value
+      },
+    },
+  })
+  return stored
+}
+
 /**
  * Stores the titles of a page and refers to them. In a page that failed in part, a title that is
  * lost keeps the one last shown at its cursor. Returns null when that leaves no title.
@@ -32,7 +79,7 @@ export function storePage(
 ): StoredShelf | null {
   const known = new Map(shown?.edges?.map((edge) => [edge?.cursor, edge?.node]))
   const titleAt = (cursor: string, node?: RecentlyAddedMediaFieldsFragment | null) => {
-    if (node && (node.target || !failed)) return writeTitle(cache, node) ?? null
+    if (node && (node.item || !failed)) return writeTitle(cache, node) ?? null
     const last = failed && known.get(cursor)
     return last ? referenceTo(cache, last) : null
   }

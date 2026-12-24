@@ -33,7 +33,7 @@ export function RecentlyAddedRail({
 }
 
 function ArrivalLink({ media }: Readonly<{ media: ArrivedMedia }>) {
-  const { target } = media
+  const { item } = media
   const { title, meta, detail, poster, blurHash, badge } = summarizeArrival(media)
   const link = {
     'data-home-card': '',
@@ -49,24 +49,24 @@ function ArrivalLink({ media }: Readonly<{ media: ArrivedMedia }>) {
       />
     ),
   }
-  if (target.__typename === 'Movie')
-    return <Link {...link} to="/movie/$movieId" params={{ movieId: target.id }} />
-  if (target.__typename === 'Series')
-    return <Link {...link} to="/series/$seriesId" params={{ seriesId: target.id }} />
-  if (target.__typename === 'Season')
-    return <Link {...link} to="/season/$seasonId" params={{ seasonId: target.id }} />
+  if (item.__typename === 'Movie')
+    return <Link {...link} to="/movie/$movieId" params={{ movieId: item.id }} />
+  if (item.__typename === 'Series')
+    return <Link {...link} to="/series/$seriesId" params={{ seriesId: item.id }} />
+  if (item.__typename === 'Season')
+    return <Link {...link} to="/season/$seasonId" params={{ seasonId: item.id }} />
   // An episode has no page of its own: it plays, or its season opens when no file is available.
-  const fileId = target.files.find((file) => file !== null)?.id
+  const fileId = item.files.find((file) => file !== null)?.id
   if (!fileId)
-    return <Link {...link} to="/season/$seasonId" params={{ seasonId: target.season.id }} />
+    return <Link {...link} to="/season/$seasonId" params={{ seasonId: item.season.id }} />
   return (
     <Link
       {...link}
       to="/play/$mediaFileId"
       params={{ mediaFileId: fileId }}
       search={{
-        episode: target.id,
-        position: watchStateOf(target)?.watchProgress?.positionSeconds || undefined,
+        episode: item.id,
+        position: watchStateOf(item)?.watchProgress?.positionSeconds || undefined,
       }}
     />
   )

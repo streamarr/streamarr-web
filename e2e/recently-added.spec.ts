@@ -2,14 +2,14 @@ import { watchingConnection } from '../src/test/continueWatchingFixtures'
 import { deferred } from '../src/test/deferred'
 import {
   addedOn,
-  episodeTarget,
-  movieTarget,
+  episodeItem,
+  movieItem,
   poster,
   recentlyAddedChange,
   recentlyAddedEdge,
   recentlyAddedPage,
-  seasonTarget,
-  seriesTarget,
+  seasonItem,
+  seriesItem,
 } from '../src/test/recentlyAddedFixtures'
 import { expect, test, type Page } from '@playwright/test'
 import { routeGraphqlSocket } from './graphqlSocket'
@@ -28,7 +28,7 @@ const artwork = (hue: number) => [poster(`/fake-art/${hue}.svg`)]
 
 function film({ index, day = 25 - index }: { index: number; day?: number }) {
   return recentlyAddedEdge({
-    target: movieTarget({
+    item: movieItem({
       id: `film-${index}`,
       title: `Film ${index}`,
       images: artwork(index * 37),
@@ -39,7 +39,7 @@ function film({ index, day = 25 - index }: { index: number; day?: number }) {
 
 function show({ index, day }: { index: number; day: number }) {
   return recentlyAddedEdge({
-    target: seriesTarget({
+    item: seriesItem({
       id: `show-${index}`,
       title: `Show ${index}`,
       images: artwork(index * 37),
@@ -49,7 +49,7 @@ function show({ index, day }: { index: number; day: number }) {
   })
 }
 
-const TARGETS = [
+const CARDS = [
   { opens: '/movie/voyage', says: LONG_TITLE },
   { opens: '/play/file-5?episode=episode-5', says: 'Breakage' },
   { opens: '/season/harbor-2', says: '8 new episodes' },
@@ -59,19 +59,19 @@ const TARGETS = [
 const ONE_OF_EACH = {
   Films: [
     recentlyAddedEdge({
-      target: movieTarget({ id: 'voyage', title: LONG_TITLE, images: artwork(20) }),
+      item: movieItem({ id: 'voyage', title: LONG_TITLE, images: artwork(20) }),
       addedAt: addedOn(24),
     }),
   ],
   Shows: [
     recentlyAddedEdge({
-      target: episodeTarget({
+      item: episodeItem({
         season: { series: { id: 'line', title: 'Northern Line', images: artwork(110) } },
       }),
       addedAt: addedOn(23),
     }),
     recentlyAddedEdge({
-      target: seasonTarget({
+      item: seasonItem({
         id: 'harbor-2',
         images: artwork(200),
         series: { id: 'harbor', title: 'Harbor Watch Investigations', images: artwork(200) },
@@ -80,7 +80,7 @@ const ONE_OF_EACH = {
       addedAt: addedOn(22),
     }),
     recentlyAddedEdge({
-      target: seriesTarget({ id: 'tidewater', title: 'Tidewater', images: artwork(290) }),
+      item: seriesItem({ id: 'tidewater', title: 'Tidewater', images: artwork(290) }),
       episodeCount: 1250,
       addedAt: addedOn(21),
     }),
@@ -138,8 +138,11 @@ async function openHome(page: Page, shelves: Record<string, Edge[]>) {
   return {
     held,
     socket,
-    publish(library: string, itemId: string, edge: Edge | null) {
-      socket.publish('RecentlyAddedMediaChanged', recentlyAddedChange(library, { itemId, edge }))
+    publish(library: string, movieOrSeriesId: string, edge: Edge | null) {
+      socket.publish(
+        'RecentlyAddedMediaChanged',
+        recentlyAddedChange(library, { movieOrSeriesId, edge }),
+      )
     },
   }
 }
@@ -170,11 +173,11 @@ for (const [view, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP }
     }, testInfo) => {
       await openHome(page, ONE_OF_EACH)
       const cards = page.locator('[data-home-card]')
-      await expect(cards).toHaveCount(TARGETS.length)
-      for (const [index, { says }] of TARGETS.entries())
+      await expect(cards).toHaveCount(CARDS.length)
+      for (const [index, { says }] of CARDS.entries())
         await expect(cards.nth(index)).toContainText(says)
       // A long title ends in an ellipsis. What arrived always shows whole.
-      for (const { says } of TARGETS.slice(1)) {
+      for (const { says } of CARDS.slice(1)) {
         const line = cards.getByText(says, { exact: true })
         expect(await line.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
       }
@@ -198,9 +201,9 @@ for (const [view, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP }
       await page.screenshot({ path: testInfo.outputPath(`recently-added-${view}.png`) })
     })
 
-    test('the keyboard and a click or tap open the target of each card', async ({ page }) => {
+    test('the keyboard and a click or tap open what each card shows', async ({ page }) => {
       await openHome(page, ONE_OF_EACH)
-      for (const [index, { opens }] of TARGETS.entries()) {
+      for (const [index, { opens }] of CARDS.entries()) {
         const card = page.locator('[data-home-card]').nth(index)
         await card.focus()
         await page.keyboard.press('Enter')
@@ -342,10 +345,10 @@ test.describe('while a shelf changes', () => {
       recut,
       /** Renames a film of the second page, so its new title shows once that page has come. */
       renameFilm13() {
-        const target = movieTarget({ id: 'film-13', title: 'Film 13 recut', images: artwork(481) })
+        const item = movieItem({ id: 'film-13', title: 'Film 13 recut', images: artwork(481) })
         home.held.shelves.Films = home.held.shelves.Films.map((edge) =>
           edge.node.id === 'film-13'
-            ? recentlyAddedEdge({ target, addedAt: edge.node.addedAt, orderKey: edge.orderKey })
+            ? recentlyAddedEdge({ item, addedAt: edge.node.addedAt, orderKey: edge.orderKey })
             : edge,
         )
       },

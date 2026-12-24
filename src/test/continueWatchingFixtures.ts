@@ -91,3 +91,20 @@ export function watchingChange<T extends { id: string }>(node: T, orderKey: stri
           },
   }
 }
+
+/** What the server sends once the watch state of these titles changed. */
+export function watchStateChange(...titles: { id: string; selectedProfileState: object }[]) {
+  return {
+    data: {
+      watchStateChanged: {
+        __typename: 'WatchStateChange' as const,
+        continueWatching: [],
+        items: titles.map((title) => ({
+          ...title,
+          unmatched: false,
+          library: { __typename: 'Library' as const, id: 'library' },
+        })),
+      },
+    },
+  }
+}

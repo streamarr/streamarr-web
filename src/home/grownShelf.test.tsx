@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import { graphql } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
-import { watchingMovie } from '../test/continueWatchingFixtures'
+import { watchingMovie, watchStateChange } from '../test/continueWatchingFixtures'
 import { deferred } from '../test/deferred'
 import {
   answerDelivered,
@@ -30,6 +30,13 @@ import {
   SHOWS,
   type ServedHome,
 } from '../test/homeServer'
+import {
+  addedOn,
+  episodeItem,
+  recentlyAddedEdge,
+  seasonItem,
+  seriesItem,
+} from '../test/recentlyAddedFixtures'
 import { selectedProfileState, stoppedAt } from '../test/selectedProfileStateFixture'
 import { server } from '../test/server'
 
@@ -59,7 +66,7 @@ function films({ newest, oldest = 1, film7, renamed }: FilmRange) {
   })
 }
 
-const titles = (range: FilmRange) => films(range).map(({ node }) => node.target!.title)
+const titles = (range: FilmRange) => films(range).map(({ node }) => node.item!.title)
 
 /** Series named like the films of `films`. */
 const manySeries = ({ newest, oldest = 1 }: { newest: number; oldest?: number }) =>
@@ -482,7 +489,7 @@ describe('a Recently added shelf that grew past its first page', () => {
   it('shouldKeepATitleThatFailsInALaterPage', async () => {
     const { home } = await openGrownHome()
     home.shelves.set(FILMS.id, films({ newest: 31 }))
-    home.failing = failAt(['library', 'recentlyAdded', 'edges', 0, 'node', 'target'], 'files')
+    home.failing = failAt(['library', 'recentlyAdded', 'edges', 0, 'node', 'item'], 'files')
 
     returnToTheTab()
 
@@ -492,7 +499,7 @@ describe('a Recently added shelf that grew past its first page', () => {
 
   const watchingState = ['continueWatching', 'edges', 0, 'node', 'selectedProfileState']
   const pageState = [
-    ...['library', 'recentlyAdded', 'edges', 5, 'node', 'target'],
+    ...['library', 'recentlyAdded', 'edges', 5, 'node', 'item'],
     'selectedProfileState',
   ]
   const pageDate = [...pageState, 'watchState', 'lastWatchedAt']
@@ -555,6 +562,179 @@ describe('a Recently added shelf that grew past its first page', () => {
 
     await waitFor(() => expect(shelf('Films')).not.toContain('Film 7'))
     expect(shelf('Films')).not.toContain('Film 20')
+  })
+
+  it.each([
+    {
+      change: 'a film leaves the shelf',
+      itemId: 'Film 20',
+      edge: null,
+      expected: titles({ newest: 30, oldest: 8 }).filter((title) => title !== 'Film 20'),
+    },
+    {
+      change: 'a film arrives',
+      itemId: 'Film 31',
+      edge: film({ id: 'Film 31', day: 31 }),
+      expected: titles({ newest: 31, oldest: 8 }),
+    },
+    {
+      change: 'a film moves up',
+      itemId: 'Film 20',
+      edge: film({ id: 'Film 20', day: 31 }),
+      expected: [
+        'Film 20',
+        ...titles({ newest: 30, oldest: 8 }).filter((title) => title !== 'Film 20'),
+      ],
+    },
+  ])(
+    'shouldKeepAChangeMadeBeforeALaterPageArrivesWhen $change',
+    async ({ itemId, edge, expected }) => {
+      const { home } = await openGrownHome()
+      const page = holdTheNextPage()
+      returnToTheTab()
+      await act(() => page.asked)
+
+      const before = shelf('Films')
+      publish(home, FILMS.id, itemId, edge)
+      await waitFor(() => expect(shelf('Films')).not.toEqual(before))
+      home.shelves.set(FILMS.id, films({ newest: 30, oldest: 8 }))
+      page.release()
+
+      await waitFor(() => expect(shelf('Films')).not.toContain('Film 7'))
+      expect(shelf('Films')).toEqual(expected)
+    },
+  )
+
+  it('shouldKeepTheProgressMadeSinceAFilmMovedUpBeforeALaterPageArrived', async () => {
+    const { home } = await openGrownHome()
+    const page = holdTheNextPage()
+    returnToTheTab()
+    await act(() => page.asked)
+
+    const moved = film({ id: 'Film 20', day: 31 })
+    publish(home, FILMS.id, 'Film 20', moved)
+    await waitFor(() => expect(shelf('Films')[0]).toBe('Film 20'))
+    const watched = { ...moved.node.item!, selectedProfileState: stoppedAt(600) }
+    act(() => home.socket.publish('WatchStateChanged', watchStateChange(watched)))
+    await waitFor(() => expect(playback().badge).toBe('10'))
+    home.shelves.set(FILMS.id, films({ newest: 30, oldest: 8 }))
+    page.release()
+
+    await waitFor(() => expect(shelf('Films')).not.toContain('Film 7'))
+    expect(shelf('Films')[0]).toBe('Film 20')
+    expect(playback().badge).toBe('10')
+  })
+
+  const show = { id: 'Show', title: 'Show' }
+  const cards = {
+    episode: { item: episodeItem({ season: { id: 'one', series: show } }), episodeCount: 1 },
+    season: { item: seasonItem({ id: 'two', series: show }), episodeCount: 2 },
+    series: {
+      item: seriesItem({ ...show, seasons: [{ __typename: 'Season', id: 'two' }] }),
+      episodeCount: 3,
+    },
+  }
+
+  it.each([
+    {
+      ...{ before: cards.season, after: cards.series, link: '/series/Show' },
+      ...{ day: 31, position: 0, billboard: 'Show' },
+    },
+    {
+      ...{ before: cards.episode, after: cards.series, link: '/series/Show' },
+      ...{ day: 6, position: 23, billboard: 'Film 30' },
+    },
+    {
+      ...{ before: cards.series, after: cards.season, link: '/season/two' },
+      ...{ day: 6, position: 23, billboard: 'Film 30' },
+    },
+  ])(
+    'shouldShowTheMediaThatArrivedOnDay $day BeforeALaterPageThatStillHasTheMediaBeforeIt: $link',
+    async ({ before, after, link, day, position, billboard }) => {
+      // The billboard shows the media that arrived last in any Library.
+      const { home } = await openGrownHome({ shows: manySeries({ newest: 29 }) })
+      home.shelves.set(FILMS.id, [
+        ...films({ newest: 30, oldest: 8 }),
+        recentlyAddedEdge({ ...before, addedAt: addedOn(5) }),
+      ])
+      const page = holdTheNextPage()
+      returnToTheTab()
+      await act(() => page.asked)
+
+      publish(home, FILMS.id, 'Show', recentlyAddedEdge({ ...after, addedAt: addedOn(day) }))
+      publish(home, FILMS.id, 'Film 29', film({ id: 'Film 29', day: 29, title: 'Film 29 recut' }))
+      await waitFor(() => expect(shelf('Films')).toContain('Film 29 recut'))
+      page.release()
+
+      await waitFor(() => expect(shelf('Films')).not.toContain('Film 7'))
+      const shown = screen.getByRole('link', { name: /^Show/ })
+      expect(shown).toHaveAttribute('href', link)
+      expect(shown).toHaveTextContent(`${after.episodeCount} new episodes`)
+      expect(shelf('Films').indexOf('Show')).toBe(position)
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(billboard)
+    },
+  )
+
+  it('shouldStillShowWhenALibraryIsRemovedBetweenAnArrivalAndALaterPage', async () => {
+    const { home } = await openGrownHome({ shows: manySeries({ newest: 24 }) })
+    home.shelves.set(FILMS.id, [
+      ...films({ newest: 30, oldest: 8 }),
+      recentlyAddedEdge({ ...cards.episode, addedAt: addedOn(5) }),
+    ])
+    const page = holdTheNextPage()
+    returnToTheTab()
+    await act(() => page.asked)
+    publish(home, FILMS.id, 'Show', recentlyAddedEdge({ ...cards.series, addedAt: addedOn(6) }))
+    publish(home, FILMS.id, 'Film 29', film({ id: 'Film 29', day: 29, title: 'Film 29 recut' }))
+    await waitFor(() => expect(shelf('Films')).toContain('Film 29 recut'))
+
+    const libraryRemoved = { libraryId: SHOWS.id }
+    act(() => home.socket.publish('LibraryRemoved', { data: { libraryRemoved } }))
+    page.release()
+
+    await waitFor(() => expect(shelf('Films')).not.toContain('Film 7'))
+    expect(shelf('Films').at(-1)).toBe('Show')
+  })
+
+  it.each([
+    ['Ends', undefined],
+    ['Fails', networkFailure],
+  ])('shouldStoreNoFilmPastItsLastCardOnceAReadInPages%s', async (_ending, failure) => {
+    const { home, apolloClient } = await openGrownHome()
+    home.shelves.set(SHOWS.id, [series({ id: 'Pilot' })])
+    if (failure) server.use(graphql.query('RecentlyAddedPage', failure))
+    returnToTheTab()
+    await waitFor(() => expect(shelf('TV')).toEqual(['Pilot']))
+    await refreshToEnd()
+
+    publish(home, FILMS.id, 'Past the end', film({ id: 'Past the end', day: 6 }))
+    // Its arrival shows that the client has also handled the change before it.
+    publish(home, FILMS.id, 'Film 31', film({ id: 'Film 31', day: 31 }))
+    await waitFor(() => expect(shelf('Films')[0]).toBe('Film 31'))
+
+    const stored = Object.keys(apolloClient.cache.extract() as object)
+    expect(stored).toContain('Movie:Film 31')
+    expect(stored).not.toContain('Movie:Past the end')
+  })
+
+  it('shouldKeepTheProgressOfAFilmThatOnlyTheLaterPageMakesRoomFor', async () => {
+    const { home } = await openGrownHome()
+    home.shelves.set(FILMS.id, films({ newest: 30, oldest: 8 }))
+    const page = holdTheNextPage()
+    returnToTheTab()
+    await act(() => page.asked)
+
+    const arrived = film({ id: 'Film 6', day: 6 })
+    publish(home, FILMS.id, 'Film 6', arrived)
+    // Its arrival shows that the client has also handled the change before it.
+    publish(home, FILMS.id, 'Film 31', film({ id: 'Film 31', day: 31 }))
+    await waitFor(() => expect(shelf('Films')[0]).toBe('Film 31'))
+    const watched = { ...arrived.node.item!, selectedProfileState: stoppedAt(600) }
+    act(() => home.socket.publish('WatchStateChanged', watchStateChange(watched)))
+    page.release()
+
+    await waitFor(() => expect(shelf('Films')).toContain('Film 6'))
+    expect(playback().badge).toBe('10')
   })
 
   it('shouldReadALibraryThatIsAddedBeforeALaterPageArrives', async () => {
@@ -638,7 +818,7 @@ describe.each([
       'ALaterPageLosesTheTitle',
       { newest: 30, renamed: 'Film 8' },
       1,
-      failAt(['library', 'recentlyAdded', 'edges', 5, 'node', 'target'], 'files'),
+      failAt(['library', 'recentlyAdded', 'edges', 5, 'node', 'item'], 'files'),
     ],
     ['TheFirstPageFails', { newest: 30 }, 0, failAt(['libraries', 0, 'recentlyAdded'])],
     // The newer films left the server, so both films are on the first page again.
@@ -646,7 +826,7 @@ describe.each([
       'TheFirstPageLosesTheTitle',
       { newest: 24, renamed: 'Film 8' },
       0,
-      failAt(['libraries', 0, 'recentlyAdded', 'edges', 17, 'node', 'target'], 'files'),
+      failAt(['libraries', 0, 'recentlyAdded', 'edges', 17, 'node', 'item'], 'files'),
     ],
   ])('shouldKeepItWhen%s', async (_failure, left, laterPages, failing) => {
     const { home } = await openGrownHome({ film7: before })

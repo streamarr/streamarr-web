@@ -6,7 +6,7 @@ import type { WatchStatus } from '../graphql/generated/graphql'
 import { describe, expect, it } from 'vitest'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
 import { meFixture, profileFixture } from '../test/meFixture'
-import { movieTarget, recentlyAddedEdge, recentlyAddedShelf } from '../test/recentlyAddedFixtures'
+import { movieItem, recentlyAddedEdge, recentlyAddedShelf } from '../test/recentlyAddedFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 
@@ -145,7 +145,7 @@ function serve(me = WATCHER) {
             {
               ...RECENTLY_ADDED,
               recentlyAdded: recentlyAddedShelf([
-                recentlyAddedEdge({ target: movieTarget(withSaved(NORTHERN_LINE_CARD)) }),
+                recentlyAddedEdge({ item: movieItem(withSaved(NORTHERN_LINE_CARD)) }),
               ]),
             },
           ],

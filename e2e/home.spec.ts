@@ -1,11 +1,7 @@
 import { deferred } from '../src/test/deferred'
 import { selectedProfileState } from '../src/test/selectedProfileStateFixture'
 import { watchingConnection } from '../src/test/continueWatchingFixtures'
-import {
-  movieTarget,
-  recentlyAddedEdge,
-  recentlyAddedShelf,
-} from '../src/test/recentlyAddedFixtures'
+import { movieItem, recentlyAddedEdge, recentlyAddedShelf } from '../src/test/recentlyAddedFixtures'
 import { expect, test, type Page } from '@playwright/test'
 import type { HomeQuery } from '../src/graphql/generated/graphql'
 import { actionButtonRadius, cornerRadii } from './actionButton'
@@ -55,7 +51,7 @@ const home: HomeQuery = {
     recentlyAdded: recentlyAddedShelf(
       Array.from({ length: 18 }, (_, index) =>
         recentlyAddedEdge({
-          target: movieTarget(movie(10 + libraryIndex * 18 + index)),
+          item: movieItem(movie(10 + libraryIndex * 18 + index)),
           addedAt: new Date(Date.UTC(2026, 7, 28) - index * 3_600_000).toISOString(),
         }),
       ),
