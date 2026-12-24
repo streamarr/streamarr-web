@@ -1,6 +1,7 @@
 import Hls, { Events, Fragment, PlaylistLevelType, type VideoSelectionOption } from 'hls.js'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { deferred } from '../test/deferred'
 import {
   COPY_LADDER,
   LADDER_URL,
@@ -36,6 +37,16 @@ const HEVC_COPY_ABOVE_H264_ENCODES: readonly ListedVariant[] = [
   ...COPY_LADDER.slice(1),
 ]
 
+const COPY_BESIDE_A_4K_VARIANT: readonly ListedVariant[] = [
+  ...COPY_LADDER,
+  {
+    playlist: '2160p/stream.m3u8',
+    bandwidth: 40_000_000,
+    height: 2160,
+    range: 'SDR',
+    codecs: 'hvc1.1.6.L153.B0,mp4a.40.2',
+  },
+]
 // The server's default encodes, the variant nearest 2 Mb/s listed first (ADR 0066).
 const ENCODE_LADDER: readonly ListedVariant[] = [
   { playlist: '480p/stream.m3u8', bandwidth: 1_953_600, height: 480, range: 'SDR' },
@@ -297,6 +308,57 @@ describe('stepDownFromASlowFirstSegment', () => {
       expect(loadingHeight(hls)).toBe(1080)
     },
   )
+
+  // hls.js removes a variant once the browser says that it cannot decode it. The other variants move
+  // up in its list, and the removed variant's segment loads on until hls.js loads another.
+  it.each([
+    { removedIndexNames: 'NoVariant', ladder: COPY_LADDER },
+    { removedIndexNames: 'AnotherVariant', ladder: COPY_BESIDE_A_4K_VARIANT },
+  ])(
+    'shouldStillStepDownToTheLowestVariantLeftWhenHlsRemovesTheLoadingVariantAndItsIndexNames$removedIndexNames',
+    async ({ ladder }) => {
+      const { hls, firstSegment } = await startPlayer({ ladder })
+      const answered = deferred()
+      server.use(
+        http.get(`${LADDER_URL}360p/stream.m3u8`, async () => {
+          await answered.promise
+          return new HttpResponse(null, { status: 500 })
+        }),
+      )
+      const copy = hls.loadLevel
+      await deliver(firstSegment, TOO_SLOW)
+
+      hls.removeLevel(copy)
+      answered.resolve()
+      // 360p fails for the last time after 3 s.
+      await deliver(firstSegment, { ...TOO_SLOW, forMs: 3_500 })
+
+      expect(loadingHeight(hls)).toBe(720)
+    },
+  )
+
+  it('shouldWatchTheVariantThatHlsLoadsInPlaceOfARemovedOne', async () => {
+    const { hls, segments, initializationSegment, firstSegment } = await startPlayer()
+    initializationSegment.arrive()
+    const answered = deferred()
+    server.use(
+      http.get(`${LADDER_URL}720p/stream.m3u8`, async () => {
+        await answered.promise
+        return undefined
+      }),
+    )
+    await deliver(firstSegment, { bitsPerSecond: 10_000_000, forMs: 3_500, contentLength: 0 })
+
+    hls.removeLevel(hls.loadLevel)
+    await vi.advanceTimersByTimeAsync(500)
+    answered.resolve()
+    await vi.waitFor(() => expect(segments.length).toBeGreaterThan(2))
+    const replacement = segments.at(-1)!
+    await deliver(replacement, { bitsPerSecond: 200_000, forMs: 3_300, contentLength: 0 })
+
+    expect(replacement.path).toBe('720p/segment0.m4s')
+    expect(loadingHeight(hls)).toBe(360)
+  })
 
   it('shouldLeaveASegmentAloneWhenTheElementHasDataAlready', async () => {
     const { hls, firstSegment } = await startPlayer({ readyState: HTMLMediaElement.HAVE_METADATA })

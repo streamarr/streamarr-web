@@ -26,8 +26,10 @@ export function stepDownFromASlowFirstSegment({
   function startWatching(frag: Fragment) {
     stopWatching()
     if (video.readyState !== HTMLMediaElement.HAVE_NOTHING) return
-    if (lowestVariantBeneath(hls.levels, frag.level) === undefined) return
-    timer = setInterval(() => check(frag), LOAD_CHECK_MS)
+    // hls.js can remove a variant while the segment loads, and then an index can name another one.
+    const variant = hls.levels[frag.level]
+    if (lowestVariantBeneath(hls.levels, variant) === undefined) return
+    timer = setInterval(() => check(frag, variant), LOAD_CHECK_MS)
   }
 
   function stopWatching() {
@@ -35,15 +37,15 @@ export function stepDownFromASlowFirstSegment({
     timer = undefined
   }
 
-  function check(frag: Fragment) {
+  function check(frag: Fragment, variant: Level) {
     // hls.js takes the loader away once the request has ended: arrived, failed, timed out or aborted.
     // When it asks for the segment again, it reports that, and the watch starts anew.
     if (!frag.loader) {
       stopWatching()
       return
     }
-    if (arrivesInTime(frag, performance.now())) return
-    const lowest = lowestVariantBeneath(hls.levels, frag.level)
+    if (arrivesInTime(frag, variant, performance.now())) return
+    const lowest = lowestVariantBeneath(hls.levels, variant)
     if (lowest === undefined) {
       stopWatching()
       return
@@ -56,14 +58,14 @@ export function stepDownFromASlowFirstSegment({
     if (hls.levels[lowest].details) hls.currentLevel = -1
   }
 
-  function arrivesInTime(frag: Fragment, now: number): boolean {
+  function arrivesInTime(frag: Fragment, variant: Level, now: number): boolean {
     const { loaded, loading } = frag.stats
     // A transfer starts below the link's rate, so bytes arrive for half the segment's duration first,
     // as long as hls.js's own abandon rule waits. The wait for the first byte does not count: the
     // server holds a starting variant's first segment until it is stored.
     if (loaded === 0 || now - loading.first < (frag.duration * 1000) / 2) return true
     const bytesPerMs = loaded / (now - loading.first)
-    return (segmentBytes(frag, hls.levels) - loaded) / bytesPerMs <= startupRemainingMs()
+    return (segmentBytes(frag, variant) - loaded) / bytesPerMs <= startupRemainingMs()
   }
 
   hls.on(Hls.Events.FRAG_LOADING, (_event, { frag }) => {
@@ -73,8 +75,7 @@ export function stepDownFromASlowFirstSegment({
 
 // hls.js switches only between variants with the same codecs and video range, and not to a variant
 // that failed while its penalty lasts. The player's penalty outlasts the startup limit.
-function lowestVariantBeneath(levels: readonly Level[], index: number): number | undefined {
-  const loading = levels[index]
+function lowestVariantBeneath(levels: readonly Level[], loading: Level): number | undefined {
   const lowest = levels
     .filter(
       ({ codecSet, videoRange, loadError }) =>
@@ -85,7 +86,7 @@ function lowestVariantBeneath(levels: readonly Level[], index: number): number |
 }
 
 // The response's length when the server sent one; otherwise what hls.js's own abandon rule expects.
-function segmentBytes(frag: Fragment, levels: readonly Level[]): number {
+function segmentBytes(frag: Fragment, variant: Level): number {
   if (frag.stats.total > 0) return frag.stats.total
-  return (frag.duration * (frag.bitrate || levels[frag.level].averageBitrate)) / 8
+  return (frag.duration * (frag.bitrate || variant.averageBitrate)) / 8
 }
