@@ -64,11 +64,11 @@ function isReadableTitle(
 const readableWatchingNode: FieldReadFunction<Reference | null> = (node, options) =>
   node && isReadableTitle(node, options) ? node : null
 
-// The media outlives its target, so an evicted movie or series hides the media that opens it.
+// The media outlives its item, so an evicted movie or series hides the media that opens it.
 const readableRecentlyAddedNode: FieldReadFunction<Reference | null> = (node, options) => {
   if (!node || !options.canRead(node)) return null
-  const target = options.readField<Reference | null>('target', node)
-  return target && !isReadableTitle(target, options) ? null : node
+  const item = options.readField<Reference | null>('item', node)
+  return item && !isReadableTitle(item, options) ? null : node
 }
 
 function discardResponsesSentBeforeStoreReset(cache: ResetCountingCache) {
