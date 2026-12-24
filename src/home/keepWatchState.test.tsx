@@ -1,19 +1,28 @@
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
+import { graphql, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { watchingEpisode, watchingMovie } from '../test/continueWatchingFixtures'
-import { comeBackOnline } from '../test/graphqlResponses'
+import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
 import {
   failAt,
   film,
   FILMS,
+  goTo,
   openHome,
   playback,
   series,
   serveHome,
   SHOWS,
 } from '../test/homeServer'
-import { episodeTarget, movieTarget, recentlyAddedEdge } from '../test/recentlyAddedFixtures'
+import {
+  episodeTarget,
+  movieTarget,
+  recentlyAddedEdge,
+  recentlyAddedShelf,
+} from '../test/recentlyAddedFixtures'
+import { renderAppAt } from '../test/render'
 import { selectedProfileState, stoppedAt } from '../test/selectedProfileStateFixture'
+import { server } from '../test/server'
 
 type State = ReturnType<typeof selectedProfileState>
 type Failure = ReturnType<typeof failAt>
@@ -173,5 +182,111 @@ describe('A watch state that the server read only in part', () => {
 
     await screen.findByRole('heading', { name: `Recently added in ${otherName}` })
     expect(playback(library.name)).toEqual(expected)
+  })
+})
+
+describe('A watch state that another page read only in part', () => {
+  const watched = {
+    ...watchingMovie({ id: 'march', orderKey: null }),
+    selectedProfileState: stoppedAt(600),
+  }
+
+  function serveLibraryPage() {
+    server.use(
+      graphql.query('LibraryPage', () =>
+        HttpResponse.json({
+          data: {
+            library: {
+              __typename: 'Library',
+              ...FILMS,
+              itemCount: 1,
+              alphabetIndex: [],
+              items: recentlyAddedShelf([
+                { __typename: 'MediaEdge', cursor: 'march', orderKey: 'march', node: watched },
+              ]),
+            },
+          },
+        }),
+      ),
+    )
+  }
+
+  it('shouldNotShowATimeLeftThatItCannotKnowWhenHomeReturnsFromTheLibrary', async () => {
+    const home = serveHome()
+    home.watching = [watched]
+    home.failing = failPosition(WATCHING)
+    serveLibraryPage()
+    const { router } = await openHome(home)
+    await goTo(router, '/library/films')
+    await screen.findByRole('link', { name: /march/ })
+    server.use(graphql.query('Home', () => networkFailure()))
+
+    await goTo(router, '/')
+
+    await screen.findByRole('heading', { name: 'Continue watching' })
+    expect(screen.queryByText(/NaN/)).not.toBeInTheDocument()
+  })
+
+  it('shouldNotShowAShareThatItCannotKnowWhenHomeReturnsFromASeries', async () => {
+    const home = serveHome()
+    const episode = watchingEpisode({ id: 'pilot', orderKey: null })
+    home.watching = [episode]
+    home.failing = failPosition(WATCHING)
+    server.use(
+      graphql.query('SeriesDetail', () =>
+        HttpResponse.json({
+          data: {
+            series: {
+              ...episode.season.series,
+              firstAirDate: null,
+              contentRating: null,
+              directors: [],
+              cast: [],
+              selectedProfileState: selectedProfileState({ watchStatus: 'IN_PROGRESS' }),
+              backdropImages: [],
+              posterImages: [],
+              seasons: [
+                {
+                  __typename: 'Season',
+                  id: episode.season.id,
+                  seasonNumber: 1,
+                  title: null,
+                  airDate: null,
+                  selectedProfileState: selectedProfileState({ watchStatus: 'IN_PROGRESS' }),
+                  posterImages: [],
+                  episodes: [{ ...episode, selectedProfileState: stoppedAt(600) }],
+                },
+              ],
+            },
+          },
+        }),
+      ),
+    )
+    const { router } = await openHome(home)
+    await goTo(router, '/series/series')
+    await screen.findByRole('link', { name: /Resume S1 E1/ })
+    server.use(graphql.query('Home', () => networkFailure()))
+
+    await goTo(router, '/')
+
+    const heading = await screen.findByRole('heading', { name: 'Continue watching' })
+    const card = within(heading.closest('section')!)
+    expect(card.getByText(/left/)).toBeInTheDocument()
+    expect(card.queryByRole('progressbar')).not.toBeInTheDocument()
+  })
+
+  it('shouldNotShowATimeLeftThatItCannotKnow', async () => {
+    const home = serveHome()
+    serveLibraryPage()
+    const { router } = renderAppAt('/library/films')
+    await screen.findByRole('link', { name: /march/ })
+    home.watching = [watched]
+    home.failing = failPosition(WATCHING)
+
+    await goTo(router, '/')
+
+    await screen.findByRole('heading', { name: 'Continue watching' })
+    expect(screen.queryByText(/NaN/)).not.toBeInTheDocument()
+    expect(playback('Films').starts).toEqual(['the start', 'the start'])
   })
 })

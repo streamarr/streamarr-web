@@ -62,11 +62,13 @@ function summarize(item: ContinueWatchingItem): {
   ctaPositionSeconds: number | null
 } {
   const progress = watchStateOf(item)?.watchProgress
-  const timeLeft = progress ? formatTimeLeft(progress) : ''
+  // Another page can leave a progress in the cache that has only its share or only its times.
+  const timeLeft = progress?.durationSeconds ? formatTimeLeft(progress) : ''
   // The bar along the still pairs with the time left in its line (principle 6.3).
-  const badge: WatchedBadgeProps | undefined = progress
-    ? { status: 'in-progress', percentComplete: progress.percentComplete }
-    : undefined
+  const badge: WatchedBadgeProps | undefined =
+    progress?.percentComplete != null
+      ? { status: 'in-progress', percentComplete: progress.percentComplete }
+      : undefined
   const ctaPositionSeconds = progress?.positionSeconds || null
 
   if (item.__typename === 'Movie') {
