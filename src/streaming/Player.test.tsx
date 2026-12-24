@@ -3978,6 +3978,7 @@ describe('Player', () => {
     }
 
     it.each([
+      { limit: 'TheStartupLimit', reach: async () => {}, leftMs: 20_000 },
       {
         limit: 'TheRetryPeriodWhileTheServerMayRestart',
         reach: async () => {
@@ -3985,6 +3986,16 @@ describe('Player', () => {
           await act(async () => vi.advanceTimersByTimeAsync(15_000))
         },
         leftMs: 45_000,
+      },
+      {
+        limit: 'AFreshStartupLimitAfterTheRestart',
+        reach: async () => {
+          failASegmentRequest(503)
+          await act(async () => vi.advanceTimersByTimeAsync(15_000))
+          deliverASegment()
+          await act(async () => vi.advanceTimersByTimeAsync(5_000))
+        },
+        leftMs: 25_000,
       },
     ])(
       'shouldStepDownWhenTheFirstSegmentNeedsLongerThanIsLeftOf$limit',
@@ -3996,6 +4007,15 @@ describe('Player', () => {
         expect(await stepsDownWhenTheFirstSegmentNeeds(leftMs + 1_000)).toBe(true)
       },
     )
+
+    it('shouldKeepTheVariantHoweverLongItsSegmentNeedsOncePlaybackHasStarted', async () => {
+      await playForTenSeconds()
+
+      // Only the event, since the element's readyState would stop the rule without the deadline.
+      fireEvent(renderedVideo(), new Event('loadedmetadata'))
+
+      expect(await stepsDownWhenTheFirstSegmentNeeds(600_000)).toBe(false)
+    })
   })
 
   it('shouldTimeOutStartupWhenTheNativeStreamLoadsMetadataButNoFrame', async () => {
