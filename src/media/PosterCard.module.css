@@ -10,44 +10,46 @@
   aspect-ratio: 2 / 3;
   border-radius: var(--radius-lg);
   overflow: hidden;
-  transition: box-shadow 200ms ease;
-
-  /* The scrim lies over the poster and under the badges, and the hover ring over them all. */
-  &::before,
-  &::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 200ms ease;
-  }
-
-  &::before {
-    background: linear-gradient(180deg, rgba(0, 0, 0, 0) 50%, rgba(0, 0, 0, 0.75));
-  }
-
-  &::after {
-    outline: 2px solid var(--color-white);
-    outline-offset: -2px;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    &,
-    &::before,
-    &::after {
-      transition: none;
-    }
-  }
 }
 
 .posterImage {
   z-index: -1;
 }
 
-/* A link around a card composes this to highlight the art on hover and keyboard focus. */
+/* A link around a card takes this class to highlight the art on hover and keyboard focus. */
 .highlightsArt {
+  & .posterArt {
+    transition: box-shadow 200ms ease;
+
+    /* The scrim lies over the poster and under the badges, and the hover ring over them all. */
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      opacity: 0;
+      transition: opacity 200ms ease;
+    }
+
+    &::before {
+      background: linear-gradient(180deg, rgba(0, 0, 0, 0) 50%, rgba(0, 0, 0, 0.75));
+    }
+
+    &::after {
+      outline: 2px solid var(--color-white);
+      outline-offset: -2px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      &,
+      &::before,
+      &::after {
+        transition: none;
+      }
+    }
+  }
+
   &:is(:hover, :focus-visible) .posterArt::before {
     opacity: 1;
   }
@@ -84,12 +86,8 @@
 }
 
 /* Positioned, so the art's shadow falls behind the text. */
-.posterTitle,
-.posterMeta {
-  position: relative;
-}
-
 .posterTitle {
+  position: relative;
   font-size: var(--font-size-body);
   font-weight: 500;
   color: var(--text-primary);

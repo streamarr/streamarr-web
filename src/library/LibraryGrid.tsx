@@ -21,6 +21,7 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import { PosterCard } from '../media/PosterCard'
+import posterCardStyles from '../media/PosterCard.module.css'
 import { summarizeMedia, summaryLetter } from '../media/summarizeMedia'
 import { useIntersectionObserver } from '../media/useIntersectionObserver'
 import { badgeFromWatchState } from '../media/WatchedBadge'
@@ -591,7 +592,7 @@ function LibraryCard({
     [edge.node.id, focus],
   )
   const linkProps = {
-    className: styles.cardLink,
+    className: `${styles.cardLink} ${posterCardStyles.highlightsArt}`,
     tabIndex: tabStop ? 0 : -1,
     onFocus: () => onFocus(edge.node.id),
     ref: registerCard,

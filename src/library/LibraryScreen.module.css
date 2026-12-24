@@ -116,7 +116,6 @@
 }
 
 .cardLink {
-  composes: highlightsArt from '../media/PosterCard.module.css';
   display: block;
   color: inherit;
   text-decoration: none;
