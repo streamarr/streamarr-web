@@ -25,7 +25,7 @@ for (const serviceWorkers of ['block', 'allow'] as const) {
     }) => {
       await useUpPublicLoginLimit(request)
       await signIn(page)
-      await expect(page.getByRole('alert')).toContainText('Try again in 900 seconds.')
+      await expect(page.getByRole('alert')).toContainText('Try again in 15 minutes.')
 
       await resetPassword(page)
       const answer = await signIn(page)
