@@ -16,11 +16,8 @@ export function useMarkShownRead() {
   const [markShown] = useMutation(MarkNotificationsReadDocument)
 
   return useCallback(
-    async (notifications: readonly Shown[]): Promise<string | null> => {
-      const unread = notifications.filter((notification) => notification.unread)
-      let failure: string | null = null
-      for (let start = 0; start < unread.length; start += MAXIMUM_IDS_PER_MARK) {
-        const marked = unread.slice(start, start + MAXIMUM_IDS_PER_MARK)
+    (notifications: readonly Shown[]): Promise<string | null> => {
+      const markOnce = async (marked: readonly Shown[]): Promise<string | null> => {
         try {
           const { data } = await markShown({
             variables: { input: { notificationIds: marked.map(({ id }) => id) } },
@@ -32,12 +29,23 @@ export function useMarkShownRead() {
             },
           })
           const refusal = data?.markNotificationsRead?.userErrors[0]
-          failure ??= refusal ? userErrorMessage(refusal) : null
+          return refusal ? userErrorMessage(refusal) : null
         } catch (error: unknown) {
-          failure ??= requestFailureMessage(error, "Couldn't mark notifications as read.")
+          return requestFailureMessage(error, "Couldn't mark notifications as read.")
         }
       }
-      return failure
+      const unread = notifications.filter((notification) => notification.unread)
+      const marks: Promise<string | null>[] = []
+      let last: Promise<unknown> = Promise.resolve()
+      for (let start = 0; start < unread.length; start += MAXIMUM_IDS_PER_MARK) {
+        const marked = unread.slice(start, start + MAXIMUM_IDS_PER_MARK)
+        const mark = last.then(() => markOnce(marked))
+        last = mark
+        marks.push(mark)
+      }
+      return Promise.all(marks).then(
+        (failures) => failures.find((failure) => failure !== null) ?? null,
+      )
     },
     [markShown],
   )
