@@ -125,6 +125,25 @@ async function openPlayer(page: Page, request: APIRequestContext, start: PlayerS
   )
 }
 
+// A seek this early can freeze the page in WebKit on Linux (#304), so every spec that plays this
+// media needs it to start at zero.
+test('playback starts at the first frame without a seek', async ({ page, request }) => {
+  await page.addInitScript(() => {
+    const seeks: number[] = []
+    Object.assign(window, { seeks })
+    document.addEventListener(
+      'seeking',
+      (event) => seeks.push((event.target as HTMLVideoElement).currentTime),
+      { capture: true },
+    )
+  })
+
+  await openPlayer(page, request, { mode: 'OFF' })
+
+  await expect.poll(() => playhead(page)).toBeGreaterThan(0.5)
+  expect(await page.evaluate(() => (window as unknown as { seeks: number[] }).seeks)).toEqual([])
+})
+
 test('the mode Forced only shows the forced cues in the audio language, and follows an audio switch', async ({
   page,
   request,
