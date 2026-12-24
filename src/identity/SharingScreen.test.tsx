@@ -56,6 +56,9 @@ const LAKE_HOUSE_ID = '66666666-6666-6666-6666-666666666666'
 const SMITH_FAMILY = { id: HOUSEHOLD_ID, name: 'Smith Family', membership: true }
 const CABIN = { id: CABIN_ID, name: 'Cabin', membership: false }
 const DAY = 24 * 60 * 60 * 1000
+// Local times, so that the page's dates read the same in every time zone.
+const ENDED_AUG_20 = new Date(2026, 7, 20, 12).toISOString()
+const ENDED_NOV_10 = new Date(2026, 10, 10, 12).toISOString()
 const ANSWER_LOST =
   "We couldn't tell whether your share invitation was sent. The list below shows every share."
 // Not the page's own sentence for a refused code, so the field can show only the server's words.
@@ -347,7 +350,7 @@ describe('Sharing', () => {
       share({ id: 'a', status: 'REJECTED' }),
       share({ id: 'b', status: 'EXPIRED' }),
       share({ id: 'c', status: 'CANCELED' }),
-      share({ id: 'd', status: 'ENDED', endedAt: '2026-08-20T12:00:00Z' }),
+      share({ id: 'd', status: 'ENDED', endedAt: ENDED_AUG_20 }),
       share({ id: 'e', status: 'INVALIDATED', invalidationReason: 'Its offerer left.' }),
     ])
     const { user } = renderWithProviders(<SharingScreen />)
@@ -372,7 +375,7 @@ describe('Sharing', () => {
 
   it('shouldListALiveShareWhenAPageOfEarlierSharesIsNewer', async () => {
     const earlier = Array.from({ length: PAGE }, (_, at) =>
-      share({ id: `ended-${at}`, status: 'ENDED', endedAt: '2026-08-20T12:00:00Z' }),
+      share({ id: `ended-${at}`, status: 'ENDED', endedAt: ENDED_AUG_20 }),
     )
     serve([...earlier, share({ status: 'ACTIVE' })])
     renderWithProviders(<SharingScreen />)
@@ -993,7 +996,7 @@ describe('Sharing', () => {
     const held = serveHeldShares([share({ status: 'ACTIVE' })])
     server.use(
       graphql.mutation('EndProfileShare', () => {
-        held.shares = [share({ status: 'ENDED', endedAt: '2026-11-10T12:00:00Z' })]
+        held.shares = [share({ status: 'ENDED', endedAt: ENDED_NOV_10 })]
         return HttpResponse.json({ data: { endProfileShare: endedPayload() } })
       }),
     )
@@ -2336,7 +2339,7 @@ describe('Sharing as shares change elsewhere', () => {
 
     socket.publish(
       'ProfileShareChanged',
-      shareChanged(SHARE_ID, changedShare({ status: 'ENDED', endedAt: '2026-11-10T12:00:00Z' })),
+      shareChanged(SHARE_ID, changedShare({ status: 'ENDED', endedAt: ENDED_NOV_10 })),
     )
 
     await screen.findByText("Alex's Profile isn't shared with another Household.")

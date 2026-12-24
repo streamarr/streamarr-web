@@ -92,8 +92,8 @@ function device(overrides: Partial<DeviceNode> = {}): DeviceNode {
     displayName: 'Living room TV',
     authorizingAccountDisplayName: 'Sam',
     status: 'ACTIVE',
-    // Midday, so that the day reads the same in every time zone.
-    pairedAt: '2026-11-11T12:00:00Z',
+    // A local time, so that the page's date reads the same in every time zone.
+    pairedAt: new Date(2026, 10, 11, 12).toISOString(),
     ...overrides,
   }
 }
