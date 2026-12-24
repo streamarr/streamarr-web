@@ -931,6 +931,19 @@ describe('active streams', () => {
     expect(await streamCard('Everlight, Ada. Paused, Encode.')).toBeInTheDocument()
   })
 
+  it('shouldKeepTheCardWhenAChangeIsNullWithoutAnError', async () => {
+    const state = serve([MOVIE])
+    renderAppAt(PAGE)
+    await streamCard(MOVIE_CARD)
+    await liveChanges(state)
+
+    state.socket.publish(CHANGED, { data: { activeStreamsChanged: null } })
+    publishChange(state, EPISODE)
+
+    await waitFor(() => expect(cardNames()).toEqual([MOVIE_CARD, EPISODE_CARD]))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('shouldKeepLiveUpdatesAndReadAgainWhenAChangeFailsWhileTheSubscriptionRuns', async () => {
     const state = serve([MOVIE])
     renderAppAt(PAGE)

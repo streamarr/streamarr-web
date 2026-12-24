@@ -91,6 +91,6 @@ function withChange(
 ): ReadonlyMap<string, ActiveStream> {
   const next = new Map(streams)
   if (change.__typename === 'EndedActiveStream') next.delete(change.playbackSessionId)
-  else next.set(change.playbackSessionId, change)
+  if (change.__typename === 'ActiveStream') next.set(change.playbackSessionId, change)
   return next
 }
