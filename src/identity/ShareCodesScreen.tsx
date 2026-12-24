@@ -192,8 +192,10 @@ function HouseholdShareCodes({
     query.data !== undefined &&
     !query.data.householdShareCodes.edges.some(({ node }) => node.id === withdrawFailure.codeId)
   ) {
-    setGone({ codeId: withdrawFailure.codeId })
+    const { codeId } = withdrawFailure
+    setGone({ codeId })
     setWithdrawFailure(null)
+    setShown((current) => (current?.shareCode.id === codeId ? { ...current, code: null } : current))
   }
   const sayGone = useEffectEvent(() => announce('That share code no longer works.'))
 
@@ -207,11 +209,11 @@ function HouseholdShareCodes({
   // A read sent before the change can answer as if the change never happened, and a refetch now
   // would join that read. The app reads every active query again when the page comes back into
   // view or online. So a read already on its way settles first, and a fresh read follows.
-  async function readAfterChange() {
+  async function readAfterChange(
+    documents = [HouseholdShareCodesDocument, IssuedShareCodeStatusDocument],
+  ) {
     const active = client.getObservableQueries('active')
-    const reads = [
-      ...client.getObservableQueries([HouseholdShareCodesDocument, IssuedShareCodeStatusDocument]),
-    ].filter((read) => active.has(read))
+    const reads = [...client.getObservableQueries(documents)].filter((read) => active.has(read))
     await Promise.all(reads.filter(isReading).map((read) => read.refetch().catch(() => undefined)))
     const stillActive = client.getObservableQueries('active')
     await Promise.all(
@@ -223,6 +225,7 @@ function HouseholdShareCodes({
 
   async function issue() {
     setRefusal(null)
+    setWithdrawFailure(null)
     setChange({ kind: 'issue' })
     try {
       const { data } = await issueCode({ variables: { input: { householdId: household.id } } })
@@ -277,8 +280,11 @@ function HouseholdShareCodes({
         byServer: words !== null,
       })
       // The server may have withdrawn the code though its answer was lost. The request may also have
-      // met an outage, so this read keeps the codes on screen when it fails.
-      await readQueriesAgain(client, [HouseholdShareCodesDocument, IssuedShareCodeStatusDocument])
+      // met an outage, so a failed read keeps the codes on screen, and the panel says that it failed.
+      await Promise.all([
+        readQueriesAgain(client, [HouseholdShareCodesDocument]),
+        readAfterChange([IssuedShareCodeStatusDocument]),
+      ])
     } finally {
       setChange(null)
     }
