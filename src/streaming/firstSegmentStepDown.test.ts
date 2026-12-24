@@ -36,6 +36,13 @@ const HEVC_COPY_ABOVE_H264_ENCODES: readonly ListedVariant[] = [
   ...COPY_LADDER.slice(1),
 ]
 
+// The server's default encodes, the variant nearest 2 Mb/s listed first (ADR 0066).
+const ENCODE_LADDER: readonly ListedVariant[] = [
+  { playlist: '480p/stream.m3u8', bandwidth: 1_953_600, height: 480, range: 'SDR' },
+  { playlist: '1080p/stream.m3u8', bandwidth: 6_153_600, height: 1080, range: 'SDR' },
+  ...COPY_LADDER.slice(1),
+]
+
 interface Start {
   ladder?: readonly ListedVariant[]
   videoPreference?: VideoSelectionOption
@@ -221,6 +228,35 @@ describe('stepDownFromASlowFirstSegment', () => {
       '360p/stream.m3u8',
       '720p/stream.m3u8',
     ])
+  })
+
+  // Once 360p has failed, hls.js moves up to 1080p. The lowest variant left is then the first-listed
+  // one, whose playlist hls.js holds.
+  it('shouldGoBackToTheFirstListedVariantWhenHlsMovedUpFromAFailedLowerOneToASlowSegment', async () => {
+    const { hls, mediaPlaylists, segments, initializationSegment } = await startPlayer({
+      ladder: ENCODE_LADDER,
+    })
+    initializationSegment.arrive()
+    server.use(
+      http.get(`${LADDER_URL}360p/stream.m3u8`, () => new HttpResponse(null, { status: 500 })),
+    )
+    // 360p fails for the last time 3 s after the step down, which comes at about 3 s.
+    await deliver(segments[1], { bitsPerSecond: 200_000, forMs: 6_500, contentLength: 0 })
+    const [, , initializationOf1080p, segmentOf1080p] = segments
+    initializationOf1080p.arrive()
+
+    await deliver(segmentOf1080p, { bitsPerSecond: 200_000, forMs: 3_300, contentLength: 0 })
+
+    expect(segments.map(({ path }) => path)).toEqual([
+      '480p/init.mp4',
+      '480p/segment0.m4s',
+      '1080p/init.mp4',
+      '1080p/segment0.m4s',
+      '480p/segment0.m4s',
+    ])
+    expect(segmentOf1080p.stats.aborted).toBe(true)
+    expect(mediaPlaylists).toEqual(['480p/stream.m3u8', '1080p/stream.m3u8'])
+    expect(hls.autoLevelEnabled).toBe(true)
   })
 
   // As on a stream with one variant, the first segment keeps loading.

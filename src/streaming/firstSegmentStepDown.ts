@@ -48,10 +48,12 @@ export function stepDownFromASlowFirstSegment({
       stopWatching()
       return
     }
-    // hls.js aborts the segment once it holds the lowest variant's playlist. An abort before that
-    // leaves hls.js waiting on the segment. When that playlist fails, the segment can load on, so
-    // each check asks again; hls.js ignores a request for the variant that it is switching to.
+    // hls.js loads the lowest variant's playlist and then aborts the segment. When that playlist
+    // fails, the segment can load on, so each check asks again.
     hls.nextLoadLevel = lowest
+    // hls.js loads no playlist that it holds, and then aborts nothing. Asking for the automatic level
+    // again aborts the segment and goes back to the start position.
+    if (hls.levels[lowest].details) hls.currentLevel = -1
   }
 
   function arrivesInTime(frag: Fragment, now: number): boolean {

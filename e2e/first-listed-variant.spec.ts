@@ -473,6 +473,39 @@ test('Auto starts on the lowest variant left within the startup limit when the l
   ])
 })
 
+// Once the 360p playlist has failed, hls.js moves up to 1080p. The lowest variant left is then the
+// first-listed one, whose playlist hls.js holds.
+test('Auto goes back to the first-listed variant within the startup limit when hls.js moved up from a failed lower one', async ({
+  page,
+  request,
+}) => {
+  // Its first 4 s carry a tenth of the segment, and the rest needs 56 s more.
+  const slowly = {
+    heldMs: 0,
+    legs: [
+      { share: 0.1, ms: 4_000 },
+      { share: 0.9, ms: 56_000 },
+    ],
+  }
+  let slowSegments = 2
+  const requests = await serveLadder(page, request, {
+    variants: ENCODE_LADDER,
+    transcodeMode: 'VIDEO_TRANSCODE',
+    failingPlaylists: [ENCODED_360P],
+    firstSegmentTransfer: () => (slowSegments-- > 0 ? slowly : evenly(0)),
+  })
+
+  const { outcome, afterMs } = await playUntilStartupEnds(page, requests)
+
+  expect(outcome).toBe('started')
+  expect(afterMs).toBeLessThan(STARTUP_LIMIT_MS)
+  expect(requests.segments.filter(isFirstSegment)).toEqual([
+    '480p/segment0.m4s',
+    '1080p/segment0.m4s',
+    '480p/segment0.m4s',
+  ])
+})
+
 // Once it has measured the first segment, hls.js adapts as usual, so only the first segments that
 // it asked for show where playback started.
 test('Auto keeps the first-listed copy when its first segment crosses the link within the startup limit', async ({
