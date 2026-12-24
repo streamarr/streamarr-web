@@ -45,13 +45,10 @@ describe('Continue Watching event cards', () => {
             items: [item],
             continueWatching: [
               {
-                itemId: item.id,
-                edge: {
-                  __typename: 'ContinueWatchingEdge',
-                  cursor: 'cursor-new',
-                  orderKey: '10',
-                  node: item,
-                },
+                __typename: 'ContinueWatchingEdge',
+                cursor: 'cursor-new',
+                orderKey: '10',
+                node: item,
               },
             ],
           },

@@ -4,10 +4,10 @@ import {
   type ContinueWatchingEdgeFieldsFragment,
   type WatchStateChangedSubscription,
 } from '../graphql/generated/graphql'
-import { definedEdges, placeOrderedEdge } from './edges'
+import { definedEdges, placeOrderedEdge, withoutNode } from './edges'
 import { evictWatchDependentConnections } from './watchedState'
 
-type ContinueWatchingChange = NonNullable<
+type ContinueWatchingPlacement = NonNullable<
   NonNullable<
     NonNullable<WatchStateChangedSubscription['watchStateChanged']>['continueWatching']
   >[number]
@@ -50,18 +50,18 @@ export function evictHiddenContinueWatching(cache: ApolloCache) {
 /** Updates Continue Watching; library content subscriptions own library membership. */
 export function applyWatchStateToLists(
   cache: ApolloCache,
-  changes: readonly ContinueWatchingChange[],
+  placements: readonly ContinueWatchingPlacement[],
 ) {
-  applyToContinueWatching(cache, liveListsFor(cache), changes)
+  applyToContinueWatching(cache, liveListsFor(cache), placements)
   evictWatchDependentConnections(cache)
 }
 
 function applyToContinueWatching(
   cache: ApolloCache,
   lists: LiveLists,
-  changes: readonly ContinueWatchingChange[],
+  placements: readonly ContinueWatchingPlacement[],
 ) {
-  if (changes.length === 0) return
+  if (placements.length === 0) return
   if (lists.continueWatching === 0) {
     cache.evict({ fieldName: 'continueWatching' })
     return
@@ -71,12 +71,13 @@ function applyToContinueWatching(
     if (!data?.continueWatching) return undefined
     let edges: ShelfEdge[] = []
     for (const edge of definedEdges(data.continueWatching.edges)) {
-      edges = placeOrderedEdge(edges, { itemId: edge.node.id, edge })
+      edges = placeOrderedEdge(edges, edge)
     }
-    for (const { itemId, edge } of changes) {
-      if (edge === null) edges = placeOrderedEdge(edges, { itemId, edge })
-      if (edge?.node)
-        edges = placeOrderedEdge(edges, { itemId, edge: { ...edge, node: edge.node } })
+    for (const placement of placements) {
+      if (placement.__typename === 'RemovedFromList') edges = withoutNode(edges, placement.nodeId)
+      // An edge whose node failed to read leaves the shelf as it is.
+      if (placement.__typename === 'ContinueWatchingEdge' && placement.node)
+        edges = placeOrderedEdge(edges, { ...placement, node: placement.node })
     }
     return {
       ...data,

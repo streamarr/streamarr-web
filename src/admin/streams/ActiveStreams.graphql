@@ -6,9 +6,12 @@ query ActiveStreams {
 
 subscription ActiveStreamsChanged {
   activeStreamsChanged {
-    playbackSessionId
-    activeStream {
+    __typename
+    ... on ActiveStream {
       ...ActiveStreamFields
+    }
+    ... on EndedActiveStream {
+      playbackSessionId
     }
   }
 }

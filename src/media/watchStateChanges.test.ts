@@ -1,6 +1,7 @@
+import { removedFromList } from '../test/removedFromList'
 import { selectedProfileState } from '../test/selectedProfileStateFixture'
 import cases from '../test/contracts/live-lists.json'
-import { watchingMovie, watchingConnection } from '../test/continueWatchingFixtures'
+import { watchingMovie, watchingConnection, watchingEdge } from '../test/continueWatchingFixtures'
 import { showContinueWatching, CONTINUE_WATCHING_LIMIT } from './watchStateLists'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApolloClient } from '../graphql/client'
@@ -197,12 +198,18 @@ describe('subscribeToWatchStateChanges', () => {
     expect(watchStateOf('m1')).toMatchObject({ watchStatus: 'IN_PROGRESS', watchProgress: resumed })
   })
 
-  it.each(['failed-edge', 'missing-node', 'nonmember'] as const)(
-    'shouldUseExplicitMembershipAndIndexedErrorPathsFor%s',
+  it.each(['failed-placement', 'null-without-an-error', 'missing-node', 'removed'] as const)(
+    'shouldRemoveOnlyWhatTheServerSaysIsGoneWhenThePlacementIs %s',
     async (outcome) => {
       const { client, watchStatusOf } = setup()
       const release = showContinueWatching(client.cache)
       const movie = watchingMovie({ id: 'm1', orderKey: '10' })
+      const first = {
+        'failed-placement': null,
+        'null-without-an-error': null,
+        'missing-node': { ...watchingEdge(movie, '10'), node: null },
+        removed: removedFromList('m1'),
+      }[outcome]
       const query = {
         query: HomeDocument,
         variables: { continueWatchingFirst: CONTINUE_WATCHING_LIMIT },
@@ -225,29 +232,15 @@ describe('subscribeToWatchStateChanges', () => {
           data: {
             watchStateChanged: {
               items: [movie],
-              continueWatching: [
-                {
-                  itemId: 'm1',
-                  edge:
-                    outcome === 'missing-node'
-                      ? {
-                          __typename: 'ContinueWatchingEdge',
-                          cursor: 'cursor',
-                          orderKey: '10',
-                          node: null,
-                        }
-                      : null,
-                },
-                { itemId: 'm2', edge: null },
-              ],
+              continueWatching: [first, removedFromList('m2')],
             },
           },
-          ...(outcome === 'failed-edge'
+          ...(outcome === 'failed-placement'
             ? {
                 errors: [
                   {
                     message: 'Unavailable',
-                    path: ['watchStateChanged', 'continueWatching', 0, 'edge', 'orderKey'],
+                    path: ['watchStateChanged', 'continueWatching', 0, 'orderKey'],
                   },
                 ],
               }
@@ -257,7 +250,7 @@ describe('subscribeToWatchStateChanges', () => {
       await settle()
       expect(
         client.cache.readQuery(query)?.continueWatching?.edges.map((edge) => edge?.node?.id),
-      ).toEqual(outcome === 'nonmember' ? [] : ['m1'])
+      ).toEqual(outcome === 'removed' ? [] : ['m1'])
       expect(watchStatusOf('m1')).toBe('IN_PROGRESS')
       release()
     },
@@ -296,18 +289,9 @@ describe('subscribeToWatchStateChanges', () => {
               null,
             ],
             continueWatching:
-              scenario.changes?.map((change) => ({
-                ...change,
-                edge:
-                  change.edge === null
-                    ? null
-                    : {
-                        ...change.edge,
-                        __typename: 'ContinueWatchingEdge',
-                        cursor: 'cursor',
-                        node: null,
-                      },
-              })) ?? null,
+              scenario.placements?.map(
+                (placement) => placement && { cursor: 'cursor', ...placement },
+              ) ?? null,
           },
         },
         errors: scenario.errorPaths.map((path) => ({ message: 'Unavailable', path })),
@@ -351,7 +335,7 @@ describe('subscribeToWatchStateChanges', () => {
                   selectedProfileState: selectedProfileState({ watchStatus: 'WATCHED' }),
                 },
               ],
-              continueWatching: outcome === 'failed-list' ? null : [{ itemId: 'a', edge: null }],
+              continueWatching: outcome === 'failed-list' ? null : [null],
             },
           },
           errors: [
@@ -360,7 +344,7 @@ describe('subscribeToWatchStateChanges', () => {
               path:
                 outcome === 'failed-list'
                   ? ['watchStateChanged', 'continueWatching']
-                  : ['watchStateChanged', 'continueWatching', 0, 'edge'],
+                  : ['watchStateChanged', 'continueWatching', 0],
             },
           ],
         },

@@ -43,7 +43,7 @@ export function addition(options: MovieOptions = {}) {
         itemId: item.id,
         kind: 'MOVIE',
         item,
-        edge: mediaEdge({ cursor: `cursor-${item.id}`, node: item }),
+        placement: mediaEdge({ cursor: `cursor-${item.id}`, node: item }),
       },
     },
   }

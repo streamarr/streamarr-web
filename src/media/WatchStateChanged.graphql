@@ -3,9 +3,12 @@
 subscription WatchStateChanged {
   watchStateChanged {
     continueWatching {
-      itemId
-      edge {
+      __typename
+      ... on ContinueWatchingEdge {
         ...ContinueWatchingEdgeFields
+      }
+      ... on RemovedFromList {
+        nodeId
       }
     }
     items {

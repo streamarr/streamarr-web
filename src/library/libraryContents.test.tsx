@@ -1,3 +1,4 @@
+import { removedFromList } from '../test/removedFromList'
 import { watchingConnection } from '../test/continueWatchingFixtures'
 import { LIBRARY, movie, edge, addition } from '../test/libraryContentsFixtures'
 import { act, screen, waitFor, within } from '@testing-library/react'
@@ -143,14 +144,14 @@ function removal(id: string) {
 }
 
 describe('library contents', () => {
-  it('shouldKeepUpdatedEntityFieldsWhenANullEdgeRemovesMembership', async () => {
+  it('shouldKeepUpdatedEntityFieldsWhenTheItemLeavesTheList', async () => {
     const { reads, socket } = serve()
     const { apolloClient } = await open(socket)
     await waitFor(() => expect(reads.library).toBe(2))
     const update = addition({ id: 'a', title: 'Alpha revised' })
     act(() =>
       socket.publish('LibraryItemUpdated', {
-        data: { change: { ...update.data.change, edge: null } },
+        data: { change: { ...update.data.change, placement: removedFromList('a') } },
       }),
     )
     await waitFor(() => expect(titles()).toEqual(['Delta']))
@@ -164,18 +165,19 @@ describe('library contents', () => {
     expect(reads.library).toBe(2)
   })
 
-  it('shouldPreserveMembershipWhenAnEdgeHasANullNode', async () => {
+  const placed = addition({ id: 'a', title: 'Alpha' }).data.change
+  it.each([
+    ['ItsPlacementIsNull', null],
+    ['ItsEdgeHasNoNode', { ...placed.placement, node: null }],
+  ])('shouldPreserveMembershipWhen%s', async (_case, placement) => {
     const { reads, socket } = serve()
     await openWindow(socket)
-    const update = addition({ id: 'a', title: 'Alpha' })
-    act(() =>
-      socket.publish('LibraryItemUpdated', {
-        data: {
-          change: { ...update.data.change, edge: { ...update.data.change.edge, node: null } },
-        },
-      }),
-    )
-    expect(loadedTitles()).toEqual(['Alpha', 'Delta'])
+    act(() => {
+      socket.publish('LibraryItemUpdated', { data: { change: { ...placed, placement } } })
+      // One list write takes every waiting change, so this shows that it also took the one before.
+      socket.publish('LibraryItemAdded', addition({ id: 'b', title: 'Bravo' }))
+    })
+    await waitFor(() => expect(loadedTitles()).toEqual(['Alpha', 'Bravo', 'Delta']))
     expect(reads.library).toBe(1)
   })
 
@@ -193,7 +195,7 @@ describe('library contents', () => {
             itemId: item.id,
             kind: 'MOVIE',
             item,
-            edge: {
+            placement: {
               __typename: 'MediaEdge',
               cursor: 'bravo-server-cursor',
               orderKey: 'Bravo',
@@ -513,7 +515,7 @@ describe('library contents', () => {
           change: {
             ...update.data.change,
             item,
-            edge: { ...update.data.change.edge, node: item },
+            placement: { ...update.data.change.placement, node: item },
           },
         },
       }),
@@ -542,10 +544,10 @@ describe('library contents', () => {
             itemId: 'a',
             kind: 'MOVIE',
             item: movie({ id: 'a', title: 'Alpha changed' }),
-            edge: null,
+            placement: null,
           },
         },
-        errors: [{ message: 'Edge unavailable', path: ['change', 'edge', 'orderKey'] }],
+        errors: [{ message: 'Placement unavailable', path: ['change', 'placement', 'orderKey'] }],
       }),
     )
     await waitFor(() => expect(reads.library).toBe(3))
@@ -776,12 +778,12 @@ describe('library contents', () => {
       filter: { genreIds: ['drama'], years: [2024] },
     })
     const update = addition({ id: 'z', title: 'Zulu' })
-    update.data.change.edge.orderKey = '000-newest'
+    update.data.change.placement.orderKey = '000-newest'
     act(() => socket.publish('LibraryItemAdded', update))
     await waitFor(() => expect(loadedTitles()).toEqual(['Zulu', 'Alpha']))
     act(() =>
       socket.publish('LibraryItemUpdated', {
-        data: { change: { ...update.data.change, edge: null } },
+        data: { change: { ...update.data.change, placement: removedFromList('z') } },
       }),
     )
     await waitFor(() => expect(loadedTitles()).toEqual(['Alpha']))
@@ -807,7 +809,7 @@ describe('library contents', () => {
     const card = screen.getByRole('link', { name: /Alpha/ })
     act(() => card.focus())
     const update = addition({ id: 'a', title: 'Alpha revised' })
-    update.data.change.edge.cursor = 'new-server-cursor'
+    update.data.change.placement.cursor = 'new-server-cursor'
     act(() => socket.publish('LibraryItemUpdated', update))
     const revised = await screen.findByRole('link', { name: /Alpha revised/ })
     expect(revised).toBe(card)

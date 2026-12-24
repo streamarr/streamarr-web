@@ -259,12 +259,13 @@ type LiveChange =
 
 function normalizeItem(cache: ApolloCache, change: LiveChange) {
   if (change.at !== 'changed') return
-  const item = change.change.item ?? change.change.edge?.node
+  const { item: current, placement } = change.change
+  const item = current ?? (placement?.__typename === 'MediaEdge' ? placement.node : null)
   if (item?.__typename !== 'Movie' && item?.__typename !== 'Series') return
   writeTitle(cache, item)
 }
 
-// A null edge only leaves this view, so only a removal event evicts the item itself.
+// An item can leave this view and still exist, so only a removal event evicts the item itself.
 function finallyRemoved(changes: readonly LiveChange[]) {
   const removed = new Map<string, boolean>()
   for (const change of changes) removed.set(change.entity, change.at === 'removed')
@@ -278,13 +279,13 @@ function placeEdge(
   toReference: (item: StoreObject) => Reference | undefined,
 ): StoredItems {
   if (change.at === 'removed') return withoutEntity(items, change.entity)
-  const { edge } = change.change
-  if (edge === null) return withoutEntity(items, change.entity)
-  const node = edge?.node
+  const { placement } = change.change
+  if (placement?.__typename === 'RemovedFromList') return withoutEntity(items, change.entity)
+  if (placement?.__typename !== 'MediaEdge') return items
+  const { cursor, orderKey, node } = placement
   if (node?.__typename !== 'Movie' && node?.__typename !== 'Series') return items
   const reference = toReference(node)
   if (!reference) return items
-  const { cursor, orderKey } = edge
   return placeInWindow(
     items,
     { __typename: 'MediaEdge', cursor, orderKey, node: reference },

@@ -310,7 +310,7 @@ function change(item: { id: string; title: string }) {
       itemId: item.id,
       kind: 'MOVIE',
       item,
-      edge: mediaEdge({ cursor: `cursor-${item.id}`, node: item }),
+      placement: mediaEdge({ cursor: `cursor-${item.id}`, node: item }),
     },
   }
 }

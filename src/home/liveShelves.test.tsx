@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { graphql, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
+import { removedFromList } from '../test/removedFromList'
 import { watchingEpisode, watchingMovie } from '../test/continueWatchingFixtures'
 import { deferred } from '../test/deferred'
 import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
@@ -44,7 +45,7 @@ describe('live Recently added shelves', () => {
     })
     await openHome(home)
 
-    publish(home, FILMS.id, 'May', film({ id: 'May', day: 15 }))
+    publish(home, FILMS.id, film({ id: 'May', day: 15 }))
 
     await waitFor(() => expect(shelf('Films')).toEqual(['March', 'May', 'April']))
     expect(home.reads).toBe(2)
@@ -54,8 +55,8 @@ describe('live Recently added shelves', () => {
     const home = serveHome({ films: [film({ id: 'March', orderKey: 'k2' })] })
     await openHome(home)
 
-    publish(home, FILMS.id, 'April', film({ id: 'April', orderKey: 'k3' }))
-    publish(home, FILMS.id, 'May', film({ id: 'May', orderKey: 'k1' }))
+    publish(home, FILMS.id, film({ id: 'April', orderKey: 'k3' }))
+    publish(home, FILMS.id, film({ id: 'May', orderKey: 'k1' }))
 
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March', 'April']))
   })
@@ -95,7 +96,7 @@ describe('live Recently added shelves', () => {
     await openHome(home)
 
     for (const [index, step] of steps.entries()) {
-      publish(home, SHOWS.id, 'line', recentlyAddedEdge(step))
+      publish(home, SHOWS.id, recentlyAddedEdge(step))
 
       const { order, says, href } = shown[index]
       const card = await screen.findByRole('link', { name: new RegExp(`Northern Line.*${says}`) })
@@ -111,23 +112,17 @@ describe('live Recently added shelves', () => {
       shows: [recentlyAddedEdge({ item: seriesItem() })],
     })
     await openHome(home)
-    const change = (
-      libraryId: string,
-      movieOrSeriesId: string,
-      edge: ReturnType<typeof film> | null,
-    ) =>
-      home.socket.publish(
-        'RecentlyAddedMediaChanged',
-        recentlyAddedChange(libraryId, { movieOrSeriesId, edge }),
-        { libraryId: FILMS.id },
-      )
+    const change = (libraryId: string, placement: Parameters<typeof recentlyAddedChange>[1]) =>
+      home.socket.publish('RecentlyAddedMediaChanged', recentlyAddedChange(libraryId, placement), {
+        libraryId: FILMS.id,
+      })
 
     act(() => {
-      change(SHOWS.id, 'Stray', series({ id: 'Stray', day: 21 }))
-      change(SHOWS.id, 'March', null)
+      change(SHOWS.id, series({ id: 'Stray', day: 21 }))
+      change(SHOWS.id, removedFromList('March'))
       publishDeletion(home, FILMS.id, { libraryId: SHOWS.id, itemId: 'March', kind: 'MOVIE' })
       // One list write takes every waiting change, so these show that it also took those before.
-      change(FILMS.id, 'May', film({ id: 'May', day: 15 }))
+      change(FILMS.id, film({ id: 'May', day: 15 }))
       publishDeletion(home, FILMS.id, { itemId: 'April', kind: 'MOVIE' })
     })
 
@@ -142,17 +137,17 @@ describe('live Recently added shelves', () => {
     const home = serveHome({ films: [...films, film({ id: 'Next page', day: 2 })] })
     await openHome(home)
 
-    publish(home, FILMS.id, 'Too old', film({ id: 'Too old', day: 5 }))
-    publish(home, FILMS.id, 'In range', film({ id: 'In range', day: 30 }))
+    publish(home, FILMS.id, film({ id: 'Too old', day: 5 }))
+    publish(home, FILMS.id, film({ id: 'In range', day: 30 }))
     await waitFor(() => expect(shelf('Films')).toHaveLength(19))
     expect(shelf('Films')).not.toContain('Too old')
 
     // The last film moves past the end of the loaded range, whose end stays where it was.
-    publish(home, FILMS.id, 'Film 17', film({ id: 'Film 17', day: 4 }))
+    publish(home, FILMS.id, film({ id: 'Film 17', day: 4 }))
     await waitFor(() => expect(shelf('Films')).not.toContain('Film 17'))
     // Both arrived with Film 17. Only the title that sorts before it is within the loaded range.
-    publish(home, FILMS.id, 'Later', film({ id: 'Later', day: 11 }))
-    publish(home, FILMS.id, 'Encore', film({ id: 'Encore', day: 11 }))
+    publish(home, FILMS.id, film({ id: 'Later', day: 11 }))
+    publish(home, FILMS.id, film({ id: 'Encore', day: 11 }))
     await waitFor(() => expect(shelf('Films').at(-1)).toBe('Encore'))
     expect(shelf('Films')).not.toContain('Later')
     expect(home.reads).toBe(2)
@@ -165,9 +160,9 @@ describe('live Recently added shelves', () => {
     await openHome(home)
     expect(shelf('Films').at(-1)).toBe('Film 17')
 
-    publish(home, FILMS.id, 'Later', film({ id: 'Later', day: 10 }))
-    publish(home, FILMS.id, 'Between', film({ id: 'Between', addedAt: '2026-08-11T18:00:00Z' }))
-    publish(home, FILMS.id, 'Film 18', films[17])
+    publish(home, FILMS.id, film({ id: 'Later', day: 10 }))
+    publish(home, FILMS.id, film({ id: 'Between', addedAt: '2026-08-11T18:00:00Z' }))
+    publish(home, FILMS.id, films[17])
 
     await waitFor(() => expect(shelf('Films').slice(-3)).toEqual(['Film 17', 'Between', 'Film 18']))
   })
@@ -179,11 +174,11 @@ describe('live Recently added shelves', () => {
     home.watching = [watchingMovie({ id: 'April', orderKey: null })]
     await openHome(home)
 
-    publish(home, FILMS.id, 'April', null)
+    publish(home, FILMS.id, removedFromList('April'))
     await waitFor(() => expect(shelf('Films')).toEqual(['March']))
     expect(screen.getByRole('heading', { name: 'Continue watching' })).toBeInTheDocument()
 
-    publish(home, FILMS.id, 'April', film({ id: 'April', day: 21 }))
+    publish(home, FILMS.id, film({ id: 'April', day: 21 }))
     await waitFor(() => expect(shelf('Films')).toEqual(['April', 'March']))
     expect(home.reads).toBe(2)
   })
@@ -195,11 +190,11 @@ describe('live Recently added shelves', () => {
     const home = serveHome({ shows: [other, arrival('Northern Line', 2)] })
     await openHome(home)
 
-    publish(home, SHOWS.id, 'line', arrival('Harbor Line', 2))
+    publish(home, SHOWS.id, arrival('Harbor Line', 2))
     await waitFor(() => expect(shelf('TV')).toEqual(['Harbor Line', 'Mill Street']))
 
-    publish(home, SHOWS.id, 'line', arrival('Harbor Line', 3))
-    publish(home, SHOWS.id, 'line', arrival('Harbor Line', 3))
+    publish(home, SHOWS.id, arrival('Harbor Line', 3))
+    publish(home, SHOWS.id, arrival('Harbor Line', 3))
     await screen.findByRole('link', { name: /Harbor Line.*3 new episodes/ })
     expect(shelf('TV')).toEqual(['Harbor Line', 'Mill Street'])
     expect(home.reads).toBe(2)
@@ -234,7 +229,7 @@ describe('live Recently added shelves', () => {
     expect(screen.getByRole('heading', { name: 'Continue watching' })).toBeInTheDocument()
 
     // The last change of the title can still wait when its deletion arrives.
-    publish(home, library.id, edge.node.id, { ...edge, orderKey: '0' })
+    publish(home, library.id, { ...edge, orderKey: '0' })
     act(() => publishDeletion(home, library.id, { itemId: edge.node.id, kind }))
 
     await waitFor(() =>
@@ -252,12 +247,12 @@ describe('live Recently added shelves', () => {
         .map((heading) => heading.textContent)
     expect(headings()).toEqual(['Recently added in TV'])
 
-    publish(home, FILMS.id, 'First', film({ id: 'First', day: 1 }))
+    publish(home, FILMS.id, film({ id: 'First', day: 1 }))
     await waitFor(() =>
       expect(headings()).toEqual(['Recently added in Films', 'Recently added in TV']),
     )
 
-    publish(home, FILMS.id, 'First', null)
+    publish(home, FILMS.id, removedFromList('First'))
     await waitFor(() => expect(headings()).toEqual(['Recently added in TV']))
   })
 
@@ -265,21 +260,21 @@ describe('live Recently added shelves', () => {
     errors: [{ message: 'Timed out', path: ['change', ...path] }],
   })
   it.each([
-    { lost: 'the whole change', change: null, failure: failedAt('movieOrSeriesId') },
+    { lost: 'the whole change', change: null, failure: failedAt('libraryId') },
     {
-      lost: 'the edge',
-      change: { edge: null },
-      failure: failedAt('edge', 'cursor'),
+      lost: 'the placement',
+      change: { placement: null },
+      failure: failedAt('placement', 'cursor'),
     },
     {
       lost: 'the node',
-      change: { edge: { ...film({ id: 'April', day: 30 }), node: null } },
-      failure: failedAt('edge', 'node', 'addedAt'),
+      change: { placement: { ...film({ id: 'April', day: 30 }), node: null } },
+      failure: failedAt('placement', 'node', 'addedAt'),
     },
     {
       lost: 'the item',
-      change: { edge: recentlyAddedEdge({ id: 'April', item: null }) },
-      failure: failedAt('edge', 'node', 'item', 'genres'),
+      change: { placement: recentlyAddedEdge({ id: 'April', item: null }) },
+      failure: failedAt('placement', 'node', 'item', 'genres'),
     },
   ])('shouldKeepMediaAndReadHomeAgainWhenAChangeLoses $lost', async ({ change, failure }) => {
     const home = serveHome({
@@ -299,7 +294,7 @@ describe('live Recently added shelves', () => {
       home.socket.publish(
         'RecentlyAddedMediaChanged',
         {
-          data: { change: change && { libraryId: FILMS.id, movieOrSeriesId: 'April', ...change } },
+          data: { change: change && { libraryId: FILMS.id, ...change } },
           ...failure,
         },
         { libraryId: FILMS.id },
@@ -308,14 +303,15 @@ describe('live Recently added shelves', () => {
     await waitFor(() => expect(home.reads).toBe(3))
     recovery.resolve()
 
-    publish(home, FILMS.id, 'May', film({ id: 'May', day: 25 }))
+    publish(home, FILMS.id, film({ id: 'May', day: 25 }))
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March', 'April']))
   })
 
   it.each([
-    ['its edge has no node', { edge: { ...film({ id: 'April', day: 30 }), node: null } }],
-    ['its media has no item', { edge: recentlyAddedEdge({ id: 'April', item: null }) }],
-  ])('shouldNotTakeAChangeForADepartureWhen %s', async (_case, change) => {
+    ['it has no placement', null],
+    ['its edge has no node', { ...film({ id: 'April', day: 30 }), node: null }],
+    ['its media has no item', recentlyAddedEdge({ id: 'April', item: null })],
+  ])('shouldNotTakeAChangeForADepartureWhen %s', async (_case, placement) => {
     const home = serveHome({
       films: [film({ id: 'March', day: 20 }), film({ id: 'April', day: 10 })],
     })
@@ -324,11 +320,11 @@ describe('live Recently added shelves', () => {
     act(() =>
       home.socket.publish(
         'RecentlyAddedMediaChanged',
-        { data: { change: { libraryId: FILMS.id, movieOrSeriesId: 'April', ...change } } },
+        { data: { change: { libraryId: FILMS.id, placement } } },
         { libraryId: FILMS.id },
       ),
     )
-    publish(home, FILMS.id, 'May', film({ id: 'May', day: 25 }))
+    publish(home, FILMS.id, film({ id: 'May', day: 25 }))
 
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March', 'April']))
   })
@@ -362,12 +358,12 @@ describe('the billboard of a title that also arrives', () => {
     expect(billboard).toHaveTextContent('Added: 3 weeks ago')
 
     const newest = recentlyAddedEdge({ ...arrival, addedAt: daysAgo(2.5) })
-    publish(home, FILMS.id, newest.node.id, newest)
+    publish(home, FILMS.id, newest)
     await waitFor(() => expect(billboard).toHaveTextContent('Added: 2 days ago'))
 
     // The newest media can leave again, and the media before it is older.
     const older = recentlyAddedEdge({ ...arrival, addedAt: daysAgo(15) })
-    publish(home, FILMS.id, older.node.id, older)
+    publish(home, FILMS.id, older)
     await waitFor(() => expect(billboard).toHaveTextContent('Added: 2 weeks ago'))
     expect(home.reads).toBe(2)
   })
@@ -390,7 +386,7 @@ describe('the billboard of a title that also arrives', () => {
 
     const shown = shelf('Films')
     const older = recentlyAddedEdge({ ...arrival, addedAt: daysAgo(15) })
-    publish(home, FILMS.id, older.node.id, older)
+    publish(home, FILMS.id, older)
 
     await waitFor(() => expect(billboard).toHaveTextContent('Added: 2 weeks ago'))
     expect(shelf('Films')).toEqual(shown)
@@ -404,7 +400,7 @@ describe('the subscriptions of the Recently added shelves', () => {
     await goTo(router, '/movie/March')
     await screen.findByRole('heading', { level: 1, name: 'March' })
 
-    publish(home, FILMS.id, 'May', film({ id: 'May', day: 21 }))
+    publish(home, FILMS.id, film({ id: 'May', day: 21 }))
     await goBack(router)
 
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
@@ -453,7 +449,7 @@ describe('the subscriptions of the Recently added shelves', () => {
     expect(screen.getByRole('heading', { name: 'Recently added in Films' })).toBeInTheDocument()
     await goTo(router, '/')
 
-    publish(home, FILMS.id, 'May', film({ id: 'May', day: 21 }))
+    publish(home, FILMS.id, film({ id: 'May', day: 21 }))
 
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
     expect(home.socket.state.subscribes).toHaveLength(subscribed)
@@ -527,7 +523,7 @@ describe('the subscriptions of the Recently added shelves', () => {
     await waitFor(() => expect(home.socket.liveOperations().toSorted()).toEqual(operations), {
       timeout: SOCKET_RECONNECT_DEADLINE_MS,
     })
-    publish(home, FILMS.id, 'June', film({ id: 'June', day: 22 }))
+    publish(home, FILMS.id, film({ id: 'June', day: 22 }))
     const answer = deferred()
     home.held = answer.promise
     home.shelves.set(FILMS.id, [
@@ -560,7 +556,7 @@ describe('the subscriptions of the Recently added shelves', () => {
     await waitFor(() => expect(isLive(home, extras.id)).toBe(true))
     await waitFor(() => expect(isLive(home, SHOWS.id)).toBe(false))
 
-    publish(home, extras.id, 'May', film({ id: 'May', day: 21 }))
+    publish(home, extras.id, film({ id: 'May', day: 21 }))
     await waitFor(() => expect(shelf('Extras')).toEqual(['May']))
   })
 
@@ -582,7 +578,7 @@ describe('the subscriptions of the Recently added shelves', () => {
     await waitFor(() => expect(shelf('Films')).toEqual(['April']))
     await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
 
-    publish(home, FILMS.id, 'May', film({ id: 'May', day: 21 }))
+    publish(home, FILMS.id, film({ id: 'May', day: 21 }))
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'April']))
   })
 
@@ -746,7 +742,7 @@ describe('the subscriptions of the Recently added shelves', () => {
 
     comeBackOnline()
     await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
-    publish(home, FILMS.id, 'May', film({ id: 'May', day: 21 }))
+    publish(home, FILMS.id, film({ id: 'May', day: 21 }))
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
   })
 })
@@ -771,9 +767,9 @@ describe('a Recently added shelf during a large scan', () => {
     const { apolloClient } = await openHome(home)
     const older = recentlyAddedEdge({ item, addedAt: addedOn(1) })
 
-    publish(home, FILMS.id, older.node.id, older)
+    publish(home, FILMS.id, older)
     // Its arrival shows that the client has also handled the change before it.
-    publish(home, FILMS.id, 'Newer', film({ id: 'Newer', addedAt: '2026-09-29T12:00:00Z' }))
+    publish(home, FILMS.id, film({ id: 'Newer', addedAt: '2026-09-29T12:00:00Z' }))
     await waitFor(() => expect(shelf('Films')).toContain('Newer'))
 
     const stored = Object.keys(apolloClient.cache.extract() as object)
@@ -804,7 +800,7 @@ describe('a Recently added shelf that subscribes after its first read', () => {
 
   function arrive(home: ServedHome, libraryId: string, edge: ReturnType<typeof film>) {
     home.shelves.set(libraryId, [edge, ...(home.shelves.get(libraryId) ?? [])])
-    publish(home, libraryId, edge.node.id, edge)
+    publish(home, libraryId, edge)
   }
 
   it('shouldShowAChangeMadeDuringTheFirstVisitToHome', async () => {
@@ -818,7 +814,7 @@ describe('a Recently added shelf that subscribes after its first read', () => {
     sendAnswer()
 
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
-    publish(home, FILMS.id, 'June', film({ id: 'June', day: 22 }))
+    publish(home, FILMS.id, film({ id: 'June', day: 22 }))
     await waitFor(() => expect(shelf('Films')).toEqual(['June', 'May', 'March']))
     expect(home.reads).toBe(2)
   })
@@ -875,7 +871,7 @@ describe('a Recently added shelf that subscribes after its first read', () => {
     const { router } = await openHome(home)
     await waitFor(() => expect(home.socket.liveOperations()).toHaveLength(31))
 
-    publish(home, FILMS.id, 'May', may)
+    publish(home, FILMS.id, may)
 
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
     expect(home.reads).toBe(2)
@@ -946,7 +942,7 @@ describe('a Recently added shelf that subscribes after its first read', () => {
 
     await waitFor(() => expect(isLive(home, last.id)).toBe(true))
     await waitFor(() => expect(home.socket.liveOperations()).toHaveLength(31))
-    publish(home, last.id, 'May', may)
+    publish(home, last.id, may)
     await waitFor(() => expect(shelf(last.name)).toEqual(['May']))
   })
 })
@@ -968,7 +964,6 @@ describe('focus on the live Recently added shelves', () => {
     publish(
       home,
       SHOWS.id,
-      'line',
       recentlyAddedEdge({
         item: seasonItem({ series }),
         episodeCount: 2,
@@ -991,7 +986,7 @@ describe('focus on the live Recently added shelves', () => {
     await openHome(home)
     act(() => card(leaves).focus())
 
-    publish(home, FILMS.id, leaves, null)
+    publish(home, FILMS.id, removedFromList(leaves))
 
     await waitFor(() => expect(shelf('Films')).toEqual([focused]))
     expect(card(focused)).toHaveFocus()
@@ -1005,7 +1000,7 @@ describe('focus on the live Recently added shelves', () => {
     await openHome(home)
     act(() => card('March').focus())
 
-    publish(home, FILMS.id, 'March', null)
+    publish(home, FILMS.id, removedFromList('March'))
 
     await waitFor(() => expect(shelf('Films')).toEqual([]))
     expect(screen.getByRole('link', { name: 'See all' })).toHaveFocus()

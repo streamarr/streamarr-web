@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import type { ActiveStreamFieldsFragment } from '../../graphql/generated/graphql'
 import {
+  type ActiveStreamChange,
   type ActiveStreamsAction,
   NO_ACTIVE_STREAMS_READ,
   reduceActiveStreams,
 } from './activeStreamsList'
 
-function stream(playbackSessionId: string): ActiveStreamFieldsFragment {
+function stream(playbackSessionId: string) {
   return {
+    __typename: 'ActiveStream',
     playbackSessionId,
     profile: { id: 'profile-1', name: 'Ada' },
     deviceName: null,
@@ -18,7 +19,7 @@ function stream(playbackSessionId: string): ActiveStreamFieldsFragment {
     state: 'PLAYING',
     decision: null,
     workers: [],
-  }
+  } satisfies ActiveStreamChange
 }
 
 function after(...actions: ActiveStreamsAction[]) {
@@ -57,13 +58,14 @@ describe('activeStreamsList', () => {
     const state = after(
       { kind: 'reading', read: 1 },
       { kind: 'read', read: 1, streams: [stream('a')] },
-      { kind: 'changed', playbackSessionId: 'b', stream: stream('b') },
+      { kind: 'changed', change: stream('b') },
       { kind: 'reading', read: 2 },
-      { kind: 'changed', playbackSessionId: 'c', stream: stream('c') },
-      { kind: 'read', read: 2, streams: [stream('a')] },
+      { kind: 'changed', change: stream('c') },
+      { kind: 'changed', change: { __typename: 'EndedActiveStream', playbackSessionId: 'a' } },
+      { kind: 'read', read: 2, streams: [stream('a'), stream('d')] },
     )
 
-    expect(listedIds(state)).toEqual(['a', 'c'])
+    expect(listedIds(state)).toEqual(['d', 'c'])
   })
 
   it('shouldKeepTheFirstReasonWhenLiveChangesStopTwice', () => {

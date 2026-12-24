@@ -3,6 +3,7 @@ import { selectedProfileState } from '../src/test/selectedProfileStateFixture'
 import type { LibraryPageQuery } from '../src/graphql/generated/graphql'
 import { mediaEdge } from '../src/test/libraryContentsFixtures'
 import { meFixture, profileFixture } from '../src/test/meFixture'
+import { removedFromList } from '../src/test/removedFromList'
 import { routeGraphqlSocket } from './graphqlSocket'
 
 test.use({ serviceWorkers: 'block' })
@@ -101,7 +102,7 @@ test('an Unwatched view drops a movie that another device finishes', async ({ pa
         itemId: EVERLIGHT.id,
         kind: 'MOVIE',
         item: { ...EVERLIGHT, selectedProfileState: FINISHED },
-        edge: null,
+        placement: removedFromList(EVERLIGHT.id),
       },
     },
   })

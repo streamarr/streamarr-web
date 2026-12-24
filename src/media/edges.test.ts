@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { definedEdges, placeOrderedEdge } from './edges'
+import { definedEdges, placeOrderedEdge, withoutNode } from './edges'
 
 describe('definedEdges', () => {
   it('shouldPreservePaginationFieldsWhileRemovingUnresolvedNodes', () => {
@@ -47,7 +47,7 @@ describe('placeOrderedEdge', () => {
 
   it('shouldInsertBeforeTheFirstGreaterOrderKeyWhenTheItemIsNew', () => {
     const edges = [edge('a', '10'), edge('c', '30')]
-    expect(placeOrderedEdge(edges, { itemId: 'b', edge: edge('b', '20') })).toEqual([
+    expect(placeOrderedEdge(edges, edge('b', '20'))).toEqual([
       edge('a', '10'),
       edge('b', '20'),
       edge('c', '30'),
@@ -55,7 +55,7 @@ describe('placeOrderedEdge', () => {
   })
 
   it('shouldAppendWhenNoLoadedOrderKeyIsGreater', () => {
-    expect(placeOrderedEdge([edge('a', '10')], { itemId: 'b', edge: edge('b', '20') })).toEqual([
+    expect(placeOrderedEdge([edge('a', '10')], edge('b', '20'))).toEqual([
       edge('a', '10'),
       edge('b', '20'),
     ])
@@ -63,23 +63,29 @@ describe('placeOrderedEdge', () => {
 
   it('shouldMoveTheItemWithoutDuplicatingItWhenItIsAlreadyLoaded', () => {
     const edges = [edge('a', '10'), edge('b', '20'), edge('c', '30')]
-    expect(placeOrderedEdge(edges, { itemId: 'a', edge: edge('a', '40') })).toEqual([
+    expect(placeOrderedEdge(edges, edge('a', '40'))).toEqual([
       edge('b', '20'),
       edge('c', '30'),
       edge('a', '40'),
     ])
   })
 
-  it('shouldRemoveTheItemWhenTheEdgeIsNull', () => {
-    const edges = [edge('a', '10'), edge('b', '20')]
-    expect(placeOrderedEdge(edges, { itemId: 'a', edge: null })).toEqual([edge('b', '20')])
-  })
-
   it('shouldCompareOrderKeysAsAsciiStringsWhenLocaleOrderDiffers', () => {
     const edges = [edge('upper', 'B')]
-    expect(placeOrderedEdge(edges, { itemId: 'lower', edge: edge('lower', 'a') })).toEqual([
+    expect(placeOrderedEdge(edges, edge('lower', 'a'))).toEqual([
       edge('upper', 'B'),
       edge('lower', 'a'),
     ])
+  })
+})
+
+describe('withoutNode', () => {
+  const edges = [{ node: { id: 'a' } }, { node: { id: 'b' } }]
+
+  it.each([
+    ['a', ['b']],
+    ['never listed', ['a', 'b']],
+  ])('shouldLeaveOutOnlyTheNodeWithTheId: %s', (nodeId, expected) => {
+    expect(withoutNode(edges, nodeId).map(({ node }) => node.id)).toEqual(expected)
   })
 })
