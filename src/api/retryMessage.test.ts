@@ -21,4 +21,8 @@ describe('retryMessage', () => {
 
     expect(retryMessage(throttled)).toBe(`Too many attempts. Try again in ${wait}.`)
   })
+
+  it('shouldLeaveTheWordsToTheServerWhenTheAnswerIsNotAThrottle', () => {
+    expect(retryMessage(new AuthApiError(503, 'RESOURCE_BUSY', 30))).toBeNull()
+  })
 })

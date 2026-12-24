@@ -183,13 +183,15 @@ describe('LinkDevice', () => {
         message: 'Too many failed credential attempts. Try again later.',
       },
       429,
-      { 'Retry-After': '120' },
+      { 'Retry-After': '30' },
     )
     const { user } = renderWithProviders(<LinkDevice />)
 
     await enterCode(user)
 
-    expect(await screen.findByText(/try again in about 2 minutes/i)).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Too many attempts. Try again in 30 seconds.',
+    )
   })
 
   it('shouldShowTheServersThrottleSentenceWhenNoRetryAfterIsGiven', async () => {
