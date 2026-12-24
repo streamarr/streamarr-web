@@ -746,6 +746,9 @@ describe('Shared with us', () => {
 
     expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
     expect(devices.calls).toBe(3)
+    // The server's words stay, though the TV they are about has left the list.
+    expect(dialog).toBeInTheDocument()
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('That TV is no longer linked.')
   })
 
   it('shouldTakeTheTvOutAndCloseTheConfirmationWhenTheTvsAreStillBeingReadAgain', async () => {
