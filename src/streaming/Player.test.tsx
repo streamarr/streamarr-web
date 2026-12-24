@@ -6071,6 +6071,52 @@ describe('Player', () => {
       )
     })
 
+    it('shouldMoveFocusToTheChipWhenTheOpenPickerLosesItsChoices', async () => {
+      serveSession()
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+      )
+      await attachedVideo()
+      offerHlsTracks({ audio: [{ name: 'English' }, { name: 'Français' }], audioTrack: 0 })
+      await openPicker(user, audioChip())
+
+      offerHlsTracks({ audio: [{ name: 'English' }], audioTrack: 0 })
+
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+      expect(audioChip()).toHaveFocus()
+    })
+
+    // Each press takes the focus out of the menu to the page's body. A finger that presses and then
+    // scrolls sends no mouse event, which would move the focus once more.
+    it.each([
+      {
+        pressed: "the menu's name",
+        press: (user: UserEvent) => user.click(screen.getByText('Audio')),
+      },
+      {
+        pressed: 'outside the menu, with a finger',
+        press: () => fireEvent.pointerDown(renderedVideo(), { pointerType: 'touch' }),
+      },
+    ])(
+      'shouldLeaveFocusWhereAPressPutItWhenThePickerLosesItsChoices(pressed: $pressed)',
+      async ({ press }) => {
+        serveSession()
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+        )
+        await attachedVideo()
+        offerHlsTracks({ audio: [{ name: 'English' }, { name: 'Français' }], audioTrack: 0 })
+        await openPicker(user, audioChip())
+        await press(user)
+        expect(document.body).toHaveFocus()
+
+        offerHlsTracks({ audio: [{ name: 'English' }], audioTrack: 0 })
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+        expect(document.body).toHaveFocus()
+      },
+    )
+
     it('shouldEnterAndLeaveFullScreenOnThePlayer', async () => {
       serveSession()
       const exitFullscreen = vi.fn(() => Promise.resolve())
@@ -17455,15 +17501,17 @@ describe('Player', () => {
       expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED)
     })
 
-    // Focus is on the caution's symbol in the open Subtitles menu. The next read finds the tracks, so
+    // Focus is on the caution's symbol in the open Subtitles menu. The next read finds `tracks`, so
     // the caution goes when the network returns.
-    async function focusTheSubtitlesCaution(): Promise<HTMLVideoElement> {
+    async function focusTheSubtitlesCaution(tracks = EXTRACTED): Promise<HTMLVideoElement> {
       serveSession()
       let extracted = false
       server.use(
         graphql.query('PlaybackSubtitleExtraction', () => {
           if (!extracted) return HttpResponse.error()
-          return HttpResponse.json({ data: { playbackSession: extractionOn(SESSION.id) } })
+          return HttpResponse.json({
+            data: { playbackSession: extractionOn(SESSION.id, { tracks }) },
+          })
         }),
       )
       const { user } = renderWithProviders(
@@ -17501,6 +17549,18 @@ describe('Player', () => {
       })
       fireEvent.keyDown(focused ?? document.body, { key: ' ' })
       expect(video.paused).toBe(paused)
+    })
+
+    it('shouldMoveFocusToTheChipWhenTheCautionGoesAndLeavesTheSubtitlesMenuWithoutAChoice', async () => {
+      await focusTheSubtitlesCaution([])
+
+      window.dispatchEvent(new Event('online'))
+
+      const focused = await waitFor(() => {
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+        return document.activeElement
+      })
+      expect(focused).toBe(subtitlesChip())
     })
 
     it('shouldStopFollowingTheExtractionWhenThePlayerCloses', async () => {

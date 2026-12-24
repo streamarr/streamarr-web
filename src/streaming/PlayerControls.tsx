@@ -1,5 +1,13 @@
 import { Slider } from '@mantine/core'
-import { type Ref, type RefObject, useEffect, useId, useRef, useState } from 'react'
+import {
+  type Ref,
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import type { VideoQuality } from '../graphql/generated/graphql'
 import { formatTimecode } from '../media/formatting'
 import { Icon, type IconName } from '../ui/Icon'
@@ -580,8 +588,19 @@ function ChoicePicker<Id extends string | number | null>({
   onChoose: (id: Id) => void
 }>) {
   const chipRef = useRef<HTMLButtonElement>(null)
+  const menuHeldFocus = useRef(false)
   const menuId = useId()
   const menu = choosable ? { id: menuId, open, toggle: () => onOpenChange(!open) } : undefined
+
+  // A picker that loses its choices closes by itself, and the focus in its menu goes to the chip.
+  // When the viewer closes the menu, the picker stays choosable, and focus stays where they put it.
+  useLayoutEffect(() => {
+    const lostFocus = menuHeldFocus.current && !choosable
+    menuHeldFocus.current = false
+    if (lostFocus) {
+      chipRef.current?.focus()
+    }
+  })
 
   return (
     <>
@@ -599,6 +618,7 @@ function ChoicePicker<Id extends string | number | null>({
           id={menuId}
           heading={name}
           anchorRef={chipRef}
+          heldFocusRef={menuHeldFocus}
           options={options}
           selected={selected}
           message={caution}
