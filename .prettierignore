@@ -19,3 +19,6 @@ blob-report/
 
 # Vendored byte-for-byte with the server contract.
 src/test/contracts/
+
+# Release Please writes this file in its own format.
+.release-please-manifest.json
