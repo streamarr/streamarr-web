@@ -619,6 +619,23 @@ describe('Share codes', () => {
     expect(screen.getByRole('status')).toBeEmptyDOMElement()
   })
 
+  it('shouldNotSayTheCodeWasWithdrawnWhenTheAnswerSaysNothingOfTheWithdrawal', async () => {
+    serve([liveCode()])
+    server.use(
+      graphql.mutation('WithdrawShareCode', () =>
+        HttpResponse.json({ data: { withdrawShareCode: null } }),
+      ),
+    )
+    const { user } = renderAppAt(CODES)
+
+    await user.click(await screen.findByRole('button', { name: 'Withdraw' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^Couldn't withdraw the share code\.$/,
+    )
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
+
   it('shouldKeepThePanelWithTheWithdrawalReasonWhenAnAdminWithdrawsThatCode', async () => {
     serveInTurn([], [liveCode()], [])
     serveIssue()

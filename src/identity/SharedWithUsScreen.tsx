@@ -14,6 +14,7 @@ import {
 import { useLiveList } from '../graphql/liveList'
 import { readQueriesAgain } from '../graphql/readAgain'
 import { requestFailureMessage } from '../graphql/requestErrors'
+import { refusalsIn } from '../graphql/userErrors'
 import settingsStyles from '../styles/settings.module.css'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { FailurePanel, FailureRow } from '../ui/Failure'
@@ -143,8 +144,9 @@ function SharedProfiles({
   const active = listed?.map((edge) => edge.node).filter((share) => share.status === 'ACTIVE')
   const ending = useConfirmedChange<VisitorShare>({
     send: async (share) =>
-      (await end({ variables: { input: { shareId: share.id } } })).data?.endProfileShare
-        ?.userErrors ?? [],
+      refusalsIn(
+        (await end({ variables: { input: { shareId: share.id } } })).data?.endProfileShare,
+      ),
     // Ending the share of someone's Personal Profile also unlinks the TVs that person linked here.
     listsToReadAgain: [SharedWithHouseholdDocument, VisitorDevicesDocument],
     onDone: (share) => announce(`Sharing of ${share.profile.name} ended.`),
@@ -254,8 +256,10 @@ function VisitorTvs({
     .filter((tv) => !unlinked.has(tv.id))
   const unlinking = useConfirmedChange<VisitorTv>({
     send: async (tv) =>
-      (await revoke({ variables: { input: { registrationId: tv.id } } })).data
-        ?.revokeDeviceRegistration?.userErrors ?? [],
+      refusalsIn(
+        (await revoke({ variables: { input: { registrationId: tv.id } } })).data
+          ?.revokeDeviceRegistration,
+      ),
     listsToReadAgain: [VisitorDevicesDocument],
     onDone: (tv) => {
       setUnlinked((ids) => new Set(ids).add(tv.id))

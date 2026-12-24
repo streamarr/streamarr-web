@@ -7,7 +7,7 @@ import {
   type MeQuery,
 } from '../graphql/generated/graphql'
 import { requestFailureMessage } from '../graphql/requestErrors'
-import { userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
+import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import settingsStyles from '../styles/settings.module.css'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { FailurePanel } from '../ui/Failure'
@@ -120,7 +120,7 @@ function HouseholdOffers({
   async function sendAndSettle(offer: PendingOffer, decision: Decision): Promise<boolean> {
     try {
       const errors = await send(offer, decision)
-      if (errors?.length) {
+      if (errors.length > 0) {
         setRefusal(errors.map(userErrorMessage).join(' '))
         return true
       }
@@ -137,15 +137,12 @@ function HouseholdOffers({
     }
   }
 
-  async function send(
-    offer: PendingOffer,
-    decision: Decision,
-  ): Promise<readonly UserErrorLike[] | undefined> {
+  async function send(offer: PendingOffer, decision: Decision): Promise<readonly UserErrorLike[]> {
     const variables = { input: { shareId: offer.id } }
     if (decision === 'accept') {
-      return (await accept({ variables })).data?.acceptProfileShare?.userErrors
+      return refusalsIn((await accept({ variables })).data?.acceptProfileShare)
     }
-    return (await decline({ variables })).data?.rejectProfileShare?.userErrors
+    return refusalsIn((await decline({ variables })).data?.rejectProfileShare)
   }
 
   function ask(offer: PendingOffer, decision: Decision) {

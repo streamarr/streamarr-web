@@ -801,6 +801,25 @@ describe('Shared with us', () => {
     )
   })
 
+  it('shouldNotSayTheTvWasUnlinkedWhenTheAnswerSaysNothingOfTheUnlink', async () => {
+    serve([], [device()])
+    server.use(
+      graphql.mutation('RevokeDeviceRegistration', () =>
+        HttpResponse.json({ data: { revokeDeviceRegistration: null } }),
+      ),
+    )
+    const { user } = renderAppAt(VISITORS)
+
+    await user.click(await screen.findByRole('button', { name: 'Unlink Living room TV' }))
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Unlink' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /^Couldn't update sharing\.$/,
+    )
+    expect(screen.queryByText('Living room TV unlinked.')).not.toBeInTheDocument()
+  })
+
   it('shouldShowWhatWasSharedAndLinkedWhileTheAdminWasAwayWhenTheyReturn', async () => {
     const shares: ShareNode[] = []
     const tvs: DeviceNode[] = []

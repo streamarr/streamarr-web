@@ -1029,6 +1029,25 @@ describe('Sharing', () => {
     expect(within(dialog).getByRole('button', { name: 'End share' })).toBeEnabled()
   })
 
+  it('shouldNotSayTheShareEndedWhenTheAnswerSaysNothingOfTheEnd', async () => {
+    serve([share({ status: 'ACTIVE' })])
+    server.use(
+      graphql.mutation('EndProfileShare', () =>
+        HttpResponse.json({ data: { endProfileShare: null } }),
+      ),
+    )
+    const { user } = renderWithProviders(<SharingScreen />)
+
+    await user.click(await screen.findByRole('button', { name: 'End share with Cabin' }))
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'End share' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /^Couldn't update sharing\.$/,
+    )
+    expect(screen.queryByText('Sharing with Cabin ended.')).not.toBeInTheDocument()
+  })
+
   it('shouldReopenTheConfirmationWithTheServersWordsWhenRetryBringsTheSharesBackAfterARefusedEnd', async () => {
     serveSecondReadFailing([share({ status: 'ACTIVE' })])
     refuseToEnd()
@@ -1739,6 +1758,23 @@ describe('Sharing', () => {
     expect(screen.getByRole('heading', { name: 'Offer Alex to Cabin?' })).toBeVisible()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(onServer.reads).toBe(2)
+  })
+
+  it('shouldSayItCannotTellWhetherTheShareInvitationWasSentWhenTheAnswerSaysNothingOfTheOffer', async () => {
+    serve()
+    server.use(
+      graphql.mutation('OfferProfileShare', () =>
+        HttpResponse.json({ data: { offerProfileShare: null } }),
+      ),
+    )
+    const { user } = renderWithProviders(<SharingScreen />)
+
+    await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
+    await user.click(await screen.findByRole('button', { name: 'Send invitation' }))
+
+    await noticed(ANSWER_LOST)
+    expect(screen.getByRole('heading', { name: 'Offer Alex to Cabin?' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Send invitation' })).toBeEnabled()
   })
 
   it('shouldNotNameTheLaterHouseholdWhenAnEarlierReviewLostItsAnswerAndTheLaterOneLosesItsAnswerToo', async () => {

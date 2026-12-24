@@ -7,7 +7,7 @@ import {
   type ProfileSharesQuery,
 } from '../graphql/generated/graphql'
 import { requestFailureMessage } from '../graphql/requestErrors'
-import { userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
+import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { FailureRow } from '../ui/Failure'
 import { ShareWithAnotherHousehold } from './ShareWithAnotherHousehold'
@@ -145,7 +145,7 @@ export function WhereShared({
   async function sendAndSettle(share: ProfileShareRow, onTaken: () => void): Promise<boolean> {
     try {
       const errors = await send(share)
-      if (errors?.length) {
+      if (errors.length > 0) {
         onRefusalChange(errors.map(userErrorMessage).join(' '))
         return true
       }
@@ -157,12 +157,12 @@ export function WhereShared({
     }
   }
 
-  async function send(share: ProfileShareRow): Promise<readonly UserErrorLike[] | undefined> {
+  async function send(share: ProfileShareRow): Promise<readonly UserErrorLike[]> {
     const variables = { input: { shareId: share.id } }
     if (share.status === 'PENDING') {
-      return (await cancel({ variables })).data?.cancelProfileShare?.userErrors
+      return refusalsIn((await cancel({ variables })).data?.cancelProfileShare)
     }
-    return (await end({ variables })).data?.endProfileShare?.userErrors
+    return refusalsIn((await end({ variables })).data?.endProfileShare)
   }
 
   function cancelOffer(share: ProfileShareRow) {

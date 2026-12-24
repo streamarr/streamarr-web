@@ -12,7 +12,7 @@ import {
 } from '../graphql/generated/graphql'
 import { isReading } from '../graphql/readAgain'
 import { requestFailureMessage } from '../graphql/requestErrors'
-import { userErrorMessage } from '../graphql/userErrors'
+import { refusalsIn, userErrorMessage } from '../graphql/userErrors'
 import settingsStyles from '../styles/settings.module.css'
 import { FailurePanel, FailureRow } from '../ui/Failure'
 import { Icon } from '../ui/Icon'
@@ -232,7 +232,7 @@ function HouseholdShareCodes({
     setChange({ kind: 'withdraw', codeId: code.id })
     try {
       const { data } = await withdraw({ variables: { input: { shareCodeId: code.id } } })
-      const errors = data?.withdrawShareCode?.userErrors ?? []
+      const errors = refusalsIn(data?.withdrawShareCode)
       const refused = errors.length > 0
       if (refused) setWithdrawRefusal(errors.map(userErrorMessage).join(' '))
       const status = data?.withdrawShareCode?.shareCode?.status

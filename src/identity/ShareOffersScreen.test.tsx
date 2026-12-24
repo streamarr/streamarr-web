@@ -626,6 +626,25 @@ describe('Share invitations', () => {
     )
   })
 
+  it('shouldNotSayTheOfferWasAcceptedWhenTheAnswerSaysNothingOfTheAcceptance', async () => {
+    serve([offer()])
+    server.use(
+      graphql.mutation('AcceptProfileShare', () =>
+        HttpResponse.json({ data: { acceptProfileShare: null } }),
+      ),
+    )
+    const { user } = renderAppAt(OFFERS)
+
+    await user.click(await screen.findByRole('button', { name: 'Accept Alex' }))
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Accept' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /^Couldn't update sharing\.$/,
+    )
+    expect(screen.queryByText('Alex accepted into Smith Family.')).not.toBeInTheDocument()
+  })
+
   it('shouldSayWhatDecliningLosesBeforeItDeclinesWhenTheAdminDeclinesAnOffer', async () => {
     serve([offer()])
     let declined = false
