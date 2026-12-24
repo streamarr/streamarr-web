@@ -151,6 +151,7 @@ function SharedProfiles({
     listsToReadAgain: [SharedWithHouseholdDocument, VisitorDevicesDocument],
     onDone: (share) => announce(`Sharing of ${share.profile.name} ended.`),
     listed: query.error ? undefined : active,
+    hasMore: query.data?.householdShares.pageInfo.hasNextPage ?? false,
     onGone: (share) => announce(`${share.profile.name} is no longer shared here.`),
   })
 
@@ -266,6 +267,7 @@ function VisitorTvs({
       announce(`${tv.displayName} unlinked.`)
     },
     listed: query.error ? undefined : tvs,
+    hasMore: query.data?.householdDevices.pageInfo.hasNextPage ?? false,
     onGone: (tv) => announce(`${tv.displayName} is no longer linked here.`),
   })
 

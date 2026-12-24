@@ -16,6 +16,7 @@ export function useConfirmedChange<Row extends { id: string }>({
   listsToReadAgain,
   onDone,
   listed,
+  hasMore,
   onGone,
 }: {
   send: (row: Row) => Promise<readonly UserErrorLike[]>
@@ -24,6 +25,8 @@ export function useConfirmedChange<Row extends { id: string }>({
   onDone: (row: Row) => void
   /** The rows that the page lists now, or undefined while it has no list to show. */
   listed: readonly { id: string }[] | undefined
+  /** Whether rows are left to load, so that a row missing from `listed` can still exist. */
+  hasMore: boolean
   onGone: (row: Row) => void
 }) {
   const client = useApolloClient()
@@ -39,6 +42,7 @@ export function useConfirmedChange<Row extends { id: string }>({
     // The server's own words stay with the confirmation, whether or not the row is still listed.
     !refusal?.byServer &&
     listed !== undefined &&
+    !hasMore &&
     !listed.some((row) => row.id === pending.id)
   ) {
     setLeft({ row: pending })

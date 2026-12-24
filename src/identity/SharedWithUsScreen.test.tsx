@@ -868,6 +868,39 @@ describe('Shared with us', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Shared with us' })).toHaveFocus()
   })
 
+  it('shouldNotSayATvIsGoneWhenTheAnswerIsLostAndMoreTvsAreLeftToLoad', async () => {
+    const first = device({ id: 'first-tv', displayName: 'First TV' })
+    const last = device({ id: 'last-tv', displayName: 'Last TV' })
+    const reads = { count: 0 }
+    serveLists([], [])
+    server.use(
+      graphql.query('VisitorDevices', ({ variables }) => {
+        if (variables.after) return HttpResponse.json({ data: devicesData([last]) })
+        reads.count += 1
+        return HttpResponse.json({ data: devicesData([first], true) })
+      }),
+      graphql.mutation('RevokeDeviceRegistration', networkFailure),
+    )
+    const { user } = renderAppAt(VISITORS)
+    await user.click(await screen.findByRole('button', { name: 'Load more TVs' }))
+    await user.click(await screen.findByRole('button', { name: 'Unlink Last TV' }))
+    const readsBefore = reads.count
+    const dialog = screen.getByRole('dialog')
+    const unlink = within(dialog).getByRole('button', { name: 'Unlink' })
+
+    await user.click(unlink)
+    await waitFor(() => expect(reads.count).toBeGreaterThan(readsBefore))
+
+    // The list starts again from its first page, so it cannot say whether the last TV is gone.
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Unlink Last TV' })).not.toBeInTheDocument(),
+    )
+    await waitFor(() => expect(unlink).toBeEnabled())
+    expect(dialog).toBeInTheDocument()
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/^Couldn't update sharing\.$/)
+    expect(screen.queryByText('Last TV is no longer linked here.')).not.toBeInTheDocument()
+  })
+
   it('shouldKeepTheConfirmationWithTheServersWordsWhenReadingTheTvsAfterARefusalFails', async () => {
     const tvs = { calls: 0, answer: answerWith(devicesData([device()])) }
     serveLists([], [])
