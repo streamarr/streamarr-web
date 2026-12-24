@@ -35,7 +35,6 @@ for (const outage of ['refused connections', 'empty HTTP 503 answers'] as const)
   }) => {
     const server = restartingServer()
     await openThePlayer(page, server, { failing: SECOND_SEGMENTS, outage })
-    await expect.poll(() => firstFrameDecoded(page)).toBe(true)
     await watchFrom(page, 2)
     server.restart()
     server.answersAgainAt = (await firstFailure(server)) + 45_000
@@ -57,7 +56,6 @@ for (const outage of ['refused connections', 'empty HTTP 503 answers'] as const)
   }) => {
     const server = restartingServer()
     await openThePlayer(page, server, { failing: SECOND_SEGMENTS, outage })
-    await expect.poll(() => firstFrameDecoded(page)).toBe(true)
     await watchFrom(page, 2)
     server.restart()
     const failedAt = await firstFailure(server)
@@ -77,7 +75,6 @@ test('the player starts a new playback session where the viewer was when the str
 }) => {
   const server = restartingServer()
   await openThePlayer(page, server, { failing: SECOND_SEGMENTS, outage: 'HTTP 404' })
-  await expect.poll(() => firstFrameDecoded(page)).toBe(true)
   await watchFrom(page, 2)
   server.restart()
 

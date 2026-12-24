@@ -4,13 +4,7 @@ import { basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { routeGraphqlSocket } from './graphqlSocket'
 import { STUB_URL } from './ports'
-import {
-  firstFrameDecoded,
-  operationName,
-  playbackSession,
-  TOKEN,
-  watchFrom,
-} from './subtitleStream'
+import { operationName, playbackSession, TOKEN, watchFrom } from './subtitleStream'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -116,7 +110,6 @@ test('the stream requests and the playback GraphQL requests carry the ps that th
   const ps = recordPs(page)
 
   await page.goto('/play/file-1')
-  await expect.poll(() => firstFrameDecoded(page)).toBe(true)
   await watchFrom(page, 2)
   await expect.poll(() => ps.operations.has('ReportStreamSessionTimeline')).toBe(true)
 

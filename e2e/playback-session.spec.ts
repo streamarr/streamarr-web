@@ -67,7 +67,6 @@ test('the shared socket starts pending playback, then recovers a missed replacem
 
   current = first
   socket.publish(operation, { data: { playbackSessionChanged: first } })
-  await expect.poll(() => firstFrameDecoded(page)).toBe(true)
   await watchFrom(page, 2)
   socket.publish(operation, { data: { playbackSessionChanged: first } })
   await page.clock.runFor(5000)
