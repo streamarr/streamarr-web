@@ -196,11 +196,7 @@ test('the active streams page shows a stream that starts and drops one that ends
 
   state.socket.publish('ActiveStreamsChanged', {
     data: {
-      activeStreamsChanged: {
-        __typename: 'ActiveStreamChange',
-        playbackSessionId: EPISODE.playbackSessionId,
-        activeStream: EPISODE,
-      },
+      activeStreamsChanged: EPISODE,
     },
   })
   const episode = page.getByRole('button', { name: EPISODE_CARD })
@@ -209,9 +205,8 @@ test('the active streams page shows a stream that starts and drops one that ends
   state.socket.publish('ActiveStreamsChanged', {
     data: {
       activeStreamsChanged: {
-        __typename: 'ActiveStreamChange',
+        __typename: 'EndedActiveStream',
         playbackSessionId: MOVIE.playbackSessionId,
-        activeStream: null,
       },
     },
   })
@@ -316,9 +311,8 @@ test('focus stays in the open details when a card before them in the row ends', 
   state.socket.publish('ActiveStreamsChanged', {
     data: {
       activeStreamsChanged: {
-        __typename: 'ActiveStreamChange',
+        __typename: 'EndedActiveStream',
         playbackSessionId: 'playback-viewer-2',
-        activeStream: null,
       },
     },
   })

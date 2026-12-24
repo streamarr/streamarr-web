@@ -1,5 +1,6 @@
+import { removedFromList } from '../test/removedFromList'
 import { selectedProfileState } from '../test/selectedProfileStateFixture'
-import { watchingConnection, watchingChange } from '../test/continueWatchingFixtures'
+import { watchingConnection, watchingEdge } from '../test/continueWatchingFixtures'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { graphql, HttpResponse, type GraphQLQuery } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -198,8 +199,8 @@ function serve(titles: Title[], { pageSize = 48, recentlyAdded = [] as Title[] }
         data: {
           continueWatching: {
             ...watchingConnection(continueWatching.map(continueWatchingCard)),
-            edges: continueWatching.map(
-              (item) => watchingChange(continueWatchingCard(item), shelfOrderKey(item)).edge,
+            edges: continueWatching.map((item) =>
+              watchingEdge(continueWatchingCard(item), shelfOrderKey(item)!),
             ),
           },
           libraries,
@@ -222,7 +223,7 @@ function serve(titles: Title[], { pageSize = 48, recentlyAdded = [] as Title[] }
               itemId: each.id,
               kind: 'MOVIE',
               item: card(each),
-              edge:
+              placement:
                 !each.unmatched &&
                 (!current?.filter?.watchStatus || current.filter.watchStatus === each.watchStatus)
                   ? {
@@ -231,7 +232,7 @@ function serve(titles: Title[], { pageSize = 48, recentlyAdded = [] as Title[] }
                       orderKey: orderKey(each),
                       node: card(each),
                     }
-                  : null,
+                  : removedFromList(each.id),
             },
           },
         })
@@ -241,9 +242,12 @@ function serve(titles: Title[], { pageSize = 48, recentlyAdded = [] as Title[] }
           watchStateChanged: {
             __typename: 'WatchStateChange',
             items: changes.map(changed),
-            continueWatching: changes.map((item) =>
-              watchingChange(continueWatchingCard(item), shelfOrderKey(item)),
-            ),
+            continueWatching: changes.map((item) => {
+              const key = shelfOrderKey(item)
+              return key === null
+                ? removedFromList(item.id)
+                : watchingEdge(continueWatchingCard(item), key)
+            }),
           },
         },
       })

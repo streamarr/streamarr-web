@@ -19,6 +19,7 @@ import {
   segmentContext,
   segmentLoadConfiguration,
 } from '../test/fakeNetworkLoader'
+import { COPY_LADDER, LADDER_URL, type ListedVariant, loadLadder } from '../test/hlsLadder'
 import { server } from '../test/server'
 import { hlsPlaybackConfig } from './hlsPlaybackConfig'
 import { createRetryPeriod, type RetryPeriod } from './retryPeriod'
@@ -367,6 +368,48 @@ function failedSegment(type: PlaylistLevelType, code: number): ErrorData {
   }
 }
 
+// The media playlist that hls.js, with the player's settings, asks for first.
+async function firstMediaPlaylistOf(
+  variants: readonly ListedVariant[],
+  videoPreference: VideoSelectionOption,
+): Promise<string | undefined> {
+  const { mediaPlaylists } = await loadLadder(variants, (player) =>
+    hlsPlaybackConfig({
+      ...SPARED_RENDITIONS_UNHEARD,
+      player,
+      videoPreference,
+      retryPeriod: unheardRetryPeriod(),
+    }),
+  )
+  return mediaPlaylists[0]
+}
+
+// hls.js's bandwidth estimate before and after it measures a 1.125 MB media segment of the variant
+// that it starts on. The first byte arrives after 100 ms and the last after 1 s, so hls.js, which
+// leaves out the time to the first byte, measures 10 Mb/s.
+async function estimatesBeforeAndAfterASegment(
+  variants: readonly ListedVariant[],
+  config: (player: () => Hls) => Partial<HlsConfig>,
+) {
+  const { hls } = await loadLadder(variants, config)
+  const beforeSegmentBps = hls.bandwidthEstimate
+  const frag = new Fragment(PlaylistLevelType.MAIN, LADDER_URL)
+  frag.sn = 0
+  frag.level = hls.loadLevel
+  frag.duration = 6
+  const { stats } = frag
+  stats.loaded = 1_125_000
+  stats.loading = { start: 0, first: 100, end: 1_000 }
+  hls.trigger(Events.FRAG_LOADED, {
+    frag,
+    part: null,
+    payload: new ArrayBuffer(0),
+    networkDetails: null,
+  })
+  hls.trigger(Events.FRAG_BUFFERED, { frag, part: null, stats, id: PlaylistLevelType.MAIN })
+  return { beforeSegmentBps, afterSegmentBps: hls.bandwidthEstimate }
+}
+
 describe('hlsPlaybackConfig', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -588,6 +631,37 @@ describe('hlsPlaybackConfig', () => {
     })
 
     expect(withPlaybackConfig).toEqual(withHlsDefaults)
+  })
+
+  it('shouldStartOnTheFirstListedVariantWhenItPeaksAbove5MbpsOverTheVariantsBeneathIt', async () => {
+    expect(await firstMediaPlaylistOf(COPY_LADDER, SDR_ONLY)).toBe('stream.m3u8')
+  })
+
+  it('shouldStartOnTheTopVariantInTheAllowedRangeWhenTheFirstListedVariantIsOutsideIt', async () => {
+    const pqCopyAboveSdrEncodes: ListedVariant[] = [
+      { ...COPY_LADDER[0], range: 'PQ' },
+      { playlist: '1080p/stream.m3u8', bandwidth: 6_153_600, height: 1080, range: 'SDR' },
+      ...COPY_LADDER.slice(1),
+    ]
+
+    expect(await firstMediaPlaylistOf(pqCopyAboveSdrEncodes, SDR_ONLY)).toBe('1080p/stream.m3u8')
+  })
+
+  it('shouldEstimateFromTheMeasuredSegmentWhenOneLoadsAfterStartingFromTheFirstListedVariant', async () => {
+    const withPlaybackConfig = await estimatesBeforeAndAfterASegment(COPY_LADDER, (player) =>
+      hlsPlaybackConfig({
+        ...SPARED_RENDITIONS_UNHEARD,
+        player,
+        videoPreference: SDR_ONLY,
+        retryPeriod: unheardRetryPeriod(),
+      }),
+    )
+    const withHlsDefaults = await estimatesBeforeAndAfterASegment(COPY_LADDER, () => ({}))
+
+    expect(withPlaybackConfig.beforeSegmentBps).toBe(20_000_000)
+    expect(withHlsDefaults.beforeSegmentBps).toBe(5_000_000)
+    expect(withPlaybackConfig.afterSegmentBps).toBeCloseTo(10_000_000, 0)
+    expect(withPlaybackConfig.afterSegmentBps).toBe(withHlsDefaults.afterSegmentBps)
   })
 
   describe('when a restarting server cannot answer a stream request', () => {

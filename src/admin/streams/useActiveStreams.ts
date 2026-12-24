@@ -73,12 +73,8 @@ export function useActiveStreams() {
           const change = data?.activeStreamsChanged
           if (change) {
             // The transport reports the failed field's change missed, so the list reads again.
-            if (responsePathHasError(error, ['activeStreamsChanged', 'activeStream'])) return
-            dispatch({
-              kind: 'changed',
-              playbackSessionId: change.playbackSessionId,
-              stream: change.activeStream,
-            })
+            if (responsePathHasError(error, ['activeStreamsChanged'])) return
+            dispatch({ kind: 'changed', change })
             return
           }
           if (error) ending = isForbidden(error) ? 'forbidden' : 'failed'

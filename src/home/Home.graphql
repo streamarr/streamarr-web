@@ -34,13 +34,17 @@ query RecentlyAddedPage($libraryId: ID!, $first: Int!, $after: String!) {
   }
 }
 
-# An edge that is null, with no error, says that the title left the shelf.
 subscription RecentlyAddedMediaChanged($libraryId: ID!) {
   change: recentlyAddedMediaChanged(libraryId: $libraryId) {
     libraryId
-    movieOrSeriesId
-    edge {
-      ...RecentlyAddedEdgeFields
+    placement {
+      __typename
+      ... on RecentlyAddedEdge {
+        ...RecentlyAddedEdgeFields
+      }
+      ... on RemovedFromList {
+        nodeId
+      }
     }
   }
 }

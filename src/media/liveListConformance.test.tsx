@@ -7,10 +7,11 @@ import {
   WatchStateChangedDocument,
   type LibraryPageQueryVariables,
 } from '../graphql/generated/graphql'
+import { removedFromList } from '../test/removedFromList'
 import { selectedProfileState } from '../test/selectedProfileStateFixture'
 import possibleTypes from '../graphql/generated/possibleTypes.json'
 import cases from '../test/contracts/live-lists.json'
-import { watchingMovie, watchingConnection, watchingChange } from '../test/continueWatchingFixtures'
+import { watchingMovie, watchingConnection, watchingEdge } from '../test/continueWatchingFixtures'
 import {
   applyWatchStateToLists,
   CONTINUE_WATCHING_LIMIT,
@@ -67,27 +68,29 @@ describe('shared live-list conformance', () => {
           ...watchingConnection([]),
           edges: cases.continueWatching.initial
             .slice(0, CONTINUE_WATCHING_LIMIT)
-            .map((item) => watchingChange(watchingMovie(item), item.orderKey).edge),
+            .map((item) => watchingEdge(watchingMovie(item), item.orderKey)),
         },
         libraries: [],
       },
     })
     try {
       for (const step of cases.continueWatching.steps) {
-        const item = watchingMovie({
-          id: step.change.itemId,
-          orderKey: step.change.edge?.orderKey ?? null,
-        })
+        const { placement: placed } = step
+        const id = placed.node?.id ?? placed.nodeId!
+        const item = watchingMovie({ id, orderKey: placed.orderKey ?? null })
+        const placement = placed.orderKey
+          ? watchingEdge(item, placed.orderKey)
+          : removedFromList(id)
         cache.writeQuery({
           query: WatchStateChangedDocument,
           data: {
             watchStateChanged: {
               items: [item],
-              continueWatching: [watchingChange(item, step.change.edge?.orderKey ?? null)],
+              continueWatching: [placement],
             },
           },
         })
-        applyWatchStateToLists(cache, [watchingChange(item, step.change.edge?.orderKey ?? null)])
+        applyWatchStateToLists(cache, [placement])
         expect(
           cache.readQuery(query)?.continueWatching?.edges.map((entry) => entry?.node?.id),
           step.name,
@@ -170,7 +173,7 @@ describe('shared live-list conformance', () => {
     }
     const publish = (item: typeof scenario.change) => {
       const payload = addition(item)
-      payload.data.change.edge.orderKey = item.orderKey
+      payload.data.change.placement.orderKey = item.orderKey
       act(() => socket.publish('LibraryItemUpdated', payload))
     }
     publish(scenario.change)

@@ -11,6 +11,7 @@ import {
   seasonItem,
   seriesItem,
 } from '../src/test/recentlyAddedFixtures'
+import { removedFromList } from '../src/test/removedFromList'
 import { expect, test, type Page } from '@playwright/test'
 import { routeGraphqlSocket } from './graphqlSocket'
 import { STUB_URL } from './ports'
@@ -138,11 +139,8 @@ async function openHome(page: Page, shelves: Record<string, Edge[]>) {
   return {
     held,
     socket,
-    publish(library: string, movieOrSeriesId: string, edge: Edge | null) {
-      socket.publish(
-        'RecentlyAddedMediaChanged',
-        recentlyAddedChange(library, { movieOrSeriesId, edge }),
-      )
+    publish(library: string, placement: Parameters<typeof recentlyAddedChange>[1]) {
+      socket.publish('RecentlyAddedMediaChanged', recentlyAddedChange(library, placement))
     },
   }
 }
@@ -229,8 +227,7 @@ test.describe('while a shelf changes', () => {
     await page.mouse.wheel(0, 0)
     const before = await topOf(page, 'Film 9')
 
-    for (let index = 20; index < 26; index++)
-      home.publish('Films', `film-${index}`, film({ index, day: 26 }))
+    for (let index = 20; index < 26; index++) home.publish('Films', film({ index, day: 26 }))
     await expect(shelf(page, 'Films').locator('[data-home-card]')).toHaveCount(24)
 
     expect(Math.abs((await topOf(page, 'Film 9')) - before)).toBeLessThanOrEqual(1)
@@ -245,7 +242,7 @@ test.describe('while a shelf changes', () => {
         .evaluate((node) => node.getBoundingClientRect().top)
     const before = await headingTop()
 
-    home.publish('Films', 'film-12', film({ index: 12, day: 28 }))
+    home.publish('Films', film({ index: 12, day: 28 }))
     await expect(shelf(page, 'Films').locator('[data-home-card]').first()).toContainText('Film 12')
 
     await expect(page.getByRole('link', { name: 'Film 12' })).toBeFocused()
@@ -260,7 +257,7 @@ test.describe('while a shelf changes', () => {
     const card = page.getByRole('link', { name: 'Film 0' })
     await card.focus()
 
-    home.publish('Films', 'film-0', film({ index: 0, day: 1 }))
+    home.publish('Films', film({ index: 0, day: 1 }))
     await expect(shelf(page, 'Films').locator('[data-home-card]').last()).toContainText('Film 0')
 
     await expect(card).toBeFocused()
@@ -280,8 +277,7 @@ test.describe('while a shelf changes', () => {
     ]
     const before = await places()
 
-    for (let index = 20; index < 30; index++)
-      home.publish('Films', `film-${index}`, film({ index, day: 26 }))
+    for (let index = 20; index < 30; index++) home.publish('Films', film({ index, day: 26 }))
     await expect(shelf(page, 'Films').locator('[data-home-card]')).toHaveCount(28)
 
     // The page and the shelf each scroll by whole pixels.
@@ -300,7 +296,7 @@ test.describe('while a shelf changes', () => {
     await panel.evaluate((node) => node.scrollTo(0, 800))
     await expect(card).not.toBeInViewport()
 
-    home.publish('Films', 'film-0', film({ index: 0, day: 1 }))
+    home.publish('Films', film({ index: 0, day: 1 }))
     await expect(shelf(page, 'Films').locator('[data-home-card]').last()).toContainText('Film 0')
 
     await expect(card).toBeFocused()
@@ -318,7 +314,7 @@ test.describe('while a shelf changes', () => {
     await heading.evaluate((node) => node.scrollIntoView({ block: 'start' }))
     const before = await top()
 
-    home.publish('Films', 'film-50', film({ index: 50, day: 20 }))
+    home.publish('Films', film({ index: 50, day: 20 }))
     await expect(page.getByRole('heading', { name: 'Recently added in Films' })).toBeAttached()
 
     expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1)
@@ -332,7 +328,7 @@ test.describe('while a shelf changes', () => {
     )
     const home = await openHome(page, { Shows: [], Films: older })
     home.held.shelves.Films = [...newer, ...older]
-    for (const edge of newer) home.publish('Films', edge.node.id, edge)
+    for (const edge of newer) home.publish('Films', edge)
     const cards = shelf(page, 'Films').locator('[data-home-card]')
     await expect(cards).toHaveCount(24)
     const last = page.getByRole('link', { name: 'Film 17' })
@@ -425,7 +421,7 @@ test.describe('while a shelf changes', () => {
     const home = await openHome(page, { Films: films })
     await page.getByRole('link', { name: 'Film 12' }).focus()
 
-    home.publish('Films', 'film-12', null)
+    home.publish('Films', removedFromList('film-12'))
 
     await expect(page.getByRole('link', { name: 'Film 13' })).toBeFocused()
     await expect(page.getByRole('link', { name: 'Film 13' })).toBeInViewport({ ratio: 1 })

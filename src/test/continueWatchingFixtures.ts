@@ -77,18 +77,12 @@ export function watchingConnection<T>(nodes: T[]) {
   }
 }
 
-export function watchingChange<T extends { id: string }>(node: T, orderKey: string | null) {
+export function watchingEdge<T extends { id: string }>(node: T, orderKey: string) {
   return {
-    itemId: node.id,
-    edge:
-      orderKey === null
-        ? null
-        : {
-            __typename: 'ContinueWatchingEdge' as const,
-            cursor: `cursor-${node.id}`,
-            orderKey,
-            node,
-          },
+    __typename: 'ContinueWatchingEdge' as const,
+    cursor: `cursor-${node.id}`,
+    orderKey,
+    node,
   }
 }
 

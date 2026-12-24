@@ -1,7 +1,14 @@
 import type { ErrorLike } from '@apollo/client'
-import type { ActiveStreamFieldsFragment } from '../../graphql/generated/graphql'
+import type {
+  ActiveStreamFieldsFragment,
+  ActiveStreamsChangedSubscription,
+} from '../../graphql/generated/graphql'
 
 type ActiveStream = ActiveStreamFieldsFragment
+/** A stream after a change, or its end. */
+export type ActiveStreamChange = NonNullable<
+  ActiveStreamsChangedSubscription['activeStreamsChanged']
+>
 
 /** Why live changes stopped: the server refused them, or they ended another way. */
 export type LiveStreamsStop = 'forbidden' | 'failed'
@@ -14,7 +21,7 @@ export interface ActiveStreamsState {
   read: number
   // A read can answer with a stream as it was before a change that arrived meanwhile, so each
   // change since the newest read began applies again over its answer.
-  changesDuringRead: ReadonlyMap<string, ActiveStream | null>
+  changesDuringRead: ReadonlyMap<string, ActiveStreamChange>
   /** The newest read's failure; the streams it could not replace stay listed. */
   failure: ErrorLike | null
   liveStop: LiveStreamsStop | null
@@ -24,7 +31,7 @@ export type ActiveStreamsAction =
   | { kind: 'reading'; read: number }
   | { kind: 'read'; read: number; streams: readonly ActiveStream[] }
   | { kind: 'readFailed'; read: number; failure: ErrorLike }
-  | { kind: 'changed'; playbackSessionId: string; stream: ActiveStream | null }
+  | { kind: 'changed'; change: ActiveStreamChange }
   | { kind: 'stopped'; stop: LiveStreamsStop }
 
 export const NO_ACTIVE_STREAMS_READ: ActiveStreamsState = {
@@ -34,6 +41,12 @@ export const NO_ACTIVE_STREAMS_READ: ActiveStreamsState = {
   failure: null,
   liveStop: null,
 }
+
+// A newer server can send a type that this client does not know.
+const CHANGE_TYPES: ReadonlySet<string> = new Set<ActiveStreamChange['__typename']>([
+  'ActiveStream',
+  'EndedActiveStream',
+])
 
 /**
  * Applies a read or a live change. A read answers only if no newer read began since, and its
@@ -53,13 +66,13 @@ export function reduceActiveStreams(
       if (action.read !== state.read) return state
       return { ...state, failure: action.failure }
     case 'changed':
+      if (!CHANGE_TYPES.has(action.change.__typename)) return state
       return {
         ...state,
-        streams:
-          state.streams && withChange(state.streams, action.playbackSessionId, action.stream),
+        streams: state.streams && withChange(state.streams, action.change),
         changesDuringRead: new Map(state.changesDuringRead).set(
-          action.playbackSessionId,
-          action.stream,
+          action.change.playbackSessionId,
+          action.change,
         ),
       }
     case 'stopped':
@@ -69,28 +82,22 @@ export function reduceActiveStreams(
 
 function listed(
   streams: readonly ActiveStream[],
-  changes: ReadonlyMap<string, ActiveStream | null>,
+  changes: ReadonlyMap<string, ActiveStreamChange>,
 ): ReadonlyMap<string, ActiveStream> {
   let result: ReadonlyMap<string, ActiveStream> = new Map(
     streams.map((stream) => [stream.playbackSessionId, stream]),
   )
-  for (const [playbackSessionId, stream] of changes) {
-    result = withChange(result, playbackSessionId, stream)
-  }
+  for (const change of changes.values()) result = withChange(result, change)
   return result
 }
 
 // A changed stream keeps its place; a new one goes last, and an ended one leaves.
 function withChange(
   streams: ReadonlyMap<string, ActiveStream>,
-  playbackSessionId: string,
-  stream: ActiveStream | null,
+  change: ActiveStreamChange,
 ): ReadonlyMap<string, ActiveStream> {
   const next = new Map(streams)
-  if (stream) {
-    next.set(playbackSessionId, stream)
-    return next
-  }
-  next.delete(playbackSessionId)
+  if (change.__typename === 'EndedActiveStream') next.delete(change.playbackSessionId)
+  else next.set(change.playbackSessionId, change)
   return next
 }
