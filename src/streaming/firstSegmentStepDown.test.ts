@@ -1,7 +1,13 @@
 import Hls, { Events, Fragment, PlaylistLevelType, type VideoSelectionOption } from 'hls.js'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { COPY_LADDER, LADDER_URL, type ListedVariant, loadLadder } from '../test/hlsLadder'
+import {
+  COPY_LADDER,
+  LADDER_URL,
+  type ListedVariant,
+  loadLadder,
+  type SegmentRequest,
+} from '../test/hlsLadder'
 import { server } from '../test/server'
 import { stepDownFromASlowFirstSegment } from './firstSegmentStepDown'
 import { hlsPlaybackConfig } from './hlsPlaybackConfig'
@@ -35,61 +41,63 @@ interface Start {
   startupLeftMs?: number
 }
 
-// hls.js with the player's settings and the step down, on a ladder whose first-listed variant
-// hls.js starts on.
+// hls.js with the player's settings and the step down, attached to an element that has no data, once
+// it asks for the first segment of the ladder's first-listed variant.
 async function startPlayer({
   ladder = COPY_LADDER,
   videoPreference = SDR_ONLY,
   readyState = HTMLMediaElement.HAVE_NOTHING,
   startupLeftMs = 28_000,
 }: Start = {}) {
-  const { hls, mediaPlaylists } = await loadLadder(ladder, (player) =>
-    hlsPlaybackConfig({
-      player,
-      videoPreference,
-      onSubtitleRenditionFailed: () => undefined,
-      retryPeriod: createRetryPeriod({ onStarted: () => undefined, onOutlasted: () => undefined }),
-    }),
+  const video = document.createElement('video')
+  Object.defineProperty(video, 'readyState', { value: readyState })
+  let startupEndsAt = Number.POSITIVE_INFINITY
+  const { hls, mediaPlaylists, segments } = await loadLadder(
+    ladder,
+    (player) =>
+      hlsPlaybackConfig({
+        player,
+        videoPreference,
+        onSubtitleRenditionFailed: () => undefined,
+        retryPeriod: createRetryPeriod({
+          onStarted: () => undefined,
+          onOutlasted: () => undefined,
+        }),
+      }),
+    (player) => {
+      stepDownFromASlowFirstSegment({
+        hls: player,
+        video,
+        startupRemainingMs: () => startupEndsAt - performance.now(),
+      })
+      player.attachMedia(video)
+    },
   )
-  const startupEndsAt = performance.now() + startupLeftMs
-  stepDownFromASlowFirstSegment({
-    hls,
-    video: { readyState },
-    startupRemainingMs: () => startupEndsAt - performance.now(),
-  })
-  return { hls, mediaPlaylists }
+  await vi.waitFor(() => expect(segments).toHaveLength(2))
+  startupEndsAt = performance.now() + startupLeftMs
+  const [initializationSegment, firstSegment] = segments
+  return { hls, mediaPlaylists, segments, initializationSegment, firstSegment }
 }
 
-// The first media segment of the variant that hls.js loads, as hls.js reports it once its request
-// has gone out. The response names its length unless `total` says it names none.
-function loadFirstSegment(hls: Hls, { total = COPY_SEGMENT_BYTES } = {}): Fragment {
-  const frag = new Fragment(PlaylistLevelType.MAIN, `${LADDER_URL}segment0.m4s`)
-  frag.sn = 0
-  frag.level = hls.loadLevel
-  frag.duration = 6
-  frag.stats.loading.start = performance.now()
-  frag.stats.total = total
-  hls.trigger(Events.FRAG_LOADING, { frag, targetBufferTime: 0 })
-  return frag
+interface Transfer {
+  bitsPerSecond: number
+  forMs: number
+  /** The length that the response names; 0 when it names none. */
+  contentLength?: number
 }
 
 // Delivers the segment's bytes as a link of `bitsPerSecond` does, for `forMs`, as hls.js's loader
 // reports them.
 async function deliver(
-  frag: Fragment,
-  { bitsPerSecond, forMs }: { bitsPerSecond: number; forMs: number },
+  { stats }: SegmentRequest,
+  { bitsPerSecond, forMs, contentLength = COPY_SEGMENT_BYTES }: Transfer,
 ) {
-  const { stats } = frag
   for (let delivered = 0; delivered < forMs; delivered += DELIVERY_MS) {
     await vi.advanceTimersByTimeAsync(DELIVERY_MS)
     stats.loading.first ||= performance.now()
+    stats.total = contentLength
     stats.loaded += (bitsPerSecond / 8) * (DELIVERY_MS / 1000)
   }
-}
-
-function finish(frag: Fragment) {
-  frag.stats.loaded = COPY_SEGMENT_BYTES
-  frag.stats.loading.end = performance.now()
 }
 
 // The height of the variant whose segments hls.js loads.
@@ -107,22 +115,20 @@ describe('stepDownFromASlowFirstSegment', () => {
   })
 
   it('shouldStartOnTheLowestVariantWhenTheFirstSegmentsBytesShowItCannotArriveWithinTheStartupLimit', async () => {
-    const { hls, mediaPlaylists } = await startPlayer()
-    const segment = loadFirstSegment(hls)
+    const { hls, mediaPlaylists, firstSegment } = await startPlayer()
 
-    await deliver(segment, TOO_SLOW)
+    await deliver(firstSegment, TOO_SLOW)
 
     expect(loadingHeight(hls)).toBe(360)
     await vi.waitFor(() => expect(mediaPlaylists).toEqual(['stream.m3u8', '360p/stream.m3u8']))
   })
 
   it('shouldKeepTheFirstListedVariantWhenItsFirstSegmentArrivesWithinTheStartupLimit', async () => {
-    const { hls, mediaPlaylists } = await startPlayer()
-    const segment = loadFirstSegment(hls)
+    const { hls, mediaPlaylists, firstSegment } = await startPlayer()
 
     // At 10 Mb/s the copy's segment needs 12 s.
-    await deliver(segment, { bitsPerSecond: 10_000_000, forMs: 12_000 })
-    finish(segment)
+    await deliver(firstSegment, { bitsPerSecond: 10_000_000, forMs: 12_000 })
+    firstSegment.arrive()
     await vi.advanceTimersByTimeAsync(15_000)
 
     expect(loadingHeight(hls)).toBe(1080)
@@ -130,10 +136,9 @@ describe('stepDownFromASlowFirstSegment', () => {
   })
 
   it('shouldStartOnTheLowestVariantWhenLessOfTheStartupLimitIsLeftThanTheFirstSegmentNeeds', async () => {
-    const { hls } = await startPlayer({ startupLeftMs: 10_000 })
-    const segment = loadFirstSegment(hls)
+    const { hls, firstSegment } = await startPlayer({ startupLeftMs: 10_000 })
 
-    await deliver(segment, { bitsPerSecond: 10_000_000, forMs: 3_100 })
+    await deliver(firstSegment, { bitsPerSecond: 10_000_000, forMs: 3_100 })
 
     expect(loadingHeight(hls)).toBe(360)
   })
@@ -141,7 +146,6 @@ describe('stepDownFromASlowFirstSegment', () => {
   // The server holds a first segment that it has not stored yet, so silence tells nothing of the link.
   it('shouldKeepTheFirstListedVariantWhileNoByteOfItsFirstSegmentArrives', async () => {
     const { hls, mediaPlaylists } = await startPlayer()
-    loadFirstSegment(hls)
 
     await vi.advanceTimersByTimeAsync(27_000)
 
@@ -150,12 +154,11 @@ describe('stepDownFromASlowFirstSegment', () => {
   })
 
   it('shouldStartOnTheLowestVariantWhenTheFirstSegmentsBytesStopUntilTheRestCannotArriveInTime', async () => {
-    const { hls } = await startPlayer()
-    const segment = loadFirstSegment(hls)
+    const { hls, firstSegment } = await startPlayer()
 
     // A quarter of the segment arrives in 3 s, and then nothing. Once 4 s more have passed, the
     // other three quarters need 21 s at the rate since the first byte, and 21 s are left.
-    await deliver(segment, { bitsPerSecond: 10_000_000, forMs: 3_000 })
+    await deliver(firstSegment, { bitsPerSecond: 10_000_000, forMs: 3_000 })
     await vi.advanceTimersByTimeAsync(3_800)
     const whileTheRestCouldArrive = loadingHeight(hls)
     await vi.advanceTimersByTimeAsync(400)
@@ -172,24 +175,22 @@ describe('stepDownFromASlowFirstSegment', () => {
   ])(
     'shouldJudgeTheFirstSegmentsRateOnlyOnceHalfItsDurationHasPassedSinceItsFirstByteWhenThatComesAfter$firstByteAfter',
     async ({ waitMs }) => {
-      const { hls } = await startPlayer()
-      const segment = loadFirstSegment(hls)
+      const { hls, firstSegment } = await startPlayer()
 
       await vi.advanceTimersByTimeAsync(waitMs)
       // Its first second alone would take 240 s for the whole segment; the rest arrives in 3 s more.
-      await deliver(segment, { bitsPerSecond: 500_000, forMs: 1_000 })
-      await deliver(segment, { bitsPerSecond: 40_000_000, forMs: 3_000 })
-      finish(segment)
+      await deliver(firstSegment, { bitsPerSecond: 500_000, forMs: 1_000 })
+      await deliver(firstSegment, { bitsPerSecond: 40_000_000, forMs: 3_000 })
+      firstSegment.arrive()
 
       expect(loadingHeight(hls)).toBe(1080)
     },
   )
 
   it('shouldProjectFromTheVariantsBitrateWhenTheResponseNamesNoLength', async () => {
-    const { hls } = await startPlayer()
-    const segment = loadFirstSegment(hls, { total: 0 })
+    const { hls, firstSegment } = await startPlayer()
 
-    await deliver(segment, TOO_SLOW)
+    await deliver(firstSegment, { ...TOO_SLOW, contentLength: 0 })
 
     expect(loadingHeight(hls)).toBe(360)
   })
@@ -197,17 +198,16 @@ describe('stepDownFromASlowFirstSegment', () => {
   // hls.js asks for the failed playlist again after 1 s and 2 s more, then goes back to the copy and
   // keeps the lowest variant out of its choices. It asks for the copy's first segment no second time.
   it('shouldStartOnTheLowestVariantLeftWhenTheLowestVariantFailsWhileTheFirstSegmentKeepsLoading', async () => {
-    const { hls, mediaPlaylists } = await startPlayer()
+    const { hls, mediaPlaylists, firstSegment } = await startPlayer()
     server.use(
       http.get(`${LADDER_URL}360p/stream.m3u8`, () => {
         mediaPlaylists.push('360p/stream.m3u8')
         return new HttpResponse(null, { status: 500 })
       }),
     )
-    const segment = loadFirstSegment(hls)
 
     // The step down comes at about 3 s and its last failure 3 s later; the bytes go on arriving.
-    await deliver(segment, { bitsPerSecond: 2_000_000, forMs: 8_000 })
+    await deliver(firstSegment, { bitsPerSecond: 2_000_000, forMs: 8_000 })
 
     expect(loadingHeight(hls)).toBe(720)
     expect(mediaPlaylists).toEqual([
@@ -221,16 +221,15 @@ describe('stepDownFromASlowFirstSegment', () => {
 
   // As on a stream with one variant, the first segment keeps loading.
   it('shouldKeepLoadingTheFirstSegmentWhenEveryLowerVariantFails', async () => {
-    const { hls, mediaPlaylists } = await startPlayer()
+    const { hls, mediaPlaylists, firstSegment } = await startPlayer()
     server.use(
       http.get(`${LADDER_URL}:variant/stream.m3u8`, ({ params }) => {
         mediaPlaylists.push(`${String(params.variant)}/stream.m3u8`)
         return new HttpResponse(null, { status: 500 })
       }),
     )
-    const segment = loadFirstSegment(hls)
 
-    await deliver(segment, { bitsPerSecond: 2_000_000, forMs: 12_000 })
+    await deliver(firstSegment, { bitsPerSecond: 2_000_000, forMs: 12_000 })
 
     expect(loadingHeight(hls)).toBe(1080)
     expect(mediaPlaylists).toEqual([
@@ -250,10 +249,9 @@ describe('stepDownFromASlowFirstSegment', () => {
   ])(
     'shouldKeepLoadingTheFirstSegmentWhenNoLowerVariantSharesIts$sharing',
     async ({ ladder, videoPreference }) => {
-      const { hls, mediaPlaylists } = await startPlayer({ ladder, videoPreference })
-      const segment = loadFirstSegment(hls)
+      const { hls, mediaPlaylists, firstSegment } = await startPlayer({ ladder, videoPreference })
 
-      await deliver(segment, TOO_SLOW)
+      await deliver(firstSegment, TOO_SLOW)
 
       expect(mediaPlaylists).toEqual(['stream.m3u8'])
       expect(loadingHeight(hls)).toBe(1080)
@@ -261,73 +259,64 @@ describe('stepDownFromASlowFirstSegment', () => {
   )
 
   it('shouldLeaveASegmentAloneWhenTheElementHasDataAlready', async () => {
-    const { hls } = await startPlayer({ readyState: HTMLMediaElement.HAVE_METADATA })
-    const segment = loadFirstSegment(hls)
+    const { hls, firstSegment } = await startPlayer({ readyState: HTMLMediaElement.HAVE_METADATA })
 
-    await deliver(segment, TOO_SLOW)
+    await deliver(firstSegment, TOO_SLOW)
 
     expect(loadingHeight(hls)).toBe(1080)
   })
 
   it('shouldLeaveTheFirstSegmentAloneOnceHlsAbortsItsLoad', async () => {
-    const { hls } = await startPlayer()
-    const segment = loadFirstSegment(hls)
+    const { hls, firstSegment } = await startPlayer()
 
-    segment.stats.aborted = true
-    await deliver(segment, TOO_SLOW)
+    hls.stopLoad()
+    await deliver(firstSegment, TOO_SLOW)
 
     expect(loadingHeight(hls)).toBe(1080)
   })
 
   // As after a seek before the element has data: hls.js aborts the load and loads another segment.
   it('shouldWatchTheSegmentThatHlsLoadsInPlaceOfAnAbortedOne', async () => {
-    const { hls } = await startPlayer()
-    const aborted = loadFirstSegment(hls)
+    const { hls, segments, initializationSegment } = await startPlayer()
+    initializationSegment.arrive()
     await vi.advanceTimersByTimeAsync(1_000)
 
-    aborted.stats.aborted = true
-    await deliver(loadFirstSegment(hls), TOO_SLOW)
+    hls.stopLoad()
+    hls.startLoad()
+    await vi.waitFor(() => expect(segments).toHaveLength(3))
+    await deliver(segments[2], TOO_SLOW)
 
+    expect(segments[2].path).toBe('segment0.m4s')
     expect(loadingHeight(hls)).toBe(360)
   })
 
-  // Every variant's initialization segment is as small, so the lowest variant's comes no sooner.
-  it('shouldLeaveAnInitializationSegmentAlone', async () => {
-    const { hls } = await startPlayer()
-    const initSegment = new Fragment(PlaylistLevelType.MAIN, `${LADDER_URL}init.mp4`)
-    initSegment.sn = 'initSegment'
-    initSegment.level = hls.loadLevel
-    initSegment.stats.total = 1_000
+  // An audio rendition's segment carries the audio track's index where a media segment carries its
+  // variant's. Every variant's initialization segment is as small, so the lowest's comes no sooner.
+  it.each([
+    { event: 'AudioSegmentStartsLoading', type: PlaylistLevelType.AUDIO, sn: 0 },
+    {
+      event: 'InitializationSegmentStartsLoading',
+      type: PlaylistLevelType.MAIN,
+      sn: 'initSegment',
+    },
+  ] as const)('shouldKeepWatchingTheFirstSegmentWhenAn$event', async ({ type, sn }) => {
+    const { hls, firstSegment } = await startPlayer()
+    const other = new Fragment(type, `${LADDER_URL}other.m4s`)
+    other.sn = sn
+    other.level = 0
 
-    hls.trigger(Events.FRAG_LOADING, { frag: initSegment, targetBufferTime: 0 })
-    // At 80 b/s it needs 100 s.
-    await deliver(initSegment, { bitsPerSecond: 80, forMs: 1_000 })
-
-    expect(loadingHeight(hls)).toBe(1080)
-  })
-
-  // An audio rendition's segment carries the audio track's index where a media segment carries
-  // its variant's.
-  it('shouldKeepWatchingTheFirstSegmentWhenAnAudioSegmentStartsLoading', async () => {
-    const { hls } = await startPlayer()
-    const segment = loadFirstSegment(hls)
-    const audioSegment = new Fragment(PlaylistLevelType.AUDIO, `${LADDER_URL}audio/segment0.m4s`)
-    audioSegment.sn = 0
-    audioSegment.level = 0
-
-    hls.trigger(Events.FRAG_LOADING, { frag: audioSegment, targetBufferTime: 0 })
-    await deliver(segment, TOO_SLOW)
+    hls.trigger(Events.FRAG_LOADING, { frag: other, targetBufferTime: 0 })
+    await deliver(firstSegment, TOO_SLOW)
 
     expect(loadingHeight(hls)).toBe(360)
   })
 
   it('shouldStopWatchingOnceTheFirstSegmentHasArrived', async () => {
-    const { hls } = await startPlayer()
-    const segment = loadFirstSegment(hls)
+    const { firstSegment } = await startPlayer()
     // One is the watch; hls.js's own abandon check runs on until hls.js reports the segment loaded.
     const timersWhileItLoads = vi.getTimerCount()
 
-    finish(segment)
+    firstSegment.arrive()
     await vi.advanceTimersByTimeAsync(1_000)
 
     expect(vi.getTimerCount()).toBe(timersWhileItLoads - 1)
@@ -335,7 +324,6 @@ describe('stepDownFromASlowFirstSegment', () => {
 
   it('shouldStopWatchingWhenHlsIsDestroyed', async () => {
     const { hls } = await startPlayer()
-    loadFirstSegment(hls)
 
     hls.destroy()
     await vi.advanceTimersByTimeAsync(1_000)
