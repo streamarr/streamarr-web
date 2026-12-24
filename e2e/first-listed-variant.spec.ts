@@ -117,8 +117,8 @@ interface LadderRoutes {
   failingPlaylists?: readonly Variant[]
   /** Once it settles, each variant's first media segment is answered; until then it is held. */
   firstSegmentAnswered?: Promise<void>
-  /** How each variant's first media segment arrives. 'never' leaves the request unanswered. */
-  firstSegmentTransfer?: (variant: Variant) => Transfer | 'never'
+  /** How each variant's first media segment arrives. */
+  firstSegmentTransfer?: (variant: Variant) => Transfer
 }
 
 /**
@@ -183,7 +183,6 @@ async function serveLadder(
     requests.segments.push(segment)
     if (firstSegmentTransfer && isFirstSegment(segment)) {
       const transfer = firstSegmentTransfer(variantOf(variants, segment))
-      if (transfer === 'never') return new Promise(() => undefined)
       const query = new URLSearchParams({ transfer: JSON.stringify(transfer), segment })
       return route.continue({ url: `${trickle.url}?${query}` })
     }
@@ -414,14 +413,15 @@ test('Auto starts on the lowest variant within the startup limit on a link slowe
 
 // The lowest variant's first segment arrives at once, so hls.js, adapting as usual once it has
 // measured it, moves up to the copy for the next segment.
-test('Auto starts on the lowest variant within the startup limit when the first-listed variant never answers its first segment, and adapts from there', async ({
+test("Auto starts on the lowest variant within the startup limit when only the first-listed variant's first segment is slow, and adapts from there", async ({
   page,
   request,
 }) => {
   const requests = await serveLadder(page, request, {
     variants: COPY_LADDER,
     transcodeMode: 'REMUX',
-    firstSegmentTransfer: (variant) => (variant === COPY_LADDER[0] ? 'never' : evenly(0)),
+    firstSegmentTransfer: (variant) =>
+      variant === COPY_LADDER[0] ? overALink(SLOW_LINK_BITS_PER_SECOND)(variant) : evenly(0),
   })
 
   const { outcome, afterMs } = await playUntilStartupEnds(page, requests)
@@ -482,8 +482,8 @@ test('Auto keeps the first-listed copy when its first segment crosses the link w
 // that follows starts below the link's rate. Its first second carries a 240th of the segment, as
 // 500 kb/s carries a 240th of the copy's 15 MB, and the rest crosses in 3 s more.
 for (const { held, heldMs, bytesHeldMs } of [
-  { held: 'its first segment', heldMs: 4_000, bytesHeldMs: 0 },
-  { held: "its first segment's bytes after the headers", heldMs: 0, bytesHeldMs: 4_000 },
+  { held: 'its first segment', heldMs: 8_000, bytesHeldMs: 0 },
+  { held: "its first segment's bytes after the headers", heldMs: 0, bytesHeldMs: 8_000 },
 ]) {
   test(`Auto keeps the first-listed copy when the server holds ${held} and the transfer starts slowly`, async ({
     page,

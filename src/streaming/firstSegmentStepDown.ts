@@ -9,62 +9,40 @@ interface FirstSegmentStepDownOptions {
   video: Pick<HTMLMediaElement, 'readyState'>
   /** How long playback has left to start before the startup limit. */
   startupRemainingMs: () => number
-  /** How long the first segment may receive no byte before playback starts on the lowest variant. */
-  silenceLimitMs: number
-}
-
-interface Watch {
-  timer: ReturnType<typeof setInterval>
-  frag: Fragment
-  loaded: number
-  lastByteAt: number
 }
 
 /**
  * While the element has no data, which keeps hls.js's own abandon check from acting, moves hls.js to
- * the lowest variant once the first media segment cannot arrive before the startup limit, or
- * receives no byte for `silenceLimitMs`. From there hls.js adapts as usual.
+ * the lowest variant once the first media segment's bytes show that it cannot arrive before the
+ * startup limit. A segment without a byte keeps waiting, since the server may hold it.
  */
 export function stepDownFromASlowFirstSegment({
   hls,
   video,
   startupRemainingMs,
-  silenceLimitMs,
 }: FirstSegmentStepDownOptions) {
-  let watch: Watch | undefined
+  let timer: ReturnType<typeof setInterval> | undefined
 
   function startWatching(frag: Fragment) {
     stopWatching()
     if (video.readyState !== HTMLMediaElement.HAVE_NOTHING) return
     if (lowestVariantBeneath(hls.levels, frag.level) === undefined) return
-    const { stats } = frag
-    const started: Watch = {
-      timer: setInterval(() => check(started), LOAD_CHECK_MS),
-      frag,
-      loaded: stats.loaded,
-      lastByteAt: stats.loading.start,
-    }
-    watch = started
+    timer = setInterval(() => check(frag), LOAD_CHECK_MS)
   }
 
   function stopWatching() {
-    clearInterval(watch?.timer)
-    watch = undefined
+    clearInterval(timer)
+    timer = undefined
   }
 
-  function check(current: Watch) {
-    const { stats } = current.frag
+  function check(frag: Fragment) {
+    const { stats } = frag
     if (stats.aborted || stats.loading.end > 0) {
       stopWatching()
       return
     }
-    const now = performance.now()
-    if (stats.loaded > current.loaded) {
-      current.loaded = stats.loaded
-      current.lastByteAt = now
-    }
-    if (now - current.lastByteAt < silenceLimitMs && arrivesInTime(current.frag, now)) return
-    const lowest = lowestVariantBeneath(hls.levels, current.frag.level)
+    if (arrivesInTime(frag, performance.now())) return
+    const lowest = lowestVariantBeneath(hls.levels, frag.level)
     if (lowest === undefined) {
       stopWatching()
       return

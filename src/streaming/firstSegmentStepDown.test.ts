@@ -7,12 +7,12 @@ import { stepDownFromASlowFirstSegment } from './firstSegmentStepDown'
 import { hlsPlaybackConfig } from './hlsPlaybackConfig'
 import { createRetryPeriod } from './retryPeriod'
 
-// What the player passes: a quarter of its 30 s startup limit.
-const SILENCE_LIMIT_MS = 7_500
 // The 20 Mb/s copy's six-second first segment.
 const COPY_SEGMENT_BYTES = 15_000_000
 // How often the test link delivers bytes.
 const DELIVERY_MS = 50
+// A delivery that shows the copy's first segment cannot arrive in time: at 2 Mb/s it needs 60 s.
+const TOO_SLOW = { bitsPerSecond: 2_000_000, forMs: 3_100 }
 
 const SDR_ONLY: VideoSelectionOption = { preferHDR: false, allowedVideoRanges: ['SDR'] }
 const PREFERRING_PQ: VideoSelectionOption = { preferHDR: true, allowedVideoRanges: ['SDR', 'PQ'] }
@@ -56,7 +56,6 @@ async function startPlayer({
     hls,
     video: { readyState },
     startupRemainingMs: () => startupEndsAt - performance.now(),
-    silenceLimitMs: SILENCE_LIMIT_MS,
   })
   return { hls, mediaPlaylists }
 }
@@ -111,8 +110,7 @@ describe('stepDownFromASlowFirstSegment', () => {
     const { hls, mediaPlaylists } = await startPlayer()
     const segment = loadFirstSegment(hls)
 
-    // At 2 Mb/s the copy's segment needs 60 s.
-    await deliver(segment, { bitsPerSecond: 2_000_000, forMs: 3_100 })
+    await deliver(segment, TOO_SLOW)
 
     expect(loadingHeight(hls)).toBe(360)
     await vi.waitFor(() => expect(mediaPlaylists).toEqual(['stream.m3u8', '360p/stream.m3u8']))
@@ -125,7 +123,7 @@ describe('stepDownFromASlowFirstSegment', () => {
     // At 10 Mb/s the copy's segment needs 12 s.
     await deliver(segment, { bitsPerSecond: 10_000_000, forMs: 12_000 })
     finish(segment)
-    await vi.advanceTimersByTimeAsync(2 * SILENCE_LIMIT_MS)
+    await vi.advanceTimersByTimeAsync(15_000)
 
     expect(loadingHeight(hls)).toBe(1080)
     expect(mediaPlaylists).toEqual(['stream.m3u8'])
@@ -140,29 +138,29 @@ describe('stepDownFromASlowFirstSegment', () => {
     expect(loadingHeight(hls)).toBe(360)
   })
 
-  it('shouldStartOnTheLowestVariantWhenNoByteOfTheFirstSegmentArrivesForTheSilenceLimit', async () => {
-    const { hls } = await startPlayer()
+  // The server holds a first segment that it has not stored yet, so silence tells nothing of the link.
+  it('shouldKeepTheFirstListedVariantWhileNoByteOfItsFirstSegmentArrives', async () => {
+    const { hls, mediaPlaylists } = await startPlayer()
     loadFirstSegment(hls)
 
-    await vi.advanceTimersByTimeAsync(SILENCE_LIMIT_MS - 100)
-    const beforeTheLimit = loadingHeight(hls)
-    await vi.advanceTimersByTimeAsync(200)
+    await vi.advanceTimersByTimeAsync(27_000)
 
-    expect(beforeTheLimit).toBe(1080)
-    expect(loadingHeight(hls)).toBe(360)
+    expect(loadingHeight(hls)).toBe(1080)
+    expect(mediaPlaylists).toEqual(['stream.m3u8'])
   })
 
-  it('shouldStartOnTheLowestVariantWhenTheFirstSegmentsBytesStopForTheSilenceLimit', async () => {
+  it('shouldStartOnTheLowestVariantWhenTheFirstSegmentsBytesStopUntilTheRestCannotArriveInTime', async () => {
     const { hls } = await startPlayer()
     const segment = loadFirstSegment(hls)
 
-    // 13.75 of the segment's 15 MB arrive, and then nothing.
-    await deliver(segment, { bitsPerSecond: 10_000_000, forMs: 11_000 })
-    await vi.advanceTimersByTimeAsync(SILENCE_LIMIT_MS - 100)
-    const beforeTheLimit = loadingHeight(hls)
-    await vi.advanceTimersByTimeAsync(200)
+    // A quarter of the segment arrives in 3 s, and then nothing. Once 4 s more have passed, the
+    // other three quarters need 21 s at the rate since the first byte, and 21 s are left.
+    await deliver(segment, { bitsPerSecond: 10_000_000, forMs: 3_000 })
+    await vi.advanceTimersByTimeAsync(3_800)
+    const whileTheRestCouldArrive = loadingHeight(hls)
+    await vi.advanceTimersByTimeAsync(400)
 
-    expect(beforeTheLimit).toBe(1080)
+    expect(whileTheRestCouldArrive).toBe(1080)
     expect(loadingHeight(hls)).toBe(360)
   })
 
@@ -191,7 +189,7 @@ describe('stepDownFromASlowFirstSegment', () => {
     const { hls } = await startPlayer()
     const segment = loadFirstSegment(hls, { total: 0 })
 
-    await deliver(segment, { bitsPerSecond: 2_000_000, forMs: 3_100 })
+    await deliver(segment, TOO_SLOW)
 
     expect(loadingHeight(hls)).toBe(360)
   })
@@ -253,9 +251,9 @@ describe('stepDownFromASlowFirstSegment', () => {
     'shouldKeepLoadingTheFirstSegmentWhenNoLowerVariantSharesIts$sharing',
     async ({ ladder, videoPreference }) => {
       const { hls, mediaPlaylists } = await startPlayer({ ladder, videoPreference })
-      loadFirstSegment(hls)
+      const segment = loadFirstSegment(hls)
 
-      await vi.advanceTimersByTimeAsync(2 * SILENCE_LIMIT_MS)
+      await deliver(segment, TOO_SLOW)
 
       expect(mediaPlaylists).toEqual(['stream.m3u8'])
       expect(loadingHeight(hls)).toBe(1080)
@@ -264,9 +262,9 @@ describe('stepDownFromASlowFirstSegment', () => {
 
   it('shouldLeaveASegmentAloneWhenTheElementHasDataAlready', async () => {
     const { hls } = await startPlayer({ readyState: HTMLMediaElement.HAVE_METADATA })
-    loadFirstSegment(hls)
+    const segment = loadFirstSegment(hls)
 
-    await vi.advanceTimersByTimeAsync(2 * SILENCE_LIMIT_MS)
+    await deliver(segment, TOO_SLOW)
 
     expect(loadingHeight(hls)).toBe(1080)
   })
@@ -276,7 +274,7 @@ describe('stepDownFromASlowFirstSegment', () => {
     const segment = loadFirstSegment(hls)
 
     segment.stats.aborted = true
-    await vi.advanceTimersByTimeAsync(2 * SILENCE_LIMIT_MS)
+    await deliver(segment, TOO_SLOW)
 
     expect(loadingHeight(hls)).toBe(1080)
   })
@@ -288,22 +286,22 @@ describe('stepDownFromASlowFirstSegment', () => {
     await vi.advanceTimersByTimeAsync(1_000)
 
     aborted.stats.aborted = true
-    loadFirstSegment(hls)
-    await vi.advanceTimersByTimeAsync(SILENCE_LIMIT_MS + 100)
+    await deliver(loadFirstSegment(hls), TOO_SLOW)
 
     expect(loadingHeight(hls)).toBe(360)
   })
 
-  // hls.js reports an initialization segment's load before the load starts.
+  // Every variant's initialization segment is as small, so the lowest variant's comes no sooner.
   it('shouldLeaveAnInitializationSegmentAlone', async () => {
     const { hls } = await startPlayer()
-    await vi.advanceTimersByTimeAsync(2 * SILENCE_LIMIT_MS)
     const initSegment = new Fragment(PlaylistLevelType.MAIN, `${LADDER_URL}init.mp4`)
     initSegment.sn = 'initSegment'
     initSegment.level = hls.loadLevel
+    initSegment.stats.total = 1_000
 
     hls.trigger(Events.FRAG_LOADING, { frag: initSegment, targetBufferTime: 0 })
-    await vi.advanceTimersByTimeAsync(1_000)
+    // At 80 b/s it needs 100 s.
+    await deliver(initSegment, { bitsPerSecond: 80, forMs: 1_000 })
 
     expect(loadingHeight(hls)).toBe(1080)
   })
@@ -312,15 +310,27 @@ describe('stepDownFromASlowFirstSegment', () => {
   // its variant's.
   it('shouldKeepWatchingTheFirstSegmentWhenAnAudioSegmentStartsLoading', async () => {
     const { hls } = await startPlayer()
-    loadFirstSegment(hls)
+    const segment = loadFirstSegment(hls)
     const audioSegment = new Fragment(PlaylistLevelType.AUDIO, `${LADDER_URL}audio/segment0.m4s`)
     audioSegment.sn = 0
     audioSegment.level = 0
 
     hls.trigger(Events.FRAG_LOADING, { frag: audioSegment, targetBufferTime: 0 })
-    await vi.advanceTimersByTimeAsync(SILENCE_LIMIT_MS + 100)
+    await deliver(segment, TOO_SLOW)
 
     expect(loadingHeight(hls)).toBe(360)
+  })
+
+  it('shouldStopWatchingOnceTheFirstSegmentHasArrived', async () => {
+    const { hls } = await startPlayer()
+    const segment = loadFirstSegment(hls)
+    // One is the watch; hls.js's own abandon check runs on until hls.js reports the segment loaded.
+    const timersWhileItLoads = vi.getTimerCount()
+
+    finish(segment)
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(vi.getTimerCount()).toBe(timersWhileItLoads - 1)
   })
 
   it('shouldStopWatchingWhenHlsIsDestroyed', async () => {
@@ -328,7 +338,7 @@ describe('stepDownFromASlowFirstSegment', () => {
     loadFirstSegment(hls)
 
     hls.destroy()
-    await vi.advanceTimersByTimeAsync(2 * SILENCE_LIMIT_MS)
+    await vi.advanceTimersByTimeAsync(1_000)
 
     expect(vi.getTimerCount()).toBe(0)
   })
