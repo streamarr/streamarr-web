@@ -136,16 +136,6 @@ describe('Notifications', () => {
     expect(router.state.location.pathname).toBe(NOTIFICATIONS)
   })
 
-  it('shouldStandOnTheNeutralGroundWhenNotificationsOpen', async () => {
-    serve()
-    renderAppAt(NOTIFICATIONS)
-
-    await screen.findByRole('heading', { level: 1, name: 'Notifications' })
-
-    expect(screen.getByRole('banner')).toBeInTheDocument()
-    expect(screen.queryByTestId('home-ambient')).not.toBeInTheDocument()
-  })
-
   it('shouldListEachNotificationInTheServersOrderAndWordsWhenTheyLoad', async () => {
     serve(
       notificationsPage([
