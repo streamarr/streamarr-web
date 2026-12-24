@@ -239,18 +239,33 @@ test('the scrim leaves the progress bar as bright as before, with the ring drawn
   await expect.poll(bar).toEqual({ watched: WHITE, unwatchedEdge: WHITE })
 })
 
-test('no poster color shows past the hover ring at the rounded corners', async ({ page }) => {
+test('neither the poster nor the scrim shows past the hover ring', async ({ page }) => {
+  poster = BLACK
   await page.emulateMedia({ colorScheme: 'light' })
   await openLibrary(page)
   await card(page, 'Bravo').hover()
   await expectHoverRing(page, 'Bravo')
 
-  const { x, y } = await artBox(page, 'Bravo')
-  const [ground] = await colorAt(page, x + 1, y - 8)
-  // This square holds only the page, the ring and the smoothed edge between them.
-  const clip = { x: Math.round(x), y: Math.round(y), width: 4, height: 4 }
-  const corner = await screenshotPixels(page, await page.screenshot({ clip }))
-  expect(Math.min(...corner.map(([red]) => red))).toBeGreaterThanOrEqual(ground - 5)
+  const { x, y, width, height } = await artBox(page, 'Bravo')
+  const [left, right] = [Math.round(x), Math.round(x + width)]
+  const [top, bottom] = [Math.round(y), Math.round(y + height)]
+  const darkest = async (clip: { x: number; y: number; width: number; height: number }) =>
+    Math.min(...(await screenshotPixels(page, await page.screenshot({ clip }))).flat())
+  // Each square holds only the page, the ring and the smoothed edge between them, so the page
+  // right above or below it is as dark as it may get.
+  for (const cornerX of [left, right - 4]) {
+    const above = await darkest({ x: cornerX, y: top - 2, width: 4, height: 1 })
+    const topCorner = await darkest({ x: cornerX, y: top, width: 4, height: 4 })
+    expect(topCorner).toBeGreaterThanOrEqual(above - 3)
+    const below = await darkest({ x: cornerX, y: bottom + 1, width: 4, height: 1 })
+    const bottomCorner = await darkest({ x: cornerX, y: bottom - 4, width: 4, height: 4 })
+    expect(bottomCorner).toBeGreaterThanOrEqual(below - 3)
+  }
+  // The side of a card can fall inside a pixel, which holds some of the ring and some of the page.
+  // Read below the corner and above the shadow, which darkens the page further down.
+  const besideTheArt = await darkest({ x: right + 2, y: top + 14, width: 1, height: 4 })
+  const side = await darkest({ x: Math.floor(x + width), y: top + 14, width: 1, height: 4 })
+  expect(side).toBeGreaterThanOrEqual(besideTheArt - 3)
 })
 
 test('the shadow stays beneath its card, clear of the next poster and of the edge of the grid', async ({
