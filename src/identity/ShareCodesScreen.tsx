@@ -142,8 +142,7 @@ function HouseholdShareCodes({
   const latest = statusRead.data?.shareCode
   if (
     shown &&
-    latest &&
-    latest.id === shown.shareCode.id &&
+    latest?.id === shown.shareCode.id &&
     latest.status !== 'LIVE' &&
     shown.shareCode.status === 'LIVE'
   ) {
@@ -235,7 +234,7 @@ function HouseholdShareCodes({
       if (refused) setWithdrawRefusal(errors.map(userErrorMessage).join(' '))
       const status = data?.withdrawShareCode?.shareCode?.status
       setShown((current) => {
-        if (!current || current.shareCode.id !== code.id) return current
+        if (current?.shareCode.id !== code.id) return current
         return {
           ...current,
           code: null,
