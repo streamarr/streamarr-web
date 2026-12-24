@@ -1,6 +1,6 @@
 import { Button, Center, Loader } from '@mantine/core'
 import { useApolloClient, useMutation, useQuery } from '@apollo/client/react'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import {
   HouseholdShareCodesDocument,
   IssueShareCodeDocument,
@@ -10,8 +10,8 @@ import {
   type IssueShareCodeMutation,
   type MeQuery,
 } from '../graphql/generated/graphql'
-import { isReading } from '../graphql/readAgain'
-import { requestFailureMessage } from '../graphql/requestErrors'
+import { isReading, readQueriesAgain } from '../graphql/readAgain'
+import { requestFailureMessage, serverFailureSentence } from '../graphql/requestErrors'
 import { refusalsIn, userErrorMessage } from '../graphql/userErrors'
 import settingsStyles from '../styles/settings.module.css'
 import { FailurePanel, FailureRow } from '../ui/Failure'
@@ -35,6 +35,8 @@ type Household = MeQuery['me']['household']
 type Announce = ReturnType<typeof usePageNotice>['announce']
 /** A change to the Household's codes: issuing a code, or withdrawing the code that `codeId` names. */
 type Change = { kind: 'issue' } | { kind: 'withdraw'; codeId: string }
+/** Why the page cannot say that a code was withdrawn, in the server's words when it sent any. */
+type WithdrawFailure = { codeId: string; words: string; byServer: boolean }
 
 const ISSUE_FAILED = "Couldn't issue a share code."
 const WITHDRAW_FAILED = "Couldn't withdraw the share code."
@@ -113,7 +115,7 @@ function HouseholdShareCodes({
   const [withdraw] = useMutation(WithdrawShareCodeDocument)
   const [shown, setShown] = useState<Issued | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
-  const [withdrawRefusal, setWithdrawRefusal] = useState<string | null>(null)
+  const [withdrawFailure, setWithdrawFailure] = useState<WithdrawFailure | null>(null)
   /** The change on its way. A change stays on its way until the read after the change lands. */
   const [change, setChange] = useState<Change | null>(null)
   const statusRead = useQuery(IssuedShareCodeStatusDocument, {
@@ -182,6 +184,23 @@ function HouseholdShareCodes({
   }, [shown, waiting])
 
   const refusalId = useId()
+  // A code that has left the list after the answer to its withdrawal was lost is gone all the same.
+  const [gone, setGone] = useState<{ codeId: string } | null>(null)
+  if (
+    withdrawFailure !== null &&
+    !withdrawFailure.byServer &&
+    query.data !== undefined &&
+    !query.data.householdShareCodes.edges.some(({ node }) => node.id === withdrawFailure.codeId)
+  ) {
+    setGone({ codeId: withdrawFailure.codeId })
+    setWithdrawFailure(null)
+  }
+  const sayGone = useEffectEvent(() => announce('That share code no longer works.'))
+
+  useEffect(() => {
+    if (gone) sayGone()
+  }, [gone])
+
   // A failed read keeps the list that is on screen; the query's own error state reports it.
   const readAgain = () => query.refetch().catch(() => undefined)
 
@@ -228,13 +247,16 @@ function HouseholdShareCodes({
 
   // Issuing another code is cheap, so withdrawing one asks nothing.
   async function withdrawNow(code: ShareCode) {
-    setWithdrawRefusal(null)
+    setWithdrawFailure(null)
     setChange({ kind: 'withdraw', codeId: code.id })
     try {
       const { data } = await withdraw({ variables: { input: { shareCodeId: code.id } } })
       const errors = refusalsIn(data?.withdrawShareCode)
       const refused = errors.length > 0
-      if (refused) setWithdrawRefusal(errors.map(userErrorMessage).join(' '))
+      if (refused) {
+        const words = errors.map(userErrorMessage).join(' ')
+        setWithdrawFailure({ codeId: code.id, words, byServer: true })
+      }
       const status = data?.withdrawShareCode?.shareCode?.status
       setShown((current) => {
         if (current?.shareCode.id !== code.id) return current
@@ -248,9 +270,15 @@ function HouseholdShareCodes({
       await readAfterChange()
       if (!refused) announce('Share code withdrawn.')
     } catch (error) {
-      setWithdrawRefusal(requestFailureMessage(error, WITHDRAW_FAILED))
-      // The server may have withdrawn the code though its answer was lost.
-      await readAfterChange()
+      const words = serverFailureSentence(error)
+      setWithdrawFailure({
+        codeId: code.id,
+        words: words ?? WITHDRAW_FAILED,
+        byServer: words !== null,
+      })
+      // The server may have withdrawn the code though its answer was lost. The request may also have
+      // met an outage, so this read keeps the codes on screen when it fails.
+      await readQueriesAgain(client, [HouseholdShareCodesDocument, IssuedShareCodeStatusDocument])
     } finally {
       setChange(null)
     }
@@ -307,7 +335,7 @@ function HouseholdShareCodes({
         readAgain={readAgain}
         withdrawing={change?.kind === 'withdraw' ? change.codeId : null}
         waiting={waiting}
-        refusal={withdrawRefusal}
+        refusal={withdrawFailure?.words ?? null}
         onWithdraw={(code) => void withdrawNow(code)}
       />
     </div>

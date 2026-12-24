@@ -10,6 +10,7 @@ import {
   failsOnceThen,
   heldAnswer,
   networkFailure,
+  refusedWith,
 } from '../test/graphqlResponses'
 import { HOUSEHOLD_ID, meFixture } from '../test/meFixture'
 import { renderAppAt, renderWithProviders } from '../test/render'
@@ -626,10 +627,55 @@ describe('Share codes', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Withdraw' }))
 
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Withdraw' })).not.toBeInTheDocument(),
-    )
+    expect(await screen.findByText(/^No live share codes\./)).toBeVisible()
+    expect(await screen.findByRole('status')).toHaveTextContent('That share code no longer works.')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Share codes' })).toHaveFocus()
     expect(codes.calls).toBe(2)
+  })
+
+  it('shouldKeepTheCodesOnScreenWhenTheServerCannotBeReachedForAWithdrawal', async () => {
+    const codes = { calls: 0, answer: answerWith(codesData([liveCode()])) }
+    serve()
+    server.use(
+      graphql.query('HouseholdShareCodes', () => {
+        codes.calls += 1
+        return codes.answer()
+      }),
+      graphql.mutation('WithdrawShareCode', () => {
+        codes.answer = networkFailure
+        return networkFailure()
+      }),
+    )
+    const { user } = renderAppAt(CODES)
+    const withdraw = await screen.findByRole('button', { name: 'Withdraw' })
+    const readsBefore = codes.calls
+
+    await user.click(withdraw)
+    await waitFor(() => expect(codes.calls).toBeGreaterThan(readsBefore))
+
+    // Withdraw takes another try only once the read has failed.
+    await waitFor(() => expect(withdraw).toBeEnabled())
+    expect(withdraw).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Couldn't withdraw the share code\.$/)
+  })
+
+  it('shouldKeepTheServersWordsWhenItRejectsTheWithdrawalAndTheCodeLeavesTheList', async () => {
+    serveInTurn([liveCode()], [])
+    server.use(
+      graphql.mutation('WithdrawShareCode', () =>
+        refusedWith('Only an admin of Smith Family may withdraw this code.'),
+      ),
+    )
+    const { user } = renderAppAt(CODES)
+
+    await user.click(await screen.findByRole('button', { name: 'Withdraw' }))
+
+    expect(await screen.findByText(/^No live share codes\./)).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /^Only an admin of Smith Family may withdraw this code\.$/,
+    )
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
   })
 
   it('shouldNotSayTheCodeWasWithdrawnWhenTheAnswerSaysNothingOfTheWithdrawal', async () => {
