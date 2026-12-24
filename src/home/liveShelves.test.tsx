@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
-import { graphql } from 'msw'
+import { graphql, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { watchingEpisode, watchingMovie } from '../test/continueWatchingFixtures'
 import { deferred } from '../test/deferred'
@@ -846,6 +846,27 @@ describe('a Recently added shelf that subscribes after its first read', () => {
     )
     expect(home.socket.isLive('RecentlyAddedMediaChanged')).toBe(false)
     expect(home.socket.state.refused).toHaveLength(2)
+  })
+
+  it('shouldFollowEveryShelfWhenAServerAdminReturnsFromActiveStreams', async () => {
+    const home = serveHome({ films: [march] })
+    home.serverAdmin = true
+    addLibraries(home, 14)
+    server.use(
+      graphql.query('ActiveStreams', () => HttpResponse.json({ data: { activeStreams: [] } })),
+    )
+    const { router } = await openHome(home)
+    await waitFor(() => expect(home.socket.liveOperations()).toHaveLength(32))
+    await goTo(router, '/settings/server/streams')
+    await waitFor(() => expect(home.socket.isLive('ActiveStreamsChanged')).toBe(true))
+    await waitFor(() => expect(home.socket.isLive('RecentlyAddedMediaChanged')).toBe(false))
+
+    await goBack(router)
+
+    await waitFor(() => expect(home.socket.isLive('ActiveStreamsChanged')).toBe(false))
+    await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
+    expect(home.socket.state.refused).toEqual([])
+    expect(home.libraries.filter(({ id }) => !isLive(home, id))).toEqual([])
   })
 
   it('shouldFollowTheWaitingShelfOnceALibraryLeavesRoomForIt', async () => {

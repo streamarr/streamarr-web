@@ -1,7 +1,7 @@
 import type { ErrorLike } from '@apollo/client'
 import { useApolloClient } from '@apollo/client/react'
 import { useRouteContext } from '@tanstack/react-router'
-import { useCallback, useEffect, useReducer, useRef } from 'react'
+import { useCallback, useLayoutEffect, useReducer, useRef } from 'react'
 import {
   ActiveStreamsChangedDocument,
   ActiveStreamsDocument,
@@ -54,7 +54,9 @@ export function useActiveStreams() {
     }
   }, [client])
 
-  useEffect(() => {
+  // A layout effect cleans up before the next page's layout effects send its operations. That page
+  // may need this operation's place on a full connection.
+  useLayoutEffect(() => {
     let stopped = false
     // A result that carries no change ends live changes only when the operation completes after
     // it; while the operation runs, its failed field is a missed change that the transport reports.
@@ -101,8 +103,7 @@ export function useActiveStreams() {
     return () => {
       stopped = true
       stopRevalidation()
-      // A remount that subscribes before this task runs joins the same operation.
-      setTimeout(() => subscription.unsubscribe())
+      subscription.unsubscribe()
     }
   }, [client, subscriptions, readStreams])
 
