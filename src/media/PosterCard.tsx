@@ -28,7 +28,7 @@ export function PosterCard({
 }>) {
   return (
     <div className={styles.posterCard}>
-      <div className={styles.posterArt} data-color-scheme="dark">
+      <div className={styles.posterArt} data-color-scheme="dark" data-testid="poster-art">
         <MediaImage
           image={image}
           blurHash={blurHash}

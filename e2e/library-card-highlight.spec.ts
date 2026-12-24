@@ -88,6 +88,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await openLibrary(page)
     const atRest = await look(page, 'Bravo')
     expect(atRest).toMatchObject({ edge: GRAY, art: GRAY, artBottom: GRAY })
+    const [, , , ground] = await around(page, 'Bravo', 10)
+    expect(atRest.beneath).toEqual(ground)
 
     await card(page, 'Bravo').hover()
 
@@ -175,15 +177,25 @@ test('a card focused by a press of the pointer shows only the hover state', asyn
 
   await expect(card(page, 'Bravo')).toBeFocused()
   await expectHoverState(page, 'Bravo', atRest)
+  await expect(card(page, 'Bravo')).toHaveCSS('outline-style', 'none')
+  expect(await around(page, 'Bravo', RING_DISTANCE)).not.toContainEqual(FOCUS_COLOR.light)
 })
 
-test('a series card and a movie card show the same state', async ({ page }) => {
+test('a series card shows the same states as a movie card', async ({ page }) => {
   await openLibrary(page)
+  const atRest = await look(page, 'Charlie')
   await card(page, 'Bravo').hover()
+  await expectHoverRing(page, 'Bravo')
   const hoveredMovie = await look(page, 'Bravo')
-  await card(page, 'Charlie').hover()
 
+  await card(page, 'Charlie').hover()
+  await expectHoverState(page, 'Charlie', atRest)
   expect(await look(page, 'Charlie')).toEqual(hoveredMovie)
+
+  await card(page, 'Bravo').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(card(page, 'Charlie')).toBeFocused()
+  await expectFocusState(page, 'Charlie', { ring: FOCUS_COLOR.light, atRest })
 })
 
 test('the scrim leaves the progress bar as bright as before, with the ring drawn over it', async ({
@@ -227,7 +239,8 @@ test('the shadow stays beneath its card, clear of the next poster and of the edg
   await card(page, 'Bravo').hover()
   await expectHoverRing(page, 'Bravo')
   const alpha = await artBox(page, 'Alpha')
-  const [nextPoster] = await colorAt(page, alpha.x + alpha.width - 2, alpha.y + alpha.height / 2)
+  // The shadow spreads widest at the foot of the card.
+  const [nextPoster] = await colorAt(page, alpha.x + alpha.width - 2, alpha.y + alpha.height - 12)
   expect(GRAY[0] - nextPoster).toBeLessThanOrEqual(1)
 
   await card(page, 'Alpha').hover()
@@ -241,10 +254,8 @@ test('the shadow stays beneath its card, clear of the next poster and of the edg
   expect(outside - inside).toBeLessThanOrEqual(10)
 })
 
-test('the highlighted card moves nothing and leaves its title as bright as before', async ({
-  page,
-}) => {
-  await page.emulateMedia({ colorScheme: 'dark' })
+test('a highlighted card moves no card in any row', async ({ page }) => {
+  titles = manyMovies
   await openLibrary(page)
   const boxes = () =>
     grid(page)
@@ -255,15 +266,46 @@ test('the highlighted card moves nothing and leaves its title as bright as befor
           return { x, y, width, height }
         }),
       )
+  const atRest = await boxes()
+  expect(new Set(atRest.map(({ y }) => y)).size).toBeGreaterThan(1)
+
+  await card(page, 'Movie 1').hover()
+  await expectHoverRing(page, 'Movie 1')
+  expect(await boxes()).toEqual(atRest)
+
+  await card(page, 'Movie 0').focus()
+  await page.keyboard.press('ArrowRight')
+  await expectFocusRing(page, 'Movie 1', FOCUS_COLOR.light)
+  expect(await boxes()).toEqual(atRest)
+})
+
+test('the room for the focus ring leaves the first card in line with the screen around it', async ({
+  page,
+}) => {
+  await openLibrary(page)
+  const art = await artBox(page, 'Alpha')
+  const heading = (await page.getByRole('heading', { name: 'Everything' }).boundingBox())!
+  const rail = (await page.getByRole('navigation', { name: 'Jump to letter' }).boundingBox())!
+
+  expect(art.x).toBeCloseTo(heading.x, 1)
+  expect(art.y).toBeCloseTo(rail.y, 1)
+})
+
+test('the corners of a poster are rounded to ten pixels', async ({ page }) => {
+  await openLibrary(page)
+  await expect(card(page, 'Bravo').getByTestId('poster-art')).toHaveCSS('border-radius', '10px')
+})
+
+test('the shadow of a hovered card leaves its title as bright as before', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await openLibrary(page)
   const title = card(page, 'Bravo').getByTestId('poster-title')
-  const boxesAtRest = await boxes()
-  const titleAtRest = await paintedPixels(title)
+  const atRest = await paintedPixels(title)
   await card(page, 'Bravo').hover()
   await expectHoverRing(page, 'Bravo')
 
-  expect(await boxes()).toEqual(boxesAtRest)
   const highlighted = await paintedPixels(title)
-  const dimmedBy = titleAtRest
+  const dimmedBy = atRest
     .map(([red], pixel) => ({ red, dimmedBy: red - highlighted[pixel][0] }))
     .filter(({ red }) => red > 200)
     .map((letterPixel) => letterPixel.dimmedBy)
@@ -271,27 +313,26 @@ test('the highlighted card moves nothing and leaves its title as bright as befor
   expect(Math.max(...dimmedBy)).toBeLessThanOrEqual(1)
 })
 
-for (const { reducedMotion, transitions } of [
-  { reducedMotion: 'no-preference', transitions: true },
-  { reducedMotion: 'reduce', transitions: false },
+for (const { reducedMotion, fading } of [
+  { reducedMotion: 'no-preference', fading: ['::after opacity', '::before opacity', 'box-shadow'] },
+  { reducedMotion: 'reduce', fading: [] },
 ] as const) {
-  test(`the state ${transitions ? 'fades in' : 'appears at once'} when the motion preference is ${reducedMotion}`, async ({
+  test(`the ring, the scrim and the shadow ${fading.length ? 'fade in' : 'appear at once'} when the motion preference is ${reducedMotion}`, async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion })
     await openLibrary(page)
-    const started = page.evaluate(
-      () =>
-        new Promise<boolean>((resolve) => {
-          document.addEventListener('transitionrun', () => resolve(true), { once: true })
-          document.addEventListener('settled', () => resolve(false), { once: true })
-        }),
-    )
+    const transitions = await page.evaluateHandle(() => {
+      const started: string[] = []
+      document.addEventListener('transitionrun', ({ pseudoElement, propertyName }) =>
+        started.push(`${pseudoElement} ${propertyName}`.trim()),
+      )
+      return started
+    })
     await card(page, 'Bravo').hover()
     await expectHoverRing(page, 'Bravo')
-    await page.evaluate(() => document.dispatchEvent(new Event('settled')))
 
-    expect(await started).toBe(transitions)
+    expect((await transitions.jsonValue()).toSorted()).toEqual(fading)
   })
 }
 
@@ -341,7 +382,7 @@ async function artBox(page: Page, title: string) {
   return (await image.boundingBox())!
 }
 
-/** The colors painted on and beneath a card's art, at the places where its state shows. */
+// The colors painted on and beneath a card's art, at the places where its state shows.
 async function look(page: Page, title: string) {
   const { x, y, width, height } = await artBox(page, title)
   const center = x + width / 2
@@ -353,7 +394,7 @@ async function look(page: Page, title: string) {
   }
 }
 
-/** The color this far outside a card's art, above it, to its right, beneath it and to its left. */
+// The color this far outside a card's art, above it, to its right, beneath it and to its left.
 async function around(page: Page, title: string, distance: number) {
   const { x, y, width, height } = await artBox(page, title)
   return [

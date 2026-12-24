@@ -1,7 +1,12 @@
 import { deferred } from '../src/test/deferred'
 import { selectedProfileState } from '../src/test/selectedProfileStateFixture'
 import { watchingConnection } from '../src/test/continueWatchingFixtures'
-import { movieItem, recentlyAddedEdge, recentlyAddedShelf } from '../src/test/recentlyAddedFixtures'
+import {
+  movieItem,
+  poster,
+  recentlyAddedEdge,
+  recentlyAddedShelf,
+} from '../src/test/recentlyAddedFixtures'
 import { expect, test, type Page } from '@playwright/test'
 import type { HomeQuery } from '../src/graphql/generated/graphql'
 import { actionButtonRadius, cornerRadii } from './actionButton'
@@ -354,6 +359,32 @@ test('recent libraries keep readable posters and size their scroll panels to the
   )
   expect(desktopSections[0].top).toBe(desktopSections[1].top)
   expect(desktopSections[1].left).toBeGreaterThan(desktopSections[0].left)
+})
+
+test('a recently added card shows its poster', async ({ page }) => {
+  await page.route('**/white-poster.svg', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><rect width="100%" height="100%" fill="#fff"/></svg>',
+    }),
+  )
+  await page.route('**/graphql', async (route) => {
+    const { operationName } = route.request().postDataJSON() as { operationName?: string }
+    if (operationName !== 'Home') return route.fallback()
+    const item = movieItem({ ...movie(10), images: [poster('/white-poster.svg')] })
+    const recentlyAdded = recentlyAddedShelf([recentlyAddedEdge({ item })])
+    const library = { ...home.libraries![0], recentlyAdded }
+    return route.fulfill({ json: { data: { ...home, libraries: [library] } } })
+  })
+  await page.reload()
+
+  const image = page.getByRole('img', { name: 'Movie 10' })
+  await image.scrollIntoViewIfNeeded()
+  const middle = async () => {
+    const { x, y, width, height } = (await image.boundingBox())!
+    return redChannel(page, { x: x + width / 2, y: y + height / 2, width: 1, height: 1 })
+  }
+  await expect.poll(middle).toEqual([[255]])
 })
 
 test('recent-content panels keep enough height for a poster on short screens', async ({ page }) => {
