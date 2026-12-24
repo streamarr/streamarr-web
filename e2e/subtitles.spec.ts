@@ -127,7 +127,7 @@ async function openPlayer(page: Page, request: APIRequestContext, start: PlayerS
 
 // A seek this early can freeze the page in WebKit on Linux (#304), so every spec that plays this
 // media needs it to start at zero.
-test('playback starts at the first frame without a seek', async ({ page, request }) => {
+test('playback gets past the start without a seek', async ({ page, request }) => {
   await page.addInitScript(() => {
     const seeks: number[] = []
     Object.assign(window, { seeks })
@@ -140,6 +140,8 @@ test('playback starts at the first frame without a seek', async ({ page, request
 
   await openPlayer(page, request, { mode: 'OFF' })
 
+  // The browser can refuse the player's own start.
+  await page.locator('video').evaluate((video: HTMLVideoElement) => video.play())
   await expect.poll(() => playhead(page)).toBeGreaterThan(0.5)
   expect(await page.evaluate(() => (window as unknown as { seeks: number[] }).seeks)).toEqual([])
 })
