@@ -32,10 +32,9 @@ type Answer =
 const REFUSED: Answer = { kind: 'refused' }
 
 /**
- * Offers a Profile to the Household that a share code names, in two steps: the code, then a review
- * of the offer that names the Household and says what the offer would do to the Profile there.
- * Every lookup counts against the Account, so the server hears of a code only when the person
- * continues, and never of text that cannot be one.
+ * Offers a Profile to the Household that a share code names, after a review of the offer. Every
+ * lookup counts against the Account, so the server hears of a code only when the person continues,
+ * and never of text that cannot be one.
  */
 export function ShareForm({
   profile,
