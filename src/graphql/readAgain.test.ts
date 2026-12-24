@@ -11,7 +11,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { deferred } from '../test/deferred'
 import { server } from '../test/server'
 import { createApolloClient } from './client'
-import { isReading, laterReadOfThoseReading, refetchAfterReadsInFlight } from './readAgain'
+import {
+  isReading,
+  laterReadOfThoseReading,
+  readQueriesAgain,
+  refetchAfterReadsInFlight,
+} from './readAgain'
 
 const LIBRARIES = gql`
   query Libraries {
@@ -133,6 +138,29 @@ describe('refetchAfterReadsInFlight', () => {
 
       expect(server.state.reads - readsBefore).toBe(1)
       expect(namesKept(server.client)).toEqual(['mara', 'alex'])
+    } finally {
+      watching.unsubscribe()
+    }
+  })
+})
+
+describe('readQueriesAgain', () => {
+  it('shouldKeepTheNamesAsTheyStandAfterTheCallWhenAReadSentBeforeTheCallIsInFlight', async () => {
+    const server = namesServer(['alex'])
+    const query = server.client.watchQuery({ query: NAMES, fetchPolicy: 'network-only' })
+    const watching = query.subscribe(() => undefined)
+    try {
+      await query.refetch()
+      const read = server.holdNext()
+      void readQueriesAgain(server.client, [NAMES])
+      await read.arrived
+      server.state.names = []
+
+      const readAgain = readQueriesAgain(server.client, [NAMES])
+      read.release()
+      await readAgain
+
+      expect(namesKept(server.client)).toEqual([])
     } finally {
       watching.unsubscribe()
     }

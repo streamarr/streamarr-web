@@ -1123,6 +1123,32 @@ describe('Shared with us as shares change elsewhere', () => {
     expect(reads.count).toBeGreaterThan(readsBeforeTheEnd)
   })
 
+  it('shouldTakeThePersonsTvsOffTheListWhenTheirShareEndsWhileAReadOfTheTvsIsOnItsWay', async () => {
+    const tvs = [device()]
+    const socket = serve([share({ profile: sharedProfile({ personalProfile: true }) })])
+    const reads = readsThatCanBeHeld(() => devicesData(tvs))
+    server.use(graphql.query('VisitorDevices', reads.resolver))
+    renderAppAt(VISITORS)
+    await screen.findByRole('button', { name: 'Unlink Living room TV' })
+    await followingShareChanges(socket)
+    const fromBeforeTheEnd = reads.holdNext()
+    comeBackOnline()
+    await fromBeforeTheEnd.arrived
+    // The server unlinks the TVs that the person linked here as it ends the share.
+    tvs.splice(0)
+
+    socket.publish(
+      'ProfileShareChanged',
+      shareChanged(SHARE_ID, liveShare({ status: 'ENDED', ...HIDDEN_ONCE_OVER })),
+    )
+    expect(
+      await screen.findByText('No Profile from another Household is shared with Smith Family.'),
+    ).toBeVisible()
+    fromBeforeTheEnd.release()
+
+    expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
+  })
+
   it('shouldKeepTheTvsOnScreenWhenTheReadAfterAShareEndsFails', async () => {
     const tvs = { calls: 0, answer: answerWith(devicesData([device()])) }
     const socket = serve([share({ profile: sharedProfile({ personalProfile: true }) })])
