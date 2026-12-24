@@ -201,7 +201,8 @@ const passwordRoutes = {
 }
 
 // The CSRF cookie lives for 30 days and the known-client cookie for a year, so a browser can come
-// back with only the second. Every answer, a refusal included, renews the first or creates it.
+// back with only the second. The password routes, refusals included, and the status request renew
+// the first or create it.
 function renewCsrfCookie(request, response) {
   const csrf = cookiesOf(request).get(csrfCookie) ?? randomUUID()
   response.appendHeader(
@@ -226,14 +227,20 @@ function answerPasswordRoute(request, response, { pathname, raw }) {
   return passwordRoutes[pathname](request, response, raw)
 }
 
-function logIn(request, response) {
-  if (publicLoginLimitUsedUp && !cookiesOf(request).has(knownClientCookie)) {
+// Like the server, uses cookies only in cookie mode. Otherwise the tokens travel in the bodies.
+function logIn(request, response, raw) {
+  const { email, password, cookieMode } = JSON.parse(raw || '{}')
+  if (!email || !password) return json(response, 400, { status: 400, error: 'Bad Request' })
+
+  const knownClient = cookieMode && cookiesOf(request).has(knownClientCookie)
+  if (publicLoginLimitUsedUp && !knownClient) {
     response.setHeader('Retry-After', '900')
     return json(response, 429, {
       code: 'TOO_MANY_ATTEMPTS',
       message: 'Too many failed login attempts. Try again later.',
     })
   }
+  if (!cookieMode) return json(response, 200, { accessToken: 'native', knownClientToken: 'native' })
   mode = 'renewable'
   rememberKnownClient(response)
   return answerWithSession(response)
