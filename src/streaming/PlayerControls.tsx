@@ -581,13 +581,12 @@ function ChoicePicker<Id extends string | number | null>({
 }>) {
   const chipRef = useRef<HTMLButtonElement>(null)
   const menuId = useId()
-  const menu = choosable
-    ? { ref: chipRef, id: menuId, open, toggle: () => onOpenChange(!open) }
-    : undefined
+  const menu = choosable ? { id: menuId, open, toggle: () => onOpenChange(!open) } : undefined
 
   return (
     <>
       <StatusChip
+        ref={chipRef}
         name={name}
         icon={icon}
         value={value}
@@ -624,7 +623,6 @@ function ChoicePicker<Id extends string | number | null>({
 }
 
 interface ChipMenu {
-  ref: RefObject<HTMLButtonElement | null>
   id: string
   open: boolean
   toggle: () => void
@@ -633,6 +631,7 @@ interface ChipMenu {
 // A caution's symbol is only seen; its message is the chip's description, which stays out of
 // sight, so the chip's name stays its name and value.
 function StatusChip({
+  ref,
   name,
   icon,
   value,
@@ -640,6 +639,7 @@ function StatusChip({
   caution,
   menu,
 }: Readonly<{
+  ref: RefObject<HTMLButtonElement | null>
   name: string
   icon: IconName
   value?: string
@@ -651,7 +651,7 @@ function StatusChip({
   return (
     <>
       <button
-        ref={menu?.ref}
+        ref={ref}
         type="button"
         className={styles.chip}
         aria-label={value ? `${name}: ${value}` : name}
