@@ -16763,13 +16763,15 @@ describe('Player', () => {
       await user.click(screen.getByRole('button', { name: 'Audio: English' }))
       await user.click(screen.getByRole('menuitemradio', { name: 'French' }))
       await waitFor(() => expect(audioSwitches).toHaveLength(1))
-      await announceTheExtraction(
-        extractionOn(sourceFile.id, { kind: 'DirectPlayStreamSession', tracks }),
-      )
-      await waitFor(() =>
-        expect(screen.getByRole('button', { name: 'Subtitles: Off' })).not.toHaveAttribute(
-          'aria-disabled',
+      // Nothing on the page shows that the player asked for the subtitle switch. An effect asks, and
+      // `act` runs it before the audio switch gets its answer.
+      await act(() =>
+        announceTheExtraction(
+          extractionOn(sourceFile.id, { kind: 'DirectPlayStreamSession', tracks }),
         ),
+      )
+      expect(screen.getByRole('button', { name: 'Subtitles: Off' })).not.toHaveAttribute(
+        'aria-disabled',
       )
       return { user, video, answerTheAudioSwitch: audioAnswered.resolve }
     }
