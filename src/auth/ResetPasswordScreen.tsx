@@ -1,8 +1,8 @@
 import { Alert, Anchor, Button, PasswordInput, Stack, Text } from '@mantine/core'
 import { useState } from 'react'
+import { retryMessage } from '../api/retryMessage'
 import { AuthTitle } from '../ui/AuthShell'
 import { AuthApiError, redeemPasswordReset } from './api'
-import { retryMessage } from './retryMessage'
 import { useDiscardOnPageHide } from './useDiscardOnPageHide'
 
 type Step = 'reset' | 'done' | 'unconfirmed'

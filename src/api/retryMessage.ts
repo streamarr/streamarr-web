@@ -1,4 +1,4 @@
-import type { AuthApiError } from './api'
+import type { AuthApiError } from './http'
 
 export function retryMessage({ status, retryAfterSeconds: seconds }: AuthApiError) {
   if (status !== 429 || !seconds) return null

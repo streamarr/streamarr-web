@@ -1,11 +1,11 @@
 import { Alert, Button, PasswordInput, Stack, TextInput } from '@mantine/core'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
+import { retryMessage } from '../api/retryMessage'
 import { AuthTitle } from '../ui/AuthShell'
 import { AuthApiError, type AuthTokens } from './api'
 import { useAuth } from './AuthProvider'
 import { CSRF_REJECTION_MESSAGE, isCsrfRejection } from './csrf'
-import { retryMessage } from './retryMessage'
 import { useDiscardOnPageHide } from './useDiscardOnPageHide'
 
 const FALLBACK_MESSAGE = 'Sign in failed. Please try again.'
