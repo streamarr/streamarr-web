@@ -1,6 +1,7 @@
 import { removedFromList } from '../test/removedFromList'
 import { watchingConnection } from '../test/continueWatchingFixtures'
 import { LIBRARY, movie, edge, addition } from '../test/libraryContentsFixtures'
+import type { ApolloClient } from '@apollo/client'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { graphql, HttpResponse, type GraphQLQuery } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
@@ -143,6 +144,14 @@ function removal(id: string) {
   }
 }
 
+function cachedMovie({ cache }: ApolloClient, id: string) {
+  return cache.readFragment({
+    id: cache.identify({ __typename: 'Movie', id }),
+    fragment: MediaSummaryFieldsFragmentDoc,
+    fragmentName: 'MediaSummaryFields',
+  })
+}
+
 describe('library contents', () => {
   it('shouldKeepUpdatedEntityFieldsWhenTheItemLeavesTheList', async () => {
     const { reads, socket } = serve()
@@ -155,13 +164,55 @@ describe('library contents', () => {
       }),
     )
     await waitFor(() => expect(titles()).toEqual(['Delta']))
-    expect(
-      apolloClient.cache.readFragment({
-        id: apolloClient.cache.identify(update.data.change.item),
-        fragment: MediaSummaryFieldsFragmentDoc,
-        fragmentName: 'MediaSummaryFields',
-      }),
-    ).toMatchObject({ id: 'a', title: 'Alpha revised' })
+    expect(cachedMovie(apolloClient, 'a')).toMatchObject({ id: 'a', title: 'Alpha revised' })
+    expect(reads.library).toBe(2)
+  })
+
+  const goneBeforeDelivery = {
+    data: {
+      change: {
+        ...addition({ id: 'a' }).data.change,
+        item: null,
+        placement: removedFromList('a'),
+      },
+    },
+  }
+
+  it('shouldKeepTheCachedItemWhenItLeavesTheListInAChangeWithoutItsFields', async () => {
+    const { reads, socket } = serve()
+    const { apolloClient } = await open(socket)
+    await waitFor(() => expect(reads.library).toBe(2))
+
+    act(() => socket.publish('LibraryItemUpdated', goneBeforeDelivery))
+
+    await waitFor(() => expect(titles()).toEqual(['Delta']))
+    expect(cachedMovie(apolloClient, 'a')).toMatchObject({ id: 'a', title: 'Alpha' })
+    expect(reads.library).toBe(2)
+  })
+
+  it('shouldForgetADeletedItemWhenAnEarlierChangeOfItArrivesAfterItsDeletion', async () => {
+    const { reads, socket } = serve()
+    const { apolloClient } = await open(socket)
+    await waitFor(() => expect(reads.library).toBe(2))
+
+    act(() => {
+      socket.publish('LibraryItemRemoved', removal('a'))
+      socket.publish('LibraryItemUpdated', goneBeforeDelivery)
+    })
+
+    await waitFor(() => expect(titles()).toEqual(['Delta']))
+    expect(cachedMovie(apolloClient, 'a')).toBeNull()
+  })
+
+  it('shouldShowAnItemFromItsEdgeWhenTheChangeHasNoItem', async () => {
+    const { reads, socket } = serve()
+    await open(socket)
+    await waitFor(() => expect(reads.library).toBe(2))
+    const { change } = addition({ id: 'b', title: 'Bravo' }).data
+
+    act(() => socket.publish('LibraryItemAdded', { data: { change: { ...change, item: null } } }))
+
+    await waitFor(() => expect(titles()).toEqual(['Alpha', 'Bravo', 'Delta']))
     expect(reads.library).toBe(2)
   })
 
@@ -566,8 +617,14 @@ describe('library contents', () => {
       await open(socket)
       act(() => {
         socket.publish('LibraryItemUpdated', {
-          ...addition(),
-          errors: [{ message: 'Edge unavailable', path: ['change', 'edge'], extensions: { code } }],
+          data: { change: { ...addition().data.change, placement: null } },
+          errors: [
+            {
+              message: 'Placement unavailable',
+              path: ['change', 'placement'],
+              extensions: { code },
+            },
+          ],
         })
         socket.complete('LibraryItemUpdated')
       })
