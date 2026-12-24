@@ -1514,6 +1514,22 @@ describe('Sharing', () => {
     expectOnlyTheFieldsErrorAnnounced(field, SHARE_CODE_REFUSED)
   })
 
+  it('shouldNotSayTheCodeDoesNotWorkWhenTheAnswerSaysNothingOfTheLookup', async () => {
+    serve()
+    server.use(
+      graphql.mutation('LookUpShareCode', () =>
+        HttpResponse.json({ data: { lookUpShareCode: null } }),
+      ),
+    )
+    const { user } = renderWithProviders(<SharingScreen />)
+
+    const field = await openShareForm(user)
+    await user.type(field, `${SHARE_CODE}{Enter}`)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Couldn't check that code\.$/)
+    expect(field).toBeValid()
+  })
+
   it('shouldShowTheServersWordsWhenTheServerWillNotLookTheCodeUp', async () => {
     serve()
     server.use(

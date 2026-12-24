@@ -154,7 +154,7 @@ export function ShareForm({
     if (lookedUp.current?.code === code) return lookedUp.current
     const { data } = await lookUp({ variables: { input: { code } } })
     const householdName = data?.lookUpShareCode?.householdName
-    const errors = data?.lookUpShareCode?.userErrors ?? []
+    const errors = refusalsIn(data?.lookUpShareCode)
     if (errors.length > 0) return refusalOf(errors)
     if (!householdName) return REFUSED
     lookedUp.current = { code, householdName }
