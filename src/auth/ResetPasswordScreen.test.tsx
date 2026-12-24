@@ -1,5 +1,6 @@
 import { fireEvent, screen } from '@testing-library/react'
 import { http, HttpResponse, type JsonBodyType } from 'msw'
+import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { deferred } from '../test/deferred'
 import { renderWithProviders } from '../test/render'
@@ -22,6 +23,16 @@ async function submitNewPassword(
   await user.click(screen.getByRole('button', { name: 'Set new password' }))
 }
 
+function RendersAgain() {
+  const [, setCount] = useState(0)
+  return (
+    <>
+      <ResetPasswordScreen />
+      <button onClick={() => setCount((count) => count + 1)}>Render again</button>
+    </>
+  )
+}
+
 describe('ResetPasswordScreen', () => {
   it('shouldOfferSignInWhenTheResetCompletesInCookieMode', async () => {
     let sentBody: unknown
@@ -35,7 +46,7 @@ describe('ResetPasswordScreen', () => {
 
     await submitNewPassword(user)
 
-    expect(await screen.findByRole('heading', { name: 'Password changed' })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: 'Password changed' })).toHaveFocus()
     const link = screen.getByRole('link', { name: 'Sign in' })
     expect(link).toHaveAccessibleDescription(
       'Every signed-in session was signed out. Sign in with your new password.',
@@ -78,7 +89,7 @@ describe('ResetPasswordScreen', () => {
       pending.resolve()
     }
 
-    expect(await screen.findByRole('link', { name: 'Sign in' })).toHaveFocus()
+    expect(await screen.findByRole('heading', { name: 'Password changed' })).toBeVisible()
   })
 
   it('shouldOfferTheWayBackToSignInWhenTheCodeIsInvalid', async () => {
@@ -174,12 +185,27 @@ describe('ResetPasswordScreen', () => {
 
     await submitNewPassword(user)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/password may already have changed/i)
+    expect(
+      await screen.findByRole('heading', { name: 'Couldn’t confirm the password change' }),
+    ).toHaveFocus()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     const link = screen.getByRole('link', { name: 'Sign in' })
-    expect(link).toHaveAccessibleDescription(/sign in with your new password/i)
+    expect(link).toHaveAccessibleDescription(
+      'Your password may already have changed. Try to sign in with your new password.',
+    )
     expect(link).toHaveAttribute('href', '/login')
-    expect(link).toHaveFocus()
     expect(screen.queryByLabelText(/^new password/i)).not.toBeInTheDocument()
+  })
+
+  it('shouldLeaveTheFocusAloneWhenTheOutcomeRendersAgain', async () => {
+    redeemAnswers({ status: 200, body: {} })
+    const { user } = renderWithProviders(<RendersAgain />)
+    await submitNewPassword(user)
+    expect(await screen.findByRole('heading', { name: 'Password changed' })).toHaveFocus()
+
+    await user.click(screen.getByRole('button', { name: 'Render again' }))
+
+    expect(screen.getByRole('button', { name: 'Render again' })).toHaveFocus()
   })
 
   it.each([
@@ -198,9 +224,7 @@ describe('ResetPasswordScreen', () => {
 
       await submitNewPassword(user)
 
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        /password may already have changed/i,
-      )
+      expect(await screen.findByText(/password may already have changed/i)).toBeVisible()
       expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login')
     },
   )

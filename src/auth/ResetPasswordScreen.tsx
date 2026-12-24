@@ -1,28 +1,35 @@
 import { Alert, Anchor, Button, PasswordInput, Stack, Text } from '@mantine/core'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { retryMessage } from '../api/retryMessage'
 import { AuthTitle } from '../ui/AuthShell'
 import { AuthApiError, redeemPasswordReset } from './api'
 import { useDiscardOnPageHide } from './useDiscardOnPageHide'
 
-type Step = 'reset' | 'done' | 'unconfirmed'
+type Outcome = 'done' | 'unconfirmed'
 
 // The server's validation 400 carries no sentence of its own.
 const UNUSABLE_PASSWORD_MESSAGE = 'That password cannot be used. Choose a different one.'
 const FALLBACK_MESSAGE = 'Something went wrong. Please try again.'
 
 export function ResetPasswordScreen() {
-  const [step, setStep] = useState<Step>('reset')
+  const [outcome, setOutcome] = useState<Outcome | null>(null)
 
-  if (step === 'reset') return <ResetForm onOutcome={setStep} />
+  if (!outcome) return <ResetForm onOutcome={setOutcome} />
+  return <ResetOutcome outcome={outcome} />
+}
+
+function ResetOutcome({ outcome }: Readonly<{ outcome: Outcome }>) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => heading.current?.focus(), [])
 
   return (
     <Stack>
-      <AuthTitle>
-        {step === 'done' ? 'Password changed' : 'Couldn’t confirm the password change'}
+      <AuthTitle ref={heading} tabIndex={-1}>
+        {outcome === 'done' ? 'Password changed' : 'Couldn’t confirm the password change'}
       </AuthTitle>
-      {step === 'unconfirmed' ? (
-        <Alert id="sign-in-after-reset" color="yellow" role="alert">
+      {outcome === 'unconfirmed' ? (
+        // The focus announces this page. Without a role, Mantine makes this an alert.
+        <Alert id="sign-in-after-reset" color="yellow" role="note">
           Your password may already have changed. Try to sign in with your new password.
         </Alert>
       ) : (
@@ -30,14 +37,14 @@ export function ResetPasswordScreen() {
           Every signed-in session was signed out. Sign in with your new password.
         </Text>
       )}
-      <Anchor href="/login" aria-describedby="sign-in-after-reset" ref={(link) => link?.focus()}>
+      <Anchor href="/login" aria-describedby="sign-in-after-reset">
         Sign in
       </Anchor>
     </Stack>
   )
 }
 
-function ResetForm({ onOutcome }: Readonly<{ onOutcome: (step: Step) => void }>) {
+function ResetForm({ onOutcome }: Readonly<{ onOutcome: (outcome: Outcome) => void }>) {
   const [code, setCode] = useState('')
   const [codeVisible, setCodeVisible] = useState(false)
   const [newPassword, setNewPassword] = useState('')
