@@ -18,7 +18,8 @@ export type AuthTokens = Required<
   Pick<Schema<'AuthTokensResponse'>, 'accessTokenExpiresAt' | 'scope'>
 >
 
-export type LoginInput = Omit<LoginRequest, 'cookieMode'>
+// The browser sends its known-client cookies by itself, so script never handles that token.
+export type LoginInput = Omit<LoginRequest, 'cookieMode' | 'knownClientToken'>
 
 export type SetupInput = Omit<SetupRequest, 'cookieMode'>
 
@@ -45,8 +46,8 @@ export async function getSetupStatus(): Promise<ServerStatus> {
   }
 }
 
-// A stale access cookie or CSRF marker rides along with sign-in, and the server's CSRF matcher
-// covers unsafe requests carrying either — so sign-in must echo the token like any other call.
+// Stale access, known-client and CSRF cookies ride along with sign-in, and the server's CSRF matcher
+// covers unsafe requests carrying any of them, so sign-in must echo the token like any other call.
 export function login(input: LoginInput): Promise<AuthTokens> {
   return postJson<AuthTokens>('/api/auth/login', {
     ...input,
@@ -122,6 +123,10 @@ export async function redeemPasswordReset(code: string, newPassword: string): Pr
   await request('/api/auth/password-reset/redeem', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code, newPassword } satisfies RedeemPasswordResetRequest),
+    body: JSON.stringify({
+      code,
+      newPassword,
+      cookieMode: true,
+    } satisfies RedeemPasswordResetRequest),
   })
 }

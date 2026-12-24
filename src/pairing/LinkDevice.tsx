@@ -4,6 +4,7 @@ import { CodeInput } from '../ui/CodeInput'
 import styles from '../styles/field.module.css'
 import { useState } from 'react'
 import { AuthApiError } from '../api/http'
+import { retryMessage } from '../api/retryMessage'
 import {
   decidePairingRequest,
   lookupPairingRequest,
@@ -285,13 +286,5 @@ function messageFor(caught: unknown): string {
   if (!(caught instanceof AuthApiError)) {
     return FALLBACK_MESSAGE
   }
-  if (caught.retryAfterSeconds) {
-    return throttleMessage(caught.retryAfterSeconds)
-  }
-  return caught.serverMessage ?? FALLBACK_MESSAGE
-}
-
-function throttleMessage(retryAfterSeconds: number): string {
-  const minutes = Math.ceil(retryAfterSeconds / 60)
-  return `Too many attempts. Try again in about ${minutes} minute${minutes === 1 ? '' : 's'}.`
+  return retryMessage(caught) ?? caught.serverMessage ?? FALLBACK_MESSAGE
 }

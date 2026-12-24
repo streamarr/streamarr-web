@@ -88,6 +88,28 @@ describe('InvitationScreen', () => {
     expect(screen.getByLabelText(/^invitation code/i)).toBeInTheDocument()
   })
 
+  it('shouldSayHowLongToWaitWhenLookupsAreThrottled', async () => {
+    server.use(
+      http.post('/api/auth/invitation/lookup', () =>
+        HttpResponse.json(
+          {
+            code: 'TOO_MANY_ATTEMPTS',
+            message: 'Too many failed credential attempts. Try again later.',
+          },
+          { status: 429, headers: { 'Retry-After': '900' } },
+        ),
+      ),
+    )
+    const { user } = renderWithProviders(<InvitationScreen onAccepted={vi.fn()} />)
+
+    await user.type(screen.getByLabelText(/^invitation code/i), CODE)
+    await user.click(screen.getByRole('button', { name: 'Look up invitation' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Too many attempts. Try again in 15 minutes.',
+    )
+  })
+
   it('shouldShowTheServersRefusalWhenTheEmailIsAlreadyTaken', async () => {
     serverKnowsTheCode()
     server.use(

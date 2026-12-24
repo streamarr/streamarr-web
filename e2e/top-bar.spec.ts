@@ -1,18 +1,9 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 import { STUB_URL } from './ports'
+import { navigateUnderServiceWorkerControl } from './serviceWorkerControl'
 
 // Layout snaps fractional offsets, so computed geometry lands a few thousandths off its target.
 const SUBPIXEL = 0.01
-
-async function navigateUnderServiceWorkerControl(page: Page) {
-  await page.goto('/')
-  await expect
-    .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null), {
-      message: 'service worker never took control',
-    })
-    .toBe(true)
-  await page.goto('/')
-}
 
 test.beforeEach(async ({ request }) => {
   await request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })
