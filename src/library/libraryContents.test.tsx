@@ -583,7 +583,11 @@ describe('library contents', () => {
     {
       lost: 'a field of the card',
       item: { ...changed, selectedProfileState: null },
-      placement: { ...edge({ id: 'a' }), node: { ...changed, selectedProfileState: null } },
+      placement: {
+        ...edge({ id: 'a' }),
+        orderKey: 'Zulu',
+        node: { ...changed, selectedProfileState: null },
+      },
       failed: ['item', 'selectedProfileState'],
     },
   ])('shouldKeepAnItemAndReadAgainWhenAChangeLoses $lost', async ({ item, placement, failed }) => {

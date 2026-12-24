@@ -271,6 +271,8 @@ describe('subscribeToWatchStateChanges', () => {
       __typename: 'Movie',
       id,
       selectedProfileState: selectedProfileState({ watchStatus: 'WATCHED', watchProgress: null }),
+      unmatched: false,
+      library: { __typename: 'Library', id: 'library' },
     })
     const itemFailed = scenario.errorPaths.some(([, field]) => field === 'items')
     socket.deliver({
@@ -289,6 +291,7 @@ describe('subscribeToWatchStateChanges', () => {
     })
     await settle()
     expect(watchStatusOf('movie-1')).toBe('WATCHED')
+    expect(watchStatusOf('movie-2')).toBeUndefined()
     expect(watchStatusOf('a')).toBe('IN_PROGRESS')
     expect(
       client.cache.readQuery(query)?.continueWatching?.edges.map((edge) => edge?.node?.id),
