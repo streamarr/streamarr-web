@@ -6,14 +6,9 @@ import { responsePathHasError } from '../graphql/responseErrors'
 import type { ShareChange } from './shareLists'
 
 /**
- * Hands each committed change to a Profile share that the session may read to `onChange` while
- * the calling component is mounted. A page calls it before it queries its list of shares: it
- * subscribes first, and the active queries read again once its subscribe frame is on the socket,
- * so the list misses no change that committed between its read and the subscription.
- *
- * A change whose share or list position arrives with errors is no change to apply, not even a removal: the
- * transport reports it missed, and the active queries read again. A refusal or a normal end stops
- * the changes; the page keeps what it last read and reads again on its next visit.
+ * Hands `onChange` each committed change to a share that the session may read, while the calling
+ * component is mounted. Call it before the query of the page's shares: the active queries read
+ * again once the socket has subscribed, so no change falls between that read and the subscription.
  */
 export function useShareChanges(onChange: (change: ShareChange) => void) {
   const client = useApolloClient()
@@ -33,11 +28,12 @@ export function useShareChanges(onChange: (change: ShareChange) => void) {
       .subscribe(({ data, error }) => {
         const change = data?.profileShareChanged
         if (stopped || !change) return
+        // Not even a removal: the transport reports the change missed, and the queries read again.
         if (responsePathHasError(error, ['profileShareChanged'])) return
         apply(change)
       })
     // An open socket reports nothing for a new operation on its own.
-    subscriptions.reportMissedChangesOnceSubscribed()
+    void subscriptions.reportMissedChangesOnceSubscribed()
     return () => {
       stopped = true
       // A remount that subscribes before this task runs joins the same operation.
