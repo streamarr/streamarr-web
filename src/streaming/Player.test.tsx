@@ -16860,13 +16860,15 @@ describe('Player', () => {
       await user.click(screen.getByRole('button', { name: 'Audio: English' }))
       await user.click(screen.getByRole('menuitemradio', { name: 'French' }))
       await waitFor(() => expect(audioSwitches).toHaveLength(1))
-      await announceTheExtraction(
-        extractionOn(sourceFile.id, { kind: 'DirectPlayStreamSession', tracks }),
-      )
-      await waitFor(() =>
-        expect(screen.getByRole('button', { name: 'Subtitles: Off' })).not.toHaveAttribute(
-          'aria-disabled',
+      // Nothing on the page shows that the player asked for the subtitle switch. An effect asks, and
+      // `act` runs it before the audio switch gets its answer.
+      await act(() =>
+        announceTheExtraction(
+          extractionOn(sourceFile.id, { kind: 'DirectPlayStreamSession', tracks }),
         ),
+      )
+      expect(screen.getByRole('button', { name: 'Subtitles: Off' })).not.toHaveAttribute(
+        'aria-disabled',
       )
       return { user, video, answerTheAudioSwitch: audioAnswered.resolve }
     }
@@ -17453,7 +17455,9 @@ describe('Player', () => {
       expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED)
     })
 
-    it('shouldMoveFocusToTheCheckedRowWhenTheCautionGoesWhileFocusIsOnItsSymbolInTheHeading', async () => {
+    // Focus is on the caution's symbol in the open Subtitles menu. The next read finds the tracks, so
+    // the caution goes when the network returns.
+    async function focusTheSubtitlesCaution(): Promise<HTMLVideoElement> {
       serveSession()
       let extracted = false
       server.use(
@@ -17465,18 +17469,38 @@ describe('Player', () => {
       const { user } = renderWithProviders(
         <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
       )
-      await playingAt(42)
+      const video = await playingAt(42)
       await waitFor(() => expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED))
       await openPicker(user, subtitlesChip())
       await user.tab({ shift: true })
       expect(headingCaution(ANNOUNCEMENT_FAILED)).toHaveFocus()
       extracted = true
+      return video
+    }
+
+    it('shouldMoveFocusToTheCheckedRowWhenTheCautionGoesWhileFocusIsOnItsSymbolInTheHeading', async () => {
+      await focusTheSubtitlesCaution()
 
       window.dispatchEvent(new Event('online'))
 
       await waitFor(() => expectNoCaution(subtitlesChip()))
       const menu = screen.getByRole('menu', { name: 'Subtitles' })
       expect(within(menu).getByRole('menuitemradio', { name: 'Off' })).toHaveFocus()
+    })
+
+    it('shouldNeitherPlayNorPauseWhenTheViewerPressesSpaceAsTheFocusedCautionGoes', async () => {
+      const video = await focusTheSubtitlesCaution()
+      const paused = video.paused
+
+      window.dispatchEvent(new Event('online'))
+
+      // The first check that passes runs in the same turn as the update that removes the caution.
+      const focused = await waitFor(() => {
+        expectNoCaution(subtitlesChip())
+        return document.activeElement
+      })
+      fireEvent.keyDown(focused ?? document.body, { key: ' ' })
+      expect(video.paused).toBe(paused)
     })
 
     it('shouldStopFollowingTheExtractionWhenThePlayerCloses', async () => {
