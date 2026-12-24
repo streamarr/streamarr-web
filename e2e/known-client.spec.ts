@@ -55,21 +55,18 @@ for (const serviceWorkers of ['block', 'allow'] as const) {
       await signIn(page)
       await expect(page.getByText('Nothing to watch yet.')).toBeVisible()
 
-      const answer = await request.get(`${STUB_URL}/__test/received`)
-      const { received } = (await answer.json()) as {
-        received: { request: string; knownClient: boolean }[]
-      }
-      const pathsOf = (knownClient: boolean) =>
-        new Set(received.filter((r) => r.knownClient === knownClient).map((r) => r.request))
-      expect([...pathsOf(true)]).toEqual([LOGIN])
-      expect([...pathsOf(false)]).toEqual(
-        expect.arrayContaining([
-          'POST /graphql',
-          'GET /graphql',
-          'POST /api/auth/refresh/revoke',
-          'POST /api/auth/password-reset/redeem',
-        ]),
-      )
+      // The WebSocket opens after Home shows, so its request can still be on its way.
+      await expect
+        .poll(async () => [...(await requestsWith(request, { knownClient: false }))])
+        .toEqual(
+          expect.arrayContaining([
+            'POST /graphql',
+            'GET /graphql',
+            'POST /api/auth/refresh/revoke',
+            'POST /api/auth/password-reset/redeem',
+          ]),
+        )
+      expect([...(await requestsWith(request, { knownClient: true }))]).toEqual([LOGIN])
     })
 
     test('a known client that comes back without a CSRF cookie signs in on the first try', async ({
@@ -105,6 +102,14 @@ for (const serviceWorkers of ['block', 'allow'] as const) {
       expect(answers).toEqual([403, 200])
     })
   })
+}
+
+async function requestsWith(request: APIRequestContext, { knownClient }: { knownClient: boolean }) {
+  const answer = await request.get(`${STUB_URL}/__test/received`)
+  const { received } = (await answer.json()) as {
+    received: { request: string; knownClient: boolean }[]
+  }
+  return new Set(received.filter((r) => r.knownClient === knownClient).map((r) => r.request))
 }
 
 async function loseCsrfCookie(page: Page) {
