@@ -17398,10 +17398,11 @@ describe('Player', () => {
       window.dispatchEvent(new Event('online'))
 
       // The first check that passes runs in the same turn as the update that removes the caution.
-      await waitFor(() => {
+      const focused = await waitFor(() => {
         expectNoCaution(subtitlesChip())
-        fireEvent.keyDown(document.activeElement ?? document.body, { key: ' ' })
+        return document.activeElement
       })
+      fireEvent.keyDown(focused ?? document.body, { key: ' ' })
       expect(video.paused).toBe(paused)
     })
 
