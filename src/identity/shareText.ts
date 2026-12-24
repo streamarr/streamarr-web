@@ -1,10 +1,7 @@
 export const UPDATE_FAILED_MESSAGE = "Couldn't update sharing."
 
-const UNITS = [
-  ['day', 86_400_000],
-  ['hour', 3_600_000],
-  ['minute', 60_000],
-] as const
+const MINUTE = ['minute', 60_000] as const
+const UNITS = [['day', 86_400_000], ['hour', 3_600_000], MINUTE] as const
 
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'always' })
 
@@ -24,5 +21,5 @@ export function expiryLabel(expiresAt: string, now: Date): string {
 }
 
 function largestUnitIn(time: number): (typeof UNITS)[number] {
-  return UNITS.find(([, size]) => time >= size) ?? UNITS[UNITS.length - 1]
+  return UNITS.find(([, size]) => time >= size) ?? MINUTE
 }
