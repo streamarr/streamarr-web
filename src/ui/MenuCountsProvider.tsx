@@ -17,11 +17,9 @@ export interface MenuCounts {
 const MenuCountsContext = createContext<MenuCounts>({ unreadNotifications: 0, waitingOffers: 0 })
 
 /**
- * Reads the counts after the Profile menu's entries for `me` and keeps them current while it is
- * given. It sits above the pages because the top bar mounts again whenever a page changes ground,
- * and each mount would read the counts again and follow their changes anew, which reads every
- * page's queries again. `me` is absent while signed out and on the Profile picker, where there is
- * no Profile menu, so nothing is read there.
+ * Reads the Profile menu's counts for `me` and keeps them current. It sits above the pages because
+ * the top bar mounts again whenever a page changes ground, and each mount would follow the changes
+ * anew. `me` is absent where there is no Profile menu.
  */
 export function MenuCountsProvider({
   me,

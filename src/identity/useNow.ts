@@ -7,9 +7,8 @@ type Moments = readonly (string | null)[]
 
 /**
  * The time now, read again as each of `moments` comes, so that a list that changes with the time,
- * such as offers that expire, changes on time with nothing else to make it. `moments` can depend
- * on the time it was last read, for what changes again and again as time passes. The timer stops
- * when the component unmounts.
+ * such as offers that expire, changes on time. `moments` can depend on the time it was last read,
+ * for what changes again and again as time passes.
  */
 export function useNow(moments: Moments | ((now: Date) => Moments)): Date {
   const [now, setNow] = useState(() => new Date())
