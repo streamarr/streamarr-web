@@ -28,7 +28,6 @@ export function stepDownFromASlowFirstSegment({
     if (video.readyState !== HTMLMediaElement.HAVE_NOTHING) return
     // hls.js can remove a variant while the segment loads, and then an index can name another one.
     const variant = hls.levels[frag.level]
-    if (lowestVariantBeneath(hls.levels, variant) === undefined) return
     timer = setInterval(() => check(frag, variant), LOAD_CHECK_MS)
   }
 
@@ -85,8 +84,7 @@ function lowestVariantBeneath(levels: readonly Level[], loading: Level): number 
   return lowest === loading ? undefined : levels.indexOf(lowest)
 }
 
-// The response's length when the server sent one; otherwise what hls.js's own abandon rule expects.
+// The response's length when it names one; otherwise what hls.js's own abandon rule expects.
 function segmentBytes(frag: Fragment, variant: Level): number {
-  if (frag.stats.total > 0) return frag.stats.total
-  return (frag.duration * (frag.bitrate || variant.averageBitrate)) / 8
+  return frag.byteLength ?? (frag.duration * variant.averageBitrate) / 8
 }

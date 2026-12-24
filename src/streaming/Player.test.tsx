@@ -3941,12 +3941,19 @@ describe('Player', () => {
       const firstByteAt = performance.now() - 2_900
       const stats = {
         loaded: (SEGMENT_BYTES * 3_000) / (3_000 + restMs),
-        total: SEGMENT_BYTES,
         loading: { start: firstByteAt, first: firstByteAt, end: 0 },
       }
       hls.nextLoadLevel = -1
       hls.emit('hlsFragLoading', {
-        frag: { type: 'main', sn: 0, level: 1, duration: 6, loader: {}, stats },
+        frag: {
+          type: 'main',
+          sn: 0,
+          level: 1,
+          duration: 6,
+          byteLength: SEGMENT_BYTES,
+          loader: {},
+          stats,
+        },
       })
       await act(async () => vi.advanceTimersByTimeAsync(100))
       return hls.nextLoadLevel === 0

@@ -209,12 +209,16 @@ describe('stepDownFromASlowFirstSegment', () => {
     },
   )
 
-  it('shouldProjectFromTheVariantsBitrateWhenTheResponseNamesNoLength', async () => {
+  // At the copy's bitrate six seconds are 15 MB, which need 60 s at 2 Mb/s, and 5 MB need 20 s.
+  it.each([
+    { length: 'TheLengthThatTheResponseNames', contentLength: 5_000_000, height: 1080 },
+    { length: 'TheVariantsBitrateWithoutThatLength', contentLength: 0, height: 360 },
+  ])('shouldProjectFrom$length', async ({ contentLength, height }) => {
     const { hls, firstSegment } = await startPlayer()
 
-    await deliver(firstSegment, { ...TOO_SLOW, contentLength: 0 })
+    await deliver(firstSegment, { ...TOO_SLOW, contentLength })
 
-    expect(loadingHeight(hls)).toBe(360)
+    expect(loadingHeight(hls)).toBe(height)
   })
 
   // hls.js asks for the failed playlist again after 1 s and 2 s more, then goes back to the copy and
