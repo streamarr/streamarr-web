@@ -9,7 +9,7 @@ describe('Password reset', () => {
   it('shouldOpenTheEmptyFormWhenTheAddressCarriesACode', async () => {
     const { router } = renderAppAt('/reset?code=placeholder')
 
-    expect(await screen.findByLabelText(/^reset code/i)).toHaveValue('')
+    expect(await screen.findByLabelText(/^password reset code/i)).toHaveValue('')
     expect(router.state.location.href).toBe('/reset')
   })
 
@@ -27,9 +27,11 @@ describe('Password reset', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/try again in 1 second\./i)
 
     const links = screen.getAllByRole('link')
-    expect(links.map((link) => link.textContent)).toEqual(['Use a reset code from a server admin'])
+    expect(links.map((link) => link.textContent)).toEqual([
+      'Use a password reset code from a server admin',
+    ])
     await user.click(links[0])
 
-    expect(await screen.findByLabelText(/^reset code/i)).toHaveFocus()
+    expect(await screen.findByLabelText(/^password reset code/i)).toHaveFocus()
   })
 })

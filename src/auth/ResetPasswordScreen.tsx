@@ -80,14 +80,14 @@ function ResetForm({ onOutcome }: Readonly<{ onOutcome: (step: Step) => void }>)
           </Alert>
         )}
         <PasswordInput
-          label="Reset code"
+          label="Password reset code"
           value={code}
           onChange={(event) => setCode(event.currentTarget.value.trim())}
           visible={codeVisible}
           onVisibilityChange={setCodeVisible}
           visibilityToggleFocusable
           visibilityToggleButtonProps={{
-            'aria-label': `${codeVisible ? 'Hide' : 'Show'} reset code`,
+            'aria-label': `${codeVisible ? 'Hide' : 'Show'} password reset code`,
             'aria-pressed': undefined,
           }}
           autoComplete="off"

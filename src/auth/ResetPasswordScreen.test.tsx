@@ -16,7 +16,7 @@ function redeemAnswers({ body, ...init }: ResponseInit & { body: JsonBodyType })
 async function submitNewPassword(
   user: ReturnType<typeof import('@testing-library/user-event').default.setup>,
 ) {
-  await user.type(screen.getByLabelText(/^reset code/i), CODE)
+  await user.type(screen.getByLabelText(/^password reset code/i), CODE)
   await user.type(screen.getByLabelText(/^new password/i), 'brand new passphrase')
   await user.type(screen.getByLabelText(/^confirm password/i), 'brand new passphrase')
   await user.click(screen.getByRole('button', { name: 'Set new password' }))
@@ -216,30 +216,30 @@ describe('ResetPasswordScreen', () => {
 
   it('shouldRevealAndHideOnlyTheCodeWhenCheckingItFromTheKeyboard', async () => {
     const { user } = renderWithProviders(<ResetPasswordScreen />)
-    const code = screen.getByLabelText(/^reset code/i)
+    const code = screen.getByLabelText(/^password reset code/i)
     expect(code).toHaveAttribute('type', 'password')
     expect(code).toHaveAttribute('autocomplete', 'off')
     await user.type(code, CODE)
 
     await user.tab()
-    expect(screen.getByRole('button', { name: 'Show reset code' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Show password reset code' })).toHaveFocus()
     await user.keyboard(' ')
 
     expect(code).toHaveAttribute('type', 'text')
     expect(code).toHaveValue(CODE)
     expect(screen.getByLabelText(/^new password/i)).toHaveAttribute('type', 'password')
-    expect(screen.getByRole('button', { name: 'Hide reset code' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Hide password reset code' })).toHaveFocus()
     await user.keyboard('{Enter}')
     expect(code).toHaveAttribute('type', 'password')
   })
 
   it('shouldClearUnsubmittedSecretsWhenTheBrowserSuspendsTheForm', async () => {
     const { user } = renderWithProviders(<ResetPasswordScreen />)
-    const code = screen.getByLabelText(/^reset code/i)
+    const code = screen.getByLabelText(/^password reset code/i)
     const password = screen.getByLabelText(/^new password/i)
     const confirm = screen.getByLabelText(/^confirm password/i)
     await user.type(code, CODE)
-    await user.click(screen.getByRole('button', { name: 'Show reset code' }))
+    await user.click(screen.getByRole('button', { name: 'Show password reset code' }))
     expect(code).toHaveAttribute('type', 'text')
     await user.type(password, 'example')
     await user.type(confirm, 'example')

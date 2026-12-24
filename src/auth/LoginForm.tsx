@@ -63,7 +63,7 @@ export function LoginForm({
             Sign in
           </Button>
         </div>
-        <Link to="/reset">Use a reset code from a server admin</Link>
+        <Link to="/reset">Use a password reset code from a server admin</Link>
       </Stack>
     </form>
   )
