@@ -158,7 +158,7 @@ describe('subscribeToLibraryChanges', () => {
     async (_change, { serverAdmin, operations, follows }) => {
       const home = serveHome({ films: [film({ id: 'March', day: 20 })] })
       home.serverAdmin = serverAdmin
-      addLibraries(home, 14)
+      addLibraries(home, 13)
       const { router } = await openServedHome(home)
       await waitFor(() => expect(home.socket.liveOperations()).toHaveLength(operations))
 
