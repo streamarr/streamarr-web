@@ -1,43 +1,29 @@
 import { Alert, Anchor, Button, PasswordInput, Stack, Text } from '@mantine/core'
 import { useState } from 'react'
 import { AuthTitle } from '../ui/AuthShell'
-import { AuthApiError, redeemPasswordReset, redeemRecoveryCode } from './api'
+import { AuthApiError, redeemPasswordReset } from './api'
 import { retryMessage } from './retryMessage'
-import { SaveRecoveryCode } from './SaveRecoveryCode'
 import { useDiscardOnPageHide } from './useDiscardOnPageHide'
 
-type Method = 'admin' | 'offline'
-type Step = { at: 'reset' } | { at: 'save'; code: string } | { at: 'done' } | { at: 'unconfirmed' }
+type Step = 'reset' | 'done' | 'unconfirmed'
 
 // The server's validation 400 carries no sentence of its own.
 const UNUSABLE_PASSWORD_MESSAGE = 'That password cannot be used. Choose a different one.'
 const FALLBACK_MESSAGE = 'Something went wrong. Please try again.'
 
-export function ResetPasswordScreen({ method = 'admin' }: Readonly<{ method?: Method }>) {
-  const [step, setStep] = useState<Step>({ at: 'reset' })
+export function ResetPasswordScreen() {
+  const [step, setStep] = useState<Step>('reset')
 
-  if (step.at === 'reset') return <ResetForm method={method} onOutcome={setStep} />
-
-  if (step.at === 'save') {
-    return (
-      <Stack>
-        <AuthTitle>Password changed</AuthTitle>
-        <Text>Save your new recovery code. The old one no longer works.</Text>
-        <SaveRecoveryCode code={step.code} onSaved={() => setStep({ at: 'done' })} />
-      </Stack>
-    )
-  }
+  if (step === 'reset') return <ResetForm onOutcome={setStep} />
 
   return (
     <Stack>
       <AuthTitle>
-        {step.at === 'done' ? 'Password changed' : 'Couldn’t confirm the password change'}
+        {step === 'done' ? 'Password changed' : 'Couldn’t confirm the password change'}
       </AuthTitle>
-      {step.at === 'unconfirmed' ? (
+      {step === 'unconfirmed' ? (
         <Alert id="sign-in-after-reset" color="yellow" role="alert">
           Your password may already have changed. Try to sign in with your new password.
-          {method === 'offline' &&
-            ' After signing in, open Account settings to generate and save a new recovery code.'}
         </Alert>
       ) : (
         <Text id="sign-in-after-reset">
@@ -52,11 +38,7 @@ export function ResetPasswordScreen({ method = 'admin' }: Readonly<{ method?: Me
   )
 }
 
-function ResetForm({
-  method,
-  onOutcome,
-}: Readonly<{ method: Method; onOutcome: (step: Step) => void }>) {
-  const codeLabel = method === 'offline' ? 'Offline recovery code' : 'Reset code'
+function ResetForm({ onOutcome }: Readonly<{ onOutcome: (step: Step) => void }>) {
   const [code, setCode] = useState('')
   const [codeVisible, setCodeVisible] = useState(false)
   const [newPassword, setNewPassword] = useState('')
@@ -76,15 +58,11 @@ function ResetForm({
     setFailure(null)
     setBusy(true)
     try {
-      if (method === 'offline') {
-        onOutcome({ at: 'save', code: await redeemRecoveryCode(code, newPassword) })
-        return
-      }
       await redeemPasswordReset(code, newPassword)
-      onOutcome({ at: 'done' })
+      onOutcome('done')
     } catch (error) {
       if (!isResetRefusal(error)) {
-        onOutcome({ at: 'unconfirmed' })
+        onOutcome('unconfirmed')
         return
       }
       setFailure(refusalMessage(error))
@@ -103,14 +81,14 @@ function ResetForm({
           </Alert>
         )}
         <PasswordInput
-          label={codeLabel}
+          label="Reset code"
           value={code}
           onChange={(event) => setCode(event.currentTarget.value.trim())}
           visible={codeVisible}
           onVisibilityChange={setCodeVisible}
           visibilityToggleFocusable
           visibilityToggleButtonProps={{
-            'aria-label': `${codeVisible ? 'Hide' : 'Show'} ${codeLabel.toLowerCase()}`,
+            'aria-label': `${codeVisible ? 'Hide' : 'Show'} reset code`,
             'aria-pressed': undefined,
           }}
           autoComplete="off"

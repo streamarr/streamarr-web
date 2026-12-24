@@ -63,12 +63,7 @@ export function LoginForm({
             Sign in
           </Button>
         </div>
-        <Stack gap="xs">
-          <Link to="/reset" search={{ method: 'offline' }}>
-            Use a saved recovery code
-          </Link>
-          <Link to="/reset">Use a reset code from a server admin</Link>
-        </Stack>
+        <Link to="/reset">Use a reset code from a server admin</Link>
       </Stack>
     </form>
   )

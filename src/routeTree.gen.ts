@@ -22,11 +22,9 @@ import { Route as AuthenticatedMovieMovieIdRouteImport } from './routes/_authent
 import { Route as AuthenticatedPlayMediaFileIdRouteImport } from './routes/_authenticated/play.$mediaFileId'
 import { Route as AuthenticatedSeasonSeasonIdRouteImport } from './routes/_authenticated/season.$seasonId'
 import { Route as AuthenticatedSeriesSeriesIdRouteImport } from './routes/_authenticated/series.$seriesId'
-import { Route as AuthenticatedSettingsAccountRouteImport } from './routes/_authenticated/settings.account'
 import { Route as AuthenticatedSettingsHouseholdRouteImport } from './routes/_authenticated/settings.household'
 import { Route as AuthenticatedSettingsProfileRouteImport } from './routes/_authenticated/settings.profile'
 import { Route as AuthenticatedSettingsServerRouteImport } from './routes/_authenticated/settings.server'
-import { Route as AuthenticatedSettingsAccountIndexRouteImport } from './routes/_authenticated/settings.account.index'
 import { Route as AuthenticatedSettingsHouseholdIndexRouteImport } from './routes/_authenticated/settings.household.index'
 import { Route as AuthenticatedSettingsHouseholdOffersRouteImport } from './routes/_authenticated/settings.household.offers'
 import { Route as AuthenticatedSettingsProfileIndexRouteImport } from './routes/_authenticated/settings.profile.index'
@@ -108,12 +106,6 @@ const AuthenticatedSeriesSeriesIdRoute =
     path: '/series/$seriesId',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
-const AuthenticatedSettingsAccountRoute =
-  AuthenticatedSettingsAccountRouteImport.update({
-    id: '/settings/account',
-    path: '/settings/account',
-    getParentRoute: () => AuthenticatedRoute,
-  } as any)
 const AuthenticatedSettingsHouseholdRoute =
   AuthenticatedSettingsHouseholdRouteImport.update({
     id: '/settings/household',
@@ -131,12 +123,6 @@ const AuthenticatedSettingsServerRoute =
     id: '/settings/server',
     path: '/settings/server',
     getParentRoute: () => AuthenticatedRoute,
-  } as any)
-const AuthenticatedSettingsAccountIndexRoute =
-  AuthenticatedSettingsAccountIndexRouteImport.update({
-    id: '/',
-    path: '/',
-    getParentRoute: () => AuthenticatedSettingsAccountRoute,
   } as any)
 const AuthenticatedSettingsHouseholdIndexRoute =
   AuthenticatedSettingsHouseholdIndexRouteImport.update({
@@ -212,7 +198,6 @@ export interface FileRoutesByFullPath {
   '/play/$mediaFileId': typeof AuthenticatedPlayMediaFileIdRoute
   '/season/$seasonId': typeof AuthenticatedSeasonSeasonIdRoute
   '/series/$seriesId': typeof AuthenticatedSeriesSeriesIdRoute
-  '/settings/account': typeof AuthenticatedSettingsAccountRouteWithChildren
   '/settings/household': typeof AuthenticatedSettingsHouseholdRouteWithChildren
   '/settings/profile': typeof AuthenticatedSettingsProfileRouteWithChildren
   '/settings/server': typeof AuthenticatedSettingsServerRouteWithChildren
@@ -222,7 +207,6 @@ export interface FileRoutesByFullPath {
   '/settings/server/encoding': typeof AuthenticatedSettingsServerEncodingRoute
   '/settings/server/libraries': typeof AuthenticatedSettingsServerLibrariesRoute
   '/settings/server/streams': typeof AuthenticatedSettingsServerStreamsRoute
-  '/settings/account/': typeof AuthenticatedSettingsAccountIndexRoute
   '/settings/household/': typeof AuthenticatedSettingsHouseholdIndexRoute
   '/settings/profile/': typeof AuthenticatedSettingsProfileIndexRoute
   '/settings/server/': typeof AuthenticatedSettingsServerIndexRoute
@@ -247,7 +231,6 @@ export interface FileRoutesByTo {
   '/settings/server/encoding': typeof AuthenticatedSettingsServerEncodingRoute
   '/settings/server/libraries': typeof AuthenticatedSettingsServerLibrariesRoute
   '/settings/server/streams': typeof AuthenticatedSettingsServerStreamsRoute
-  '/settings/account': typeof AuthenticatedSettingsAccountIndexRoute
   '/settings/household': typeof AuthenticatedSettingsHouseholdIndexRoute
   '/settings/profile': typeof AuthenticatedSettingsProfileIndexRoute
   '/settings/server': typeof AuthenticatedSettingsServerIndexRoute
@@ -268,7 +251,6 @@ export interface FileRoutesById {
   '/_authenticated/play/$mediaFileId': typeof AuthenticatedPlayMediaFileIdRoute
   '/_authenticated/season/$seasonId': typeof AuthenticatedSeasonSeasonIdRoute
   '/_authenticated/series/$seriesId': typeof AuthenticatedSeriesSeriesIdRoute
-  '/_authenticated/settings/account': typeof AuthenticatedSettingsAccountRouteWithChildren
   '/_authenticated/settings/household': typeof AuthenticatedSettingsHouseholdRouteWithChildren
   '/_authenticated/settings/profile': typeof AuthenticatedSettingsProfileRouteWithChildren
   '/_authenticated/settings/server': typeof AuthenticatedSettingsServerRouteWithChildren
@@ -278,7 +260,6 @@ export interface FileRoutesById {
   '/_authenticated/settings/server/encoding': typeof AuthenticatedSettingsServerEncodingRoute
   '/_authenticated/settings/server/libraries': typeof AuthenticatedSettingsServerLibrariesRoute
   '/_authenticated/settings/server/streams': typeof AuthenticatedSettingsServerStreamsRoute
-  '/_authenticated/settings/account/': typeof AuthenticatedSettingsAccountIndexRoute
   '/_authenticated/settings/household/': typeof AuthenticatedSettingsHouseholdIndexRoute
   '/_authenticated/settings/profile/': typeof AuthenticatedSettingsProfileIndexRoute
   '/_authenticated/settings/server/': typeof AuthenticatedSettingsServerIndexRoute
@@ -299,7 +280,6 @@ export interface FileRouteTypes {
     | '/play/$mediaFileId'
     | '/season/$seasonId'
     | '/series/$seriesId'
-    | '/settings/account'
     | '/settings/household'
     | '/settings/profile'
     | '/settings/server'
@@ -309,7 +289,6 @@ export interface FileRouteTypes {
     | '/settings/server/encoding'
     | '/settings/server/libraries'
     | '/settings/server/streams'
-    | '/settings/account/'
     | '/settings/household/'
     | '/settings/profile/'
     | '/settings/server/'
@@ -334,7 +313,6 @@ export interface FileRouteTypes {
     | '/settings/server/encoding'
     | '/settings/server/libraries'
     | '/settings/server/streams'
-    | '/settings/account'
     | '/settings/household'
     | '/settings/profile'
     | '/settings/server'
@@ -354,7 +332,6 @@ export interface FileRouteTypes {
     | '/_authenticated/play/$mediaFileId'
     | '/_authenticated/season/$seasonId'
     | '/_authenticated/series/$seriesId'
-    | '/_authenticated/settings/account'
     | '/_authenticated/settings/household'
     | '/_authenticated/settings/profile'
     | '/_authenticated/settings/server'
@@ -364,7 +341,6 @@ export interface FileRouteTypes {
     | '/_authenticated/settings/server/encoding'
     | '/_authenticated/settings/server/libraries'
     | '/_authenticated/settings/server/streams'
-    | '/_authenticated/settings/account/'
     | '/_authenticated/settings/household/'
     | '/_authenticated/settings/profile/'
     | '/_authenticated/settings/server/'
@@ -472,13 +448,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSeriesSeriesIdRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
-    '/_authenticated/settings/account': {
-      id: '/_authenticated/settings/account'
-      path: '/settings/account'
-      fullPath: '/settings/account'
-      preLoaderRoute: typeof AuthenticatedSettingsAccountRouteImport
-      parentRoute: typeof AuthenticatedRoute
-    }
     '/_authenticated/settings/household': {
       id: '/_authenticated/settings/household'
       path: '/settings/household'
@@ -499,13 +468,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/settings/server'
       preLoaderRoute: typeof AuthenticatedSettingsServerRouteImport
       parentRoute: typeof AuthenticatedRoute
-    }
-    '/_authenticated/settings/account/': {
-      id: '/_authenticated/settings/account/'
-      path: '/'
-      fullPath: '/settings/account/'
-      preLoaderRoute: typeof AuthenticatedSettingsAccountIndexRouteImport
-      parentRoute: typeof AuthenticatedSettingsAccountRoute
     }
     '/_authenticated/settings/household/': {
       id: '/_authenticated/settings/household/'
@@ -579,21 +541,6 @@ declare module '@tanstack/react-router' {
     }
   }
 }
-
-interface AuthenticatedSettingsAccountRouteChildren {
-  AuthenticatedSettingsAccountIndexRoute: typeof AuthenticatedSettingsAccountIndexRoute
-}
-
-const AuthenticatedSettingsAccountRouteChildren: AuthenticatedSettingsAccountRouteChildren =
-  {
-    AuthenticatedSettingsAccountIndexRoute:
-      AuthenticatedSettingsAccountIndexRoute,
-  }
-
-const AuthenticatedSettingsAccountRouteWithChildren =
-  AuthenticatedSettingsAccountRoute._addFileChildren(
-    AuthenticatedSettingsAccountRouteChildren,
-  )
 
 interface AuthenticatedSettingsHouseholdRouteChildren {
   AuthenticatedSettingsHouseholdOffersRoute: typeof AuthenticatedSettingsHouseholdOffersRoute
@@ -670,7 +617,6 @@ interface AuthenticatedRouteChildren {
   AuthenticatedPlayMediaFileIdRoute: typeof AuthenticatedPlayMediaFileIdRoute
   AuthenticatedSeasonSeasonIdRoute: typeof AuthenticatedSeasonSeasonIdRoute
   AuthenticatedSeriesSeriesIdRoute: typeof AuthenticatedSeriesSeriesIdRoute
-  AuthenticatedSettingsAccountRoute: typeof AuthenticatedSettingsAccountRouteWithChildren
   AuthenticatedSettingsHouseholdRoute: typeof AuthenticatedSettingsHouseholdRouteWithChildren
   AuthenticatedSettingsProfileRoute: typeof AuthenticatedSettingsProfileRouteWithChildren
   AuthenticatedSettingsServerRoute: typeof AuthenticatedSettingsServerRouteWithChildren
@@ -685,8 +631,6 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedPlayMediaFileIdRoute: AuthenticatedPlayMediaFileIdRoute,
   AuthenticatedSeasonSeasonIdRoute: AuthenticatedSeasonSeasonIdRoute,
   AuthenticatedSeriesSeriesIdRoute: AuthenticatedSeriesSeriesIdRoute,
-  AuthenticatedSettingsAccountRoute:
-    AuthenticatedSettingsAccountRouteWithChildren,
   AuthenticatedSettingsHouseholdRoute:
     AuthenticatedSettingsHouseholdRouteWithChildren,
   AuthenticatedSettingsProfileRoute:

@@ -56,7 +56,6 @@ function AccountTrail() {
       <ProfileMenu
         me={data.me}
         onServerSettings={() => navigate({ to: '/settings/server/libraries' })}
-        onAccountSettings={() => navigate({ to: '/settings/account' })}
         onProfileSettings={() => navigate({ to: '/settings/profile/languages' })}
         onHouseholdSettings={() => navigate({ to: '/settings/household/offers' })}
         onPinRequired={(profileId) =>

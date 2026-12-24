@@ -30,7 +30,7 @@ describe('auth api', () => {
     },
   )
 
-  it('shouldSendOnlyOrdinaryLoginFieldsWhenGivenExtraRecoveryData', async () => {
+  it('shouldReturnTokensAndRequestCookieModeOnLogin', async () => {
     let sentBody: unknown
     server.use(
       http.post('/api/auth/login', async ({ request }) => {
@@ -39,19 +39,16 @@ describe('auth api', () => {
       }),
     )
 
-    const input = {
+    const result = await login({
       email: 'a@b.com',
       password: 'pw',
       deviceName: 'web',
-      loginProof: 'native-only',
-    }
-    const result = await login(input)
+    })
 
     expect(result).toEqual(TOKENS)
-    expect(sentBody).toEqual({
+    expect(sentBody).toMatchObject({
       email: 'a@b.com',
       password: 'pw',
-      deviceName: 'web',
       cookieMode: true,
     })
   })
@@ -87,13 +84,13 @@ describe('auth api', () => {
     expect(header).toBe('csrf-login')
   })
 
-  it('shouldAttachTheCsrfHeaderWhenSettingUpTheServer', async () => {
+  it('shouldAttachCsrfHeaderOnSetup', async () => {
     document.cookie = 'XSRF-TOKEN=csrf-setup'
     let header: string | null = null
     server.use(
       http.post('/api/auth/setup', ({ request }) => {
         header = request.headers.get('X-XSRF-TOKEN')
-        return HttpResponse.json({ ...TOKENS, recoveryCode: 'setup-example' }, { status: 201 })
+        return HttpResponse.json(TOKENS, { status: 201 })
       }),
     )
 

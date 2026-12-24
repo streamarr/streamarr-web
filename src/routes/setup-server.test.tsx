@@ -25,7 +25,7 @@ function serverCreatesTheFirstAccount(scope: 'account' | 'profile') {
     http.post('/api/auth/setup', () => {
       setupComplete = true
       return HttpResponse.json(
-        { accessTokenExpiresAt: '2026-08-05T12:00:00Z', scope, recoveryCode: 'setup-example' },
+        { accessTokenExpiresAt: '2026-08-05T12:00:00Z', scope },
         { status: 201 },
       )
     }),
@@ -55,8 +55,6 @@ async function completeWizard(user: ReturnType<typeof renderAppAt>['user']) {
   await user.type(screen.getByLabelText(/household name/i), 'Home')
   await user.type(screen.getByLabelText(/profile name/i), 'Owner')
   await user.click(screen.getByRole('button', { name: /create account/i }))
-  await user.click(await screen.findByRole('checkbox', { name: /saved my recovery code/i }))
-  await user.click(screen.getByRole('button', { name: 'Continue' }))
 }
 
 describe('/setup-server', () => {
@@ -79,7 +77,7 @@ describe('/setup-server', () => {
   })
 
   it.each(['/', '/setup-server'])(
-    'shouldOpenTheAppWhenSetupSignsInWithAProfile(%s)',
+    'shouldOpenTheAppOnceSetupSignsInWithAProfile(%s)',
     async (path) => {
       serverCreatesTheFirstAccount('profile')
       const { router, user } = renderAppAt(path)
@@ -91,7 +89,7 @@ describe('/setup-server', () => {
     },
   )
 
-  it('shouldAskForAProfileWhenSetupSignsInWithoutOne', async () => {
+  it('shouldAskForAProfileOnceSetupSignsInWithoutOne', async () => {
     serverCreatesTheFirstAccount('account')
     const { router, user } = renderAppAt('/setup-server')
 

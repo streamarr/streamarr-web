@@ -19,12 +19,12 @@ async function completeWizard(
 }
 
 describe('SetupForm', () => {
-  it('shouldWaitForTheRecoveryCodeToBeSavedWhenCreatingTheFirstAccount', async () => {
+  it('shouldCreateIdentityAndAuthenticateOnSubmit', async () => {
     let body: unknown
     server.use(
       http.post('/api/auth/setup', async ({ request }) => {
         body = await request.json()
-        return HttpResponse.json({ ...TOKENS, recoveryCode: 'first-example' }, { status: 201 })
+        return HttpResponse.json(TOKENS, { status: 201 })
       }),
     )
     const onAuthenticated = vi.fn()
@@ -32,23 +32,7 @@ describe('SetupForm', () => {
 
     await completeWizard(user)
 
-    const code = await screen.findByRole('textbox', { name: /offline recovery code/i })
-    expect(code).toHaveFocus()
-    expect(code).toHaveValue('first-example')
-    expect(code).toHaveAttribute('readonly')
-    expect(code).toHaveAccessibleDescription(
-      /only shown once.*offline.*separate from your password/i,
-    )
-    expect(screen.queryByLabelText(/^password/i)).not.toBeInTheDocument()
-    const proceed = screen.getByRole('button', { name: 'Continue' })
-    expect(proceed).toBeDisabled()
-    expect(onAuthenticated).not.toHaveBeenCalled()
-
-    await user.click(screen.getByRole('checkbox', { name: /saved my recovery code/i }))
-    await user.click(proceed)
-
     await waitFor(() => expect(onAuthenticated).toHaveBeenCalledWith(TOKENS))
-    expect(code).not.toBeInTheDocument()
     expect(body).toMatchObject({
       email: 'admin@example.com',
       displayName: 'Admin',
@@ -87,25 +71,5 @@ describe('SetupForm', () => {
     fireEvent(window, new PageTransitionEvent('pagehide', { persisted: true }))
 
     expect(password).toHaveValue('')
-  })
-
-  it('shouldLetTheFirstAdminContinueWithoutRestoringTheCodeWhenSetupResumes', async () => {
-    server.use(
-      http.post('/api/auth/setup', () =>
-        HttpResponse.json({ ...TOKENS, recoveryCode: 'first-example' }, { status: 201 }),
-      ),
-    )
-    const onAuthenticated = vi.fn()
-    const { user } = renderWithProviders(<SetupForm onAuthenticated={onAuthenticated} />)
-    await completeWizard(user)
-    const code = await screen.findByRole('textbox', { name: /offline recovery code/i })
-
-    fireEvent(window, new PageTransitionEvent('pagehide', { persisted: true }))
-
-    expect(code).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Setup complete' })).toBeVisible()
-    expect(onAuthenticated).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
-    expect(onAuthenticated).toHaveBeenCalledWith(TOKENS)
   })
 })
