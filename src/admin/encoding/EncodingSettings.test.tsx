@@ -1,4 +1,3 @@
-import { type ApolloClient, ApolloLink, Observable } from '@apollo/client'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { graphql, HttpResponse } from 'msw'
@@ -9,6 +8,7 @@ import type {
   EncoderPresetSettingFieldsFragment,
   EncoderPresetSettingQuery,
 } from '../../graphql/generated/graphql'
+import { answersTakenBy } from '../../test/answersTakenBy'
 import { deferred } from '../../test/deferred'
 import { heldAnswer } from '../../test/graphqlResponses'
 import { meFixture } from '../../test/meFixture'
@@ -431,44 +431,3 @@ describe('encoding settings', () => {
     expect(state.settingReads).toBe(0)
   })
 })
-
-// Apollo runs a mutation's update callback and cache writes while its link hands it the answer,
-// so by the time `next` settles the client has kept or dropped that answer.
-function answersTakenBy(client: ApolloClient) {
-  const waiting = new Map<
-    string | undefined,
-    { resolve: () => void; reject: (reason: Error) => void }
-  >()
-  const waiterFor = (operationName: string | undefined) => {
-    const waiter = waiting.get(operationName)
-    waiting.delete(operationName)
-    return waiter
-  }
-  client.setLink(
-    ApolloLink.from([
-      new ApolloLink(
-        (operation, forward) =>
-          new Observable((observer) =>
-            forward(operation).subscribe({
-              next: (answer) => {
-                observer.next(answer)
-                waiterFor(operation.operationName)?.resolve()
-              },
-              error: (error: unknown) => {
-                observer.error(error)
-                waiterFor(operation.operationName)?.reject(
-                  new Error('The operation failed instead of answering.', { cause: error }),
-                )
-              },
-              complete: () => observer.complete(),
-            }),
-          ),
-      ),
-      client.link,
-    ]),
-  )
-  return {
-    next: (operationName: string) =>
-      new Promise<void>((resolve, reject) => waiting.set(operationName, { resolve, reject })),
-  }
-}
