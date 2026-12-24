@@ -110,6 +110,34 @@ describe('Picker', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('shouldSayHowLongToWaitWhenThePinIsThrottled', async () => {
+    server.use(
+      graphql.query('Me', () =>
+        HttpResponse.json({
+          data: { me: meFixture({ profiles: [profileFixture({ pinConfigured: true })] }) },
+        }),
+      ),
+      http.post('/api/auth/select-profile', () =>
+        HttpResponse.json(
+          {
+            code: 'TOO_MANY_ATTEMPTS',
+            message: 'Too many failed credential attempts. Try again later.',
+          },
+          { status: 429, headers: { 'Retry-After': '900' } },
+        ),
+      ),
+    )
+    const { user } = renderWithProviders(<PickerHarness onProfileSelected={vi.fn()} />)
+    await user.click(await screen.findByRole('button', { name: /Alex/ }))
+
+    await user.type(await screen.findByTestId('pin-input'), '4242')
+    await user.click(screen.getByRole('button', { name: 'Unlock' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Too many attempts. Try again in 15 minutes.',
+    )
+  })
+
   it('shouldShowTheServersThrottleSentenceWhenNoRetryAfterIsGiven', async () => {
     server.use(
       graphql.query('Me', () =>

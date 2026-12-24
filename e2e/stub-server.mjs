@@ -1,6 +1,7 @@
 // Deterministic API stub for the browser specs: just enough of the server's auth contract to drive
 // the service worker's renewal decisions. It records each playback session a page destroys because
 // Playwright does not report the keepalive request a page sends while it unloads.
+import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { WebSocketServer } from 'ws'
 
@@ -9,6 +10,12 @@ const port = Number(process.env.STUB_PORT ?? 5198)
 let mode = 'renewable'
 let accessValid = false
 let destroyedPlaybackSessions = []
+let publicLoginLimitUsedUp = false
+let received = []
+
+const accountId = '5f0c1a52-6d3b-4c0e-9a77-2f1b8d4e6c90'
+const knownClientCookie = `streamarr_known_client_${accountId}`
+const csrfCookie = '__Host-XSRF-TOKEN'
 
 const household = { __typename: 'HouseholdSummary', id: 'household-1', name: 'Dev Household' }
 const profile = {
@@ -24,7 +31,7 @@ const profile = {
 }
 const me = {
   __typename: 'Me',
-  accountId: 'account-1',
+  accountId,
   email: 'dev@streamarr.test',
   displayName: 'Dev Admin',
   serverAdmin: true,
@@ -136,11 +143,24 @@ const graphqlSockets = new WebSocketServer({ noServer: true })
 const upgrades = []
 const operations = new Map()
 
+function cookiesOf(request) {
+  const pairs = (request.headers.cookie ?? '').split('; ').map((pair) => pair.split('='))
+  return new Map(pairs)
+}
+
+function record(request, pathname) {
+  received.push({
+    request: `${request.method} ${pathname}`,
+    knownClient: cookiesOf(request).has(knownClientCookie),
+  })
+}
+
 function acceptGraphqlSocket(request, socket, head) {
   if (new URL(request.url, `http://localhost:${port}`).pathname !== '/graphql') {
     socket.destroy()
     return
   }
+  record(request, '/graphql')
   upgrades.push({
     host: request.headers.host ?? null,
     origin: request.headers.origin ?? null,
@@ -172,6 +192,90 @@ function publish({ operationName, payload }) {
       operation.client.send(JSON.stringify({ type: 'next', id, payload }))
     }
   }
+}
+
+const passwordRoutes = {
+  '/api/auth/login': logIn,
+  '/api/auth/password-reset/redeem': redeemPasswordReset,
+  '/api/auth/refresh/revoke': signOut,
+}
+
+// The CSRF cookie lives for 30 days and the known-client cookie for a year, so a browser can come
+// back with only the second. The password routes, refusals included, and the status request renew
+// the first or create it.
+function renewCsrfCookie(request, response) {
+  const csrf = cookiesOf(request).get(csrfCookie) ?? randomUUID()
+  response.appendHeader(
+    'Set-Cookie',
+    `${csrfCookie}=${csrf}; Path=/; Max-Age=2592000; Secure; SameSite=Lax`,
+  )
+}
+
+// Like the server, checks CSRF only when the request carries a Streamarr cookie.
+function answerPasswordRoute(request, response, { pathname, raw }) {
+  renewCsrfCookie(request, response)
+  const cookies = cookiesOf(request)
+  const csrf = cookies.get(csrfCookie)
+  const carriesCookie = cookies.has(csrfCookie) || cookies.has(knownClientCookie)
+  const echoesToken = csrf !== undefined && request.headers['x-xsrf-token'] === csrf
+  if (carriesCookie && !echoesToken) {
+    return json(response, 403, {
+      code: 'CSRF_TOKEN_REQUIRED',
+      message: 'The CSRF token is missing or invalid.',
+    })
+  }
+  return passwordRoutes[pathname](request, response, raw)
+}
+
+// Like the server, uses cookies only in cookie mode. Otherwise the tokens travel in the bodies.
+function logIn(request, response, raw) {
+  const { email, password, cookieMode } = JSON.parse(raw || '{}')
+  if (!email || !password) return json(response, 400, { status: 400, error: 'Bad Request' })
+
+  const knownClient = cookieMode && cookiesOf(request).has(knownClientCookie)
+  if (publicLoginLimitUsedUp && !knownClient) {
+    response.setHeader('Retry-After', '900')
+    return json(response, 429, {
+      code: 'TOO_MANY_ATTEMPTS',
+      message: 'Too many failed login attempts. Try again later.',
+    })
+  }
+  if (!cookieMode) return json(response, 200, { accessToken: 'native', knownClientToken: 'native' })
+  mode = 'renewable'
+  rememberKnownClient(response)
+  return answerWithSession(response)
+}
+
+function redeemPasswordReset(_request, response, raw) {
+  endSession()
+  if (!JSON.parse(raw).cookieMode) return json(response, 200, { knownClientToken: 'native' })
+  rememberKnownClient(response)
+  return json(response, 200, {})
+}
+
+function signOut(_request, response) {
+  endSession()
+  response.writeHead(204).end()
+}
+
+function rememberKnownClient(response) {
+  response.appendHeader(
+    'Set-Cookie',
+    `${knownClientCookie}=${randomUUID()}; Path=/api/auth/login; Max-Age=31536000; Secure; HttpOnly; SameSite=Strict`,
+  )
+}
+
+function answerWithSession(response) {
+  accessValid = true
+  return json(response, 200, {
+    accessTokenExpiresAt: new Date(Date.now() + 600_000).toISOString(),
+    scope: 'profile',
+  })
+}
+
+function endSession() {
+  mode = 'rejected'
+  accessValid = false
 }
 
 let rangeResponse
@@ -228,7 +332,16 @@ function route(request, response, raw) {
     }
     mode = next
     accessValid = false
+    publicLoginLimitUsedUp = false
+    received = []
     return json(response, 200, { mode })
+  }
+  if (request.method === 'POST' && pathname === '/__test/use-up-public-login-limit') {
+    publicLoginLimitUsedUp = true
+    return json(response, 200, {})
+  }
+  if (request.method === 'GET' && pathname === '/__test/received') {
+    return json(response, 200, { received })
   }
   if (request.method === 'GET' && pathname === '/__test/socket') {
     const live = [...operations.values()].map((operation) => operation.operationName)
@@ -246,7 +359,12 @@ function route(request, response, raw) {
     if (request.method === 'DELETE') destroyedPlaybackSessions = []
     return json(response, 200, { destroyedPlaybackSessions })
   }
+  record(request, pathname)
+  if (request.method === 'POST' && pathname in passwordRoutes) {
+    return answerPasswordRoute(request, response, { pathname, raw })
+  }
   if (request.method === 'GET' && pathname === '/api/auth/status') {
+    renewCsrfCookie(request, response)
     return json(response, 200, { setupComplete: true, devicePairingEnabled: false })
   }
   if (request.method === 'POST' && pathname === '/api/auth/refresh') {
@@ -256,11 +374,7 @@ function route(request, response, raw) {
         message: 'The refresh token is unknown or expired.',
       })
     }
-    accessValid = true
-    return json(response, 200, {
-      accessTokenExpiresAt: new Date(Date.now() + 600_000).toISOString(),
-      scope: 'profile',
-    })
+    return answerWithSession(response)
   }
   if (request.method === 'POST' && pathname === '/graphql') {
     if (!accessValid) {

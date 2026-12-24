@@ -1,5 +1,5 @@
 import { rem, Text, type TextProps } from '@mantine/core'
-import type { ComponentPropsWithoutRef, CSSProperties, ReactNode } from 'react'
+import type { ComponentProps, CSSProperties, ReactNode } from 'react'
 import { Lockup } from './Lockup'
 import styles from './AuthShell.module.css'
 
@@ -19,11 +19,7 @@ export function AuthShell({
 }
 
 // A plain h1 on purpose: Mantine's Title zeroes the margin the ceremonies' rhythm relies on.
-export function AuthTitle({
-  className,
-  children,
-  ...props
-}: Readonly<ComponentPropsWithoutRef<'h1'>>) {
+export function AuthTitle({ className, children, ...props }: Readonly<ComponentProps<'h1'>>) {
   return (
     <h1 {...props} className={joinClasses(styles.authTitle, className)}>
       {children}

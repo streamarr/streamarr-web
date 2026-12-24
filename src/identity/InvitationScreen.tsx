@@ -10,6 +10,7 @@ import {
   TextInput,
 } from '@mantine/core'
 import { useEffect, useId, useState } from 'react'
+import { retryMessage } from '../api/retryMessage'
 import { AuthLede, AuthTitle } from '../ui/AuthShell'
 import {
   AuthApiError,
@@ -299,8 +300,5 @@ function refusalMessage(error: unknown): string {
   if (!(error instanceof AuthApiError)) {
     return FAILURE_MESSAGE
   }
-  if (error.retryAfterSeconds) {
-    return `Too many attempts. Try again in ${error.retryAfterSeconds} seconds.`
-  }
-  return error.serverMessage ?? FAILURE_MESSAGE
+  return retryMessage(error) ?? error.serverMessage ?? FAILURE_MESSAGE
 }

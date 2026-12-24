@@ -23,13 +23,17 @@ describe('http requests', () => {
     expect(header).toBe('csrf-post')
   })
 
-  it('shouldRetryUnsafeRequestOnceWhenServerRemintsCsrfCookie', async () => {
+  it('shouldRetryTheWholeRequestOnceWhenServerRemintsCsrfCookie', async () => {
     document.cookie = '__Host-XSRF-TOKEN=stale-token; Secure; Path=/'
-    const headers: (string | null)[] = []
+    const body = JSON.stringify({ password: 'example' })
+    const attempts: { token: string | null; body: string }[] = []
     server.use(
-      http.post('/api/test/recover', ({ request: received }) => {
-        headers.push(received.headers.get('X-XSRF-TOKEN'))
-        if (headers.length === 1) {
+      http.post('/api/test/recover', async ({ request: received }) => {
+        attempts.push({
+          token: received.headers.get('X-XSRF-TOKEN'),
+          body: await received.text(),
+        })
+        if (attempts.length === 1) {
           document.cookie = '__Host-XSRF-TOKEN=fresh-token; Secure; Path=/'
           return HttpResponse.json({ code: 'CSRF_TOKEN_REQUIRED' }, { status: 403 })
         }
@@ -37,9 +41,12 @@ describe('http requests', () => {
       }),
     )
 
-    await expect(request('/api/test/recover', { method: 'POST' })).resolves.toBeDefined()
+    await expect(request('/api/test/recover', { method: 'POST', body })).resolves.toBeDefined()
 
-    expect(headers).toEqual(['stale-token', 'fresh-token'])
+    expect(attempts).toEqual([
+      { token: 'stale-token', body },
+      { token: 'fresh-token', body },
+    ])
   })
 
   it('shouldStopAfterOneRetryWhenCsrfRecoveryStillFails', async () => {
