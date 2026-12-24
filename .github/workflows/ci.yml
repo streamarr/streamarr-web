@@ -142,8 +142,8 @@ jobs:
             playwright-report/
           retention-days: 7
 
-  # Firefox and WebKit run only the capability specs, and the runner's Google Chrome only the 7.1
-  # channel-order spec.
+  # Firefox and WebKit run the capability specs, Firefox also the library card highlight, and the
+  # runner's Google Chrome only the 7.1 channel-order spec.
   decoding-info:
     name: Run the capability specs in Firefox, WebKit and Chrome
     runs-on: ubuntu-latest

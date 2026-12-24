@@ -325,7 +325,9 @@ export function LibraryGrid({
     const card = cards.get(requested)
     if (card) {
       cardFocus.current.requested = null
-      card.focus()
+      // Firefox does not scroll on focus while any part of the card is in view.
+      card.focus({ preventScroll: true })
+      card.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       return
     }
     // A card that left with its result will never mount again; its request must not stand in
