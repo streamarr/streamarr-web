@@ -1,5 +1,13 @@
 import { Slider } from '@mantine/core'
-import { type Ref, type RefObject, useEffect, useId, useRef, useState } from 'react'
+import {
+  type Ref,
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import type { VideoQuality } from '../graphql/generated/graphql'
 import { formatTimecode } from '../media/formatting'
 import { Icon, type IconName } from '../ui/Icon'
@@ -580,14 +588,25 @@ function ChoicePicker<Id extends string | number | null>({
   onChoose: (id: Id) => void
 }>) {
   const chipRef = useRef<HTMLButtonElement>(null)
+  const menuHeldFocus = useRef(false)
   const menuId = useId()
-  const menu = choosable
-    ? { ref: chipRef, id: menuId, open, toggle: () => onOpenChange(!open) }
-    : undefined
+  const menu = choosable ? { id: menuId, open, toggle: () => onOpenChange(!open) } : undefined
+
+  // A picker that loses its choices closes by itself, and the focus in its menu goes to the chip.
+  // When the viewer closes the menu, the focus has already left it or the picker stays choosable, so
+  // the focus stays where they put it.
+  useLayoutEffect(() => {
+    const lostFocus = menuHeldFocus.current && !choosable
+    menuHeldFocus.current = false
+    if (lostFocus) {
+      chipRef.current?.focus()
+    }
+  })
 
   return (
     <>
       <StatusChip
+        ref={chipRef}
         name={name}
         icon={icon}
         value={value}
@@ -600,6 +619,7 @@ function ChoicePicker<Id extends string | number | null>({
           id={menuId}
           heading={name}
           anchorRef={chipRef}
+          heldFocusRef={menuHeldFocus}
           options={options}
           selected={selected}
           message={caution}
@@ -624,7 +644,6 @@ function ChoicePicker<Id extends string | number | null>({
 }
 
 interface ChipMenu {
-  ref: RefObject<HTMLButtonElement | null>
   id: string
   open: boolean
   toggle: () => void
@@ -633,6 +652,7 @@ interface ChipMenu {
 // A caution's symbol is only seen; its message is the chip's description, which stays out of
 // sight, so the chip's name stays its name and value.
 function StatusChip({
+  ref,
   name,
   icon,
   value,
@@ -640,6 +660,7 @@ function StatusChip({
   caution,
   menu,
 }: Readonly<{
+  ref: RefObject<HTMLButtonElement | null>
   name: string
   icon: IconName
   value?: string
@@ -651,7 +672,7 @@ function StatusChip({
   return (
     <>
       <button
-        ref={menu?.ref}
+        ref={ref}
         type="button"
         className={styles.chip}
         aria-label={value ? `${name}: ${value}` : name}

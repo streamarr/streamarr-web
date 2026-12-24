@@ -91,6 +91,7 @@ export function CaretPopover<Id>({
   id,
   heading,
   anchorRef,
+  heldFocusRef,
   options,
   selected,
   message,
@@ -102,6 +103,8 @@ export function CaretPopover<Id>({
   id: string
   heading: string
   anchorRef: RefObject<HTMLElement | null>
+  /** Says, once the popover has gone, whether the focus was inside it. */
+  heldFocusRef?: RefObject<boolean>
   options: readonly PopoverOption<Id>[]
   selected: Id | null
   message?: string
@@ -176,6 +179,16 @@ export function CaretPopover<Id>({
     focusCheckedOrNearestRow(menuRef.current, lost.index)
     movingFocusItself.current = false
   })
+
+  // Read while the surface is still on the page, because its removal drops focus to the body.
+  useLayoutEffect(() => {
+    const surface = surfaceRef.current
+    return () => {
+      if (heldFocusRef) {
+        heldFocusRef.current = surface?.contains(document.activeElement) ?? false
+      }
+    }
+  }, [heldFocusRef])
 
   useEffect(() => {
     const outside = (target: EventTarget | null) =>
