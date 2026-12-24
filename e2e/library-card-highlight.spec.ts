@@ -181,6 +181,28 @@ test('a card focused by a press of the pointer shows only the hover state', asyn
   expect(await around(page, 'Bravo', RING_DISTANCE)).not.toContainEqual(FOCUS_COLOR.light)
 })
 
+test.describe('on a touch screen', () => {
+  test.skip(
+    ({ browserName }) => browserName === 'firefox',
+    'Playwright emulates no phone in Firefox',
+  )
+  test.use({ hasTouch: true, isMobile: true })
+
+  test('a tap leaves no highlight behind on the card', async ({ page }) => {
+    await openLibrary(page)
+    const atRest = await look(page, 'Bravo')
+    // The viewer stays in the library, as after a long press or a tap that goes nowhere.
+    await page.evaluate(() =>
+      document.addEventListener('click', (event) => event.preventDefault(), { capture: true }),
+    )
+    await card(page, 'Bravo').tap()
+
+    await expect(card(page, 'Bravo')).toBeFocused()
+    // The browser flashes a tapped link; only a highlight that stays keeps this from settling.
+    await expect.poll(() => look(page, 'Bravo')).toEqual(atRest)
+  })
+})
+
 test('a series card shows the same states as a movie card', async ({ page }) => {
   await openLibrary(page)
   const atRest = await look(page, 'Charlie')

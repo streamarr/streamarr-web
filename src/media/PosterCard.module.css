@@ -50,25 +50,25 @@
     }
   }
 
-  &:is(:hover, :focus-visible) .posterArt::before {
-    opacity: 1;
-  }
+  /* A touch screen leaves the last card that was tapped in its hover state. */
+  @media (hover: hover) {
+    &:hover:not(:focus-visible) .posterArt {
+      /* Kept beneath the art: the library grid would cut a wider shadow off at its edges. */
+      box-shadow: 0 18px 24px -14px rgba(0, 0, 0, 0.5);
 
-  &:hover:not(:focus-visible) .posterArt {
-    /* Kept beneath the art: the library grid would cut a wider shadow off at its edges. */
-    box-shadow: 0 18px 24px -14px rgba(0, 0, 0, 0.5);
+      &::after {
+        opacity: 1;
+      }
 
-    &::after {
-      opacity: 1;
-    }
+      /* End the poster and the scrim under the ring, or they show past it at the corners. */
+      &::before {
+        inset: 1px;
+        opacity: 1;
+      }
 
-    /* End the poster and the scrim under the ring, or they show past it at the corners. */
-    &::before {
-      inset: 1px;
-    }
-
-    & .posterImage {
-      clip-path: inset(1px round calc(var(--radius-lg) - 1px));
+      & .posterImage {
+        clip-path: inset(1px round calc(var(--radius-lg) - 1px));
+      }
     }
   }
 
@@ -81,6 +81,10 @@
     & .posterArt {
       outline: 2px solid var(--focus-ring-color);
       outline-offset: 2px;
+
+      &::before {
+        opacity: 1;
+      }
     }
   }
 }
