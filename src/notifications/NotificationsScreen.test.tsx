@@ -12,7 +12,7 @@ import {
   comeBackOnline,
   readsThatCanBeHeld,
 } from '../test/graphqlResponses'
-import { serveGraphqlSocket } from '../test/graphqlSocket'
+import { serveGraphqlSocket, SOCKET_RECONNECT_DEADLINE_MS } from '../test/graphqlSocket'
 import { meFixture } from '../test/meFixture'
 import {
   answerNotification,
@@ -825,6 +825,38 @@ describe('Notifications as they change elsewhere', () => {
     await followingNotificationChanges(socket)
 
     await waitFor(() => expect(lines()).toEqual([ANSWER_LINE, OFFER_LINE]))
+  })
+
+  it('shouldFollowAgainAndListWhatItMissedWhenTheServerEndsTheChangesWithAnOverflow', async () => {
+    const { socket } = await openWithAnOffer()
+    const mara = answerAbout('Mara')
+    const subscribes = () =>
+      socket.state.subscribes.filter((name) => name === 'NotificationsChanged').length
+    const before = subscribes()
+    server.use(
+      // Only a read sent after the page has subscribed again lists what it missed.
+      graphql.query('Notifications', () =>
+        HttpResponse.json({
+          data: notificationsPage(
+            subscribes() > before ? [leo, offerNotification()] : [offerNotification()],
+          ),
+        }),
+      ),
+    )
+
+    socket.reject('NotificationsChanged', {
+      message: 'Too many changes',
+      extensions: { code: 'SUBSCRIPTION_OVERFLOW' },
+    })
+
+    await waitFor(() => expect(lines()).toEqual([ANSWER_LINE, OFFER_LINE]), {
+      timeout: SOCKET_RECONNECT_DEADLINE_MS,
+    })
+    socket.publish(
+      'NotificationsChanged',
+      notificationsChanged([notificationChange(mara.id, notificationEdge(mara, 0))]),
+    )
+    await waitFor(() => expect(lines()).toEqual([mara.message, ANSWER_LINE, OFFER_LINE]))
   })
 
   describe('while a read of the list is on its way', () => {
