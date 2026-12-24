@@ -10,7 +10,7 @@ import {
   refusedWith,
   serverFailure,
 } from '../test/graphqlResponses'
-import { serveGraphqlSocket } from '../test/graphqlSocket'
+import { serveGraphqlSocket, SOCKET_RECONNECT_DEADLINE_MS } from '../test/graphqlSocket'
 import { HOUSEHOLD_ID, meFixture, PROFILE_ID } from '../test/meFixture'
 import { renderAppAt } from '../test/render'
 import {
@@ -935,6 +935,37 @@ describe('Share offers as they change elsewhere', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { level: 1, name: 'Share invitations' })).toHaveFocus(),
     )
+  })
+
+  it('shouldFollowAgainAndListWhatItMissedWhenTheServerEndsTheChangesWithAnOverflow', async () => {
+    const { socket } = await openWithAnOfferOfAlex()
+    const missed = offer({
+      id: robin.id,
+      profileId: 'robin',
+      profile: offeredProfile({ id: 'robin', name: 'Robin' }),
+      expiresAt: IN_A_WEEK,
+    })
+    const alex = offer({ expiresAt: IN_A_WEEK })
+    const subscribes = () =>
+      socket.state.subscribes.filter((name) => name === 'ProfileShareChanged').length
+    const before = subscribes()
+    server.use(
+      // Only a read sent after the page has subscribed again lists what it missed.
+      graphql.query('ShareOffers', () =>
+        HttpResponse.json({ data: offersData(subscribes() > before ? [missed, alex] : [alex]) }),
+      ),
+    )
+
+    socket.reject('ProfileShareChanged', {
+      message: 'Too many changes',
+      extensions: { code: 'SUBSCRIPTION_OVERFLOW' },
+    })
+
+    await waitFor(() => expect(offeredNames()).toEqual(['Accept Robin', 'Accept Alex']), {
+      timeout: SOCKET_RECONNECT_DEADLINE_MS,
+    })
+    socket.publish('ProfileShareChanged', shareChanged(OFFER_ID, liveShare({ status: 'ACTIVE' })))
+    await waitFor(() => expect(offeredNames()).toEqual(['Accept Robin']))
   })
 
   it('shouldStopFollowingShareChangesWhenTheAdminLeavesThePage', async () => {
