@@ -182,15 +182,12 @@ export async function openHome(home: ServedHome) {
 export function publish(
   home: ServedHome,
   libraryId: string,
-  movieOrSeriesId: string,
-  edge: Edge | null,
+  placement: Parameters<typeof recentlyAddedChange>[1],
 ) {
   act(() =>
-    home.socket.publish(
-      'RecentlyAddedMediaChanged',
-      recentlyAddedChange(libraryId, { movieOrSeriesId, edge }),
-      { libraryId },
-    ),
+    home.socket.publish('RecentlyAddedMediaChanged', recentlyAddedChange(libraryId, placement), {
+      libraryId,
+    }),
   )
 }
 

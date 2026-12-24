@@ -5,7 +5,7 @@ import {
   WatchStateChangedDocument,
 } from '../graphql/generated/graphql'
 import possibleTypes from '../graphql/generated/possibleTypes.json'
-import { watchingMovie, watchingEpisode, watchingChange } from '../test/continueWatchingFixtures'
+import { watchingMovie, watchingEpisode, watchingEdge } from '../test/continueWatchingFixtures'
 
 describe('Continue Watching payload selection', () => {
   it.each([
@@ -17,7 +17,7 @@ describe('Continue Watching payload selection', () => {
     cache.writeQuery({
       query: WatchStateChangedDocument,
       data: {
-        watchStateChanged: { items: [item], continueWatching: [watchingChange(item, '10')] },
+        watchStateChanged: { items: [item], continueWatching: [watchingEdge(item, '10')] },
       },
     })
     const card = cache.readFragment({

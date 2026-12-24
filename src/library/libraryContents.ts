@@ -259,16 +259,24 @@ type LiveChange =
 
 function normalizeItem(cache: ApolloCache, change: LiveChange) {
   if (change.at !== 'changed') return
-  const item = change.change.item ?? change.change.edge?.node
+  const item = currentItem(change.change)
   if (item?.__typename !== 'Movie' && item?.__typename !== 'Series') return
   writeTitle(cache, item)
 }
 
-// A null edge only leaves this view, so only a removal event evicts the item itself.
+function currentItem({ item, placement }: LibraryItemChangeFieldsFragment) {
+  return item ?? (placement?.__typename === 'MediaEdge' ? placement.node : null)
+}
+
+// An item can leave this view and still exist, so only a removal event evicts the item itself. A
+// change that the server read after the deletion holds no item, so it leaves the item deleted.
 function finallyRemoved(changes: readonly LiveChange[]) {
-  const removed = new Map<string, boolean>()
-  for (const change of changes) removed.set(change.entity, change.at === 'removed')
-  return [...removed].filter(([, isRemoved]) => isRemoved).map(([entity]) => entity)
+  const removed = new Set<string>()
+  for (const change of changes) {
+    if (change.at === 'removed') removed.add(change.entity)
+    else if (currentItem(change.change)) removed.delete(change.entity)
+  }
+  return removed
 }
 
 function placeEdge(
@@ -278,13 +286,13 @@ function placeEdge(
   toReference: (item: StoreObject) => Reference | undefined,
 ): StoredItems {
   if (change.at === 'removed') return withoutEntity(items, change.entity)
-  const { edge } = change.change
-  if (edge === null) return withoutEntity(items, change.entity)
-  const node = edge?.node
+  const { placement } = change.change
+  if (placement?.__typename === 'RemovedFromList') return withoutEntity(items, change.entity)
+  if (placement?.__typename !== 'MediaEdge') return items
+  const { cursor, orderKey, node } = placement
   if (node?.__typename !== 'Movie' && node?.__typename !== 'Series') return items
   const reference = toReference(node)
   if (!reference) return items
-  const { cursor, orderKey } = edge
   return placeInWindow(
     items,
     { __typename: 'MediaEdge', cursor, orderKey, node: reference },

@@ -24,10 +24,16 @@ import {
 import { isTitlePage } from '../media/useProfileScope'
 import { isAnyPartStored, showMedia, writeTitle, type StoredShelf } from './storedShelf'
 
-type MediaChange = NonNullable<RecentlyAddedMediaChangedSubscription['change']>
+type Placement = NonNullable<
+  NonNullable<RecentlyAddedMediaChangedSubscription['change']>['placement']
+>
 type Deletion = NonNullable<LibraryItemRemovedSubscription['change']>
-type Title = NonNullable<NonNullable<MediaChange['edge']>['node']>
-type ShelfChange = { at: 'changed'; change: MediaChange } | { at: 'deleted'; change: Deletion }
+type ShelfEdge = Extract<Placement, { __typename: 'RecentlyAddedEdge' }>
+type Title = NonNullable<ShelfEdge['node']>
+type ShelfChange =
+  | { at: 'placed'; id: string; edge: ShelfEdge & { node: Title } }
+  | { at: 'removed'; id: string }
+  | { at: 'deleted'; id: string; kind: Deletion['kind'] }
 
 export type LiveShelves = ReturnType<typeof createLiveShelves>
 type RefusalListener = (libraryId: string, error: unknown) => void
@@ -175,13 +181,9 @@ function keepShelfCurrent(
     cache.batch({
       update(batch) {
         const shown = placeChanges(batch, changes)
-        for (const { at, change } of changes) {
-          if (at === 'deleted') {
-            forgetTitle(batch, change)
-            continue
-          }
-          const title = change.edge?.node
-          if (title?.item) store(batch, title, shown.has(title.id))
+        for (const change of changes) {
+          if (change.at === 'deleted') forgetTitle(batch, change)
+          if (change.at === 'placed') store(batch, change.edge.node, shown.has(change.id))
         }
       },
     })
@@ -220,14 +222,17 @@ function keepShelfCurrent(
       ...listener,
       query: RecentlyAddedMediaChangedDocument,
       apply: ({ change }) => {
-        if (change?.libraryId === libraryId) queue.enqueue({ at: 'changed', change })
+        if (change?.libraryId !== libraryId || !change.placement) return
+        const shelfChange = shelfChangeOf(change.placement)
+        if (shelfChange) queue.enqueue(shelfChange)
       },
     }),
     listenForChanges(client, {
       ...listener,
       query: LibraryItemRemovedDocument,
       apply: ({ change }) => {
-        if (change?.libraryId === libraryId) queue.enqueue({ at: 'deleted', change })
+        if (change?.libraryId !== libraryId) return
+        queue.enqueue({ at: 'deleted', id: change.itemId, kind: change.kind })
       },
     }),
   ]
@@ -252,10 +257,15 @@ function keepShelfCurrent(
   }
 }
 
-const mediaOf = ({ at, change }: ShelfChange) => ({
-  __typename: 'RecentlyAddedMedia' as const,
-  id: at === 'deleted' ? change.itemId : change.movieOrSeriesId,
-})
+/** An edge that lacks a part, though no error says so, changes nothing. */
+function shelfChangeOf(placement: Placement): ShelfChange | null {
+  if (placement.__typename === 'RemovedFromList') return { at: 'removed', id: placement.nodeId }
+  if (placement.__typename !== 'RecentlyAddedEdge' || !placement.node?.item) return null
+  const { node } = placement
+  return { at: 'placed', id: node.id, edge: { ...placement, node } }
+}
+
+const mediaOf = ({ id }: ShelfChange) => ({ __typename: 'RecentlyAddedMedia' as const, id })
 
 function hideShelf(cache: ApolloCache, libraryId: string) {
   cache.modify<{ recentlyAdded: StoredShelf | null }>({
@@ -266,22 +276,19 @@ function hideShelf(cache: ApolloCache, libraryId: string) {
 
 function placeChange(
   shelf: StoredShelf,
-  shelfChange: ShelfChange,
+  change: ShelfChange,
   bounds: WindowBounds,
   toReference: (item: StoreObject) => Reference | undefined,
 ): StoredShelf {
-  const node = toReference(mediaOf(shelfChange))
+  const node = toReference(mediaOf(change))
   if (!node) return shelf
-  const { at, change } = shelfChange
-  if (at === 'deleted' || change.edge === null) return withoutEntity(shelf, node.__ref)
-  // An edge that lacks a part, though no error says so, leaves the shelf as it is.
-  if (!change.edge.node?.item) return shelf
+  if (change.at !== 'placed') return withoutEntity(shelf, node.__ref)
   const { cursor, orderKey } = change.edge
   return placeInWindow(shelf, { __typename: 'RecentlyAddedEdge', cursor, orderKey, node }, bounds)
 }
 
 // The media and its movie or series share one id, so one receipt removes both.
-function forgetTitle(cache: ApolloCache, { itemId, kind }: Deletion) {
+function forgetTitle(cache: ApolloCache, { id, kind }: { id: string; kind: Deletion['kind'] }) {
   for (const __typename of ['RecentlyAddedMedia', kind === 'MOVIE' ? 'Movie' : 'Series'])
-    cache.evict({ id: cache.identify({ __typename, id: itemId }) })
+    cache.evict({ id: cache.identify({ __typename, id }) })
 }

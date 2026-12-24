@@ -164,19 +164,16 @@ function serve(streams: ActiveStreamFieldsFragment[] = [MOVIE, EPISODE]) {
   return state
 }
 
-function publishChange(
+function publishChange(state: ReturnType<typeof serve>, stream: ActiveStreamFieldsFragment) {
+  state.socket.publish(CHANGED, { data: { activeStreamsChanged: served(stream) } })
+}
+
+function publishEnd(
   state: ReturnType<typeof serve>,
-  playbackSessionId: string,
-  activeStream: ActiveStreamFieldsFragment | null,
+  { playbackSessionId }: { playbackSessionId: string },
 ) {
   state.socket.publish(CHANGED, {
-    data: {
-      activeStreamsChanged: {
-        __typename: 'ActiveStreamChange',
-        playbackSessionId,
-        activeStream: activeStream && served(activeStream),
-      },
-    },
+    data: { activeStreamsChanged: { __typename: 'EndedActiveStream', playbackSessionId } },
   })
 }
 
@@ -348,7 +345,7 @@ describe('active streams', () => {
     const details = await openDetails(user, MOVIE_CARD, 'Everlight')
     await liveChanges(state)
 
-    publishChange(state, MOVIE.playbackSessionId, {
+    publishChange(state, {
       ...MOVIE,
       producedRange: { startSeconds: 600, endSeconds: 1_800 },
     })
@@ -656,7 +653,7 @@ describe('active streams', () => {
       place(details)
       await liveChanges(state)
 
-      publishChange(state, MOVIE.playbackSessionId, null)
+      publishEnd(state, MOVIE)
 
       await waitFor(() => expect(screen.getByRole('button', { name: EPISODE_CARD })).toHaveFocus())
     },
@@ -733,7 +730,7 @@ describe('active streams', () => {
     await streamCard(MOVIE_CARD)
     await liveChanges(state)
 
-    publishChange(state, EPISODE.playbackSessionId, EPISODE)
+    publishChange(state, EPISODE)
 
     await streamCard(EPISODE_CARD)
     expect(cardNames()).toEqual([MOVIE_CARD, EPISODE_CARD])
@@ -745,7 +742,7 @@ describe('active streams', () => {
     const details = await openDetails(user, MOVIE_CARD, 'Everlight')
     await liveChanges(state)
 
-    publishChange(state, MOVIE.playbackSessionId, {
+    publishChange(state, {
       ...MOVIE,
       positionSeconds: 800,
       state: 'PAUSED',
@@ -761,9 +758,9 @@ describe('active streams', () => {
     await streamCard(MOVIE_CARD)
     await liveChanges(state)
 
-    publishChange(state, MOVIE.playbackSessionId, null)
+    publishEnd(state, MOVIE)
     await waitFor(() => expect(cardNames()).toEqual([EPISODE_CARD]))
-    publishChange(state, EPISODE.playbackSessionId, null)
+    publishEnd(state, EPISODE)
 
     expect(await screen.findByText('Nothing is playing right now.')).toBeInTheDocument()
   })
@@ -776,8 +773,8 @@ describe('active streams', () => {
     await liveChanges(state)
     await waitFor(() => expect(state.reads).toBeGreaterThan(0))
 
-    publishChange(state, MOVIE.playbackSessionId, null)
-    publishChange(state, EPISODE.playbackSessionId, { ...EPISODE, state: 'PLAYING' })
+    publishEnd(state, MOVIE)
+    publishChange(state, { ...EPISODE, state: 'PLAYING' })
     state.listed = [{ ...EPISODE, state: 'PLAYING' }]
     read.resolve()
 
@@ -820,7 +817,7 @@ describe('active streams', () => {
     comeBackOnline()
     await waitFor(() => expect(state.reads).toBeGreaterThan(readsBefore))
 
-    publishChange(state, MOVIE.playbackSessionId, null)
+    publishEnd(state, MOVIE)
     state.listed = [EPISODE]
     await user.click(retry)
 
@@ -911,7 +908,7 @@ describe('active streams', () => {
     await waitFor(() => expect(cardNames()).toEqual([EPISODE_CARD]))
   })
 
-  it('shouldKeepTheCardAndReadAgainWhenAChangeArrivesWithoutItsStream', async () => {
+  it('shouldKeepTheCardAndReadAgainWhenAChangeArrivesWithoutItsMedia', async () => {
     const state = serve([MOVIE])
     renderAppAt(PAGE)
     await streamCard(MOVIE_CARD)
@@ -923,19 +920,28 @@ describe('active streams', () => {
 
     state.socket.publish(CHANGED, {
       data: {
-        activeStreamsChanged: {
-          __typename: 'ActiveStreamChange',
-          playbackSessionId: MOVIE.playbackSessionId,
-          activeStream: null,
-        },
+        activeStreamsChanged: { ...served({ ...MOVIE, state: 'PAUSED' }), media: null },
       },
-      errors: [{ message: 'Internal failure', path: ['activeStreamsChanged', 'activeStream'] }],
+      errors: [{ message: 'Internal failure', path: ['activeStreamsChanged', 'media'] }],
     })
     await waitFor(() => expect(state.reads).toBeGreaterThan(readsBefore))
 
     expect(cardNames()).toEqual([MOVIE_CARD])
     reread.resolve()
     expect(await streamCard('Everlight, Ada. Paused, Encode.')).toBeInTheDocument()
+  })
+
+  it('shouldKeepTheCardWhenAChangeIsNullWithoutAnError', async () => {
+    const state = serve([MOVIE])
+    renderAppAt(PAGE)
+    await streamCard(MOVIE_CARD)
+    await liveChanges(state)
+
+    state.socket.publish(CHANGED, { data: { activeStreamsChanged: null } })
+    publishChange(state, EPISODE)
+
+    await waitFor(() => expect(cardNames()).toEqual([MOVIE_CARD, EPISODE_CARD]))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('shouldKeepLiveUpdatesAndReadAgainWhenAChangeFailsWhileTheSubscriptionRuns', async () => {
@@ -950,7 +956,7 @@ describe('active streams', () => {
       errors: [{ message: 'Internal failure', path: ['activeStreamsChanged'] }],
     })
     await waitFor(() => expect(state.reads).toBeGreaterThan(readsBefore))
-    publishChange(state, MOVIE.playbackSessionId, { ...MOVIE, state: 'PAUSED' })
+    publishChange(state, { ...MOVIE, state: 'PAUSED' })
 
     expect(await streamCard('Everlight, Ada. Paused, Encode.')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()

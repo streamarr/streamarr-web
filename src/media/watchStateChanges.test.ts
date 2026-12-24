@@ -1,6 +1,7 @@
+import { removedFromList } from '../test/removedFromList'
 import { selectedProfileState } from '../test/selectedProfileStateFixture'
 import cases from '../test/contracts/live-lists.json'
-import { watchingMovie, watchingConnection } from '../test/continueWatchingFixtures'
+import { watchingMovie, watchingConnection, watchingEdge } from '../test/continueWatchingFixtures'
 import { showContinueWatching, CONTINUE_WATCHING_LIMIT } from './watchStateLists'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApolloClient } from '../graphql/client'
@@ -36,6 +37,19 @@ function setup() {
     })?.selectedProfileState?.watchState
   const watchStatusOf = (id: string) => watchStateOf(id)?.watchStatus
   return { client, transport, watchStateOf, watchStatusOf }
+}
+
+type SharedPlacement = NonNullable<(typeof cases.edgeCases)[number]['placements']>[number]
+
+/** Adds what the shared cases leave out: an edge's cursor and the rest of its card. */
+function withCardData(placement: SharedPlacement) {
+  if (!placement || !('node' in placement)) return placement
+  const { node } = placement
+  return {
+    ...placement,
+    cursor: 'cursor',
+    node: node && { ...watchingMovie({ id: node.id, orderKey: null }), ...node },
+  }
 }
 
 function movieChange(
@@ -197,71 +211,43 @@ describe('subscribeToWatchStateChanges', () => {
     expect(watchStateOf('m1')).toMatchObject({ watchStatus: 'IN_PROGRESS', watchProgress: resumed })
   })
 
-  it.each(['failed-edge', 'missing-node', 'nonmember'] as const)(
-    'shouldUseExplicitMembershipAndIndexedErrorPathsFor%s',
-    async (outcome) => {
-      const { client, watchStatusOf } = setup()
-      const release = showContinueWatching(client.cache)
-      const movie = watchingMovie({ id: 'm1', orderKey: '10' })
-      const query = {
-        query: HomeDocument,
-        variables: { continueWatchingFirst: CONTINUE_WATCHING_LIMIT },
-      }
-      client.cache.writeQuery({
-        ...query,
+  it('shouldKeepTheShelfWhenAPlacementHasATypeThatThisClientDoesNotKnow', async () => {
+    const { client } = setup()
+    const release = showContinueWatching(client.cache)
+    const query = {
+      query: HomeDocument,
+      variables: { continueWatchingFirst: CONTINUE_WATCHING_LIMIT },
+    }
+    client.cache.writeQuery({
+      ...query,
+      data: {
+        continueWatching: watchingConnection([
+          watchingMovie({ id: 'm1', orderKey: '10' }),
+          watchingMovie({ id: 'm2', orderKey: '20' }),
+        ]),
+        libraries: [],
+      },
+    })
+    const socket = await connectAndSubscribe(() => subscribeToWatchStateChanges(client))
+    socket.deliver({
+      type: 'next',
+      id: socket.subscriptionIds()[0],
+      payload: {
         data: {
-          continueWatching: watchingConnection([
-            movie,
-            watchingMovie({ id: 'm2', orderKey: '20' }),
-          ]),
-          libraries: [],
-        },
-      })
-      const socket = await connectAndSubscribe(() => subscribeToWatchStateChanges(client))
-      socket.deliver({
-        type: 'next',
-        id: socket.subscriptionIds()[0],
-        payload: {
-          data: {
-            watchStateChanged: {
-              items: [movie],
-              continueWatching: [
-                {
-                  itemId: 'm1',
-                  edge:
-                    outcome === 'missing-node'
-                      ? {
-                          __typename: 'ContinueWatchingEdge',
-                          cursor: 'cursor',
-                          orderKey: '10',
-                          node: null,
-                        }
-                      : null,
-                },
-                { itemId: 'm2', edge: null },
-              ],
-            },
+          watchStateChanged: {
+            items: [],
+            continueWatching: [{ __typename: 'LaterAddition' }, removedFromList('m2')],
           },
-          ...(outcome === 'failed-edge'
-            ? {
-                errors: [
-                  {
-                    message: 'Unavailable',
-                    path: ['watchStateChanged', 'continueWatching', 0, 'edge', 'orderKey'],
-                  },
-                ],
-              }
-            : {}),
         },
-      })
-      await settle()
-      expect(
-        client.cache.readQuery(query)?.continueWatching?.edges.map((edge) => edge?.node?.id),
-      ).toEqual(outcome === 'nonmember' ? [] : ['m1'])
-      expect(watchStatusOf('m1')).toBe('IN_PROGRESS')
-      release()
-    },
-  )
+      },
+    })
+    await settle()
+
+    expect(
+      client.cache.readQuery(query)?.continueWatching?.edges.map((edge) => edge?.node?.id),
+    ).toEqual(['m1'])
+    release()
+  })
 
   it.each(cases.edgeCases)('shouldApplySharedEdgeCase: $name', async (scenario) => {
     const { client, watchStatusOf } = setup()
@@ -273,13 +259,22 @@ describe('subscribeToWatchStateChanges', () => {
     client.cache.writeQuery({
       ...query,
       data: {
-        continueWatching: watchingConnection(
-          ['a', 'b'].map((id) => watchingMovie({ id, orderKey: id })),
-        ),
+        continueWatching: {
+          ...watchingConnection([]),
+          edges: ['a', 'b'].map((id) => watchingEdge(watchingMovie({ id, orderKey: id }), id)),
+        },
         libraries: [],
       },
     })
     const socket = await connectAndSubscribe(() => subscribeToWatchStateChanges(client))
+    const update = (id: string) => ({
+      __typename: 'Movie',
+      id,
+      selectedProfileState: selectedProfileState({ watchStatus: 'WATCHED', watchProgress: null }),
+      unmatched: false,
+      library: { __typename: 'Library', id: 'library' },
+    })
+    const itemFailed = scenario.errorPaths.some(([, field]) => field === 'items')
     socket.deliver({
       type: 'next',
       id: socket.subscriptionIds()[0],
@@ -287,27 +282,8 @@ describe('subscribeToWatchStateChanges', () => {
         data: {
           watchStateChanged: {
             __typename: 'WatchStateChange',
-            items: [
-              {
-                __typename: 'Movie',
-                id: 'movie-1',
-                selectedProfileState: selectedProfileState({ watchStatus: 'WATCHED' }),
-              },
-              null,
-            ],
-            continueWatching:
-              scenario.changes?.map((change) => ({
-                ...change,
-                edge:
-                  change.edge === null
-                    ? null
-                    : {
-                        ...change.edge,
-                        __typename: 'ContinueWatchingEdge',
-                        cursor: 'cursor',
-                        node: null,
-                      },
-              })) ?? null,
+            items: [update('movie-1'), ...(itemFailed ? [update('movie-2')] : [])],
+            continueWatching: scenario.placements?.map(withCardData) ?? null,
           },
         },
         errors: scenario.errorPaths.map((path) => ({ message: 'Unavailable', path })),
@@ -315,6 +291,8 @@ describe('subscribeToWatchStateChanges', () => {
     })
     await settle()
     expect(watchStatusOf('movie-1')).toBe('WATCHED')
+    expect(watchStatusOf('movie-2')).toBeUndefined()
+    expect(watchStatusOf('a')).toBe('IN_PROGRESS')
     expect(
       client.cache.readQuery(query)?.continueWatching?.edges.map((edge) => edge?.node?.id),
     ).toEqual(scenario.expected)
@@ -351,7 +329,7 @@ describe('subscribeToWatchStateChanges', () => {
                   selectedProfileState: selectedProfileState({ watchStatus: 'WATCHED' }),
                 },
               ],
-              continueWatching: outcome === 'failed-list' ? null : [{ itemId: 'a', edge: null }],
+              continueWatching: outcome === 'failed-list' ? null : [null],
             },
           },
           errors: [
@@ -360,7 +338,7 @@ describe('subscribeToWatchStateChanges', () => {
               path:
                 outcome === 'failed-list'
                   ? ['watchStateChanged', 'continueWatching']
-                  : ['watchStateChanged', 'continueWatching', 0, 'edge'],
+                  : ['watchStateChanged', 'continueWatching', 0],
             },
           ],
         },

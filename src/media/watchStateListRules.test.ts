@@ -1,4 +1,4 @@
-import { watchingChange } from '../test/continueWatchingFixtures'
+import { watchingEdge } from '../test/continueWatchingFixtures'
 import { selectedProfileState } from '../test/selectedProfileStateFixture'
 import { InMemoryCache } from '@apollo/client'
 import { describe, expect, it } from 'vitest'
@@ -63,14 +63,14 @@ function apply(cache: InMemoryCache, items: Item[], { written = true } = {}) {
       id: 'ROOT_SUBSCRIPTION',
       data: {
         watchStateChanged: {
-          continueWatching: payload.map((item) => watchingChange(item, '10')),
+          continueWatching: payload.map((item) => watchingEdge(item, '10')),
           __typename: 'WatchStateChange',
           items: payload,
         },
       } as never,
     })
   }
-  applyWatchStateToLists(cache, payload.map((item) => watchingChange(item, '10')) as never)
+  applyWatchStateToLists(cache, payload.map((item) => watchingEdge(item, '10')) as never)
 }
 
 const started = { watchStatus: 'IN_PROGRESS', lastWatchedAt: '2026-10-16T10:00:00Z' } as const

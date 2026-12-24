@@ -1,3 +1,4 @@
+import { removedFromList } from './removedFromList'
 import { selectedProfileState } from './selectedProfileStateFixture'
 
 export function poster(url: string) {
@@ -192,14 +193,14 @@ export function recentlyAddedPage<TEdge extends { cursor: string }>(
 /** What the server publishes when the media of one movie or series changes, or leaves the shelf. */
 export function recentlyAddedChange(
   libraryId: string,
-  change: { movieOrSeriesId: string; edge: ReturnType<typeof recentlyAddedEdge> | null },
+  placement: ReturnType<typeof recentlyAddedEdge | typeof removedFromList>,
 ) {
   return {
     data: {
       change: {
         __typename: 'RecentlyAddedMediaChange' as const,
         libraryId,
-        ...change,
+        placement,
       },
     },
   }

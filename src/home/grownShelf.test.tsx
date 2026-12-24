@@ -1,6 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import { graphql } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
+import { removedFromList } from '../test/removedFromList'
 import { watchingMovie, watchStateChange } from '../test/continueWatchingFixtures'
 import { deferred } from '../test/deferred'
 import {
@@ -97,7 +98,7 @@ async function openGrownHome({
   expect(shelf('Films')).toEqual(titles({ newest: 24, oldest: 7 }))
   const newest = 24 + arrivals
   home.shelves.set(FILMS.id, films({ newest }))
-  for (const edge of films({ newest, oldest: 25 })) publish(home, FILMS.id, edge.node.id, edge)
+  for (const edge of films({ newest, oldest: 25 })) publish(home, FILMS.id, edge)
   await waitFor(() => expect(shelf('Films')).toEqual(titles({ newest, oldest: 7 })))
   return { home, ...rendered }
 }
@@ -279,8 +280,7 @@ describe('a Recently added shelf that grew past its first page', () => {
 
   it('shouldFinishEachGrownShelfWithItsOwnLaterPage', async () => {
     const { home } = await openGrownHome({ shows: manySeries({ newest: 24 }) })
-    for (const edge of manySeries({ newest: 30, oldest: 25 }))
-      publish(home, SHOWS.id, edge.node.id, edge)
+    for (const edge of manySeries({ newest: 30, oldest: 25 })) publish(home, SHOWS.id, edge)
     await waitFor(() => expect(shelf('TV')).toEqual(seriesTitles({ newest: 30, oldest: 7 })))
     const filmsPage = holdTheNextPage(FILMS)
     const showsPage = holdTheNextPage(SHOWS)
@@ -376,14 +376,9 @@ describe('a Recently added shelf that grew past its first page', () => {
     returnToTheTab()
     await waitFor(() => expect(shelf('Films')).toContain('Film 8 recut'))
 
-    publish(home, FILMS.id, 'Past the end', film({ id: 'Past the end', day: 6 }))
-    publish(
-      home,
-      FILMS.id,
-      'Near the end',
-      film({ id: 'Near the end', addedAt: '2026-08-07T18:00:00Z' }),
-    )
-    publish(home, FILMS.id, 'Film 31', film({ id: 'Film 31', day: 31 }))
+    publish(home, FILMS.id, film({ id: 'Past the end', day: 6 }))
+    publish(home, FILMS.id, film({ id: 'Near the end', addedAt: '2026-08-07T18:00:00Z' }))
+    publish(home, FILMS.id, film({ id: 'Film 31', day: 31 }))
 
     await waitFor(() => expect(shelf('Films')[0]).toBe('Film 31'))
     expect(shelf('Films').slice(-3)).toEqual(['Film 8 recut', 'Near the end', 'Film 7'])
@@ -398,8 +393,7 @@ describe('a Recently added shelf that grew past its first page', () => {
     home.failing = null
     expect(shelf('Films')).toEqual(titles({ newest: 24, oldest: 8 }))
     home.shelves.set(FILMS.id, films({ newest: 25 }))
-    for (const day of [7, 25])
-      publish(home, FILMS.id, `Film ${day}`, film({ id: `Film ${day}`, day }))
+    for (const day of [7, 25]) publish(home, FILMS.id, film({ id: `Film ${day}`, day }))
     await waitFor(() => expect(shelf('Films')).toEqual(titles({ newest: 25, oldest: 7 })))
     home.shelves.set(FILMS.id, films({ newest: 25, renamed: 'Film 7' }))
 
@@ -567,20 +561,17 @@ describe('a Recently added shelf that grew past its first page', () => {
   it.each([
     {
       change: 'a film leaves the shelf',
-      itemId: 'Film 20',
-      edge: null,
+      placement: removedFromList('Film 20'),
       expected: titles({ newest: 30, oldest: 8 }).filter((title) => title !== 'Film 20'),
     },
     {
       change: 'a film arrives',
-      itemId: 'Film 31',
-      edge: film({ id: 'Film 31', day: 31 }),
+      placement: film({ id: 'Film 31', day: 31 }),
       expected: titles({ newest: 31, oldest: 8 }),
     },
     {
       change: 'a film moves up',
-      itemId: 'Film 20',
-      edge: film({ id: 'Film 20', day: 31 }),
+      placement: film({ id: 'Film 20', day: 31 }),
       expected: [
         'Film 20',
         ...titles({ newest: 30, oldest: 8 }).filter((title) => title !== 'Film 20'),
@@ -588,14 +579,14 @@ describe('a Recently added shelf that grew past its first page', () => {
     },
   ])(
     'shouldKeepAChangeMadeBeforeALaterPageArrivesWhen $change',
-    async ({ itemId, edge, expected }) => {
+    async ({ placement, expected }) => {
       const { home } = await openGrownHome()
       const page = holdTheNextPage()
       returnToTheTab()
       await act(() => page.asked)
 
       const before = shelf('Films')
-      publish(home, FILMS.id, itemId, edge)
+      publish(home, FILMS.id, placement)
       await waitFor(() => expect(shelf('Films')).not.toEqual(before))
       home.shelves.set(FILMS.id, films({ newest: 30, oldest: 8 }))
       page.release()
@@ -612,7 +603,7 @@ describe('a Recently added shelf that grew past its first page', () => {
     await act(() => page.asked)
 
     const moved = film({ id: 'Film 20', day: 31 })
-    publish(home, FILMS.id, 'Film 20', moved)
+    publish(home, FILMS.id, moved)
     await waitFor(() => expect(shelf('Films')[0]).toBe('Film 20'))
     const watched = { ...moved.node.item!, selectedProfileState: stoppedAt(600) }
     act(() => home.socket.publish('WatchStateChanged', watchStateChange(watched)))
@@ -661,8 +652,8 @@ describe('a Recently added shelf that grew past its first page', () => {
       returnToTheTab()
       await act(() => page.asked)
 
-      publish(home, FILMS.id, 'Show', recentlyAddedEdge({ ...after, addedAt: addedOn(day) }))
-      publish(home, FILMS.id, 'Film 29', film({ id: 'Film 29', day: 29, title: 'Film 29 recut' }))
+      publish(home, FILMS.id, recentlyAddedEdge({ ...after, addedAt: addedOn(day) }))
+      publish(home, FILMS.id, film({ id: 'Film 29', day: 29, title: 'Film 29 recut' }))
       await waitFor(() => expect(shelf('Films')).toContain('Film 29 recut'))
       page.release()
 
@@ -684,8 +675,8 @@ describe('a Recently added shelf that grew past its first page', () => {
     const page = holdTheNextPage()
     returnToTheTab()
     await act(() => page.asked)
-    publish(home, FILMS.id, 'Show', recentlyAddedEdge({ ...cards.series, addedAt: addedOn(6) }))
-    publish(home, FILMS.id, 'Film 29', film({ id: 'Film 29', day: 29, title: 'Film 29 recut' }))
+    publish(home, FILMS.id, recentlyAddedEdge({ ...cards.series, addedAt: addedOn(6) }))
+    publish(home, FILMS.id, film({ id: 'Film 29', day: 29, title: 'Film 29 recut' }))
     await waitFor(() => expect(shelf('Films')).toContain('Film 29 recut'))
 
     const libraryRemoved = { libraryId: SHOWS.id }
@@ -707,9 +698,9 @@ describe('a Recently added shelf that grew past its first page', () => {
     await waitFor(() => expect(shelf('TV')).toEqual(['Pilot']))
     await refreshToEnd()
 
-    publish(home, FILMS.id, 'Past the end', film({ id: 'Past the end', day: 6 }))
+    publish(home, FILMS.id, film({ id: 'Past the end', day: 6 }))
     // Its arrival shows that the client has also handled the change before it.
-    publish(home, FILMS.id, 'Film 31', film({ id: 'Film 31', day: 31 }))
+    publish(home, FILMS.id, film({ id: 'Film 31', day: 31 }))
     await waitFor(() => expect(shelf('Films')[0]).toBe('Film 31'))
 
     const stored = Object.keys(apolloClient.cache.extract() as object)
@@ -725,9 +716,9 @@ describe('a Recently added shelf that grew past its first page', () => {
     await act(() => page.asked)
 
     const arrived = film({ id: 'Film 6', day: 6 })
-    publish(home, FILMS.id, 'Film 6', arrived)
+    publish(home, FILMS.id, arrived)
     // Its arrival shows that the client has also handled the change before it.
-    publish(home, FILMS.id, 'Film 31', film({ id: 'Film 31', day: 31 }))
+    publish(home, FILMS.id, film({ id: 'Film 31', day: 31 }))
     await waitFor(() => expect(shelf('Films')[0]).toBe('Film 31'))
     const watched = { ...arrived.node.item!, selectedProfileState: stoppedAt(600) }
     act(() => home.socket.publish('WatchStateChanged', watchStateChange(watched)))
@@ -773,7 +764,7 @@ describe('a Recently added shelf that grew past its first page', () => {
     await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
     page.release()
     await waitFor(() => expect(home.pages).toHaveLength(1))
-    publish(home, FILMS.id, 'Film 8', film({ id: 'Film 8', day: 8 }))
+    publish(home, FILMS.id, film({ id: 'Film 8', day: 8 }))
 
     await waitFor(() => expect(shelf('Films')).toEqual(titles({ newest: 8 })))
     expect(playback()).toEqual({ starts: ['the start'], badge: null })
