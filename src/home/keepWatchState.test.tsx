@@ -15,8 +15,8 @@ import {
   SHOWS,
 } from '../test/homeServer'
 import {
-  episodeTarget,
-  movieTarget,
+  episodeItem,
+  movieItem,
   recentlyAddedEdge,
   recentlyAddedShelf,
 } from '../test/recentlyAddedFixtures'
@@ -31,7 +31,7 @@ const cleared = (watchStatus: 'WATCHED' | 'UNWATCHED'): State =>
   selectedProfileState({ watchStatus })
 
 const WATCHING = ['continueWatching', 'edges', 0, 'node']
-const ARRIVED = ['libraries', 0, 'recentlyAdded', 'edges', 0, 'node', 'target']
+const ARRIVED = ['libraries', 0, 'recentlyAdded', 'edges', 0, 'node', 'item']
 
 const failState = (title: (string | number)[]) =>
   failAt([...title, 'selectedProfileState'], 'watchState', 'watchStatus')
@@ -53,7 +53,7 @@ const TITLES = {
     with(state: State) {
       const title = watchingMovie({ id: 'march', orderKey: null })
       const watched = { ...title, selectedProfileState: state }
-      return { watched, arrived: film({ id: 'march', target: movieTarget(watched) }) }
+      return { watched, arrived: film({ id: 'march', item: movieItem(watched) }) }
     },
   },
   episode: {
@@ -62,7 +62,7 @@ const TITLES = {
     with(state: State) {
       const title = watchingEpisode({ id: 'march', orderKey: null })
       const watched = { ...title, selectedProfileState: state }
-      return { watched, arrived: recentlyAddedEdge({ target: episodeTarget(watched) }) }
+      return { watched, arrived: recentlyAddedEdge({ item: episodeItem(watched) }) }
     },
   },
 }

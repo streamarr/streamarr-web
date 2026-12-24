@@ -11,7 +11,7 @@ import { watchingConnection, watchingMovie } from '../test/continueWatchingFixtu
 import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
 import { GRAPHQL_SOCKET_URL } from '../test/graphqlSocket'
 import { meFixture, profileFixture } from '../test/meFixture'
-import { movieTarget, recentlyAddedEdge, recentlyAddedShelf } from '../test/recentlyAddedFixtures'
+import { movieItem, recentlyAddedEdge, recentlyAddedShelf } from '../test/recentlyAddedFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 
@@ -45,7 +45,7 @@ function shelf({ id, items }: Library) {
       items &&
       recentlyAddedShelf(
         items.map((title) =>
-          recentlyAddedEdge({ target: movieTarget({ id: title, title }), orderKey: title }),
+          recentlyAddedEdge({ item: movieItem({ id: title, title }), orderKey: title }),
         ),
       ),
   }

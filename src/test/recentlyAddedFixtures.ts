@@ -23,7 +23,7 @@ interface TitleOptions extends Record<string, unknown> {
   title?: string
 }
 
-export function movieTarget(overrides: TitleOptions = {}) {
+export function movieItem(overrides: TitleOptions = {}) {
   return {
     __typename: 'Movie' as const,
     id: 'movie-2',
@@ -43,7 +43,7 @@ export function movieTarget(overrides: TitleOptions = {}) {
   }
 }
 
-export function seriesTarget(overrides: TitleOptions = {}) {
+export function seriesItem(overrides: TitleOptions = {}) {
   return {
     __typename: 'Series' as const,
     id: 'series-2',
@@ -65,7 +65,7 @@ export function seriesTarget(overrides: TitleOptions = {}) {
   }
 }
 
-export function seasonTarget({ series = {}, ...overrides }: Record<string, unknown> = {}) {
+export function seasonItem({ series = {}, ...overrides }: Record<string, unknown> = {}) {
   return {
     __typename: 'Season' as const,
     id: 'season-2',
@@ -74,12 +74,12 @@ export function seasonTarget({ series = {}, ...overrides }: Record<string, unkno
     overview: null,
     images: [],
     selectedProfileState: selectedProfileState(),
-    series: seriesTarget(series as Record<string, unknown>),
+    series: seriesItem(series as Record<string, unknown>),
     ...overrides,
   }
 }
 
-export function episodeTarget({ season = {}, ...overrides }: Record<string, unknown> = {}) {
+export function episodeItem({ season = {}, ...overrides }: Record<string, unknown> = {}) {
   return {
     __typename: 'Episode' as const,
     id: 'episode-5',
@@ -88,18 +88,18 @@ export function episodeTarget({ season = {}, ...overrides }: Record<string, unkn
     overview: null,
     files: [{ __typename: 'MediaFile' as const, id: 'file-5' }],
     selectedProfileState: selectedProfileState(),
-    season: seasonTarget(season as Record<string, unknown>),
+    season: seasonItem(season as Record<string, unknown>),
     ...overrides,
   }
 }
 
-export type Target = ReturnType<
-  typeof movieTarget | typeof seriesTarget | typeof seasonTarget | typeof episodeTarget
+export type ArrivedItem = ReturnType<
+  typeof movieItem | typeof seriesItem | typeof seasonItem | typeof episodeItem
 >
 
 export interface RecentlyAddedOptions {
-  target?: Target | null
-  /** The movie or series, which stays the same when the target changes. */
+  item?: ArrivedItem | null
+  /** The movie or series, which stays the same when the item changes. */
   id?: string
   addedAt?: string
   episodeCount?: number | null
@@ -112,8 +112,8 @@ export function addedOn(day: number) {
 }
 
 export function recentlyAddedMedia({
-  target = movieTarget(),
-  id = titleOf(target),
+  item = movieItem(),
+  id = titleOf(item),
   addedAt = '2026-08-01T00:00:00Z',
   episodeCount = null,
 }: RecentlyAddedOptions = {}) {
@@ -122,38 +122,38 @@ export function recentlyAddedMedia({
     id,
     addedAt,
     episodeCount,
-    target: target && addedWith(target, addedAt),
+    item: item && addedWith(item, addedAt),
   }
 }
 
 /** The server gives a movie or series the date of its newest media. */
-function addedWith(target: Target, addedAt: string): Target {
-  if (target.__typename === 'Season') return { ...target, series: { ...target.series, addedAt } }
-  if (target.__typename === 'Episode') {
-    const { season } = target
-    return { ...target, season: { ...season, series: { ...season.series, addedAt } } }
+function addedWith(item: ArrivedItem, addedAt: string): ArrivedItem {
+  if (item.__typename === 'Season') return { ...item, series: { ...item.series, addedAt } }
+  if (item.__typename === 'Episode') {
+    const { season } = item
+    return { ...item, season: { ...season, series: { ...season.series, addedAt } } }
   }
-  if (target.__typename === 'Series') return { ...target, addedAt }
-  return { ...target, movieAddedAt: addedAt }
+  if (item.__typename === 'Series') return { ...item, addedAt }
+  return { ...item, movieAddedAt: addedAt }
 }
 
-function titleOf(target: Target | null): string {
-  if (target?.__typename === 'Season') return target.series.id
-  if (target?.__typename === 'Episode') return target.season.series.id
-  return target?.id ?? 'title'
+function titleOf(item: ArrivedItem | null): string {
+  if (item?.__typename === 'Season') return item.series.id
+  if (item?.__typename === 'Episode') return item.season.series.id
+  return item?.id ?? 'title'
 }
 
-function sortTitleOf(target: Target | null): string {
-  if (target?.__typename === 'Season') return target.series.titleSort
-  if (target?.__typename === 'Episode') return target.season.series.titleSort
-  return target?.titleSort ?? ''
+function sortTitleOf(item: ArrivedItem | null): string {
+  if (item?.__typename === 'Season') return item.series.titleSort
+  if (item?.__typename === 'Episode') return item.season.series.titleSort
+  return item?.titleSort ?? ''
 }
 
 /** An edge whose key sorts as the server's does: the newest media first, then by title and id. */
 export function recentlyAddedEdge({ orderKey, ...options }: RecentlyAddedOptions = {}) {
   const node = recentlyAddedMedia(options)
   const time = String(9e15 - Date.parse(node.addedAt)).padStart(16, '0')
-  const key = orderKey ?? [time, sortTitleOf(node.target), node.id].join('|')
+  const key = orderKey ?? [time, sortTitleOf(node.item), node.id].join('|')
   return {
     __typename: 'RecentlyAddedEdge' as const,
     cursor: `cursor-${key}`,
@@ -192,19 +192,14 @@ export function recentlyAddedPage<TEdge extends { cursor: string }>(
 /** What the server publishes when the media of one movie or series changes, or leaves the shelf. */
 export function recentlyAddedChange(
   libraryId: string,
-  change: { itemId: string; edge: ReturnType<typeof recentlyAddedEdge> | null },
+  change: { movieOrSeriesId: string; edge: ReturnType<typeof recentlyAddedEdge> | null },
 ) {
   return {
     data: {
       change: {
         __typename: 'RecentlyAddedMediaChange' as const,
         libraryId,
-        itemId: change.itemId,
-        media: change.edge && {
-          __typename: 'RecentlyAddedMedia' as const,
-          id: change.edge.node.id,
-        },
-        edge: change.edge,
+        ...change,
       },
     },
   }

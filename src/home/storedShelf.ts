@@ -24,14 +24,14 @@ export function writeTitle(cache: ApolloCache, data: RecentlyAddedMediaFieldsFra
 /** Points a stored title at the media it shows now, and leaves the media itself as it is. */
 export function showMedia(
   cache: ApolloCache,
-  { id, addedAt, episodeCount, target }: RecentlyAddedMediaFieldsFragment,
+  { id, addedAt, episodeCount, item }: RecentlyAddedMediaFieldsFragment,
 ) {
-  cache.modify<Omit<RecentlyAddedMediaFieldsFragment, 'target'> & { target: Reference }>({
+  cache.modify<Omit<RecentlyAddedMediaFieldsFragment, 'item'> & { item: Reference }>({
     id: cache.identify({ __typename: 'RecentlyAddedMedia', id }),
     fields: {
       addedAt: () => addedAt,
       episodeCount: () => episodeCount,
-      target: (shown, { toReference }) => toReference(target!) ?? shown,
+      item: (shown, { toReference }) => toReference(item!) ?? shown,
     },
   })
 }
@@ -39,18 +39,18 @@ export function showMedia(
 /** Whether the cache holds this media, or the season or the series that it belongs to. */
 export function isAnyPartStored(
   cache: ApolloCache,
-  target: NonNullable<RecentlyAddedMediaFieldsFragment['target']>,
+  item: NonNullable<RecentlyAddedMediaFieldsFragment['item']>,
 ): boolean {
   const isSeasonOrSeriesStored = (season: { id: string; series: { id: string } }) =>
     isStored(cache, { __typename: 'Season', id: season.id }) ||
     isStored(cache, { __typename: 'Series', id: season.series.id })
-  switch (target.__typename) {
+  switch (item.__typename) {
     case 'Episode':
-      return isStored(cache, target) || isSeasonOrSeriesStored(target.season)
+      return isStored(cache, item) || isSeasonOrSeriesStored(item.season)
     case 'Season':
-      return isSeasonOrSeriesStored(target)
+      return isSeasonOrSeriesStored(item)
     default:
-      return isStored(cache, target)
+      return isStored(cache, item)
   }
 }
 
@@ -79,7 +79,7 @@ export function storePage(
 ): StoredShelf | null {
   const known = new Map(shown?.edges?.map((edge) => [edge?.cursor, edge?.node]))
   const titleAt = (cursor: string, node?: RecentlyAddedMediaFieldsFragment | null) => {
-    if (node && (node.target || !failed)) return writeTitle(cache, node) ?? null
+    if (node && (node.item || !failed)) return writeTitle(cache, node) ?? null
     const last = failed && known.get(cursor)
     return last ? referenceTo(cache, last) : null
   }

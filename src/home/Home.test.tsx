@@ -23,10 +23,10 @@ import {
 } from '../test/graphqlResponses'
 import { meFixture, profileFixture } from '../test/meFixture'
 import {
-  movieTarget,
+  movieItem,
   recentlyAddedEdge,
   recentlyAddedShelf,
-  seriesTarget,
+  seriesItem,
 } from '../test/recentlyAddedFixtures'
 import { LIBRARY, edge } from '../test/libraryContentsFixtures'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
@@ -212,7 +212,7 @@ describe('Home', () => {
       }),
     )
     const latest = library({
-      recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ target: movieTarget() })]),
+      recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ item: movieItem() })]),
     })
     server.use(
       graphql.query(
@@ -263,7 +263,7 @@ describe('Home', () => {
             library: library({
               recentlyAdded: recentlyAddedShelf([
                 recentlyAddedEdge({
-                  target: movieTarget({
+                  item: movieItem({
                     id: watching.id,
                     title: watching.title,
                     files: watching.files,
@@ -344,7 +344,7 @@ describe('Home', () => {
             library: {
               __typename: 'Library',
               id,
-              recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ target: movieTarget() })]),
+              recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ item: movieItem() })]),
             },
           },
         })
@@ -444,14 +444,14 @@ describe('Home', () => {
                 id: 'shows',
                 name: 'TV',
                 recentlyAdded: recentlyAddedShelf([
-                  recentlyAddedEdge({ target: movieTarget({ summary: null }) }),
+                  recentlyAddedEdge({ item: movieItem({ summary: null }) }),
                 ]),
               }),
             ],
           }),
           errors: [
             {
-              path: ['libraries', 1, 'recentlyAdded', 'edges', 0, 'node', 'target', 'summary'],
+              path: ['libraries', 1, 'recentlyAdded', 'edges', 0, 'node', 'item', 'summary'],
               message: 'Synopsis unavailable.',
               extensions: { code: 'UNAVAILABLE' },
             },
@@ -482,7 +482,7 @@ describe('Home', () => {
       homeData({
         libraries: [
           library({
-            recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ target: movieTarget() })]),
+            recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ item: movieItem() })]),
           }),
         ],
       }),
@@ -518,7 +518,7 @@ describe('Home', () => {
     const initial = homeData({
       libraries: [
         library({
-          recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ target: movieTarget() })]),
+          recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ item: movieItem() })]),
         }),
       ],
     })
@@ -587,7 +587,7 @@ describe('Home', () => {
         library({
           __typename: 'Library',
           id: LIBRARY,
-          recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ target: movieTarget() })]),
+          recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ item: movieItem() })]),
         }),
       ],
     })
@@ -628,7 +628,7 @@ describe('Home', () => {
           id: LIBRARY,
           recentlyAdded: recentlyAddedShelf([
             recentlyAddedEdge(),
-            recentlyAddedEdge({ target: movieTarget(kept) }),
+            recentlyAddedEdge({ item: movieItem(kept) }),
           ]),
         }),
       ],
@@ -673,7 +673,7 @@ describe('Home', () => {
         libraries: [
           library({
             recentlyAdded: recentlyAddedShelf([
-              recentlyAddedEdge({ target: movieTarget({ files: [null, { id: 'available' }] }) }),
+              recentlyAddedEdge({ item: movieItem({ files: [null, { id: 'available' }] }) }),
             ]),
           }),
         ],
@@ -806,7 +806,7 @@ describe('Home', () => {
             id: 'family',
             name: 'Family movies',
             recentlyAdded: recentlyAddedShelf([
-              recentlyAddedEdge({ target: movieTarget({ title: 'Family Film' }) }),
+              recentlyAddedEdge({ item: movieItem({ title: 'Family Film' }) }),
             ]),
           }),
         ],
@@ -1117,7 +1117,7 @@ describe('Home', () => {
           library({
             recentlyAdded: recentlyAddedShelf([
               recentlyAddedEdge({
-                target: movieTarget({ title: 'Older Movie' }),
+                item: movieItem({ title: 'Older Movie' }),
                 addedAt: '2026-08-27T00:00:00Z',
               }),
             ]),
@@ -1128,7 +1128,7 @@ describe('Home', () => {
             type: 'SERIES',
             recentlyAdded: recentlyAddedShelf([
               recentlyAddedEdge({
-                target: seriesTarget({ title: 'Fresher Show' }),
+                item: seriesItem({ title: 'Fresher Show' }),
                 episodeCount: 8,
                 addedAt: '2026-08-27T00:00:00.25Z',
               }),
@@ -1147,7 +1147,7 @@ describe('Home', () => {
         continueWatching: [],
         libraries: [
           library({
-            recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ target: movieTarget() })]),
+            recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ item: movieItem() })]),
           }),
         ],
       }),
@@ -1168,10 +1168,10 @@ describe('Home', () => {
             id: 'lib-series',
             name: 'Series',
             type: 'SERIES',
-            recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ target: seriesTarget() })]),
+            recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ item: seriesItem() })]),
           }),
           library({
-            recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ target: movieTarget() })]),
+            recentlyAdded: recentlyAddedShelf([recentlyAddedEdge({ item: movieItem() })]),
           }),
         ],
       }),

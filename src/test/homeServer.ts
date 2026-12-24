@@ -9,12 +9,12 @@ import { serveLanguageTabs } from './languageFixtures'
 import { meFixture, profileFixture } from './meFixture'
 import {
   addedOn,
-  movieTarget,
+  movieItem,
   recentlyAddedChange,
   recentlyAddedEdge,
   recentlyAddedPage,
   recentlyAddedShelf,
-  seriesTarget,
+  seriesItem,
   type RecentlyAddedOptions,
 } from './recentlyAddedFixtures'
 import { renderAppAt } from './render'
@@ -44,7 +44,7 @@ export function film({
   // Continue watching gives a movie the same file.
   const files = [{ __typename: 'MediaFile' as const, id: `file-${id}` }]
   return recentlyAddedEdge({
-    target: movieTarget({ id, title, titleSort: id, files, selectedProfileState: state }),
+    item: movieItem({ id, title, titleSort: id, files, selectedProfileState: state }),
     addedAt: addedOn(day),
     ...options,
   })
@@ -53,7 +53,7 @@ export function film({
 /** A series titled by its id, with a few new episodes. */
 export function series({ id, day = 1 }: { id: string; day?: number }) {
   return recentlyAddedEdge({
-    target: seriesTarget({ id, title: id }),
+    item: seriesItem({ id, title: id }),
     addedAt: addedOn(day),
     episodeCount: 4,
   })
@@ -136,7 +136,7 @@ export function serveHome({ films = [], shows = [] }: { films?: Edge[]; shows?: 
       HttpResponse.json({
         data: {
           movie: {
-            ...movieTarget({ id: variables.id, title: String(variables.id) }),
+            ...movieItem({ id: variables.id, title: String(variables.id) }),
             contentRating: null,
             directors: [],
             cast: [],
@@ -179,11 +179,16 @@ export async function openHome(home: ServedHome) {
   return rendered
 }
 
-export function publish(home: ServedHome, libraryId: string, itemId: string, edge: Edge | null) {
+export function publish(
+  home: ServedHome,
+  libraryId: string,
+  movieOrSeriesId: string,
+  edge: Edge | null,
+) {
   act(() =>
     home.socket.publish(
       'RecentlyAddedMediaChanged',
-      recentlyAddedChange(libraryId, { itemId, edge }),
+      recentlyAddedChange(libraryId, { movieOrSeriesId, edge }),
       { libraryId },
     ),
   )

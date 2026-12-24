@@ -154,7 +154,7 @@ function keepShelfCurrent(
   // read, a later page can still make room for one, so gc must leave it until the read ends.
   function storeTitle(batch: ApolloCache, title: Title, isShown: boolean) {
     const isReading = notes.size > 0
-    if (!isShown && !isReading && !isAnyPartStored(batch, title.target!)) return
+    if (!isShown && !isReading && !isAnyPartStored(batch, title.item!)) return
     const stored = writeTitle(batch, title)
     if (stored && isReading) hold(stored.__ref)
   }
@@ -181,7 +181,7 @@ function keepShelfCurrent(
             continue
           }
           const title = change.edge?.node
-          if (title?.target) store(batch, title, shown.has(title.id))
+          if (title?.item) store(batch, title, shown.has(title.id))
         }
       },
     })
@@ -205,8 +205,8 @@ function keepShelfCurrent(
           )
           loadedTitles = shelf.edges.length
           const held = new Set(shelf.edges.map((edge) => edge.node?.__ref))
-          for (const { change } of changes)
-            if (held.has(toReference(mediaOf(change))?.__ref)) shown.add(change.itemId)
+          for (const media of changes.map(mediaOf))
+            if (held.has(toReference(media)?.__ref)) shown.add(media.id)
           return shelf
         },
       },
@@ -252,9 +252,9 @@ function keepShelfCurrent(
   }
 }
 
-const mediaOf = ({ itemId }: { itemId: string }) => ({
+const mediaOf = ({ at, change }: ShelfChange) => ({
   __typename: 'RecentlyAddedMedia' as const,
-  id: itemId,
+  id: at === 'deleted' ? change.itemId : change.movieOrSeriesId,
 })
 
 function hideShelf(cache: ApolloCache, libraryId: string) {
@@ -266,16 +266,16 @@ function hideShelf(cache: ApolloCache, libraryId: string) {
 
 function placeChange(
   shelf: StoredShelf,
-  { at, change }: ShelfChange,
+  shelfChange: ShelfChange,
   bounds: WindowBounds,
   toReference: (item: StoreObject) => Reference | undefined,
 ): StoredShelf {
-  const node = toReference(mediaOf(change))
+  const node = toReference(mediaOf(shelfChange))
   if (!node) return shelf
-  if (at === 'deleted' || (change.edge === null && change.media === null))
-    return withoutEntity(shelf, node.__ref)
-  // A change that lacks a part, though no error says so, leaves the shelf as it is.
-  if (!change.edge?.node?.target) return shelf
+  const { at, change } = shelfChange
+  if (at === 'deleted' || change.edge === null) return withoutEntity(shelf, node.__ref)
+  // An edge that lacks a part, though no error says so, leaves the shelf as it is.
+  if (!change.edge.node?.item) return shelf
   const { cursor, orderKey } = change.edge
   return placeInWindow(shelf, { __typename: 'RecentlyAddedEdge', cursor, orderKey, node }, bounds)
 }

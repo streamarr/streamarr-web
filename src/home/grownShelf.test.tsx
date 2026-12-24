@@ -32,10 +32,10 @@ import {
 } from '../test/homeServer'
 import {
   addedOn,
-  episodeTarget,
+  episodeItem,
   recentlyAddedEdge,
-  seasonTarget,
-  seriesTarget,
+  seasonItem,
+  seriesItem,
 } from '../test/recentlyAddedFixtures'
 import { selectedProfileState, stoppedAt } from '../test/selectedProfileStateFixture'
 import { server } from '../test/server'
@@ -66,7 +66,7 @@ function films({ newest, oldest = 1, film7, renamed }: FilmRange) {
   })
 }
 
-const titles = (range: FilmRange) => films(range).map(({ node }) => node.target!.title)
+const titles = (range: FilmRange) => films(range).map(({ node }) => node.item!.title)
 
 /** Series named like the films of `films`. */
 const manySeries = ({ newest, oldest = 1 }: { newest: number; oldest?: number }) =>
@@ -489,7 +489,7 @@ describe('a Recently added shelf that grew past its first page', () => {
   it('shouldKeepATitleThatFailsInALaterPage', async () => {
     const { home } = await openGrownHome()
     home.shelves.set(FILMS.id, films({ newest: 31 }))
-    home.failing = failAt(['library', 'recentlyAdded', 'edges', 0, 'node', 'target'], 'files')
+    home.failing = failAt(['library', 'recentlyAdded', 'edges', 0, 'node', 'item'], 'files')
 
     returnToTheTab()
 
@@ -499,7 +499,7 @@ describe('a Recently added shelf that grew past its first page', () => {
 
   const watchingState = ['continueWatching', 'edges', 0, 'node', 'selectedProfileState']
   const pageState = [
-    ...['library', 'recentlyAdded', 'edges', 5, 'node', 'target'],
+    ...['library', 'recentlyAdded', 'edges', 5, 'node', 'item'],
     'selectedProfileState',
   ]
   const pageDate = [...pageState, 'watchState', 'lastWatchedAt']
@@ -614,7 +614,7 @@ describe('a Recently added shelf that grew past its first page', () => {
     const moved = film({ id: 'Film 20', day: 31 })
     publish(home, FILMS.id, 'Film 20', moved)
     await waitFor(() => expect(shelf('Films')[0]).toBe('Film 20'))
-    const watched = { ...moved.node.target!, selectedProfileState: stoppedAt(600) }
+    const watched = { ...moved.node.item!, selectedProfileState: stoppedAt(600) }
     act(() => home.socket.publish('WatchStateChanged', watchStateChange(watched)))
     await waitFor(() => expect(playback().badge).toBe('10'))
     home.shelves.set(FILMS.id, films({ newest: 30, oldest: 8 }))
@@ -627,10 +627,10 @@ describe('a Recently added shelf that grew past its first page', () => {
 
   const show = { id: 'Show', title: 'Show' }
   const cards = {
-    episode: { target: episodeTarget({ season: { id: 'one', series: show } }), episodeCount: 1 },
-    season: { target: seasonTarget({ id: 'two', series: show }), episodeCount: 2 },
+    episode: { item: episodeItem({ season: { id: 'one', series: show } }), episodeCount: 1 },
+    season: { item: seasonItem({ id: 'two', series: show }), episodeCount: 2 },
     series: {
-      target: seriesTarget({ ...show, seasons: [{ __typename: 'Season', id: 'two' }] }),
+      item: seriesItem({ ...show, seasons: [{ __typename: 'Season', id: 'two' }] }),
       episodeCount: 3,
     },
   }
@@ -729,7 +729,7 @@ describe('a Recently added shelf that grew past its first page', () => {
     // Its arrival shows that the client has also handled the change before it.
     publish(home, FILMS.id, 'Film 31', film({ id: 'Film 31', day: 31 }))
     await waitFor(() => expect(shelf('Films')[0]).toBe('Film 31'))
-    const watched = { ...arrived.node.target!, selectedProfileState: stoppedAt(600) }
+    const watched = { ...arrived.node.item!, selectedProfileState: stoppedAt(600) }
     act(() => home.socket.publish('WatchStateChanged', watchStateChange(watched)))
     page.release()
 
@@ -818,7 +818,7 @@ describe.each([
       'ALaterPageLosesTheTitle',
       { newest: 30, renamed: 'Film 8' },
       1,
-      failAt(['library', 'recentlyAdded', 'edges', 5, 'node', 'target'], 'files'),
+      failAt(['library', 'recentlyAdded', 'edges', 5, 'node', 'item'], 'files'),
     ],
     ['TheFirstPageFails', { newest: 30 }, 0, failAt(['libraries', 0, 'recentlyAdded'])],
     // The newer films left the server, so both films are on the first page again.
@@ -826,7 +826,7 @@ describe.each([
       'TheFirstPageLosesTheTitle',
       { newest: 24, renamed: 'Film 8' },
       0,
-      failAt(['libraries', 0, 'recentlyAdded', 'edges', 17, 'node', 'target'], 'files'),
+      failAt(['libraries', 0, 'recentlyAdded', 'edges', 17, 'node', 'item'], 'files'),
     ],
   ])('shouldKeepItWhen%s', async (_failure, left, laterPages, failing) => {
     const { home } = await openGrownHome({ film7: before })

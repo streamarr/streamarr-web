@@ -29,8 +29,8 @@ export interface BillboardContent {
 
 type ContinueWatchingMovie = Extract<ContinueWatchingItem, { __typename: 'Movie' }>
 type ContinueWatchingEpisode = Extract<ContinueWatchingItem, { __typename: 'Episode' }>
-type ArrivedMovie = Extract<ArrivedMedia['target'], { __typename: 'Movie' }>
-type ArrivedEpisode = Extract<ArrivedMedia['target'], { __typename: 'Episode' }>
+type ArrivedMovie = Extract<ArrivedMedia['item'], { __typename: 'Movie' }>
+type ArrivedEpisode = Extract<ArrivedMedia['item'], { __typename: 'Episode' }>
 type ArrivedSeries = ArrivedEpisode['season']['series']
 
 export function billboardFromContinueWatching(media: ContinueWatchingItem): BillboardContent {
@@ -38,18 +38,18 @@ export function billboardFromContinueWatching(media: ContinueWatchingItem): Bill
 }
 
 export function billboardFromRecentlyAdded(media: ArrivedMedia): BillboardContent {
-  const { target } = media
-  if (target.__typename === 'Movie') return arrivedMovieBillboard(target, media)
-  if (target.__typename === 'Episode') return arrivedEpisodeBillboard(target, media)
-  if (target.__typename === 'Season') {
-    return arrivedSeriesBillboard(target.series, media, {
-      synopsis: target.overview,
-      arrived: { label: 'Season', value: target.title ?? String(target.seasonNumber) },
+  const { item } = media
+  if (item.__typename === 'Movie') return arrivedMovieBillboard(item, media)
+  if (item.__typename === 'Episode') return arrivedEpisodeBillboard(item, media)
+  if (item.__typename === 'Season') {
+    return arrivedSeriesBillboard(item.series, media, {
+      synopsis: item.overview,
+      arrived: { label: 'Season', value: item.title ?? String(item.seasonNumber) },
     })
   }
-  return arrivedSeriesBillboard(target, media, {
+  return arrivedSeriesBillboard(item, media, {
     synopsis: null,
-    arrived: { label: 'Seasons', value: String(target.seasons.length) },
+    arrived: { label: 'Seasons', value: String(item.seasons.length) },
   })
 }
 

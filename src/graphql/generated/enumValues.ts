@@ -796,6 +796,18 @@ export const LibraryStatus = {
 } as const;
 
 export type LibraryStatus = typeof LibraryStatus[keyof typeof LibraryStatus];
+export const MediaFileMatchStatus = {
+  EnrichmentFailed: 'ENRICHMENT_FAILED',
+  /** The provider lists the season but has no episode at this number. The file is still playable. */
+  EpisodeNotListed: 'EPISODE_NOT_LISTED',
+  Matched: 'MATCHED',
+  MetadataNotFound: 'METADATA_NOT_FOUND',
+  MetadataParsingFailed: 'METADATA_PARSING_FAILED',
+  MetadataUnavailable: 'METADATA_UNAVAILABLE',
+  Unmatched: 'UNMATCHED'
+} as const;
+
+export type MediaFileMatchStatus = typeof MediaFileMatchStatus[keyof typeof MediaFileMatchStatus];
 export const MediaType = {
   Movie: 'MOVIE',
   Other: 'OTHER',

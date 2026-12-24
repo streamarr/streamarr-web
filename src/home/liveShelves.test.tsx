@@ -26,13 +26,13 @@ import {
 } from '../test/homeServer'
 import {
   addedOn,
-  episodeTarget,
-  movieTarget,
+  episodeItem,
+  movieItem,
   recentlyAddedChange,
   recentlyAddedEdge,
-  seasonTarget,
-  seriesTarget,
-  type Target,
+  seasonItem,
+  seriesItem,
+  type ArrivedItem,
 } from '../test/recentlyAddedFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
@@ -60,17 +60,17 @@ describe('live Recently added shelves', () => {
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March', 'April']))
   })
 
-  it('shouldFollowOneSeriesThroughItsTargetsAndBackToAnOlderGroup', async () => {
+  it('shouldFollowOneSeriesThroughItsItemsAndBackToAnOlderGroup', async () => {
     const series = { id: 'line', title: 'Northern Line' }
     const steps = [
-      { target: seasonTarget({ series }), episodeCount: 2, addedAt: '2026-08-10T00:00:00Z' },
-      { target: seriesTarget(series), episodeCount: 3, addedAt: '2026-08-11T00:00:00Z' },
+      { item: seasonItem({ series }), episodeCount: 2, addedAt: '2026-08-10T00:00:00Z' },
+      { item: seriesItem(series), episodeCount: 3, addedAt: '2026-08-11T00:00:00Z' },
       {
-        target: episodeTarget({ season: { series } }),
+        item: episodeItem({ season: { series } }),
         episodeCount: 1,
         addedAt: '2026-08-21T00:00:00Z',
       },
-      { target: seriesTarget(series), episodeCount: 3, addedAt: '2026-08-11T00:00:00Z' },
+      { item: seriesItem(series), episodeCount: 3, addedAt: '2026-08-11T00:00:00Z' },
     ]
     const shown = [
       { order: ['Other', 'Northern Line'], says: '2 new episodes', href: '/season/season-2' },
@@ -83,11 +83,11 @@ describe('live Recently added shelves', () => {
       { order: ['Other', 'Northern Line'], says: '3 new episodes', href: '/series/line' },
     ]
     const other = recentlyAddedEdge({
-      target: seriesTarget({ id: 'other', title: 'Other' }),
+      item: seriesItem({ id: 'other', title: 'Other' }),
       addedAt: '2026-08-20T00:00:00Z',
     })
     const first = recentlyAddedEdge({
-      target: episodeTarget({ season: { series } }),
+      item: episodeItem({ season: { series } }),
       episodeCount: 1,
       addedAt: '2026-08-09T00:00:00Z',
     })
@@ -108,13 +108,17 @@ describe('live Recently added shelves', () => {
   it('shouldIgnoreTheChangesOfAnotherLibraryOnTheOperationsOfAShelf', async () => {
     const home = serveHome({
       films: [film({ id: 'March', day: 20 }), film({ id: 'April', day: 10 })],
-      shows: [recentlyAddedEdge({ target: seriesTarget() })],
+      shows: [recentlyAddedEdge({ item: seriesItem() })],
     })
     await openHome(home)
-    const change = (libraryId: string, itemId: string, edge: ReturnType<typeof film> | null) =>
+    const change = (
+      libraryId: string,
+      movieOrSeriesId: string,
+      edge: ReturnType<typeof film> | null,
+    ) =>
       home.socket.publish(
         'RecentlyAddedMediaChanged',
-        recentlyAddedChange(libraryId, { itemId, edge }),
+        recentlyAddedChange(libraryId, { movieOrSeriesId, edge }),
         { libraryId: FILMS.id },
       )
 
@@ -154,10 +158,10 @@ describe('live Recently added shelves', () => {
     expect(home.reads).toBe(2)
   })
 
-  it('shouldKeepTheRangeOfThePageWhenItsLastTargetFailed', async () => {
+  it('shouldKeepTheRangeOfThePageWhenItsLastItemFailed', async () => {
     const films = Array.from({ length: 19 }, (_, i) => film({ id: `Film ${i + 1}`, day: 28 - i }))
     const home = serveHome({ films })
-    home.failing = failAt(['libraries', 0, 'recentlyAdded', 'edges', 17, 'node', 'target'], 'files')
+    home.failing = failAt(['libraries', 0, 'recentlyAdded', 'edges', 17, 'node', 'item'], 'files')
     await openHome(home)
     expect(shelf('Films').at(-1)).toBe('Film 17')
 
@@ -186,8 +190,8 @@ describe('live Recently added shelves', () => {
 
   it('shouldReplaceTheOnlyCardOfATitleThatIsRenamedCountedAgainOrSentTwice', async () => {
     const arrival = (title: string, episodeCount: number) =>
-      recentlyAddedEdge({ target: seriesTarget({ id: 'line', title }), episodeCount })
-    const other = recentlyAddedEdge({ target: seriesTarget({ id: 'other', title: 'Mill Street' }) })
+      recentlyAddedEdge({ item: seriesItem({ id: 'line', title }), episodeCount })
+    const other = recentlyAddedEdge({ item: seriesItem({ id: 'other', title: 'Mill Street' }) })
     const home = serveHome({ shows: [other, arrival('Northern Line', 2)] })
     await openHome(home)
 
@@ -218,7 +222,7 @@ describe('live Recently added shelves', () => {
         library: SHOWS,
         kind: 'SERIES',
         watching: pilot,
-        edge: recentlyAddedEdge({ target: episodeTarget(pilot) }),
+        edge: recentlyAddedEdge({ item: episodeItem(pilot) }),
       },
     ],
   ])('shouldDropFromEveryShelf%sThatIsDeleted', async (_kind, deleted) => {
@@ -240,7 +244,7 @@ describe('live Recently added shelves', () => {
   })
 
   it('shouldShowAShelfInLibraryOrderWithItsFirstMediaAndOmitItAfterItsLast', async () => {
-    const home = serveHome({ shows: [recentlyAddedEdge({ target: seriesTarget() })] })
+    const home = serveHome({ shows: [recentlyAddedEdge({ item: seriesItem() })] })
     await openHome(home)
     const headings = () =>
       screen
@@ -261,21 +265,21 @@ describe('live Recently added shelves', () => {
     errors: [{ message: 'Timed out', path: ['change', ...path] }],
   })
   it.each([
-    { lost: 'the whole change', change: null, failure: failedAt('itemId') },
+    { lost: 'the whole change', change: null, failure: failedAt('movieOrSeriesId') },
     {
       lost: 'the edge',
-      change: { ...recentlyAddedChange(FILMS.id, { itemId: 'April', edge: null }).data.change },
+      change: { edge: null },
       failure: failedAt('edge', 'cursor'),
     },
     {
       lost: 'the node',
-      change: { edge: { ...film({ id: 'April', day: 30 }), node: null }, media: { id: 'April' } },
+      change: { edge: { ...film({ id: 'April', day: 30 }), node: null } },
       failure: failedAt('edge', 'node', 'addedAt'),
     },
     {
-      lost: 'the target',
-      change: { edge: recentlyAddedEdge({ id: 'April', target: null }), media: { id: 'April' } },
-      failure: failedAt('edge', 'node', 'target', 'genres'),
+      lost: 'the item',
+      change: { edge: recentlyAddedEdge({ id: 'April', item: null }) },
+      failure: failedAt('edge', 'node', 'item', 'genres'),
     },
   ])('shouldKeepMediaAndReadHomeAgainWhenAChangeLoses $lost', async ({ change, failure }) => {
     const home = serveHome({
@@ -295,7 +299,7 @@ describe('live Recently added shelves', () => {
       home.socket.publish(
         'RecentlyAddedMediaChanged',
         {
-          data: { change: change && { libraryId: FILMS.id, itemId: 'April', ...change } },
+          data: { change: change && { libraryId: FILMS.id, movieOrSeriesId: 'April', ...change } },
           ...failure,
         },
         { libraryId: FILMS.id },
@@ -309,15 +313,8 @@ describe('live Recently added shelves', () => {
   })
 
   it.each([
-    [
-      'its edge has no node',
-      { edge: { ...film({ id: 'April', day: 30 }), node: null }, media: null },
-    ],
-    [
-      'its media has no target',
-      { edge: recentlyAddedEdge({ id: 'April', target: null }), media: { id: 'April' } },
-    ],
-    ['only its edge is missing', { edge: null, media: { id: 'April' } }],
+    ['its edge has no node', { edge: { ...film({ id: 'April', day: 30 }), node: null } }],
+    ['its media has no item', { edge: recentlyAddedEdge({ id: 'April', item: null }) }],
   ])('shouldNotTakeAChangeForADepartureWhen %s', async (_case, change) => {
     const home = serveHome({
       films: [film({ id: 'March', day: 20 }), film({ id: 'April', day: 10 })],
@@ -327,7 +324,7 @@ describe('live Recently added shelves', () => {
     act(() =>
       home.socket.publish(
         'RecentlyAddedMediaChanged',
-        { data: { change: { libraryId: FILMS.id, itemId: 'April', ...change } } },
+        { data: { change: { libraryId: FILMS.id, movieOrSeriesId: 'April', ...change } } },
         { libraryId: FILMS.id },
       ),
     )
@@ -343,18 +340,18 @@ describe('the billboard of a title that also arrives', () => {
   const episode = watchingEpisode({ id: 'pilot', orderKey: null })
   const series = { ...episode.season.series, addedAt: daysAgo(22) }
   const later = { id: 'later', series }
-  const ofTheSeries = (target: Target) => ({
+  const ofTheSeries = (item: ArrivedItem) => ({
     watching: { ...episode, season: { ...episode.season, series } },
-    arrival: { target, episodeCount: 1 },
+    arrival: { item, episodeCount: 1 },
   })
 
   it.each([
-    ['AMovie', { watching: movie, arrival: { target: movieTarget(movie) } }],
+    ['AMovie', { watching: movie, arrival: { item: movieItem(movie) } }],
     [
       'ASeries',
       {
         watching: { ...episode, season: { ...episode.season, series } },
-        arrival: { target: seriesTarget(series), episodeCount: 5 },
+        arrival: { item: seriesItem(series), episodeCount: 5 },
       },
     ],
   ])('shouldDate%sByItsNewestMedia', async (_kind, { watching, arrival }) => {
@@ -376,10 +373,10 @@ describe('the billboard of a title that also arrives', () => {
   })
 
   it.each([
-    ['AMovie', { watching: movie, arrival: { target: movieTarget(movie) } }],
-    ['ASeriesWithAnotherEpisode', ofTheSeries(episodeTarget({ id: 'finale', season: later }))],
-    ['ASeriesWithAnotherSeason', ofTheSeries(seasonTarget(later))],
-    ['ASeriesWithMoreSeasons', ofTheSeries(seriesTarget(series))],
+    ['AMovie', { watching: movie, arrival: { item: movieItem(movie) } }],
+    ['ASeriesWithAnotherEpisode', ofTheSeries(episodeItem({ id: 'finale', season: later }))],
+    ['ASeriesWithAnotherSeason', ofTheSeries(seasonItem(later))],
+    ['ASeriesWithMoreSeasons', ofTheSeries(seriesItem(series))],
   ])('shouldDate%sThatIsOlderThanTheShelf', async (_kind, { watching, arrival }) => {
     const home = serveHome({
       films: Array.from({ length: 24 }, (_, index) =>
@@ -592,7 +589,7 @@ describe('the subscriptions of the Recently added shelves', () => {
   it('shouldHideOnlyTheRefusedShelfUntilARetryIsAllowed', async () => {
     const home = serveHome({
       films: [film({ id: 'March', day: 20 })],
-      shows: [recentlyAddedEdge({ target: seriesTarget(), addedAt: '2026-08-01T00:00:00Z' })],
+      shows: [recentlyAddedEdge({ item: seriesItem(), addedAt: '2026-08-01T00:00:00Z' })],
     })
     const { user } = await openHome(home)
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('March')
@@ -618,7 +615,7 @@ describe('the subscriptions of the Recently added shelves', () => {
   it('shouldTakeBackEachOfTwoRefusedShelvesOnItsOwnRetry', async () => {
     const home = serveHome({
       films: [film({ id: 'March', day: 20 })],
-      shows: [recentlyAddedEdge({ target: seriesTarget() })],
+      shows: [recentlyAddedEdge({ item: seriesItem() })],
     })
     home.watching = [watchingMovie({ id: 'Watched', orderKey: null })]
     const { user } = await openHome(home)
@@ -650,13 +647,13 @@ describe('the subscriptions of the Recently added shelves', () => {
   it('shouldKeepARefusedShelfHiddenWhenAnEarlierReadSucceeds', async () => {
     const home = serveHome({
       films: [film({ id: 'March', day: 20 })],
-      shows: [recentlyAddedEdge({ target: seriesTarget() })],
+      shows: [recentlyAddedEdge({ item: seriesItem() })],
     })
     const { user } = await openHome(home)
     const earlier = deferred()
     home.held = earlier.promise
     home.shelves.set(SHOWS.id, [
-      recentlyAddedEdge({ target: seriesTarget({ title: 'Northern Line' }) }),
+      recentlyAddedEdge({ item: seriesItem({ title: 'Northern Line' }) }),
     ])
     comeBackOnline()
     await waitFor(() => expect(home.reads).toBe(3))
@@ -686,13 +683,13 @@ describe('the subscriptions of the Recently added shelves', () => {
   it('shouldAskAgainForARefusedShelfWhileAnEarlierReadIsStillOut', async () => {
     const home = serveHome({
       films: [film({ id: 'March', day: 20 })],
-      shows: [recentlyAddedEdge({ target: seriesTarget() })],
+      shows: [recentlyAddedEdge({ item: seriesItem() })],
     })
     const { user } = await openHome(home)
     const earlier = deferred()
     home.held = earlier.promise
     home.shelves.set(SHOWS.id, [
-      recentlyAddedEdge({ target: seriesTarget({ title: 'Northern Line' }) }),
+      recentlyAddedEdge({ item: seriesItem({ title: 'Northern Line' }) }),
     ])
     comeBackOnline()
     await waitFor(() => expect(home.reads).toBe(3))
@@ -756,14 +753,14 @@ describe('the subscriptions of the Recently added shelves', () => {
 
 describe('a Recently added shelf during a large scan', () => {
   it.each([
-    ['Movie', movieTarget({ id: 'Older' })],
-    ['Series', seriesTarget({ id: 'Older' })],
-    ['Season', seasonTarget({ id: 'Older', series: { id: 'Its series' } })],
+    ['Movie', movieItem({ id: 'Older' })],
+    ['Series', seriesItem({ id: 'Older' })],
+    ['Season', seasonItem({ id: 'Older', series: { id: 'Its series' } })],
     [
       'Episode',
-      episodeTarget({ id: 'Older', season: { id: 'Its season', series: { id: 'Its series' } } }),
+      episodeItem({ id: 'Older', season: { id: 'Its season', series: { id: 'Its series' } } }),
     ],
-  ])('shouldStoreNo%sThatIsOlderThanThoseItShows', async (kind, target) => {
+  ])('shouldStoreNo%sThatIsOlderThanThoseItShows', async (kind, item) => {
     const newest = Array.from({ length: 24 }, (_, index) =>
       film({
         id: `Film ${index}`,
@@ -772,7 +769,7 @@ describe('a Recently added shelf during a large scan', () => {
     )
     const home = serveHome({ films: newest })
     const { apolloClient } = await openHome(home)
-    const older = recentlyAddedEdge({ target, addedAt: addedOn(1) })
+    const older = recentlyAddedEdge({ item, addedAt: addedOn(1) })
 
     publish(home, FILMS.id, older.node.id, older)
     // Its arrival shows that the client has also handled the change before it.
@@ -958,11 +955,11 @@ describe('focus on the live Recently added shelves', () => {
   const card = (name: string) => screen.getByRole('link', { name: new RegExp(name) })
   const series = { id: 'line', title: 'Northern Line' }
 
-  it('shouldStayOnACardThatMovesAndOpensAnotherTarget', async () => {
+  it('shouldStayOnACardThatMovesAndOpensAnotherItem', async () => {
     const home = serveHome({
       shows: [
-        recentlyAddedEdge({ target: seriesTarget({ id: 'other', title: 'Other' }) }),
-        recentlyAddedEdge({ target: seriesTarget(series), addedAt: '2026-08-01T00:00:00Z' }),
+        recentlyAddedEdge({ item: seriesItem({ id: 'other', title: 'Other' }) }),
+        recentlyAddedEdge({ item: seriesItem(series), addedAt: '2026-08-01T00:00:00Z' }),
       ],
     })
     await openHome(home)
@@ -973,7 +970,7 @@ describe('focus on the live Recently added shelves', () => {
       SHOWS.id,
       'line',
       recentlyAddedEdge({
-        target: seasonTarget({ series }),
+        item: seasonItem({ series }),
         episodeCount: 2,
         addedAt: '2026-08-30T00:00:00Z',
       }),
@@ -1003,7 +1000,7 @@ describe('focus on the live Recently added shelves', () => {
   it('shouldMoveToTheNextShelfWhenItsLastCardLeaves', async () => {
     const home = serveHome({
       films: [film({ id: 'March', day: 20 })],
-      shows: [recentlyAddedEdge({ target: seriesTarget(series) })],
+      shows: [recentlyAddedEdge({ item: seriesItem(series) })],
     })
     await openHome(home)
     act(() => card('March').focus())

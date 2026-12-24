@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ContinueWatchingItemFieldsFragment as ContinueWatchingItem } from '../graphql/generated/graphql'
 import {
-  episodeTarget,
-  movieTarget,
+  episodeItem,
+  movieItem,
   recentlyAddedMedia,
-  seasonTarget,
-  seriesTarget,
+  seasonItem,
+  seriesItem,
 } from '../test/recentlyAddedFixtures'
 import { selectedProfileState, stoppedAt } from '../test/selectedProfileStateFixture'
 import { billboardFromContinueWatching, billboardFromRecentlyAdded } from './billboardContent'
@@ -216,7 +216,7 @@ describe('billboardFromRecentlyAdded', () => {
   it.each([
     {
       kind: 'Movie',
-      media: recentlyAddedMedia({ target: movieTarget({ genres: series.genres }) }),
+      media: recentlyAddedMedia({ item: movieItem({ genres: series.genres }) }),
       title: 'Grid Movie',
       metadata: [{ label: 'Runtime', value: '1h 30m' }, crime, added],
       action: { ctaLabel: 'Play', ctaFileId: 'file-3', ctaMediaTitle: { movie: 'movie-2' } },
@@ -224,7 +224,7 @@ describe('billboardFromRecentlyAdded', () => {
     {
       kind: 'Episode',
       media: recentlyAddedMedia({
-        target: episodeTarget({ season: { series } }),
+        item: episodeItem({ season: { series } }),
         episodeCount: 1,
       }),
       title: 'Northern Line',
@@ -237,7 +237,7 @@ describe('billboardFromRecentlyAdded', () => {
     },
     {
       kind: 'Season',
-      media: recentlyAddedMedia({ target: seasonTarget({ series }), episodeCount: 3 }),
+      media: recentlyAddedMedia({ item: seasonItem({ series }), episodeCount: 3 }),
       title: 'Northern Line',
       metadata: [
         { label: 'Season', value: '2' },
@@ -249,7 +249,7 @@ describe('billboardFromRecentlyAdded', () => {
     },
     {
       kind: 'Series',
-      media: recentlyAddedMedia({ target: seriesTarget(series), episodeCount: 12 }),
+      media: recentlyAddedMedia({ item: seriesItem(series), episodeCount: 12 }),
       title: 'Northern Line',
       metadata: [
         { label: 'Seasons', value: '2' },
@@ -266,10 +266,10 @@ describe('billboardFromRecentlyAdded', () => {
   })
 
   it.each([
-    { target: movieTarget({ selectedProfileState: stoppedAt(600) }), label: 'Resume' },
-    { target: episodeTarget({ selectedProfileState: stoppedAt(600) }), label: 'Resume S2 E5' },
+    { item: movieItem({ selectedProfileState: stoppedAt(600) }), label: 'Resume' },
+    { item: episodeItem({ selectedProfileState: stoppedAt(600) }), label: 'Resume S2 E5' },
   ])('shouldOfferResumeAtTheSavedPositionWhenATitleThatArrivedIsInProgress: $label', (arrived) => {
-    const media = recentlyAddedMedia({ target: arrived.target }) as ArrivedMedia
+    const media = recentlyAddedMedia({ item: arrived.item }) as ArrivedMedia
     expect(billboardFromRecentlyAdded(media)).toMatchObject({
       ctaLabel: arrived.label,
       ctaPositionSeconds: 600,
@@ -280,19 +280,19 @@ describe('billboardFromRecentlyAdded', () => {
     ['the season', 'The city floods.', 'The city floods.'],
     ['the series', null, 'A crime drama.'],
   ])('shouldTakeTheSeasonBillboardSynopsisFrom %s', (_source, overview, synopsis) => {
-    const target = seasonTarget({ overview, series: { summary: 'A crime drama.' } })
-    const content = billboardFromRecentlyAdded(recentlyAddedMedia({ target }) as ArrivedMedia)
+    const item = seasonItem({ overview, series: { summary: 'A crime drama.' } })
+    const content = billboardFromRecentlyAdded(recentlyAddedMedia({ item }) as ArrivedMedia)
     expect(content.synopsis).toBe(synopsis)
   })
 
   it.each([
-    ['a movie', movieTarget({ backdropImages: [coloredBackdrop('backdrop.jpg')] })],
+    ['a movie', movieItem({ backdropImages: [coloredBackdrop('backdrop.jpg')] })],
     [
       'an episode',
-      episodeTarget({ season: { series: { backdropImages: [coloredBackdrop('backdrop.jpg')] } } }),
+      episodeItem({ season: { series: { backdropImages: [coloredBackdrop('backdrop.jpg')] } } }),
     ],
-  ])('shouldCarryTheBackdropAndAmbientThemeOf %s', (_kind, target) => {
-    const content = billboardFromRecentlyAdded(recentlyAddedMedia({ target }) as ArrivedMedia)
+  ])('shouldCarryTheBackdropAndAmbientThemeOf %s', (_kind, item) => {
+    const content = billboardFromRecentlyAdded(recentlyAddedMedia({ item }) as ArrivedMedia)
     expect(content.ambientTheme).toEqual(TEAL)
     expect(content.backdrop?.url).toBe('backdrop.jpg')
   })
