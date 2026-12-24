@@ -3932,6 +3932,103 @@ describe('Player', () => {
     },
   )
 
+  describe('while the first segment loads', () => {
+    const SEGMENT_BYTES = 15_000_000
+
+    // hls.js loads the first segment of the higher of two variants. At the next check, 100 ms from
+    // now, bytes have arrived for 3 s, and at their rate the rest needs `restMs`.
+    async function stepsDownWhenTheFirstSegmentNeeds(restMs: number): Promise<boolean> {
+      const firstByteAt = performance.now() - 2_900
+      const stats = {
+        loaded: (SEGMENT_BYTES * 3_000) / (3_000 + restMs),
+        loading: { start: firstByteAt, first: firstByteAt, end: 0 },
+      }
+      hls.nextLoadLevel = -1
+      hls.emit('hlsFragLoading', {
+        frag: {
+          type: 'main',
+          sn: 0,
+          duration: 6,
+          byteLength: SEGMENT_BYTES,
+          loader: {},
+          stats,
+        },
+      })
+      await act(async () => vi.advanceTimersByTimeAsync(100))
+      return hls.nextLoadLevel === 0
+    }
+
+    // The player's clock stands at 10 s: 20 s are left of the startup limit.
+    async function playForTenSeconds() {
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'],
+      })
+      const variant = { codecSet: 'avc1,mp4a', videoRange: 'SDR', loadError: 0 }
+      hls.levels = [
+        { ...variant, height: 360, bitrate: 1_113_600 },
+        { ...variant, height: 1080, bitrate: 20_000_000 },
+      ]
+      hls.loadLevelObj = hls.levels[1]
+      serveSession()
+      const openedAt = performance.now()
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      await attachedVideo()
+      const untilTenSeconds = openedAt + 10_000 - performance.now()
+      await act(async () => vi.advanceTimersByTimeAsync(untilTenSeconds))
+    }
+
+    it.each([
+      { limit: 'TheStartupLimit', reach: async () => {}, leftMs: 20_000 },
+      {
+        limit: 'TheRetryPeriodWhileTheServerMayRestart',
+        reach: async () => {
+          failASegmentRequest(503)
+          await act(async () => vi.advanceTimersByTimeAsync(15_000))
+        },
+        leftMs: 45_000,
+      },
+      {
+        limit: 'AFreshStartupLimitAfterTheRestart',
+        reach: async () => {
+          failASegmentRequest(503)
+          await act(async () => vi.advanceTimersByTimeAsync(15_000))
+          deliverASegment()
+          await act(async () => vi.advanceTimersByTimeAsync(5_000))
+        },
+        leftMs: 25_000,
+      },
+    ])(
+      'shouldStepDownWhenTheFirstSegmentNeedsLongerThanIsLeftOf$limit',
+      async ({ reach, leftMs }) => {
+        await playForTenSeconds()
+        await reach()
+
+        expect(await stepsDownWhenTheFirstSegmentNeeds(leftMs - 1_000)).toBe(false)
+        expect(await stepsDownWhenTheFirstSegmentNeeds(leftMs + 1_000)).toBe(true)
+      },
+    )
+
+    // The player asks for the playback's status before it starts again. A segment that arrives while
+    // it waits for the answer keeps this start.
+    it('shouldStepDownFromAnySlowFirstSegmentWhileTheStatusIsReadAfterTheRetryPeriod', async () => {
+      await playForTenSeconds()
+      server.use(graphql.query('PlaybackSession', () => new Promise<never>(() => undefined)))
+      failASegmentRequest(503)
+      await act(async () => vi.advanceTimersByTimeAsync(60_000))
+
+      expect(await stepsDownWhenTheFirstSegmentNeeds(1_000)).toBe(true)
+    })
+
+    it('shouldKeepTheVariantHoweverLongItsSegmentNeedsOncePlaybackHasStarted', async () => {
+      await playForTenSeconds()
+
+      // Only the event, since the element's readyState would stop the rule without the deadline.
+      fireEvent(renderedVideo(), new Event('loadedmetadata'))
+
+      expect(await stepsDownWhenTheFirstSegmentNeeds(600_000)).toBe(false)
+    })
+  })
+
   it('shouldTimeOutStartupWhenTheNativeStreamLoadsMetadataButNoFrame', async () => {
     hls.supported = false
     const activeSessions = serveSingleWorkerSlot()

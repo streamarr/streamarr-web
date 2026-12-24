@@ -19,7 +19,7 @@ runs:
         node-version-file: ${{ inputs.directory }}/.nvmrc
         package-manager-cache: false
     - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-      with: { distribution: temurin, java-version: '25' }
+      with: { distribution: zulu, java-version: '25' }
     - shell: bash
       id: contract
       working-directory: ${{ inputs.directory }}

@@ -16,6 +16,8 @@ export interface RetryPeriod {
   retries: () => boolean
   /** Whether a period runs: from its first failure until media arrives or the period ends. */
   active: () => boolean
+  /** What is left of the period: nothing from its end until media arrives. Unlimited without one. */
+  remainingMs: () => number
   /** The stream delivered media, which ends the period and lets a later failure start another. */
   delivered: () => void
   stop: () => void
@@ -30,6 +32,7 @@ export function createRetryPeriod({
   onOutlasted: () => void
 }): RetryPeriod {
   let timer: ReturnType<typeof setTimeout> | undefined
+  let endsAt = Number.POSITIVE_INFINITY
   let outlasted = false
   return {
     failed() {
@@ -39,13 +42,16 @@ export function createRetryPeriod({
         outlasted = true
         onOutlasted()
       }, RETRY_PERIOD_MS)
+      endsAt = performance.now() + RETRY_PERIOD_MS
       onStarted()
     },
     retries: () => !outlasted,
     active: () => timer !== undefined,
+    remainingMs: () => Math.max(0, endsAt - performance.now()),
     delivered() {
       clearTimeout(timer)
       timer = undefined
+      endsAt = Number.POSITIVE_INFINITY
       outlasted = false
     },
     stop() {
