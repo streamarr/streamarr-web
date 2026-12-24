@@ -17,6 +17,7 @@ import {
   heldAnswer,
   networkFailure,
   readsThatCanBeHeld,
+  refusedWith,
   serverFailure,
 } from '../test/graphqlResponses'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
@@ -901,6 +902,28 @@ describe('Shared with us', () => {
     expect(screen.queryByText('Last TV is no longer linked here.')).not.toBeInTheDocument()
   })
 
+  it('shouldKeepTheServersWordsWhenItRejectsTheUnlinkAndTheTvLeavesTheList', async () => {
+    const tvs = [device()]
+    serveLists([], tvs)
+    server.use(
+      graphql.mutation('RevokeDeviceRegistration', () => {
+        tvs.splice(0)
+        return refusedWith('Only an admin of Smith Family may unlink this TV.')
+      }),
+    )
+    const { user } = renderAppAt(VISITORS)
+    await user.click(await screen.findByRole('button', { name: 'Unlink Living room TV' }))
+    const dialog = screen.getByRole('dialog')
+
+    await user.click(within(dialog).getByRole('button', { name: 'Unlink' }))
+
+    expect(await screen.findByText('No visitor has linked a TV here.')).toBeInTheDocument()
+    expect(dialog).toBeInTheDocument()
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      /^Only an admin of Smith Family may unlink this TV\.$/,
+    )
+  })
+
   it.each<WayOut>(['Cancel', 'Escape'])(
     'shouldMoveFocusToTheHeadingWhenTheAdminLeavesARefusedUnlinkWith%sAfterTheTvLeftTheList',
     async (wayOut) => {
@@ -926,6 +949,25 @@ describe('Shared with us', () => {
       )
     },
   )
+
+  it('shouldNotSayTheShareEndedWhenTheAnswerSaysNothingOfTheEnd', async () => {
+    serve([share()])
+    server.use(
+      graphql.mutation('EndProfileShare', () =>
+        HttpResponse.json({ data: { endProfileShare: null } }),
+      ),
+    )
+    const { user } = renderAppAt(VISITORS)
+
+    await user.click(await screen.findByRole('button', { name: 'End share of Alex' }))
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'End share' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /^Couldn't update sharing\.$/,
+    )
+    expect(screen.queryByText('Sharing of Alex ended.')).not.toBeInTheDocument()
+  })
 
   it('shouldKeepTheConfirmationWithTheServersWordsWhenReadingTheTvsAfterARefusalFails', async () => {
     const tvs = { calls: 0, answer: answerWith(devicesData([device()])) }

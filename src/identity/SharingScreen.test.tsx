@@ -1032,6 +1032,25 @@ describe('Sharing', () => {
     expect(within(dialog).getByRole('button', { name: 'End share' })).toBeEnabled()
   })
 
+  it('shouldNotSayTheInvitationWasCanceledWhenTheAnswerSaysNothingOfTheCancel', async () => {
+    serve([share()])
+    server.use(
+      graphql.mutation('CancelProfileShare', () =>
+        HttpResponse.json({ data: { cancelProfileShare: null } }),
+      ),
+    )
+    const { user } = renderWithProviders(<SharingScreen />)
+
+    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel invitation' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /^Couldn't update sharing\.$/,
+    )
+    expect(screen.queryByText('Invitation to Cabin canceled.')).not.toBeInTheDocument()
+  })
+
   it('shouldNotSayTheShareEndedWhenTheAnswerSaysNothingOfTheEnd', async () => {
     serve([share({ status: 'ACTIVE' })])
     server.use(
