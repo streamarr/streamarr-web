@@ -389,9 +389,8 @@ function useConfirmedChange<Row>({
 }
 
 // A read sent before the change can answer as if the change never happened, and a refetch now
-// would join that read. The app reads every active query again when the page comes back into view
-// or online. So a read already on its way settles first, and a fresh read follows. A failed read
-// keeps the list on screen, and the list's own query reports the failure.
+// would join that read. So a read already on its way settles first, and a fresh read follows. A
+// failed read keeps the list on screen, and the list's own query reports the failure.
 function readListsAgain(client: ApolloClient, lists: DocumentNode[]): Promise<unknown> {
   return Promise.all(
     [...client.getObservableQueries(lists)].map(async (query) => {
