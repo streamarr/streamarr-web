@@ -37,7 +37,10 @@ describe('ResetPasswordScreen', () => {
 
     expect(await screen.findByRole('heading', { name: 'Password changed' })).toBeVisible()
     const link = screen.getByRole('link', { name: 'Sign in' })
-    expect(link).toHaveAccessibleDescription(/this browser.*new password.*one attempt/i)
+    expect(link).toHaveAccessibleDescription(
+      'Every signed-in session was signed out. Sign in with your new password.',
+    )
+
     expect(link).toHaveAttribute('href', '/login')
     expect(sentBody).toEqual({
       code: CODE,

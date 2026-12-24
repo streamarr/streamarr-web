@@ -27,8 +27,7 @@ export function ResetPasswordScreen() {
         </Alert>
       ) : (
         <Text id="sign-in-after-reset">
-          Sign in now in this browser with your email and new password. You can skip the sign-in
-          wait for one attempt during the first five minutes after the reset.
+          Every signed-in session was signed out. Sign in with your new password.
         </Text>
       )}
       <Anchor href="/login" aria-describedby="sign-in-after-reset" ref={(link) => link?.focus()}>
