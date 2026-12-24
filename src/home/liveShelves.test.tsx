@@ -256,6 +256,10 @@ describe('live Recently added shelves', () => {
     await waitFor(() => expect(headings()).toEqual(['Recently added in TV']))
   })
 
+  const withoutWatchState = ({ node, ...edge }: ReturnType<typeof film>) => ({
+    ...edge,
+    node: { ...node, item: { ...node.item, selectedProfileState: null } },
+  })
   const failedAt = (...path: (string | number)[]) => ({
     errors: [{ message: 'Timed out', path: ['change', ...path] }],
   })
@@ -275,6 +279,11 @@ describe('live Recently added shelves', () => {
       lost: 'the item',
       change: { placement: recentlyAddedEdge({ id: 'April', item: null }) },
       failure: failedAt('placement', 'node', 'item', 'genres'),
+    },
+    {
+      lost: 'a field of the card',
+      change: { placement: withoutWatchState(film({ id: 'April', day: 30 })) },
+      failure: failedAt('placement', 'node', 'item', 'selectedProfileState'),
     },
   ])('shouldKeepMediaAndReadHomeAgainWhenAChangeLoses $lost', async ({ change, failure }) => {
     const home = serveHome({
@@ -305,6 +314,17 @@ describe('live Recently added shelves', () => {
 
     publish(home, FILMS.id, film({ id: 'May', day: 25 }))
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March', 'April']))
+  })
+
+  it('shouldIgnoreARemovalWhenTheShelfNeverHeldTheTitle', async () => {
+    const home = serveHome({ films: [film({ id: 'March', day: 20 })] })
+    await openHome(home)
+
+    publish(home, FILMS.id, removedFromList('Never listed'))
+    publish(home, FILMS.id, film({ id: 'May', day: 25 }))
+
+    await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
+    expect(home.reads).toBe(2)
   })
 
   it.each([

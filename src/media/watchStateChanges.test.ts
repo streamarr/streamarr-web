@@ -39,6 +39,19 @@ function setup() {
   return { client, transport, watchStateOf, watchStatusOf }
 }
 
+type SharedPlacement = NonNullable<(typeof cases.edgeCases)[number]['placements']>[number]
+
+/** Adds what the shared cases leave out: an edge's cursor and the rest of its card. */
+function withCardData(placement: SharedPlacement) {
+  if (!placement || !('node' in placement)) return placement
+  const { node } = placement
+  return {
+    ...placement,
+    cursor: 'cursor',
+    node: node && { ...watchingMovie({ id: node.id, orderKey: null }), ...node },
+  }
+}
+
 function movieChange(
   id: string,
   subscriptionId: string,
@@ -198,18 +211,28 @@ describe('subscribeToWatchStateChanges', () => {
     expect(watchStateOf('m1')).toMatchObject({ watchStatus: 'IN_PROGRESS', watchProgress: resumed })
   })
 
-  it.each(['failed-placement', 'null-without-an-error', 'missing-node', 'removed'] as const)(
-    'shouldRemoveOnlyWhatTheServerSaysIsGoneWhenThePlacementIs %s',
-    async (outcome) => {
+  const movie = watchingMovie({ id: 'm1', orderKey: '10' })
+  const cardWithoutState = watchingEdge({ ...movie, selectedProfileState: null }, '30')
+  it.each([
+    { is: 'null with an error', placement: null, failed: ['orderKey'], left: ['m1'] },
+    { is: 'null without an error', placement: null, left: ['m1'] },
+    {
+      is: 'an edge without a node',
+      placement: { ...watchingEdge(movie, '10'), node: null },
+      left: ['m1'],
+    },
+    {
+      is: 'an edge whose card lost a field',
+      placement: cardWithoutState,
+      failed: ['node', 'selectedProfileState'],
+      left: ['m1'],
+    },
+    { is: 'a removal', placement: removedFromList('m1'), left: [] },
+  ])(
+    'shouldRemoveOnlyWhatTheServerSaysIsGoneWhenThePlacementIs $is',
+    async ({ placement, failed, left }) => {
       const { client, watchStatusOf } = setup()
       const release = showContinueWatching(client.cache)
-      const movie = watchingMovie({ id: 'm1', orderKey: '10' })
-      const first = {
-        'failed-placement': null,
-        'null-without-an-error': null,
-        'missing-node': { ...watchingEdge(movie, '10'), node: null },
-        removed: removedFromList('m1'),
-      }[outcome]
       const query = {
         query: HomeDocument,
         variables: { continueWatchingFirst: CONTINUE_WATCHING_LIMIT },
@@ -232,25 +255,21 @@ describe('subscribeToWatchStateChanges', () => {
           data: {
             watchStateChanged: {
               items: [movie],
-              continueWatching: [first, removedFromList('m2')],
+              continueWatching: [placement, removedFromList('m2')],
             },
           },
-          ...(outcome === 'failed-placement'
-            ? {
-                errors: [
-                  {
-                    message: 'Unavailable',
-                    path: ['watchStateChanged', 'continueWatching', 0, 'orderKey'],
-                  },
-                ],
-              }
-            : {}),
+          errors: failed && [
+            {
+              message: 'Unavailable',
+              path: ['watchStateChanged', 'continueWatching', 0, ...failed],
+            },
+          ],
         },
       })
       await settle()
       expect(
         client.cache.readQuery(query)?.continueWatching?.edges.map((edge) => edge?.node?.id),
-      ).toEqual(outcome === 'removed' ? [] : ['m1'])
+      ).toEqual(left)
       expect(watchStatusOf('m1')).toBe('IN_PROGRESS')
       release()
     },
@@ -266,9 +285,10 @@ describe('subscribeToWatchStateChanges', () => {
     client.cache.writeQuery({
       ...query,
       data: {
-        continueWatching: watchingConnection(
-          ['a', 'b'].map((id) => watchingMovie({ id, orderKey: id })),
-        ),
+        continueWatching: {
+          ...watchingConnection([]),
+          edges: ['a', 'b'].map((id) => watchingEdge(watchingMovie({ id, orderKey: id }), id)),
+        },
         libraries: [],
       },
     })
@@ -288,10 +308,7 @@ describe('subscribeToWatchStateChanges', () => {
               },
               null,
             ],
-            continueWatching:
-              scenario.placements?.map(
-                (placement) => placement && { cursor: 'cursor', ...placement },
-              ) ?? null,
+            continueWatching: scenario.placements?.map(withCardData) ?? null,
           },
         },
         errors: scenario.errorPaths.map((path) => ({ message: 'Unavailable', path })),
