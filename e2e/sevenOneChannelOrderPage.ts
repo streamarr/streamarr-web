@@ -98,7 +98,8 @@ async function measure(): Promise<ChannelOrderMeasurement> {
   let deadline: ReturnType<typeof setTimeout> | undefined
   try {
     // Firefox on Linux without an audio server never resumes; its outputs then read silence.
-    void context.resume()
+    // Closing the context rejects a resume that still waits.
+    void context.resume().catch(() => undefined)
     const outcome = await Promise.race([
       finished,
       video.play().then(
