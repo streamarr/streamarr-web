@@ -17356,7 +17356,9 @@ describe('Player', () => {
       expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED)
     })
 
-    it('shouldMoveFocusToTheCheckedRowWhenTheCautionGoesWhileFocusIsOnItsSymbolInTheHeading', async () => {
+    // Focus is on the caution's symbol in the open Subtitles menu. The next read finds the tracks, so
+    // the caution goes when the network returns.
+    async function focusTheSubtitlesCaution(): Promise<HTMLVideoElement> {
       serveSession()
       let extracted = false
       server.use(
@@ -17368,12 +17370,17 @@ describe('Player', () => {
       const { user } = renderWithProviders(
         <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
       )
-      await playingAt(42)
+      const video = await playingAt(42)
       await waitFor(() => expectCaution(subtitlesChip(), ANNOUNCEMENT_FAILED))
       await openPicker(user, subtitlesChip())
       await user.tab({ shift: true })
       expect(headingCaution(ANNOUNCEMENT_FAILED)).toHaveFocus()
       extracted = true
+      return video
+    }
+
+    it('shouldMoveFocusToTheCheckedRowWhenTheCautionGoesWhileFocusIsOnItsSymbolInTheHeading', async () => {
+      await focusTheSubtitlesCaution()
 
       window.dispatchEvent(new Event('online'))
 
