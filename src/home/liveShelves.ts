@@ -137,7 +137,7 @@ function keepShelfCurrent(
   libraryId: string,
   onEnded: (error?: unknown) => void,
 ): KeptShelf {
-  const { cache } = client
+  const cache = client.cache as InMemoryCache
   const bounds: WindowBounds = { first: null, last: null }
   let loadedTitles = 0
   const notes = new Set<ShelfChange[]>()
@@ -156,13 +156,16 @@ function keepShelfCurrent(
     const isReading = notes.size > 0
     if (!isShown && !isReading && !isAnyPartStored(batch, title.target!)) return
     const stored = writeTitle(batch, title)
-    if (!stored || !isReading) return
-    ;(cache as InMemoryCache).retain(stored.__ref)
-    held.push(stored.__ref)
+    if (stored && isReading) hold(stored.__ref)
+  }
+
+  function hold(id: string) {
+    cache.retain(id)
+    held.push(id)
   }
 
   function letGoOfTitles() {
-    for (const id of held.splice(0)) (cache as InMemoryCache).release(id)
+    for (const id of held.splice(0)) cache.release(id)
   }
 
   function applyChanges(
