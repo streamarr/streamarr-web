@@ -68,6 +68,17 @@ describe('activeStreamsList', () => {
     expect(listedIds(state)).toEqual(['d', 'c'])
   })
 
+  it('shouldListAStreamAgainWhenItComesBackAfterItEnded', () => {
+    const state = after(
+      { kind: 'reading', read: 1 },
+      { kind: 'read', read: 1, streams: [stream('a'), stream('b')] },
+      { kind: 'changed', change: { __typename: 'EndedActiveStream', playbackSessionId: 'a' } },
+      { kind: 'changed', change: stream('a') },
+    )
+
+    expect(listedIds(state)).toEqual(['b', 'a'])
+  })
+
   it('shouldIgnoreAChangeOfATypeThatThisClientDoesNotKnow', () => {
     const change = { __typename: 'LaterAddition' } as unknown as ActiveStreamChange
     const state = after(

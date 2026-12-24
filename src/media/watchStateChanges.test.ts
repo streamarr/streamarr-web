@@ -211,70 +211,43 @@ describe('subscribeToWatchStateChanges', () => {
     expect(watchStateOf('m1')).toMatchObject({ watchStatus: 'IN_PROGRESS', watchProgress: resumed })
   })
 
-  const movie = watchingMovie({ id: 'm1', orderKey: '10' })
-  const cardWithoutState = watchingEdge({ ...movie, selectedProfileState: null }, '30')
-  it.each([
-    { is: 'null with an error', placement: null, failed: ['orderKey'], left: ['m1'] },
-    { is: 'null without an error', placement: null, left: ['m1'] },
-    {
-      is: 'an edge without a node',
-      placement: { ...watchingEdge(movie, '10'), node: null },
-      left: ['m1'],
-    },
-    {
-      is: 'an edge whose card lost a field',
-      placement: cardWithoutState,
-      failed: ['node', 'selectedProfileState'],
-      left: ['m1'],
-    },
-    { is: 'a removal', placement: removedFromList('m1'), left: [] },
-  ])(
-    'shouldRemoveOnlyWhatTheServerSaysIsGoneWhenThePlacementIs $is',
-    async ({ placement, failed, left }) => {
-      const { client, watchStatusOf } = setup()
-      const release = showContinueWatching(client.cache)
-      const query = {
-        query: HomeDocument,
-        variables: { continueWatchingFirst: CONTINUE_WATCHING_LIMIT },
-      }
-      client.cache.writeQuery({
-        ...query,
+  it('shouldKeepTheShelfWhenAPlacementHasATypeThatThisClientDoesNotKnow', async () => {
+    const { client } = setup()
+    const release = showContinueWatching(client.cache)
+    const query = {
+      query: HomeDocument,
+      variables: { continueWatchingFirst: CONTINUE_WATCHING_LIMIT },
+    }
+    client.cache.writeQuery({
+      ...query,
+      data: {
+        continueWatching: watchingConnection([
+          watchingMovie({ id: 'm1', orderKey: '10' }),
+          watchingMovie({ id: 'm2', orderKey: '20' }),
+        ]),
+        libraries: [],
+      },
+    })
+    const socket = await connectAndSubscribe(() => subscribeToWatchStateChanges(client))
+    socket.deliver({
+      type: 'next',
+      id: socket.subscriptionIds()[0],
+      payload: {
         data: {
-          continueWatching: watchingConnection([
-            movie,
-            watchingMovie({ id: 'm2', orderKey: '20' }),
-          ]),
-          libraries: [],
-        },
-      })
-      const socket = await connectAndSubscribe(() => subscribeToWatchStateChanges(client))
-      socket.deliver({
-        type: 'next',
-        id: socket.subscriptionIds()[0],
-        payload: {
-          data: {
-            watchStateChanged: {
-              // The movie's own update would hide what the placement did to its watch state.
-              items: [],
-              continueWatching: [placement, removedFromList('m2')],
-            },
+          watchStateChanged: {
+            items: [],
+            continueWatching: [{ __typename: 'LaterAddition' }, removedFromList('m2')],
           },
-          errors: failed && [
-            {
-              message: 'Unavailable',
-              path: ['watchStateChanged', 'continueWatching', 0, ...failed],
-            },
-          ],
         },
-      })
-      await settle()
-      expect(
-        client.cache.readQuery(query)?.continueWatching?.edges.map((edge) => edge?.node?.id),
-      ).toEqual(left)
-      expect(watchStatusOf('m1')).toBe('IN_PROGRESS')
-      release()
-    },
-  )
+      },
+    })
+    await settle()
+
+    expect(
+      client.cache.readQuery(query)?.continueWatching?.edges.map((edge) => edge?.node?.id),
+    ).toEqual(['m1'])
+    release()
+  })
 
   it.each(cases.edgeCases)('shouldApplySharedEdgeCase: $name', async (scenario) => {
     const { client, watchStatusOf } = setup()

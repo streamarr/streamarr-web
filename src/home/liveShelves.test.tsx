@@ -342,6 +342,7 @@ describe('live Recently added shelves', () => {
     ['it has no placement', null],
     ['its edge has no node', { ...film({ id: 'April', day: 30 }), node: null }],
     ['its media has no item', recentlyAddedEdge({ id: 'April', item: null })],
+    ['this client does not know its type', { __typename: 'LaterAddition' }],
   ])('shouldNotTakeAChangeForADepartureWhen %s', async (_case, placement) => {
     const home = serveHome({
       films: [film({ id: 'March', day: 20 }), film({ id: 'April', day: 10 })],

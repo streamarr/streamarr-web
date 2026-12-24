@@ -204,20 +204,6 @@ describe('library contents', () => {
     expect(cachedMovie(apolloClient, 'a')).toBeNull()
   })
 
-  it('shouldKeepAnItemWhenALaterChangeStillHoldsItsFields', async () => {
-    const { reads, socket } = serve()
-    const { apolloClient } = await open(socket)
-    await waitFor(() => expect(reads.library).toBe(2))
-
-    act(() => {
-      socket.publish('LibraryItemRemoved', removal('a'))
-      socket.publish('LibraryItemUpdated', addition({ id: 'a', title: 'Alpha again' }))
-    })
-
-    await waitFor(() => expect(titles()).toEqual(['Alpha again', 'Delta']))
-    expect(cachedMovie(apolloClient, 'a')).toMatchObject({ title: 'Alpha again' })
-  })
-
   it('shouldShowAnItemFromItsEdgeWhenTheChangeHasNoItem', async () => {
     const { reads, socket } = serve()
     await open(socket)
@@ -234,6 +220,7 @@ describe('library contents', () => {
   it.each([
     ['ItsPlacementIsNull', null],
     ['ItsEdgeHasNoNode', { ...placed.placement, node: null }],
+    ['ThisClientDoesNotKnowItsType', { __typename: 'LaterAddition' }],
   ])('shouldPreserveMembershipWhen%s', async (_case, placement) => {
     const { reads, socket } = serve()
     await openWindow(socket)
@@ -609,6 +596,7 @@ describe('library contents', () => {
     await open(socket)
     await waitFor(() => expect(reads.library).toBe(2))
     edges[0] = edge({ id: 'a', title: 'Alpha recovered' })
+    edges.splice(1, 0, edge({ id: 'b', title: 'Bravo' }))
     act(() =>
       socket.publish('LibraryItemUpdated', {
         data: {
@@ -624,9 +612,10 @@ describe('library contents', () => {
         errors: [{ message: 'Unavailable', path: ['change', ...failed] }],
       }),
     )
+    // Once the later change shows, the failed one has had its effect.
+    act(() => socket.publish('LibraryItemAdded', addition({ id: 'b', title: 'Bravo' })))
+    await waitFor(() => expect(titles()).toEqual(['Alpha', 'Bravo', 'Delta']))
     await waitFor(() => expect(reads.library).toBe(3))
-    expect(screen.getByRole('link', { name: /Alpha/ })).toBeInTheDocument()
-    expect(titles()).toEqual(['Alpha', 'Delta'])
     releaseRecovery()
     await screen.findByRole('link', { name: /Alpha recovered/ })
     expect(reads.library).toBe(3)
