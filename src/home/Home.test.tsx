@@ -23,6 +23,7 @@ import {
 } from '../test/graphqlResponses'
 import { meFixture, profileFixture } from '../test/meFixture'
 import {
+  episodeItem,
   movieItem,
   recentlyAddedEdge,
   recentlyAddedShelf,
@@ -621,12 +622,14 @@ describe('Home', () => {
       selectedProfileState: watchingMovie({ id: 'movie-3', orderKey: null }).selectedProfileState,
     }
     const episode = watchingEpisode({ id: 'episode-1', orderKey: null })
+    const arrivedEpisode = episodeItem({ season: { series: { id: episode.season.series.id } } })
     const data = homeData({
       continueWatching: [episode, continueWatchingMovie(removed), continueWatchingMovie(kept)],
       libraries: [
         library({
           id: LIBRARY,
           recentlyAdded: recentlyAddedShelf([
+            recentlyAddedEdge({ item: arrivedEpisode, episodeCount: 1 }),
             recentlyAddedEdge(),
             recentlyAddedEdge({ item: movieItem(kept) }),
           ]),
@@ -662,6 +665,7 @@ describe('Home', () => {
         screen.queryByRole('link', { name: new RegExp(episode.title) }),
       ).not.toBeInTheDocument()
       expect(screen.queryByText(removed.title)).not.toBeInTheDocument()
+      expect(screen.queryByText(arrivedEpisode.title)).not.toBeInTheDocument()
     } finally {
       resume.resolve()
     }
