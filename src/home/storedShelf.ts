@@ -21,6 +21,53 @@ export function writeTitle(cache: ApolloCache, data: RecentlyAddedMediaFieldsFra
   })
 }
 
+/** Points a stored title at the media it shows now, and leaves the media itself as it is. */
+export function showMedia(
+  cache: ApolloCache,
+  { id, addedAt, episodeCount, target }: RecentlyAddedMediaFieldsFragment,
+) {
+  cache.modify<Omit<RecentlyAddedMediaFieldsFragment, 'target'> & { target: Reference }>({
+    id: cache.identify({ __typename: 'RecentlyAddedMedia', id }),
+    fields: {
+      addedAt: () => addedAt,
+      episodeCount: () => episodeCount,
+      target: (shown, { toReference }) => toReference(target!) ?? shown,
+    },
+  })
+}
+
+/** Whether the cache holds this media, or the season or the series that it belongs to. */
+export function isAnyPartStored(
+  cache: ApolloCache,
+  target: NonNullable<RecentlyAddedMediaFieldsFragment['target']>,
+): boolean {
+  const isSeasonOrSeriesStored = (season: { id: string; series: { id: string } }) =>
+    isStored(cache, { __typename: 'Season', id: season.id }) ||
+    isStored(cache, { __typename: 'Series', id: season.series.id })
+  switch (target.__typename) {
+    case 'Episode':
+      return isStored(cache, target) || isSeasonOrSeriesStored(target.season)
+    case 'Season':
+      return isSeasonOrSeriesStored(target)
+    default:
+      return isStored(cache, target)
+  }
+}
+
+export function isStored(cache: ApolloCache, item: { __typename: string; id: string }): boolean {
+  let stored = false
+  cache.modify<{ id: string }>({
+    id: cache.identify(item),
+    fields: {
+      id(value) {
+        stored = true
+        return value
+      },
+    },
+  })
+  return stored
+}
+
 /**
  * Stores the titles of a page and refers to them. In a page that failed in part, a title that is
  * lost keeps the one last shown at its cursor. Returns null when that leaves no title.

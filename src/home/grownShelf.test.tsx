@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import { graphql } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
-import { watchingMovie } from '../test/continueWatchingFixtures'
+import { watchingMovie, watchStateChange } from '../test/continueWatchingFixtures'
 import { deferred } from '../test/deferred'
 import {
   answerDelivered,
@@ -30,6 +30,7 @@ import {
   SHOWS,
   type ServedHome,
 } from '../test/homeServer'
+import { addedOn, recentlyAddedEdge, seriesTarget } from '../test/recentlyAddedFixtures'
 import { selectedProfileState, stoppedAt } from '../test/selectedProfileStateFixture'
 import { server } from '../test/server'
 
@@ -555,6 +556,92 @@ describe('a Recently added shelf that grew past its first page', () => {
 
     await waitFor(() => expect(shelf('Films')).not.toContain('Film 7'))
     expect(shelf('Films')).not.toContain('Film 20')
+  })
+
+  it.each([
+    {
+      change: 'a film leaves the shelf',
+      itemId: 'Film 20',
+      edge: null,
+      expected: titles({ newest: 30, oldest: 8 }).filter((title) => title !== 'Film 20'),
+    },
+    {
+      change: 'a film arrives',
+      itemId: 'Film 31',
+      edge: film({ id: 'Film 31', day: 31 }),
+      expected: titles({ newest: 31, oldest: 8 }),
+    },
+    {
+      change: 'a film moves up',
+      itemId: 'Film 20',
+      edge: film({ id: 'Film 20', day: 31 }),
+      expected: [
+        'Film 20',
+        ...titles({ newest: 30, oldest: 8 }).filter((title) => title !== 'Film 20'),
+      ],
+    },
+  ])(
+    'shouldKeepAChangeMadeBeforeALaterPageArrivesWhen $change',
+    async ({ itemId, edge, expected }) => {
+      const { home } = await openGrownHome()
+      const page = holdTheNextPage()
+      returnToTheTab()
+      await act(() => page.asked)
+
+      const before = shelf('Films')
+      publish(home, FILMS.id, itemId, edge)
+      await waitFor(() => expect(shelf('Films')).not.toEqual(before))
+      home.shelves.set(FILMS.id, films({ newest: 30, oldest: 8 }))
+      page.release()
+
+      await waitFor(() => expect(shelf('Films')).not.toContain('Film 7'))
+      expect(shelf('Films')).toEqual(expected)
+    },
+  )
+
+  it('shouldKeepTheProgressMadeSinceAFilmMovedUpBeforeALaterPageArrived', async () => {
+    const { home } = await openGrownHome()
+    const page = holdTheNextPage()
+    returnToTheTab()
+    await act(() => page.asked)
+
+    const moved = film({ id: 'Film 20', day: 31 })
+    publish(home, FILMS.id, 'Film 20', moved)
+    await waitFor(() => expect(shelf('Films')[0]).toBe('Film 20'))
+    const watched = { ...moved.node.target!, selectedProfileState: stoppedAt(600) }
+    act(() => home.socket.publish('WatchStateChanged', watchStateChange(watched)))
+    await waitFor(() => expect(playback().badge).toBe('10'))
+    home.shelves.set(FILMS.id, films({ newest: 30, oldest: 8 }))
+    page.release()
+
+    await waitFor(() => expect(shelf('Films')).not.toContain('Film 7'))
+    expect(shelf('Films')[0]).toBe('Film 20')
+    expect(playback().badge).toBe('10')
+  })
+
+  it('shouldShowTheMediaThatArrivedBeforeAnOlderLaterPage', async () => {
+    const withCount = (episodeCount: number, day: number) =>
+      recentlyAddedEdge({
+        target: seriesTarget({ id: 'Series 10', title: 'Series 10' }),
+        addedAt: addedOn(day),
+        episodeCount,
+      })
+    const { home } = await openGrownHome()
+    const older = films({ newest: 30, oldest: 8 }).map((edge) =>
+      edge.node.id === 'Film 10' ? withCount(2, 10) : edge,
+    )
+    home.shelves.set(FILMS.id, older)
+    const page = holdTheNextPage()
+    returnToTheTab()
+    await act(() => page.asked)
+
+    publish(home, FILMS.id, 'Series 10', withCount(3, 31))
+    await waitFor(() => expect(shelf('Films')[0]).toBe('Series 10'))
+    page.release()
+
+    await waitFor(() => expect(shelf('Films')).not.toContain('Film 7'))
+    expect(shelf('Films')[0]).toBe('Series 10')
+    expect(screen.getByRole('link', { name: /Series 10/ })).toHaveTextContent('3 new episodes')
   })
 
   it('shouldReadALibraryThatIsAddedBeforeALaterPageArrives', async () => {

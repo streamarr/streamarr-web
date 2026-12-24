@@ -93,7 +93,7 @@ export function episodeTarget({ season = {}, ...overrides }: Record<string, unkn
   }
 }
 
-type Target = ReturnType<
+export type Target = ReturnType<
   typeof movieTarget | typeof seriesTarget | typeof seasonTarget | typeof episodeTarget
 >
 

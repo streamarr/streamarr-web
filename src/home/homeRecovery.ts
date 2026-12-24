@@ -17,7 +17,7 @@ import { registerRevalidation } from '../graphql/readAgain'
 import { serverSentence } from '../graphql/requestErrors'
 import { keepWatchState } from './keepWatchState'
 import { useLiveShelves } from './LiveShelvesProvider'
-import type { LiveShelves } from './liveShelves'
+import type { LiveShelves, NotedChanges } from './liveShelves'
 import { hasShelf } from './recentlyAdded'
 import { joinPages, storePage, writeShelf, type StoredShelf } from './storedShelf'
 import { CONTINUE_WATCHING_LIMIT, showContinueWatching } from '../media/watchStateLists'
@@ -149,6 +149,7 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
     settled: Set<string>,
     { libraryId, shelf, problem }: ShelfAnswer,
     before?: StoredShelf,
+    changes?: NotedChanges,
   ): StoredShelf | undefined {
     const library = shownLibrary(libraryId)
     if (!library || settled.has(libraryId)) return undefined
@@ -162,7 +163,10 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
           incoming,
           stored: shown,
           problem,
-          write: (stored) => writeShelf(cache, libraryId, stored),
+          write(stored) {
+            writeShelf(cache, libraryId, stored)
+            changes?.applyAgain()
+          },
         })
         return undefined
       },
@@ -236,16 +240,29 @@ function createRecovery(client: ApolloClient, live: LiveShelves | null, changed:
         .finally(() => clearTimeout(timer))
       return { data: keepWatchState(cache, data, error), error }
     }
+    // The pages so far predate every change that comes while the read waits for the others.
+    async function readTheRest(libraryId: string, pages: StoredShelf) {
+      const changes = live?.noteChanges(libraryId)
+      try {
+        return await readPagesAfter(libraryId, pages, changes)
+      } finally {
+        changes?.forget()
+      }
+    }
     /** Returns whether every page came whole. */
-    async function readTheRest(libraryId: string, pages: StoredShelf): Promise<boolean> {
+    async function readPagesAfter(
+      libraryId: string,
+      pages: StoredShelf,
+      changes?: NotedChanges,
+    ): Promise<boolean> {
       const first = nextPageSize(shownLibrary(libraryId)?.recentlyAdded, pages)
       const after = pages.pageInfo.endCursor!
       const { data, error } = await read(RecentlyAddedPageDocument, { libraryId, first, after })
       if (signal.aborted) return false
       const problem = problemAt(error, 'library', 'recentlyAdded')
       const page = { libraryId, shelf: data?.library.recentlyAdded, problem }
-      const more = applyPage(settled, page, pages)
-      return (!more || (await readTheRest(libraryId, more))) && !problem.failed
+      const more = applyPage(settled, page, pages, changes)
+      return (!more || (await readPagesAfter(libraryId, more, changes))) && !problem.failed
     }
     const loaded = loadedShelves()
     if (key === full) {

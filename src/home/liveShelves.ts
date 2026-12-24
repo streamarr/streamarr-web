@@ -16,10 +16,11 @@ import {
   type WindowBounds,
 } from '../media/loadedWindow'
 import { isTitlePage } from '../media/useProfileScope'
-import { writeTitle, type StoredShelf } from './storedShelf'
+import { isAnyPartStored, isStored, showMedia, writeTitle, type StoredShelf } from './storedShelf'
 
 type MediaChange = NonNullable<RecentlyAddedMediaChangedSubscription['change']>
 type Deletion = NonNullable<LibraryItemRemovedSubscription['change']>
+type Title = NonNullable<NonNullable<MediaChange['edge']>['node']>
 type ShelfChange = { at: 'changed'; change: MediaChange } | { at: 'deleted'; change: Deletion }
 
 export type LiveShelves = ReturnType<typeof createLiveShelves>
@@ -36,7 +37,7 @@ export function createLiveShelves({
   client: ApolloClient
   subscriptions: Pick<SubscriptionTransport, 'reportMissedChangesOnceSubscribed'>
 }) {
-  const shelves = new Map<string, () => void>()
+  const shelves = new Map<string, KeptShelf>()
   // Whether the shelves hold every change since their last read. One that a shelf may have missed
   // leaves them behind until a read that began after it.
   let state: 'behind' | 'reading' | 'current' = 'behind'
@@ -47,14 +48,14 @@ export function createLiveShelves({
 
   function release() {
     state = 'behind'
-    for (const stop of shelves.values()) stop()
+    for (const shelf of shelves.values()) shelf.stop()
     shelves.clear()
   }
 
   function start(libraryId: string) {
     state = 'behind'
-    const stop = keepShelfCurrent(client, libraryId, (error) => {
-      stop()
+    const shelf = keepShelfCurrent(client, libraryId, (error) => {
+      shelf.stop()
       shelves.delete(libraryId)
       state = 'behind'
       if (!isForbidden(error)) return
@@ -62,7 +63,7 @@ export function createLiveShelves({
       if (home) home(libraryId, error)
       else unexplained.set(libraryId, error)
     })
-    shelves.set(libraryId, stop)
+    shelves.set(libraryId, shelf)
   }
 
   return {
@@ -82,15 +83,17 @@ export function createLiveShelves({
      * Returns whether a subscription began.
      */
     follow(libraryIds: readonly string[], tried: readonly string[] = []) {
-      for (const [libraryId, stop] of shelves) {
+      for (const [libraryId, shelf] of shelves) {
         if (libraryIds.includes(libraryId)) continue
-        stop()
+        shelf.stop()
         shelves.delete(libraryId)
       }
       const added = libraryIds.filter((id) => !shelves.has(id) && !tried.includes(id))
       added.forEach(start)
       return added.length > 0
     },
+    /** Notes the changes that a shelf takes while a read of it waits for its later pages. */
+    noteChanges: (libraryId: string) => shelves.get(libraryId)?.noteChanges(),
     readBegan() {
       state = 'reading'
     },
@@ -112,50 +115,78 @@ export function createLiveShelves({
   }
 }
 
+export interface NotedChanges {
+  /** Applies them to the shelf that the read stored, whose first pages are older than they are. */
+  applyAgain: () => void
+  forget: () => void
+}
+
+interface KeptShelf {
+  noteChanges: () => NotedChanges
+  stop: () => void
+}
+
 function keepShelfCurrent(
   client: ApolloClient,
   libraryId: string,
   onEnded: (error?: unknown) => void,
-): () => void {
+): KeptShelf {
   const { cache } = client
   const bounds: WindowBounds = { first: null, last: null }
   let loadedTitles = 0
+  const notes = new Set<ShelfChange[]>()
   const queue = createChangeQueue<ShelfChange>({
     apply(changes) {
-      cache.batch({
-        update(batch) {
-          const loaded = placeChanges(batch, changes)
-          for (const change of changes) {
-            if (change.at === 'deleted') forgetTitle(batch, change.change)
-            else if (loaded && change.change.edge?.node?.target)
-              writeTitle(batch, change.change.edge.node)
-          }
-        },
-      })
+      for (const noted of notes) noted.push(...changes)
+      applyChanges(changes, storeChangedTitle)
     },
     loadedTitles: () => loadedTitles,
   })
 
-  // A shelf that is not loaded has no order to place a change in. Its next read brings the change.
-  function placeChanges(batch: ApolloCache, changes: readonly ShelfChange[]): boolean {
-    let loaded = false
+  function applyChanges(
+    changes: readonly ShelfChange[],
+    store: (batch: ApolloCache, title: Title, isShown: boolean) => void,
+  ) {
+    cache.batch({
+      update(batch) {
+        const shown = placeChanges(batch, changes)
+        for (const { at, change } of changes) {
+          if (at === 'deleted') {
+            forgetTitle(batch, change)
+            continue
+          }
+          const title = change.edge?.node
+          if (title?.target) store(batch, title, shown.has(title.id))
+        }
+      },
+    })
+  }
+
+  /**
+   * Returns the changed titles that the shelf then holds. A shelf that is not loaded has no order
+   * to place a change in. Its next read brings the change.
+   */
+  function placeChanges(batch: ApolloCache, changes: readonly ShelfChange[]): Set<string> {
+    const shown = new Set<string>()
     batch.modify<{ recentlyAdded: StoredShelf | null }>({
       id: batch.identify({ __typename: 'Library', id: libraryId }),
       fields: {
         recentlyAdded(stored, { isReference, toReference }) {
           if (!stored || isReference(stored) || !stored.edges) return stored
-          loaded = true
           expandBounds(bounds, stored)
           const shelf = changes.reduce(
             (current, change) => placeChange(current, change, bounds, toReference),
             stored,
           )
           loadedTitles = shelf.edges.length
+          const held = new Set(shelf.edges.map((edge) => edge.node?.__ref))
+          for (const { change } of changes)
+            if (held.has(toReference(mediaOf(change))?.__ref)) shown.add(change.itemId)
           return shelf
         },
       },
     })
-    return loaded
+    return shown
   }
 
   const listener = { variables: { libraryId }, onRefused: onEnded, onCompleted: onEnded }
@@ -175,11 +206,42 @@ function keepShelfCurrent(
       },
     }),
   ]
-  return () => {
-    queue.stop()
-    for (const stop of stops) stop()
+  return {
+    noteChanges() {
+      const noted: ShelfChange[] = []
+      notes.add(noted)
+      return {
+        applyAgain: () => applyChanges(noted, storeNotedTitle),
+        forget: () => notes.delete(noted),
+      }
+    },
+    stop() {
+      queue.stop()
+      for (const stop of stops) stop()
+    },
   }
 }
+
+// Storing each older title of a large scan would fill the cache with ones nothing shows.
+function storeChangedTitle(cache: ApolloCache, title: Title, isShown: boolean) {
+  if (isShown || isAnyPartStored(cache, title.target!)) writeTitle(cache, title)
+}
+
+// The page may still have the media that the title showed before. What the cache holds of the media
+// itself, such as the viewer's progress, can be newer than the change.
+function storeNotedTitle(cache: ApolloCache, title: Title, isShown: boolean) {
+  if (!isShown) return
+  const known = [mediaOf({ itemId: title.id }), title.target!].every((part) =>
+    isStored(cache, part),
+  )
+  if (known) showMedia(cache, title)
+  else writeTitle(cache, title)
+}
+
+const mediaOf = ({ itemId }: { itemId: string }) => ({
+  __typename: 'RecentlyAddedMedia' as const,
+  id: itemId,
+})
 
 function hideShelf(cache: ApolloCache, libraryId: string) {
   cache.modify<{ recentlyAdded: StoredShelf | null }>({
@@ -194,7 +256,7 @@ function placeChange(
   bounds: WindowBounds,
   toReference: (item: StoreObject) => Reference | undefined,
 ): StoredShelf {
-  const node = toReference({ __typename: 'RecentlyAddedMedia', id: change.itemId })
+  const node = toReference(mediaOf(change))
   if (!node) return shelf
   if (at === 'deleted' || (change.edge === null && change.media === null))
     return withoutEntity(shelf, node.__ref)

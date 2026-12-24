@@ -31,6 +31,7 @@ import {
   recentlyAddedEdge,
   seasonTarget,
   seriesTarget,
+  type Target,
 } from '../test/recentlyAddedFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
@@ -340,6 +341,11 @@ describe('the billboard of a title that also arrives', () => {
   const movie = { ...watchingMovie({ id: 'march', orderKey: null }), addedAt: daysAgo(22) }
   const episode = watchingEpisode({ id: 'pilot', orderKey: null })
   const series = { ...episode.season.series, addedAt: daysAgo(22) }
+  const later = { id: 'later', series }
+  const ofTheSeries = (target: Target) => ({
+    watching: { ...episode, season: { ...episode.season, series } },
+    arrival: { target, episodeCount: 1 },
+  })
 
   it.each([
     ['AMovie', { watching: movie, arrival: { target: movieTarget(movie) } }],
@@ -366,6 +372,29 @@ describe('the billboard of a title that also arrives', () => {
     publish(home, FILMS.id, older.node.id, older)
     await waitFor(() => expect(billboard).toHaveTextContent('Added: 2 weeks ago'))
     expect(home.reads).toBe(2)
+  })
+
+  it.each([
+    ['AMovie', { watching: movie, arrival: { target: movieTarget(movie) } }],
+    ['ASeriesWithAnotherEpisode', ofTheSeries(episodeTarget({ id: 'finale', season: later }))],
+    ['ASeriesWithAnotherSeason', ofTheSeries(seasonTarget(later))],
+    ['ASeriesWithMoreSeasons', ofTheSeries(seriesTarget(series))],
+  ])('shouldDate%sThatIsOlderThanTheShelf', async (_kind, { watching, arrival }) => {
+    const home = serveHome({
+      films: Array.from({ length: 24 }, (_, index) =>
+        film({ id: `Film ${index}`, addedAt: daysAgo(1 + index / 24) }),
+      ),
+    })
+    home.watching = [watching]
+    await openHome(home)
+    const billboard = screen.getByTestId('billboard-hero')
+    expect(billboard).toHaveTextContent('Added: 3 weeks ago')
+
+    const older = recentlyAddedEdge({ ...arrival, addedAt: daysAgo(15) })
+    publish(home, FILMS.id, older.node.id, older)
+
+    await waitFor(() => expect(billboard).toHaveTextContent('Added: 2 weeks ago'))
+    expect(shelf('Films')).not.toContain(older.node.id)
   })
 })
 
@@ -720,6 +749,29 @@ describe('the subscriptions of the Recently added shelves', () => {
     await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
     publish(home, FILMS.id, 'May', film({ id: 'May', day: 21 }))
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
+  })
+})
+
+describe('a Recently added shelf during a large scan', () => {
+  it('shouldStoreNoTitleThatIsOlderThanThoseItShows', async () => {
+    const newest = Array.from({ length: 24 }, (_, index) =>
+      film({
+        id: `Film ${index}`,
+        addedAt: `2026-09-${String(28 - index).padStart(2, '0')}T12:00:00Z`,
+      }),
+    )
+    const home = serveHome({ films: newest })
+    const { apolloClient } = await openHome(home)
+    const older = film({ id: 'Older', day: 1 })
+
+    publish(home, FILMS.id, older.node.id, older)
+    // Its arrival shows that the client has also handled the change before it.
+    publish(home, FILMS.id, 'Newer', film({ id: 'Newer', addedAt: '2026-09-29T12:00:00Z' }))
+    await waitFor(() => expect(shelf('Films')).toContain('Newer'))
+
+    const stored = Object.keys(apolloClient.cache.extract() as object)
+    expect(stored).toContain('Movie:Newer')
+    expect(stored).not.toContain('Movie:Older')
   })
 })
 
