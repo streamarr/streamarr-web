@@ -166,7 +166,8 @@ export function CaretPopover<Id>({
   }, [])
 
   // Removing the focused row drops focus to the body without a focusin, so nothing else notices.
-  useEffect(() => {
+  // Focus moves in the same update, before a key press can land on the body.
+  useLayoutEffect(() => {
     const lost = focusedRow.current
     if (!lost || lost.row.isConnected) {
       return

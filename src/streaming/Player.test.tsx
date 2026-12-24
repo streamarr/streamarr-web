@@ -17388,10 +17388,21 @@ describe('Player', () => {
 
       await waitFor(() => expectNoCaution(subtitlesChip()))
       const menu = screen.getByRole('menu', { name: 'Subtitles' })
-      // The menu moves the focus in an effect, which can run after the caution has gone.
-      await waitFor(() =>
-        expect(within(menu).getByRole('menuitemradio', { name: 'Off' })).toHaveFocus(),
-      )
+      expect(within(menu).getByRole('menuitemradio', { name: 'Off' })).toHaveFocus()
+    })
+
+    it('shouldNeitherPlayNorPauseWhenTheViewerPressesSpaceAsTheFocusedCautionGoes', async () => {
+      const video = await focusTheSubtitlesCaution()
+      const paused = video.paused
+
+      window.dispatchEvent(new Event('online'))
+
+      // The first check that passes runs in the same turn as the update that removes the caution.
+      await waitFor(() => {
+        expectNoCaution(subtitlesChip())
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: ' ' })
+      })
+      expect(video.paused).toBe(paused)
     })
 
     it('shouldStopFollowingTheExtractionWhenThePlayerCloses', async () => {
