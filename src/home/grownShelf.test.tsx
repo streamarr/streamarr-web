@@ -675,6 +675,48 @@ describe('a Recently added shelf that grew past its first page', () => {
     },
   )
 
+  it('shouldStillShowWhenALibraryIsRemovedBetweenAnArrivalAndALaterPage', async () => {
+    const { home } = await openGrownHome({ shows: manySeries({ newest: 24 }) })
+    home.shelves.set(FILMS.id, [
+      ...films({ newest: 30, oldest: 8 }),
+      recentlyAddedEdge({ ...cards.episode, addedAt: addedOn(5) }),
+    ])
+    const page = holdTheNextPage()
+    returnToTheTab()
+    await act(() => page.asked)
+    publish(home, FILMS.id, 'Show', recentlyAddedEdge({ ...cards.series, addedAt: addedOn(6) }))
+    publish(home, FILMS.id, 'Film 29', film({ id: 'Film 29', day: 29, title: 'Film 29 recut' }))
+    await waitFor(() => expect(shelf('Films')).toContain('Film 29 recut'))
+
+    const libraryRemoved = { libraryId: SHOWS.id }
+    act(() => home.socket.publish('LibraryRemoved', { data: { libraryRemoved } }))
+    page.release()
+
+    await waitFor(() => expect(shelf('Films')).not.toContain('Film 7'))
+    expect(shelf('Films').at(-1)).toBe('Show')
+  })
+
+  it.each([
+    ['Ends', undefined],
+    ['Fails', networkFailure],
+  ])('shouldStoreNoFilmPastItsLastCardOnceAReadInPages%s', async (_ending, failure) => {
+    const { home, apolloClient } = await openGrownHome()
+    home.shelves.set(SHOWS.id, [series({ id: 'Pilot' })])
+    if (failure) server.use(graphql.query('RecentlyAddedPage', failure))
+    returnToTheTab()
+    await waitFor(() => expect(shelf('TV')).toEqual(['Pilot']))
+    await refreshToEnd()
+
+    publish(home, FILMS.id, 'Past the end', film({ id: 'Past the end', day: 6 }))
+    // Its arrival shows that the client has also handled the change before it.
+    publish(home, FILMS.id, 'Film 31', film({ id: 'Film 31', day: 31 }))
+    await waitFor(() => expect(shelf('Films')[0]).toBe('Film 31'))
+
+    const stored = Object.keys(apolloClient.cache.extract() as object)
+    expect(stored).toContain('Movie:Film 31')
+    expect(stored).not.toContain('Movie:Past the end')
+  })
+
   it('shouldKeepTheProgressOfAFilmThatOnlyTheLaterPageMakesRoomFor', async () => {
     const { home } = await openGrownHome()
     home.shelves.set(FILMS.id, films({ newest: 30, oldest: 8 }))

@@ -1,4 +1,10 @@
-import type { ApolloCache, ApolloClient, Reference, StoreObject } from '@apollo/client'
+import type {
+  ApolloCache,
+  ApolloClient,
+  InMemoryCache,
+  Reference,
+  StoreObject,
+} from '@apollo/client'
 import { isForbidden } from '../graphql/errorRouting'
 import {
   LibraryItemRemovedDocument,
@@ -135,6 +141,7 @@ function keepShelfCurrent(
   const bounds: WindowBounds = { first: null, last: null }
   let loadedTitles = 0
   const notes = new Set<ShelfChange[]>()
+  const held: string[] = []
   const queue = createChangeQueue<ShelfChange>({
     apply(changes) {
       for (const noted of notes) noted.push(...changes)
@@ -144,9 +151,18 @@ function keepShelfCurrent(
   })
 
   // Storing each older title of a large scan would fill the cache with ones nothing shows. During a
-  // read, a later page can still make room for one.
+  // read, a later page can still make room for one, so gc must leave it until the read ends.
   function storeTitle(batch: ApolloCache, title: Title, isShown: boolean) {
-    if (isShown || notes.size > 0 || isAnyPartStored(batch, title.target!)) writeTitle(batch, title)
+    const isReading = notes.size > 0
+    if (!isShown && !isReading && !isAnyPartStored(batch, title.target!)) return
+    const stored = writeTitle(batch, title)
+    if (!stored || !isReading) return
+    ;(cache as InMemoryCache).retain(stored.__ref)
+    held.push(stored.__ref)
+  }
+
+  function letGoOfTitles() {
+    for (const id of held.splice(0)) (cache as InMemoryCache).release(id)
   }
 
   function applyChanges(
@@ -220,7 +236,10 @@ function keepShelfCurrent(
         // Each title was stored as its change came. What the cache holds of it since, such as the
         // viewer's progress, can be newer.
         applyAgain: () => applyChanges(noted, showMedia),
-        forget: () => notes.delete(noted),
+        forget() {
+          notes.delete(noted)
+          if (notes.size === 0) letGoOfTitles()
+        },
       }
     },
     stop() {
