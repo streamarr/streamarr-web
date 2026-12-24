@@ -46,10 +46,7 @@ export function stepDownFromASlowFirstSegment({
     }
     if (arrivesInTime(frag, variant, performance.now())) return
     const lowest = lowestVariantBeneath(hls.levels, variant)
-    if (lowest === undefined) {
-      stopWatching()
-      return
-    }
+    if (lowest === undefined) return
     // hls.js loads the lowest variant's playlist and then aborts the segment. When that playlist
     // fails, the segment can load on, so each check asks again.
     hls.nextLoadLevel = lowest
