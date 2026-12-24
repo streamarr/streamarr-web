@@ -5,11 +5,9 @@ import { NotificationsDocument, type NotificationsQuery } from '../graphql/gener
 import { withOlderPage } from './notificationList'
 
 /**
- * Loads the list's next older page after the end it has loaded, and adds it to the list. A load
- * already reading that page is not sent twice. A load that fails keeps its failure until the next
- * one starts. `context` is the list's own, so a page takes the changes that arrive on its way. The
- * loaded pages last as long as the page that shows them: the next visit reads the newest page
- * afresh.
+ * Loads the list's next older page and adds it to the list. `context` is the list's own, so a page
+ * takes the changes that arrive on its way. The loaded pages last as long as the component: the
+ * next visit reads the newest page afresh.
  */
 export function useOlderNotifications(
   pageInfo: NotificationsQuery['notifications']['pageInfo'] | undefined,
