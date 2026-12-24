@@ -47,7 +47,7 @@ describe('/settings/profile/sharing', () => {
     await waitFor(() => expect(router.state.location.searchStr).toBe(''))
     expect(router.state.location.pathname).toBe(SHARING)
     expect(typeof router.state.location.state.__TSR_index).toBe('number')
-    expect(router.history.length).toBe(1)
+    expect(router.history).toHaveLength(1)
   })
 
   it('shouldLookNothingUpWhenThePersonReloadsThePageTheLinkOpened', async () => {

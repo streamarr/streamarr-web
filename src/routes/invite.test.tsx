@@ -35,7 +35,7 @@ describe('/invite', () => {
     expect(router.state.location.pathname).toBe('/invite')
     // Taken out through the router, so the entry keeps the index later navigations build on.
     expect(typeof router.state.location.state.__TSR_index).toBe('number')
-    expect(router.history.length).toBe(1)
+    expect(router.history).toHaveLength(1)
   })
 
   it('shouldLookNothingUpWhenThePersonReloadsThePageTheLinkOpened', async () => {
