@@ -10,11 +10,18 @@ const TOKENS = {
   scope: 'profile',
 }
 
+const EMAIL = 'user@example.com'
+const PASSWORD = 'correct horse battery staple'
+
+function refusal(status: number, code: string) {
+  return HttpResponse.json({ code, message: 'Refused.' }, { status })
+}
+
 async function fillAndSubmit(
   user: ReturnType<typeof import('@testing-library/user-event').default.setup>,
 ) {
-  await user.type(screen.getByLabelText(/^email/i), 'user@example.com')
-  await user.type(screen.getByLabelText(/^password/i), 'correct horse battery staple')
+  await user.type(screen.getByLabelText(/^email/i), EMAIL)
+  await user.type(screen.getByLabelText(/^password/i), PASSWORD)
   await user.click(screen.getByRole('button', { name: /sign in/i }))
 }
 
@@ -118,6 +125,44 @@ describe('LoginForm', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Your session security check failed. Reload the page and try again.',
     )
+  })
+
+  it.each([
+    ['NoAnswer', () => HttpResponse.error()],
+    ['AServerError', () => refusal(500, 'INTERNAL_ERROR')],
+    ['ABusyServer', () => refusal(503, 'RESOURCE_BUSY')],
+    ['TooManyAttempts', () => refusal(429, 'TOO_MANY_ATTEMPTS')],
+  ])('shouldKeepThePasswordAfter%s', async (_cause, failure) => {
+    server.use(http.post('/api/auth/login', failure))
+    const { user } = renderWithProviders(<LoginForm onAuthenticated={vi.fn()} />)
+
+    await fillAndSubmit(user)
+
+    await screen.findByRole('alert')
+    expect(screen.getByLabelText(/^password/i)).toHaveValue(PASSWORD)
+  })
+
+  it.each([
+    ['AWrongEmailOrPassword', () => refusal(401, 'INVALID_CREDENTIALS')],
+    ['AnyOtherRefusal', () => refusal(400, 'VALIDATION_ERROR')],
+  ])('shouldClearOnlyThePasswordAfter%s', async (_cause, failure) => {
+    server.use(http.post('/api/auth/login', failure))
+    const { user } = renderWithProviders(<LoginForm onAuthenticated={vi.fn()} />)
+
+    await fillAndSubmit(user)
+
+    await screen.findByRole('alert')
+    expect(screen.getByLabelText(/^password/i)).toHaveValue('')
+    expect(screen.getByLabelText(/^email/i)).toHaveValue(EMAIL)
+  })
+
+  it('shouldClearThePasswordOnceSignInSucceeds', async () => {
+    server.use(http.post('/api/auth/login', () => HttpResponse.json(TOKENS)))
+    const { user } = renderWithProviders(<LoginForm onAuthenticated={vi.fn()} />)
+
+    await fillAndSubmit(user)
+
+    await waitFor(() => expect(screen.getByLabelText(/^password/i)).toHaveValue(''))
   })
 
   it('shouldClearThePasswordWhenTheBrowserSuspendsSignIn', async () => {

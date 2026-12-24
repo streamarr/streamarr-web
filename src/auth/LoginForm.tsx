@@ -26,8 +26,11 @@ export function LoginForm({
     setError(null)
     setSubmitting(true)
     try {
-      onAuthenticated(await login({ email, password, deviceName: navigator.userAgent }))
+      const tokens = await login({ email, password, deviceName: navigator.userAgent })
+      setPassword('')
+      onAuthenticated(tokens)
     } catch (loginError) {
+      if (isSignInRefused(loginError)) setPassword('')
       setError(refusalMessage(loginError))
     } finally {
       setSubmitting(false)
@@ -67,6 +70,11 @@ export function LoginForm({
       </Stack>
     </form>
   )
+}
+
+/** A wait, a server fault or a lost answer says nothing about the password, so it can be sent again. */
+function isSignInRefused(error: unknown): boolean {
+  return error instanceof AuthApiError && error.status < 500 && error.status !== 429
 }
 
 /** The server's sentence, except that only the client knows a CSRF miss is cured by reloading. */
