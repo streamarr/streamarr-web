@@ -35,11 +35,9 @@ export function createLoadedPages() {
 
   return {
     /**
-     * The list once one Notification's change applies, by its id: its edge takes its place by
-     * order key, and a null edge takes it out. While older pages are still to load, an edge that
-     * sorts below the loaded pages belongs to one of them, so the list lets the Notification go
-     * and that page brings it. The loaded pages end where the next page starts, at the place of
-     * the row their end cursor names.
+     * The list once one Notification's change applies: its edge takes its place by order key, and a
+     * null edge takes it out. While older pages are still to load, an edge that sorts below the
+     * loaded ones is left out, and the older page that it belongs to brings it.
      */
     withChange(
       list: NotificationList,
@@ -58,10 +56,9 @@ export function createLoadedPages() {
 }
 
 /**
- * The list once an older page joins it: the page's edges after the list's own, without a
- * Notification the list already holds, since one that moved can arrive twice. A page read after
- * another cursor than the list's end belongs to a list that was read again since, and joins
- * nothing.
+ * The list once an older page joins it, without a Notification that the list already holds, since
+ * one that moved can arrive twice. A page read after another cursor than the list's end belongs to
+ * a list that was read again since, and joins nothing.
  */
 export function withOlderPage(
   list: NotificationList,
@@ -81,10 +78,9 @@ interface StoredList<TEdge extends { orderKey: string }> {
 }
 
 /**
- * What the cache keeps when a list is written over the list it holds. A read of the newest page
- * that ends above the older pages the list has loaded refreshes the newest page and keeps the
- * older ones after it, so a list read again keeps everything the reader has scrolled through. Any
- * other write, such as a change applied to the list, holds the whole list and takes its place.
+ * What the cache keeps when a list is written over the one it holds. A read of the newest page
+ * keeps the older pages after it, so a list read again keeps what the reader has scrolled through.
+ * Any other write holds the whole list and takes its place.
  */
 export function keepOlderPages<TEdge extends { orderKey: string }>(
   existing: StoredList<TEdge> | undefined,
