@@ -170,10 +170,9 @@ function HouseholdOffers({
     .filter((offer) => statusAt(offer, now) === 'PENDING')
     .filter(namesItsProfile)
   const confirming = offers.find((offer) => offer.id === confirmingId) ?? null
-  // An offer that a read or a change made elsewhere takes out of the list while its confirmation is
-  // open was decided or withdrawn elsewhere, so the confirmation closes and the page says so. An
-  // offer that leaves while the admin's own decision is on its way, or after the server refused it,
-  // is that decision's to report.
+  // An offer that leaves the list while its confirmation is open was decided or withdrawn
+  // elsewhere, so the page says so. An offer that leaves while the admin's own decision is on its
+  // way, or after the server refused it, is that decision's to report.
   const goneElsewhere =
     confirmingId !== null &&
     confirming === null &&

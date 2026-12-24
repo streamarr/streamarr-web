@@ -1,11 +1,9 @@
 import { useCallback, type RefObject } from 'react'
 
 /**
- * Moves focus to `fallback` when a change made elsewhere takes away the element that had focus in
- * a live list, as when the row a person was on leaves. Attach the returned ref to each live list's
- * container. A dialog returns focus to its own trigger, so focus inside one is left to it. Focus
- * that the page moves itself stays where it went: the check waits until the page's own focus
- * moves have run, and acts only if focus is still lost.
+ * Moves focus to `fallback` when a change made elsewhere takes the focused element out of a live
+ * list, whose container takes the returned ref. A dialog returns focus itself, and focus that the
+ * page moves stays where it went.
  */
 export function useFocusFallback(fallback: RefObject<HTMLElement | null>) {
   return useCallback(
