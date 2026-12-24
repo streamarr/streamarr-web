@@ -53,10 +53,9 @@ interface Journal {
   keep(key: string, change: (data: Data) => Data): void
 }
 
-// The server answers a read with the list as it read it, which can be from before a change that
-// has since arrived, so each answer takes again every change that arrived after its read was sent.
-// Only the last change for a key is kept, since it carries that key's latest state, and a change
-// older than every read on its way is forgotten, since every later read is sent after it.
+// An answer can predate a change that arrived after its read was sent, so it takes those changes
+// again. Only the last change for a key is kept, since it carries that key's latest state, and only
+// while a read sent before it is on its way.
 function createJournal(): Journal {
   let arrivals = 0
   const latest = new Map<string, { arrival: number; change: (data: Data) => Data }>()
@@ -99,10 +98,9 @@ function createJournal(): Journal {
   }
 }
 
-// Each list's journal, by cache, query and variables. Apollo joins a read to one already on its
-// way with the same query and variables, under the context of the read it joins, and that read
-// may have been sent by a component that has since unmounted. So every component that follows a
-// list keeps its changes in the one journal. A journal holds no change once no read is on its way.
+// Apollo joins a read to one already on its way with the same query and variables, under the
+// context of the read it joins, whose component may have unmounted. So every component that follows
+// a list keeps its changes in the one journal.
 const journals = new WeakMap<ApolloCache, WeakMap<DocumentNode, Map<string, Journal>>>()
 
 function journalOf(cache: ApolloCache, query: DocumentNode, variables: OperationVariables) {
@@ -126,10 +124,9 @@ function journalOf(cache: ApolloCache, query: DocumentNode, variables: Operation
 }
 
 /**
- * A list that live changes keep current. `receive` applies a change to what the cache holds at
- * once, and keeps it for every read of the list on its way; the query that reads the list passes
- * `context`, so that its answers take those changes too. `apply` gives the list once a change
- * applies to it.
+ * A list that live changes keep current. `receive` applies a change to the cached list, and the
+ * query that reads the list passes `context`, so that an answer to a read sent before the change
+ * takes the change too.
  */
 export function useLiveList<TData extends Data, TVariables extends OperationVariables, TChange>({
   query,
