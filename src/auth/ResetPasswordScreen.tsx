@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { retryMessage } from '../api/retryMessage'
 import { AuthTitle } from '../ui/AuthShell'
 import { AuthApiError, redeemPasswordReset } from './api'
+import { CSRF_REJECTION_MESSAGE, isCsrfRejection } from './csrf'
 import { useDiscardOnPageHide } from './useDiscardOnPageHide'
 
 type Outcome = 'done' | 'unconfirmed'
@@ -145,8 +146,11 @@ function isResetRefusal(error: unknown): error is AuthApiError {
   return error.status < 500
 }
 
-/** The server's sentence, except that only Retry-After can say how long a throttle lasts. */
+/** The server's sentence, except for a wait and for a failed security check. */
 function refusalMessage(error: AuthApiError): string {
+  if (isCsrfRejection(error.status, error.code)) {
+    return CSRF_REJECTION_MESSAGE
+  }
   return (
     retryMessage(error) ??
     error.serverMessage ??

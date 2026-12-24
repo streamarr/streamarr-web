@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { AuthTitle } from '../ui/AuthShell'
 import { AuthApiError, type AuthTokens } from './api'
 import { useAuth } from './AuthProvider'
+import { CSRF_REJECTION_MESSAGE, isCsrfRejection } from './csrf'
 import { useDiscardOnPageHide } from './useDiscardOnPageHide'
 
 const ALREADY_SET_UP_MESSAGE = 'This server has already been set up.'
@@ -72,13 +73,16 @@ export function SetupForm({
   )
 }
 
-/** The server's sentence, plus the one thing it cannot know: a set-up server means sign in. */
+/** The server's sentence, plus what it cannot say: when to sign in instead and when to reload. */
 function refusalMessage(error: unknown): string {
   if (!(error instanceof AuthApiError)) {
     return FALLBACK_MESSAGE
   }
   if (error.code === 'SETUP_ALREADY_COMPLETED') {
     return `${error.serverMessage ?? ALREADY_SET_UP_MESSAGE} ${SIGN_IN_INSTEAD}`
+  }
+  if (isCsrfRejection(error.status, error.code)) {
+    return CSRF_REJECTION_MESSAGE
   }
   return error.serverMessage ?? FALLBACK_MESSAGE
 }

@@ -229,6 +229,20 @@ describe('ResetPasswordScreen', () => {
     },
   )
 
+  it('shouldExplainHowToRecoverWhenCsrfRetryIsRejected', async () => {
+    redeemAnswers({
+      status: 403,
+      body: { code: 'CSRF_TOKEN_REQUIRED', message: 'The CSRF token is missing or invalid.' },
+    })
+    const { user } = renderWithProviders(<ResetPasswordScreen />)
+
+    await submitNewPassword(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your session security check failed. Reload the page and try again.',
+    )
+  })
+
   it('shouldFallBackToAGenericSentenceWhenTheServerRefusesWithoutAMessage', async () => {
     redeemAnswers({ status: 403, body: {} })
     const { user } = renderWithProviders(<ResetPasswordScreen />)

@@ -63,6 +63,24 @@ describe('SetupForm', () => {
     )
   })
 
+  it('shouldExplainHowToRecoverWhenCsrfRetryIsRejected', async () => {
+    server.use(
+      http.post('/api/auth/setup', () =>
+        HttpResponse.json(
+          { code: 'CSRF_TOKEN_REQUIRED', message: 'The CSRF token is missing or invalid.' },
+          { status: 403 },
+        ),
+      ),
+    )
+    const { user } = renderWithProviders(<SetupForm onAuthenticated={vi.fn()} />)
+
+    await completeWizard(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your session security check failed. Reload the page and try again.',
+    )
+  })
+
   it('shouldClearThePasswordWhenTheBrowserSuspendsSetup', async () => {
     const { user } = renderWithProviders(<SetupForm onAuthenticated={vi.fn()} />)
     const password = screen.getByLabelText(/^password/i)
