@@ -89,6 +89,18 @@ export class SegmentRequest implements Loader<LoaderContext> {
     )
   }
 
+  /** The server answers with an HTTP error. */
+  fail(status: number) {
+    const { context, callbacks } = this.asked()
+    callbacks.onError({ code: status, text: '' }, context, null, this.stats)
+  }
+
+  /** No byte has arrived within hls.js's limit for the first one. */
+  timeOut() {
+    const { context, callbacks } = this.asked()
+    callbacks.onTimeout(this.stats, context, null)
+  }
+
   abort() {
     const { context, callbacks } = this.asked()
     this.stats.aborted = true

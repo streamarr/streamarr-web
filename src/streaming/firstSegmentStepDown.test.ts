@@ -15,10 +15,14 @@ import { createRetryPeriod } from './retryPeriod'
 
 // The 20 Mb/s copy's six-second first segment.
 const COPY_SEGMENT_BYTES = 15_000_000
+// How often hls.js looks for something to load.
+const HLS_TICK_MS = 100
 // How often the test link delivers bytes.
 const DELIVERY_MS = 50
 // A delivery that shows the copy's first segment cannot arrive in time: at 2 Mb/s it needs 60 s.
 const TOO_SLOW = { bitsPerSecond: 2_000_000, forMs: 3_100 }
+// The body of an HTTP error, which names no length.
+const AN_ERROR_PAGE = { bitsPerSecond: 20_000, forMs: DELIVERY_MS, contentLength: 0 }
 
 const SDR_ONLY: VideoSelectionOption = { preferHDR: false, allowedVideoRanges: ['SDR'] }
 const PREFERRING_PQ: VideoSelectionOption = { preferHDR: true, allowedVideoRanges: ['SDR', 'PQ'] }
@@ -290,6 +294,51 @@ describe('stepDownFromASlowFirstSegment', () => {
     expect(loadingHeight(hls)).toBe(360)
   })
 
+  it('shouldKeepTheFirstListedVariantWhileHlsWaitsToAskAgainForItsFailedFirstSegment', async () => {
+    const { hls, mediaPlaylists, segments, initializationSegment } = await startPlayer()
+    initializationSegment.arrive()
+
+    // hls.js waits longer after each failure.
+    for (const waitMs of [1_000, 2_000, 4_000]) {
+      const request = segments.at(-1)!
+      await deliver(request, AN_ERROR_PAGE)
+      request.fail(500)
+      await vi.advanceTimersByTimeAsync(waitMs + HLS_TICK_MS)
+    }
+
+    expect(loadingHeight(hls)).toBe(1080)
+    expect(mediaPlaylists).toEqual(['stream.m3u8'])
+    expect(segments.map(({ path }) => path)).toEqual([
+      'init.mp4',
+      'segment0.m4s',
+      'segment0.m4s',
+      'segment0.m4s',
+      'segment0.m4s',
+    ])
+  })
+
+  it.each([
+    { failure: 'Fails', end: (request: SegmentRequest) => request.fail(500) },
+    { failure: 'TimesOut', end: (request: SegmentRequest) => request.timeOut() },
+  ])(
+    'shouldJudgeTheNextRequestForTheFirstSegmentOnItsOwnTransferWhenTheFirstRequest$failure',
+    async ({ end }) => {
+      const { hls, segments, initializationSegment, firstSegment } = await startPlayer()
+      initializationSegment.arrive()
+      await deliver(firstSegment, { ...TOO_SLOW, forMs: 2_000 })
+      end(firstSegment)
+      await vi.advanceTimersByTimeAsync(1_000 + HLS_TICK_MS)
+
+      expect(segments).toHaveLength(3)
+      await deliver(segments[2], { ...TOO_SLOW, forMs: 2_900 })
+      const beforeHalfItsDuration = loadingHeight(hls)
+      await deliver(segments[2], { ...TOO_SLOW, forMs: 300 })
+
+      expect(beforeHalfItsDuration).toBe(1080)
+      expect(loadingHeight(hls)).toBe(360)
+    },
+  )
+
   // An audio rendition's segment carries the audio track's index where a media segment carries its
   // variant's. Every variant's initialization segment is as small, so the lowest's comes no sooner.
   it.each([
@@ -311,13 +360,17 @@ describe('stepDownFromASlowFirstSegment', () => {
     expect(loadingHeight(hls)).toBe(360)
   })
 
-  it('shouldStopWatchingOnceTheFirstSegmentHasArrived', async () => {
+  it.each([
+    { end: 'Arrived', settle: (request: SegmentRequest) => request.arrive() },
+    { end: 'Failed', settle: (request: SegmentRequest) => request.fail(500) },
+  ])('shouldStopWatchingOnceTheFirstSegmentHas$end', async ({ settle }) => {
     const { firstSegment } = await startPlayer()
     // One is the watch; hls.js's own abandon check runs on until hls.js reports the segment loaded.
     const timersWhileItLoads = vi.getTimerCount()
 
-    firstSegment.arrive()
-    await vi.advanceTimersByTimeAsync(1_000)
+    settle(firstSegment)
+    // hls.js asks again for a failed segment after 1 s.
+    await vi.advanceTimersByTimeAsync(500)
 
     expect(vi.getTimerCount()).toBe(timersWhileItLoads - 1)
   })

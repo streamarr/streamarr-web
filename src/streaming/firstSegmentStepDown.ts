@@ -36,8 +36,9 @@ export function stepDownFromASlowFirstSegment({
   }
 
   function check(frag: Fragment) {
-    const { stats } = frag
-    if (stats.aborted || stats.loading.end > 0) {
+    // hls.js takes the loader away once the request has ended: arrived, failed, timed out or aborted.
+    // When it asks for the segment again, it reports that, and the watch starts anew.
+    if (!frag.loader) {
       stopWatching()
       return
     }
@@ -66,7 +67,6 @@ export function stepDownFromASlowFirstSegment({
   hls.on(Hls.Events.FRAG_LOADING, (_event, { frag }) => {
     if (frag.type === PlaylistLevelType.MAIN && frag.sn !== 'initSegment') startWatching(frag)
   })
-  hls.on(Hls.Events.DESTROYING, stopWatching)
 }
 
 // hls.js switches only between variants with the same codecs and video range, and not to a variant

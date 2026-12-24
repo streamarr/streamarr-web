@@ -164,7 +164,6 @@ class FakeHls {
     MEDIA_ATTACHED: 'hlsMediaAttached',
     MEDIA_DETACHING: 'hlsMediaDetaching',
     FRAG_LOADING: 'hlsFragLoading',
-    DESTROYING: 'hlsDestroying',
   }
   static isSupported() {
     return hls.supported
