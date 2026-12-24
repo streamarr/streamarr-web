@@ -68,14 +68,14 @@ describe('activeStreamsList', () => {
     expect(listedIds(state)).toEqual(['d', 'c'])
   })
 
-  it('shouldKeepTheStreamsWhenAChangeHasATypeThatThisClientDoesNotKnow', () => {
+  it('shouldIgnoreAChangeOfATypeThatThisClientDoesNotKnow', () => {
+    const change = { __typename: 'LaterAddition' } as unknown as ActiveStreamChange
     const state = after(
       { kind: 'reading', read: 1 },
       { kind: 'read', read: 1, streams: [stream('a')] },
-      { kind: 'changed', change: { __typename: 'LaterAddition' } as unknown as ActiveStreamChange },
     )
 
-    expect(listedIds(state)).toEqual(['a'])
+    expect(reduceActiveStreams(state, { kind: 'changed', change })).toBe(state)
   })
 
   it('shouldKeepTheFirstReasonWhenLiveChangesStopTwice', () => {

@@ -42,6 +42,12 @@ export const NO_ACTIVE_STREAMS_READ: ActiveStreamsState = {
   liveStop: null,
 }
 
+// A newer server can send a type that this client does not know.
+const CHANGE_TYPES: ReadonlySet<string> = new Set<ActiveStreamChange['__typename']>([
+  'ActiveStream',
+  'EndedActiveStream',
+])
+
 /**
  * Applies a read or a live change. A read answers only if no newer read began since, and its
  * answer takes in again every change since it began.
@@ -60,6 +66,7 @@ export function reduceActiveStreams(
       if (action.read !== state.read) return state
       return { ...state, failure: action.failure }
     case 'changed':
+      if (!CHANGE_TYPES.has(action.change.__typename)) return state
       return {
         ...state,
         streams: state.streams && withChange(state.streams, action.change),
@@ -91,6 +98,6 @@ function withChange(
 ): ReadonlyMap<string, ActiveStream> {
   const next = new Map(streams)
   if (change.__typename === 'EndedActiveStream') next.delete(change.playbackSessionId)
-  if (change.__typename === 'ActiveStream') next.set(change.playbackSessionId, change)
+  else next.set(change.playbackSessionId, change)
   return next
 }
