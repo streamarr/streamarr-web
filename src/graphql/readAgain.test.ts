@@ -165,6 +165,75 @@ describe('readQueriesAgain', () => {
       watching.unsubscribe()
     }
   })
+
+  it('shouldReadOnceWhenNoReadIsInFlight', async () => {
+    const server = namesServer(['alex'])
+    const query = server.client.watchQuery({ query: NAMES, fetchPolicy: 'network-only' })
+    const watching = query.subscribe(() => undefined)
+    try {
+      await query.refetch()
+      const readsBefore = server.state.reads
+
+      await readQueriesAgain(server.client, [NAMES])
+
+      expect(server.state.reads - readsBefore).toBe(1)
+    } finally {
+      watching.unsubscribe()
+    }
+  })
+
+  it('shouldReadAgainWhenTheReadInFlightFails', async () => {
+    const answers = [
+      () => HttpResponse.json({ data: { names: [{ __typename: 'Name', id: 'alex' }] } }),
+      () => HttpResponse.error(),
+      () => HttpResponse.json({ data: { names: [] } }),
+    ]
+    server.use(graphql.query('Names', () => answers.shift()!()))
+    const client = createApolloClient(vi.fn())
+    const query = client.watchQuery({ query: NAMES, fetchPolicy: 'network-only' })
+    const watching = query.subscribe(() => undefined)
+    try {
+      await vi.waitFor(() => expect(namesKept(client)).toEqual(['alex']))
+
+      void readQueriesAgain(client, [NAMES])
+      await readQueriesAgain(client, [NAMES])
+
+      expect(namesKept(client)).toEqual([])
+    } finally {
+      watching.unsubscribe()
+    }
+  })
+
+  it('shouldNotReadAgainWhenTheQueryIsNoLongerWatchedOnceTheReadInFlightAnswers', async () => {
+    const server = namesServer(['alex'])
+    const query = server.client.watchQuery({ query: NAMES, fetchPolicy: 'network-only' })
+    const watching = query.subscribe(() => undefined)
+    await query.refetch()
+    const read = server.holdNext()
+    void readQueriesAgain(server.client, [NAMES])
+    await read.arrived
+    const readsBefore = server.state.reads
+
+    const readAgain = readQueriesAgain(server.client, [NAMES])
+    watching.unsubscribe()
+    read.release()
+    await readAgain
+
+    expect(server.state.reads).toBe(readsBefore)
+  })
+
+  it('shouldLeaveAQueryAloneWhenItsScreenSkipsIt', async () => {
+    const server = namesServer(['alex'])
+    const query = server.client.watchQuery({ query: NAMES, fetchPolicy: 'standby' })
+    const watching = query.subscribe(() => undefined)
+    try {
+      await readQueriesAgain(server.client, [NAMES])
+
+      expect(server.state.reads).toBe(0)
+    } finally {
+      watching.unsubscribe()
+    }
+  })
 })
 
 describe('laterReadOfThoseReading', () => {
