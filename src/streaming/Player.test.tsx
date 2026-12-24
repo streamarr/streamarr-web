@@ -4008,6 +4008,17 @@ describe('Player', () => {
       },
     )
 
+    // The player asks for the playback's status before it starts again. A segment that arrives while
+    // it waits for the answer keeps this start.
+    it('shouldStepDownFromAnySlowFirstSegmentWhileTheStatusIsReadAfterTheRetryPeriod', async () => {
+      await playForTenSeconds()
+      server.use(graphql.query('PlaybackSession', () => new Promise<never>(() => undefined)))
+      failASegmentRequest(503)
+      await act(async () => vi.advanceTimersByTimeAsync(60_000))
+
+      expect(await stepsDownWhenTheFirstSegmentNeeds(1_000)).toBe(true)
+    })
+
     it('shouldKeepTheVariantHoweverLongItsSegmentNeedsOncePlaybackHasStarted', async () => {
       await playForTenSeconds()
 
