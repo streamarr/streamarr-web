@@ -220,6 +220,8 @@ export function playhead(page: Page): Promise<number> {
 // every later segment never arrives.
 export async function watchFrom(page: Page, seconds: number) {
   const video = page.locator('video')
+  // The player asks to play once the metadata loads, which would undo an earlier pause.
+  await expect.poll(() => firstFrameDecoded(page)).toBe(true)
   await video.evaluate((element: HTMLVideoElement) => element.pause())
   await expect
     .poll(() =>
