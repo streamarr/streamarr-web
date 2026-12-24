@@ -32,9 +32,8 @@ const CODE_ID = '99999999-9999-9999-9999-999999999999'
 const ANOTHER_CODE_ID = '88888888-8888-8888-8888-888888888888'
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
-// Local times, so that the page's dates read the same in every time zone.
+// A local time, so that the page's date reads the same in every time zone.
 const ISSUED_AT = new Date(2026, 10, 11, 9, 15)
-const EXPIRES_AT = new Date(2026, 10, 18, 9, 15)
 // ADR 0024 lets a ServerAdmin set a Household's limit on live codes between 1 and 100.
 const MOST_LIVE_CODES = 100
 // The number of codes the server answers with when a read does not say how many it wants.
@@ -62,9 +61,7 @@ function codesData(codes: ShareCodeNode[] = []) {
   }
 }
 
-function issued({
-  shareCode = liveCode({ expiresAt: EXPIRES_AT.toISOString() }),
-}: { shareCode?: ShareCodeNode } = {}) {
+function issued({ shareCode = liveCode() }: { shareCode?: ShareCodeNode } = {}) {
   return {
     issueShareCode: {
       __typename: 'IssueShareCodePayload',
@@ -355,14 +352,16 @@ describe('Share codes', () => {
 
   it('shouldShowTheCodeOnceInThePageWhenAnAdminIssuesOne', async () => {
     const codes = serveInTurn([], [liveCode()])
-    serveIssue()
+    serveIssue({
+      shareCode: liveCode({ expiresAt: new Date(2099, 10, 18, 9, 15).toISOString() }),
+    })
     const { user } = renderAppAt(CODES)
 
     const code = await issue(user)
 
     expect(code).toHaveFocus()
     expect(code).toHaveAccessibleDescription(
-      'This is the only time the code is shown. It works until Nov 18, 2026, 9:15 AM.',
+      'This is the only time the code is shown. It works until Nov 18, 2099, 9:15 AM.',
     )
     expect(screen.getByRole('button', { name: 'Copy code' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled()
