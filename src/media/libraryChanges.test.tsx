@@ -9,10 +9,10 @@ import { serveGraphqlSocket } from '../test/graphqlSocket'
 import { addLibraries, film, goTo, openHome as openServedHome, serveHome } from '../test/homeServer'
 import { meFixture, profileFixture } from '../test/meFixture'
 import {
-  movieTarget,
+  movieItem,
   recentlyAddedEdge,
   recentlyAddedShelf,
-  seriesTarget,
+  seriesItem,
 } from '../test/recentlyAddedFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
@@ -46,7 +46,7 @@ const SCANNING = {
   scanCompletedOn: null,
 }
 
-const EVERLIGHT_EDGE = recentlyAddedEdge({ target: movieTarget({ title: 'Everlight' }) })
+const EVERLIGHT_EDGE = recentlyAddedEdge({ item: movieItem({ title: 'Everlight' }) })
 
 const NO_ITEMS = {
   edges: [],
@@ -246,7 +246,7 @@ describe('subscribeToLibraryChanges', () => {
               recentlyAdded: recentlyAddedShelf(
                 library.id === MOVIES.id
                   ? [EVERLIGHT_EDGE]
-                  : [recentlyAddedEdge({ target: seriesTarget({ title: 'Northern Line' }) })],
+                  : [recentlyAddedEdge({ item: seriesItem({ title: 'Northern Line' }) })],
               ),
             })),
           },

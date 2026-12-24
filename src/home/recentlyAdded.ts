@@ -10,11 +10,11 @@ import { watchStateOf } from '../media/selectedProfileWatchState'
 import { summarizeMedia } from '../media/summarizeMedia'
 import { badgeFromWatchState, type WatchedBadgeProps } from '../media/WatchedBadge'
 
-type Target = NonNullable<RecentlyAddedMediaFieldsFragment['target']>
-type Season = Extract<Target, { __typename: 'Episode' }>['season']
+type ArrivedItem = NonNullable<RecentlyAddedMediaFieldsFragment['item']>
+type Season = Extract<ArrivedItem, { __typename: 'Episode' }>['season']
 
-/** Recently added media whose target Home can show and open. */
-export type ArrivedMedia = Omit<RecentlyAddedMediaFieldsFragment, 'target'> & { target: Target }
+/** Recently added media whose item Home can show and open. */
+export type ArrivedMedia = Omit<RecentlyAddedMediaFieldsFragment, 'item'> & { item: ArrivedItem }
 
 interface ArrivedSummary {
   title: string
@@ -25,8 +25,8 @@ interface ArrivedSummary {
   badge: WatchedBadgeProps | undefined
 }
 
-// The server can add a kind of target before this client knows how to open it.
-const KNOWN_TARGETS = new Set<string>(['Movie', 'Series', 'Season', 'Episode'])
+// The server can add a kind of item before this client knows how to open it.
+const KNOWN_ITEMS = new Set<string>(['Movie', 'Series', 'Season', 'Episode'])
 
 export function hasShelf(library: { type: MediaType }): boolean {
   return library.type === 'MOVIE' || library.type === 'SERIES'
@@ -39,7 +39,7 @@ export function arrivedMedia(
     .map((edge) => edge.node)
     .filter(
       (media): media is typeof media & ArrivedMedia =>
-        media.target != null && KNOWN_TARGETS.has(media.target.__typename),
+        media.item != null && KNOWN_ITEMS.has(media.item.__typename),
     )
 }
 
@@ -49,7 +49,7 @@ export function addedLater(media: ArrivedMedia, other: ArrivedMedia): boolean {
 }
 
 export function summarizeArrival(media: ArrivedMedia): ArrivedSummary {
-  const watchState = watchStateOf(media.target)
+  const watchState = watchStateOf(media.item)
   return {
     ...describeArrival(media),
     badge: badgeFromWatchState(
@@ -59,22 +59,22 @@ export function summarizeArrival(media: ArrivedMedia): ArrivedSummary {
   }
 }
 
-function describeArrival({ target, episodeCount }: ArrivedMedia): Omit<ArrivedSummary, 'badge'> {
-  if (target.__typename === 'Episode') {
+function describeArrival({ item, episodeCount }: ArrivedMedia): Omit<ArrivedSummary, 'badge'> {
+  if (item.__typename === 'Episode') {
     return {
-      ...seriesTitleAndPoster(target.season),
-      meta: formatEpisodeLabel(target.season.seasonNumber, target.episodeNumber),
-      detail: target.title,
+      ...seriesTitleAndPoster(item.season),
+      meta: formatEpisodeLabel(item.season.seasonNumber, item.episodeNumber),
+      detail: item.title,
     }
   }
-  if (target.__typename === 'Season') {
+  if (item.__typename === 'Season') {
     return {
-      ...seriesTitleAndPoster(target),
-      meta: seasonName(target),
+      ...seriesTitleAndPoster(item),
+      meta: seasonName(item),
       detail: newEpisodes(episodeCount),
     }
   }
-  const { title, meta, poster, blurHash } = summarizeMedia(target)
+  const { title, meta, poster, blurHash } = summarizeMedia(item)
   return { title, meta, poster, blurHash, detail: newEpisodes(episodeCount) }
 }
 

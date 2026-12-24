@@ -10,7 +10,7 @@ import type {
 } from '../graphql/generated/graphql'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
 import { meFixture, profileFixture } from '../test/meFixture'
-import { movieTarget, recentlyAddedEdge, recentlyAddedShelf } from '../test/recentlyAddedFixtures'
+import { movieItem, recentlyAddedEdge, recentlyAddedShelf } from '../test/recentlyAddedFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 
@@ -104,7 +104,7 @@ function recentlyAddedRail(titles: Title[]) {
       titles.map((each) => {
         const { images, ...shown } = continueWatchingCard(each)
         return recentlyAddedEdge({
-          target: movieTarget({ ...card(each), ...shown, backdropImages: images }),
+          item: movieItem({ ...card(each), ...shown, backdropImages: images }),
         })
       }),
     ),

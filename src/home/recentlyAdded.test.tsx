@@ -15,17 +15,17 @@ import {
 } from '../test/homeServer'
 import {
   addedOn,
-  episodeTarget,
-  movieTarget,
+  episodeItem,
+  movieItem,
   poster,
   recentlyAddedEdge,
-  seasonTarget,
-  seriesTarget,
+  seasonItem,
+  seriesItem,
 } from '../test/recentlyAddedFixtures'
 import { renderAppAt } from '../test/render'
 import { selectedProfileState } from '../test/selectedProfileStateFixture'
 
-type AnswerEdge = { node: { target: object | null } | null }
+type AnswerEdge = { node: { item: object | null } | null }
 
 /** The TV shelf inside an answer to Home. */
 function shelfIn(answer: object) {
@@ -40,7 +40,7 @@ function failWatchState(...title: AnswerPath) {
 /** Fails the watch state of the first TV title, whether all of Home or only that shelf is read. */
 function failArrivedWatchState(answer: object) {
   const shelf = 'library' in answer ? ['library'] : ['libraries', 1]
-  return failWatchState(...shelf, 'recentlyAdded', 'edges', 0, 'node', 'target')(answer)
+  return failWatchState(...shelf, 'recentlyAdded', 'edges', 0, 'node', 'item')(answer)
 }
 
 function playLinks() {
@@ -57,28 +57,28 @@ describe('Recently added on Home', () => {
   it.each([
     {
       kind: 'Movie',
-      edge: { target: movieTarget() },
+      edge: { item: movieItem() },
       href: '/movie/movie-2',
       title: 'Grid Movie',
       lines: ['2024 · 1h 30m'],
     },
     {
       kind: 'Episode',
-      edge: { target: episodeTarget(), episodeCount: 1 },
+      edge: { item: episodeItem(), episodeCount: 1 },
       href: '/play/file-5?episode=episode-5',
       title: 'Grid Series',
       lines: ['S2 E5', 'Breakage'],
     },
     {
       kind: 'Season',
-      edge: { target: seasonTarget(), episodeCount: 3 },
+      edge: { item: seasonItem(), episodeCount: 3 },
       href: '/season/season-2',
       title: 'Grid Series',
       lines: ['Season 2', '3 new episodes'],
     },
     {
       kind: 'Series',
-      edge: { target: seriesTarget(), episodeCount: 1204 },
+      edge: { item: seriesItem(), episodeCount: 1204 },
       href: '/series/series-2',
       title: 'Grid Series',
       lines: ['2020 · 2 seasons', `${(1204).toLocaleString()} new episodes`],
@@ -105,7 +105,7 @@ describe('Recently added on Home', () => {
       },
     })
     serveHome({
-      shows: [recentlyAddedEdge({ target: episodeTarget({ selectedProfileState: watching }) })],
+      shows: [recentlyAddedEdge({ item: episodeItem({ selectedProfileState: watching }) })],
     })
     renderAppAt('/')
 
@@ -116,10 +116,10 @@ describe('Recently added on Home', () => {
   })
 
   it.each([
-    ['Movie', { target: movieTarget() }, FILMS],
-    ['Episode', { target: episodeTarget(), episodeCount: 1 }, SHOWS],
-    ['Season', { target: seasonTarget(), episodeCount: 3 }, SHOWS],
-    ['Series', { target: seriesTarget(), episodeCount: 5 }, SHOWS],
+    ['Movie', { item: movieItem() }, FILMS],
+    ['Episode', { item: episodeItem(), episodeCount: 1 }, SHOWS],
+    ['Season', { item: seasonItem(), episodeCount: 3 }, SHOWS],
+    ['Series', { item: seriesItem(), episodeCount: 5 }, SHOWS],
   ])('shouldMarkTheCardWatchedOnceTheServerSaysSo: %s', async (_kind, media, library) => {
     const home = serveHome()
     home.shelves.set(library.id, [recentlyAddedEdge(media)])
@@ -135,7 +135,7 @@ describe('Recently added on Home', () => {
             continueWatching: [],
             items: [
               {
-                ...media.target,
+                ...media.item,
                 unmatched: false,
                 library: { __typename: 'Library', id: library.id },
                 selectedProfileState: selectedProfileState({ watchStatus: 'WATCHED' }),
@@ -151,10 +151,10 @@ describe('Recently added on Home', () => {
   })
 
   it.each([
-    ['AMovie', { target: movieTarget() }, '/play/file-3?movie=movie-2'],
-    ['OneEpisode', { target: episodeTarget() }, '/play/file-5?episode=episode-5'],
-    ['AMovieWithoutAFile', { target: movieTarget({ files: [null] }) }, undefined],
-    ['SeveralEpisodes', { target: seasonTarget(), episodeCount: 3 }, undefined],
+    ['AMovie', { item: movieItem() }, '/play/file-3?movie=movie-2'],
+    ['OneEpisode', { item: episodeItem() }, '/play/file-5?episode=episode-5'],
+    ['AMovieWithoutAFile', { item: movieItem({ files: [null] }) }, undefined],
+    ['SeveralEpisodes', { item: seasonItem(), episodeCount: 3 }, undefined],
   ])('shouldOfferOnTheBillboardOnlyWhatCanPlayFor%s', async (_arrival, edge, href) => {
     await openHome(serveHome({ shows: [recentlyAddedEdge(edge)] }))
 
@@ -164,7 +164,7 @@ describe('Recently added on Home', () => {
   })
 
   it('shouldOpenTheSeasonWhenNoFileOfTheEpisodeIsAvailable', async () => {
-    serveHome({ shows: [recentlyAddedEdge({ target: episodeTarget({ files: [null] }) })] })
+    serveHome({ shows: [recentlyAddedEdge({ item: episodeItem({ files: [null] }) })] })
     renderAppAt('/')
 
     const card = (await findShelf('TV')).getByRole('link', { name: /Breakage/ })
@@ -179,9 +179,9 @@ describe('Recently added on Home', () => {
     const series = { images: [poster('/series.jpg')] }
     serveHome({
       shows: [
-        recentlyAddedEdge({ target: seasonTarget({ images, series }), episodeCount: 2 }),
+        recentlyAddedEdge({ item: seasonItem({ images, series }), episodeCount: 2 }),
         recentlyAddedEdge({
-          target: episodeTarget({
+          item: episodeItem({
             season: { id: 'other-season', images, series: { ...series, id: 'other' } },
           }),
         }),
@@ -194,16 +194,16 @@ describe('Recently added on Home', () => {
     expect(posters.map((image) => image.getAttribute('src'))).toEqual([url, url])
   })
 
-  it('shouldShowTheOtherMediaWhenATargetFailedOrIsOfAnUnknownKind', async () => {
+  it('shouldShowTheOtherMediaWhenAnItemFailedOrIsOfAnUnknownKind', async () => {
     const home = serveHome({
       shows: [
-        recentlyAddedEdge({ id: 'failed', target: null }),
+        recentlyAddedEdge({ id: 'failed', item: null }),
         recentlyAddedEdge({ id: 'album' }),
-        recentlyAddedEdge({ target: seriesTarget() }),
+        recentlyAddedEdge({ item: seriesItem() }),
       ],
     })
     home.failing = (answer) => {
-      shelfIn(answer).edges[1].node!.target = { __typename: 'Album' }
+      shelfIn(answer).edges[1].node!.item = { __typename: 'Album' }
       return []
     }
     renderAppAt('/')
@@ -213,10 +213,10 @@ describe('Recently added on Home', () => {
     expect(cards.map((card) => card.getAttribute('href'))).toEqual(['/series/series-2'])
   })
 
-  it('shouldShowNoShelfWhenEveryTargetIsOfAnUnknownKind', async () => {
+  it('shouldShowNoShelfWhenEveryItemIsOfAnUnknownKind', async () => {
     const home = serveHome({ shows: [recentlyAddedEdge({ id: 'album' })] })
     home.failing = (answer) => {
-      shelfIn(answer).edges[0].node!.target = { __typename: 'Album' }
+      shelfIn(answer).edges[0].node!.item = { __typename: 'Album' }
       return []
     }
     renderAppAt('/')
@@ -234,17 +234,17 @@ describe('Recently added on Home', () => {
       },
     },
     {
-      lost: 'target',
-      at: ['target', 'seasonNumber'],
+      lost: 'item',
+      at: ['item', 'seasonNumber'],
       lose: (edge: AnswerEdge) => {
-        edge.node!.target = null
+        edge.node!.item = null
       },
     },
   ])('shouldKeepATitleOnRefreshWhenItLosesIts $lost', async ({ at, lose }) => {
     const other = (firstAirDate: string) =>
-      recentlyAddedEdge({ target: seriesTarget({ id: 'other', firstAirDate }) })
+      recentlyAddedEdge({ item: seriesItem({ id: 'other', firstAirDate }) })
     const show = recentlyAddedEdge({
-      target: seasonTarget(),
+      item: seasonItem(),
       episodeCount: 2,
       addedAt: addedOn(20),
     })
@@ -264,11 +264,11 @@ describe('Recently added on Home', () => {
     expect(screen.getByRole('link', { name: /2 new episodes/ })).toBeVisible()
   })
 
-  it('shouldOfferRetryWhenTheOnlyTargetFails', async () => {
-    const home = serveHome({ shows: [recentlyAddedEdge({ id: 'lost', target: null })] })
+  it('shouldOfferRetryWhenTheOnlyItemFails', async () => {
+    const home = serveHome({ shows: [recentlyAddedEdge({ id: 'lost', item: null })] })
     home.failing = () => [
       {
-        path: ['libraries', 1, 'recentlyAdded', 'edges', 0, 'node', 'target'],
+        path: ['libraries', 1, 'recentlyAdded', 'edges', 0, 'node', 'item'],
         message: 'Titles unavailable.',
         extensions: { code: 'UNAVAILABLE' },
       },
@@ -288,23 +288,23 @@ describe('The watch state that Continue watching and Recently added share', () =
     {
       kind: 'Movie',
       watching: movie,
-      target: movieTarget(movie),
+      item: movieItem(movie),
       link: '/play/file-march?movie=march',
       links: 2,
     },
     {
       kind: 'Episode',
       watching: episode,
-      target: episodeTarget(episode),
+      item: episodeItem(episode),
       link: '/play/file-pilot?episode=pilot',
       links: 3,
     },
   ]
   const resumed = (link: string) => `${link}&position=600`
 
-  describe.each(titles)('of one $kind', ({ watching, target, link, links }) => {
+  describe.each(titles)('of one $kind', ({ watching, item, link, links }) => {
     function serveTitle() {
-      const home = serveHome({ shows: [recentlyAddedEdge({ target })] })
+      const home = serveHome({ shows: [recentlyAddedEdge({ item })] })
       home.watching = [watching]
       return home
     }
@@ -357,7 +357,7 @@ describe('The watch state that Continue watching and Recently added share', () =
       await openHome(home)
       const cleared = { selectedProfileState: selectedProfileState() }
       home.watching = [{ ...watching, ...cleared }]
-      home.shelves.set(SHOWS.id, [recentlyAddedEdge({ target: { ...target, ...cleared } })])
+      home.shelves.set(SHOWS.id, [recentlyAddedEdge({ item: { ...item, ...cleared } })])
 
       comeBackOnline()
 

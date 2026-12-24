@@ -34,14 +34,11 @@ query RecentlyAddedPage($libraryId: ID!, $first: Int!, $after: String!) {
   }
 }
 
-# A departure has neither media nor an edge. The media tells it from a change that lacks its edge.
+# An edge that is null, with no error, says that the title left the shelf.
 subscription RecentlyAddedMediaChanged($libraryId: ID!) {
   change: recentlyAddedMediaChanged(libraryId: $libraryId) {
     libraryId
-    itemId
-    media {
-      id
-    }
+    movieOrSeriesId
     edge {
       ...RecentlyAddedEdgeFields
     }
@@ -98,7 +95,7 @@ fragment RecentlyAddedMediaFields on RecentlyAddedMedia {
   id
   addedAt
   episodeCount
-  target {
+  item {
     __typename
     ...HomeWatchState
     ... on Movie {
@@ -191,7 +188,7 @@ fragment ArrivedSeriesFields on Series {
 }
 
 # Both lists read the same state fields, so either answer can stand in when the other one fails.
-fragment HomeWatchState on RecentlyAddedTarget {
+fragment HomeWatchState on RecentlyAddedItem {
   ... on Movie {
     ...MovieWatchState
     selectedProfileState {
