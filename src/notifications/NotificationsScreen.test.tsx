@@ -132,10 +132,9 @@ function withUntypedNodes(page: NotificationsQuery) {
 type NotificationNode = Parameters<typeof notificationEdge>[0] & object
 
 /**
- * Serves the list as the server holds `nodes`, newest first: `first` rows, or 20 when a read does
- * not ask, after the place that `after` names. Like the server, it refuses a read of more than 500
- * rows. Each Notification keeps its place in the list. A test takes one out, changes it or puts
- * news first, where the server would, and tells the page nothing.
+ * Serves the list as the server holds `nodes`, newest first. Like the server, it reads 20 rows when
+ * a read does not ask, and refuses a read of more than 500. A test changes `nodes` where the server
+ * would, and tells the page nothing.
  */
 function serveTheHeldList(nodes: NotificationNode[]) {
   const held = new Map(nodes.map((node, index) => [node.id, notificationEdge(node, index + 1)!]))

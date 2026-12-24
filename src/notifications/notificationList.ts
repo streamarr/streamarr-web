@@ -76,12 +76,9 @@ const NEWEST_PAGE = 20
 const MOST_ROWS_IN_A_READ = 500
 
 /**
- * How many rows a read of the list from its start asks for: every row the list holds, older pages
- * included, never fewer than the newest page and never more than the server reads at once. The
- * answer takes the place of the whole list, so the list drops what the server no longer has, such
- * as what retention deleted, and shows how each request stands now. A row past the answer's end,
- * such as a row that news pushed down or a row past the 500th, loads again as the end of the list
- * comes into view.
+ * How many rows a read of the list from its start asks for: every row the list holds, because the
+ * answer takes the place of the whole list, and never more than the server reads at once. A row
+ * past the answer's end loads again as the end of the list comes into view.
  */
 export function rowsToRead(list: NotificationList | undefined): number {
   return Math.min(Math.max(list?.edges.length ?? 0, NEWEST_PAGE), MOST_ROWS_IN_A_READ)
