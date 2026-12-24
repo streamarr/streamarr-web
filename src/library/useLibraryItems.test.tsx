@@ -267,7 +267,7 @@ function liveAddition(id: string, title: string, cursor = id) {
         itemId: id,
         kind: 'MOVIE',
         item: movieNode(id, title),
-        edge: { __typename: 'MediaEdge', cursor, orderKey: title, node: movieNode(id, title) },
+        placement: { __typename: 'MediaEdge', cursor, orderKey: title, node: movieNode(id, title) },
       },
     },
   }
@@ -948,7 +948,7 @@ describe('useLibraryItems', () => {
           itemId: 'nadir',
           kind: 'MOVIE',
           item: movieNode('nadir', 'Nadir'),
-          edge: {
+          placement: {
             __typename: 'MediaEdge',
             cursor: 'server-nadir',
             orderKey: 'Nadir',

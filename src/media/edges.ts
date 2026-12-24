@@ -10,14 +10,20 @@ export function definedEdges<TEdge extends { cursor: string; node: unknown }>(
 }
 
 /**
- * Replaces an item's edge in a list kept in order-key order; a null edge only removes the item.
- * Keys compare as ascending ASCII strings, whatever the sort direction.
+ * Moves a node's only edge to its place in a list kept in order-key order. Keys compare as
+ * ascending ASCII strings, whatever the sort direction.
  */
 export function placeOrderedEdge<
   TEdge extends OrderedEdgeFieldsFragment & { node: { id: string } },
->(edges: readonly TEdge[], { itemId, edge }: { itemId: string; edge: TEdge | null }): TEdge[] {
-  const others = edges.filter((other) => other.node.id !== itemId)
-  if (edge === null) return others
-  const index = others.findIndex((other) => other.orderKey > edge.orderKey)
-  return others.toSpliced(index < 0 ? others.length : index, 0, edge)
+>(edges: readonly TEdge[], placed: TEdge): TEdge[] {
+  const others = withoutNode(edges, placed.node.id)
+  const index = others.findIndex((other) => other.orderKey > placed.orderKey)
+  return others.toSpliced(index < 0 ? others.length : index, 0, placed)
+}
+
+export function withoutNode<TEdge extends { node: { id: string } }>(
+  edges: readonly TEdge[],
+  nodeId: string,
+): TEdge[] {
+  return edges.filter(({ node }) => node.id !== nodeId)
 }

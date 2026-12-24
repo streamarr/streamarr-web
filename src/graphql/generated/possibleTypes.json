@@ -16,6 +16,10 @@
       "ExistingAccountInvitationProfile",
       "NewAccountInvitationProfile"
     ],
+    "ActiveStreamChange": [
+      "ActiveStream",
+      "EndedActiveStream"
+    ],
     "ActiveStreamMedia": [
       "Episode",
       "Movie"
@@ -129,6 +133,10 @@
     "ContinueWatchingMedia": [
       "Episode",
       "Movie"
+    ],
+    "ContinueWatchingPlacement": [
+      "ContinueWatchingEdge",
+      "RemovedFromList"
     ],
     "CreateHouseholdError": [
       "HouseholdNameRequiredError"
@@ -352,6 +360,10 @@
       "Season",
       "Series"
     ],
+    "LibraryItemPlacement": [
+      "MediaEdge",
+      "RemovedFromList"
+    ],
     "MarkUnwatchedError": [
       "InvalidIdError",
       "ItemNotFoundError"
@@ -501,6 +513,10 @@
       "Movie",
       "Season",
       "Series"
+    ],
+    "RecentlyAddedPlacement": [
+      "RecentlyAddedEdge",
+      "RemovedFromList"
     ],
     "RejectProfileShareError": [
       "ShareNotFoundError",

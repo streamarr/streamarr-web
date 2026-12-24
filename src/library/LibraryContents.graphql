@@ -5,10 +5,16 @@ fragment LibraryItemChangeFields on LibraryItemChange {
   item {
     ...MediaSummaryFields
   }
-  edge(sort: $sort, filter: $filter) {
-    ...OrderedEdgeFields
-    node {
-      ...MediaSummaryFields
+  placement(sort: $sort, filter: $filter) {
+    __typename
+    ... on MediaEdge {
+      ...OrderedEdgeFields
+      node {
+        ...MediaSummaryFields
+      }
+    }
+    ... on RemovedFromList {
+      nodeId
     }
   }
 }
