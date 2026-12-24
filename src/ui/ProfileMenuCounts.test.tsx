@@ -11,7 +11,7 @@ import {
   heldAnswer,
   readsThatCanBeHeld,
 } from '../test/graphqlResponses'
-import { serveGraphqlSocket } from '../test/graphqlSocket'
+import { serveGraphqlSocket, SOCKET_RECONNECT_DEADLINE_MS } from '../test/graphqlSocket'
 import { HOUSEHOLD_ID, meFixture, type MeFixture } from '../test/meFixture'
 import {
   answerNotification,
@@ -445,6 +445,47 @@ describe('The count of offers waiting in the Profile menu', () => {
     socket.publish('PendingOfferCountChanged', pendingCountChanged(held.offers.length))
 
     await menu.findByRole('button', { name: 'Household settings, 1 offer waiting' })
+  })
+
+  it('shouldCountAgainWhenTheServerEndsTheChangesOfBothCountsWithAnOverflow', async () => {
+    const { socket } = serveHome(meFixture(), 3)
+    serveWaitingOffers([offer()])
+    const menu = await openTheProfileMenu()
+    await menu.findByRole('button', { name: 'Notifications, 3 unread' })
+    await menu.findByRole('button', { name: 'Household settings, 1 offer waiting' })
+    await followingPendingCount(socket)
+    await followingNotificationChanges(socket)
+    const subscribesTo = (operation: string) =>
+      socket.state.subscribes.filter((name) => name === operation).length
+    const before = {
+      unread: subscribesTo('NotificationsChanged'),
+      waiting: subscribesTo('PendingOfferCountChanged'),
+    }
+    server.use(
+      // Only a read sent after the menu has subscribed again counts what it missed.
+      graphql.query('UnreadNotificationCount', () => {
+        const missed = subscribesTo('NotificationsChanged') > before.unread
+        return HttpResponse.json({ data: { unreadNotificationCount: missed ? 4 : 3 } })
+      }),
+      graphql.query('PendingOfferCount', () => {
+        const missed = subscribesTo('PendingOfferCountChanged') > before.waiting
+        return HttpResponse.json({ data: pendingCountData(missed ? 2 : 1) })
+      }),
+    )
+
+    const overflow = {
+      message: 'Too many changes',
+      extensions: { code: 'SUBSCRIPTION_OVERFLOW' },
+    }
+    socket.reject('NotificationsChanged', overflow)
+    socket.reject('PendingOfferCountChanged', overflow)
+
+    await menu.findByRole(
+      'button',
+      { name: 'Notifications, 4 unread' },
+      { timeout: SOCKET_RECONNECT_DEADLINE_MS },
+    )
+    await menu.findByRole('button', { name: 'Household settings, 2 offers waiting' })
   })
 
   it('shouldKeepTheWaitingCountCurrentAfterTheAdminLeavesShareOffers', async () => {
