@@ -1,5 +1,5 @@
 import { Button, Center, Loader, NumberInput, Select } from '@mantine/core'
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { requestFailureMessage } from '../../graphql/requestErrors'
 import { userErrorMessage, type UserErrorLike } from '../../graphql/userErrors'
 import settingsStyles from '../../styles/settings.module.css'
@@ -51,10 +51,9 @@ export function answerOf(
 }
 
 /**
- * A server setting that a ServerAdmin sets as a whole number, in one of its `units` when it has
- * more than one. The field shows what the server last confirmed, in the largest unit that holds it
- * whole, until the admin edits it; a refused or unconfirmed save keeps the edit and says why
- * beside it, and a confirmed one goes to the page notice.
+ * A server setting that a ServerAdmin sets as a whole number, in one of its `units`. The field
+ * shows what the server last confirmed, in the largest unit that holds it whole, until the admin
+ * edits it. A refused or unconfirmed save keeps the edit and says why beside it.
  */
 export function AmountSetting({
   words,
@@ -215,21 +214,18 @@ function AmountForm({
         }
         rightSectionWidth={80}
         error={[refusal, unconfirmed && UNCONFIRMED].filter(Boolean).join(' ') || null}
-        inputContainer={(input) =>
-          units.length > 1 ? (
-            <div className={styles.amount}>
-              {input}
-              <UnitChoice
-                label={words.label}
-                units={units}
-                shown={shown}
-                readOnly={saving}
-                onChoose={(unit) => edit({ count: shown.count, unit })}
-              />
-            </div>
-          ) : (
-            input
-          )
+        inputContainer={
+          units.length > 1
+            ? beside(
+                <UnitChoice
+                  label={words.label}
+                  units={units}
+                  shown={shown}
+                  readOnly={saving}
+                  onChoose={(unit) => edit({ count: shown.count, unit })}
+                />,
+              )
+            : undefined
         }
       />
       <div className={settingsStyles.formActions}>
@@ -243,6 +239,15 @@ function AmountForm({
         </Button>
       </div>
     </form>
+  )
+}
+
+function beside(choice: ReactNode) {
+  return (input: ReactNode) => (
+    <div className={styles.amount}>
+      {input}
+      {choice}
+    </div>
   )
 }
 
