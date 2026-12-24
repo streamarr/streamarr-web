@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { graphql, HttpResponse } from 'msw'
+import { graphql, type GraphQLQuery, type GraphQLResponseBody, HttpResponse } from 'msw'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type {
   NotificationsQuery,
@@ -119,6 +119,16 @@ function servePages(...pages: NotificationsQuery[]) {
   return reads
 }
 
+/** The server's answer with `page`, whose null nodes are Notifications of kinds it has no type for. */
+function withUntypedNodes(page: NotificationsQuery) {
+  const errors = page.notifications.edges.flatMap((edge, index) =>
+    edge?.node === null
+      ? [{ message: 'No type.', path: ['notifications', 'edges', index, 'node'] }]
+      : [],
+  )
+  return HttpResponse.json<GraphQLResponseBody<GraphQLQuery>>({ data: page, errors })
+}
+
 describe('Notifications', () => {
   it('shouldOpenNotificationsFromTheProfileMenu', async () => {
     serve(notificationsPage([offerNotification()]))
@@ -179,6 +189,35 @@ describe('Notifications', () => {
 
     expect(await screen.findByText('No notifications.')).toBeVisible()
     expect(screen.queryByRole('list', { name: 'Notifications' })).not.toBeInTheDocument()
+  })
+
+  it('shouldListTheOthersWhenTheServerHasNoTypeForTheKindOfOne', async () => {
+    serve()
+    server.use(
+      graphql.query('Notifications', () =>
+        withUntypedNodes(notificationsPage([offerNotification(), null, answerNotification()])),
+      ),
+    )
+    renderAppAt(NOTIFICATIONS)
+
+    await screen.findByText(OFFER_LINE)
+
+    expect(lines()).toEqual([OFFER_LINE, ANSWER_LINE])
+  })
+
+  it('shouldSayTheListCouldNotLoadWhenANotificationCouldNotBeRead', async () => {
+    serve()
+    server.use(
+      graphql.query('Notifications', () =>
+        HttpResponse.json({
+          data: notificationsPage([offerNotification(), null]),
+          errors: [{ message: 'boom', path: ['notifications', 'edges', 1, 'node', 'message'] }],
+        }),
+      ),
+    )
+    renderAppAt(NOTIFICATIONS)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load notifications.")
   })
 
   it('shouldOfferRetryWhenTheListCannotLoad', async () => {
@@ -473,6 +512,24 @@ describe('Older Notifications', () => {
     ])
   })
 
+  it('shouldLoadTheOtherOlderNotificationsWhenTheServerHasNoTypeForTheKindOfOne', async () => {
+    serve()
+    server.use(
+      graphql.query('Notifications', ({ variables }) =>
+        (variables as { after?: string | null }).after
+          ? withUntypedNodes(notificationsPage([null, answerAbout('Leo')], { from: 3 }))
+          : HttpResponse.json({ data: NEWEST }),
+      ),
+    )
+    renderAppAt(NOTIFICATIONS)
+    await screen.findByText('“Cabin” accepted the Profile “Alex”.')
+
+    await reachTheEndOfTheList()
+
+    expect(await screen.findByText('“Cabin” accepted the Profile “Leo”.')).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('shouldOfferRetryWhenOlderNotificationsCannotLoad', async () => {
     serve()
     servePages(NEWEST, OLDER)
@@ -760,6 +817,32 @@ describe('Notifications as they change elsewhere', () => {
 
     await screen.findByText(ANSWER_LINE)
     expect(lines()).toEqual([ANSWER_LINE, OFFER_LINE])
+  })
+
+  it('shouldKeepTheListCurrentWhenAChangeNamesANotificationOfAKindWithoutAType', async () => {
+    const { socket } = await openWithAnOffer()
+    const mara = answerAbout('Mara')
+    // The change reports an error, so the page reads again, and that answer has the same null node.
+    server.use(
+      graphql.query('Notifications', () =>
+        withUntypedNodes(notificationsPage([null, mara, leo, offerNotification()])),
+      ),
+    )
+
+    socket.publish('NotificationsChanged', {
+      ...notificationsChanged([
+        notificationChange('of-a-new-kind', notificationEdge(null, 0)),
+        notificationChange(leo.id, notificationEdge(leo, 0)),
+      ]),
+      errors: [
+        {
+          message: 'No type.',
+          path: ['notificationsChanged', 'notifications', 0, 'edge', 'node'],
+        },
+      ],
+    })
+
+    await waitFor(() => expect(lines()).toEqual([mara.message, ANSWER_LINE, OFFER_LINE]))
   })
 
   it('shouldLeaveOutAChangeBelowTheLoadedPages', async () => {
