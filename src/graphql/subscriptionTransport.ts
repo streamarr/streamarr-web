@@ -38,9 +38,9 @@ export interface SubscriptionTransport {
   /**
    * Reports missed changes once the operations started so far have subscribed on the open socket,
    * or once a socket that is not open yet connects. An open socket reports nothing for a new
-   * operation on its own, though one that replaces an ended operation missed the changes between.
+   * operation on its own. Resolves once an open socket has reported, or at once without one.
    */
-  reportMissedChangesOnceSubscribed(): void
+  reportMissedChangesOnceSubscribed(): Promise<void>
 }
 
 interface SubscriptionTransportDependencies {
@@ -55,7 +55,7 @@ interface Connection {
   client: Client
   link: GraphQLWsLink
   acknowledged: boolean
-  reportPending?: boolean
+  report?: Promise<void>
   renewBeforeReconnect: boolean
   lastCloseCode: number | null
 }
@@ -115,18 +115,20 @@ export function createSubscriptionTransport({
 
   // graphql-ws sends each subscribe frame after the connect promise it awaits settles, and that
   // promise settles after the connected event; one task later every frame is on the socket.
-  const notifyOnceSubscribed = (connection: Connection): void => {
-    if (connection.reportPending) return
-    connection.reportPending = true
-    setTimeout(() => {
-      connection.reportPending = false
-      if (connection === current) notifyMissedChanges()
-    }, 0)
+  const notifyOnceSubscribed = (connection: Connection): Promise<void> => {
+    connection.report ??= new Promise((resolve) => {
+      setTimeout(() => {
+        connection.report = undefined
+        if (connection === current) notifyMissedChanges()
+        resolve()
+      }, 0)
+    })
+    return connection.report
   }
 
   const onConnected = (connection: Connection): void => {
     connection.acknowledged = true
-    if (connection === current) notifyOnceSubscribed(connection)
+    if (connection === current) void notifyOnceSubscribed(connection)
   }
 
   // graphql-ws hands the browser's CloseEvent through untyped.
@@ -181,7 +183,7 @@ export function createSubscriptionTransport({
     const open = current?.acknowledged === true ? current : undefined
     for (const live of due) live.start()
     // A socket that is not open yet reports once it connects.
-    if (open) notifyOnceSubscribed(open)
+    if (open) void notifyOnceSubscribed(open)
   }
 
   const resubscribeLater = (live: LiveOperation, delay: number): void => {
@@ -296,8 +298,8 @@ export function createSubscriptionTransport({
       missedChangeListeners.add(listener)
       return () => missedChangeListeners.delete(listener)
     },
-    reportMissedChangesOnceSubscribed() {
-      if (current?.acknowledged) notifyOnceSubscribed(current)
+    async reportMissedChangesOnceSubscribed() {
+      if (current?.acknowledged) await notifyOnceSubscribed(current)
     },
   }
 }

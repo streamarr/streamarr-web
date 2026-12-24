@@ -10,6 +10,7 @@ import type {
 } from '../graphql/generated/graphql'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
 import { meFixture, profileFixture } from '../test/meFixture'
+import { movieTarget, recentlyAddedEdge, recentlyAddedShelf } from '../test/recentlyAddedFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 
@@ -78,7 +79,7 @@ function continueWatchingCard(movie: Title) {
     tagline: null,
     summary: null,
     runtime: 100,
-    createdOn: '2026-08-26T12:00:00Z',
+    addedAt: '2026-08-26T12:00:00Z',
     genres: [],
     images: [],
     selectedProfileState: stateOf(movie),
@@ -99,15 +100,14 @@ function recentlyAddedRail(titles: Title[]) {
     id: MOVIES,
     name: 'Movies',
     type: 'MOVIE',
-    items: {
-      edges: titles.map((each) => {
+    recentlyAdded: recentlyAddedShelf(
+      titles.map((each) => {
         const { images, ...shown } = continueWatchingCard(each)
-        return {
-          cursor: each.id,
-          node: { ...card(each), ...shown, backdropImages: images },
-        }
+        return recentlyAddedEdge({
+          target: movieTarget({ ...card(each), ...shown, backdropImages: images }),
+        })
       }),
-    },
+    ),
   }
 }
 

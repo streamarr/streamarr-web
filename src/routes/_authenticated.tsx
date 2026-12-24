@@ -80,7 +80,7 @@ function Authenticated() {
     const previous = subscribedAsAdministrator.current
     subscribedAsAdministrator.current = administers
     if (previous !== null && previous !== administers)
-      subscriptions.reportMissedChangesOnceSubscribed()
+      void subscriptions.reportMissedChangesOnceSubscribed()
     return () => stops.forEach((stop) => stop())
   }, [client, profileId, administers, subscriptions])
   return <Outlet />

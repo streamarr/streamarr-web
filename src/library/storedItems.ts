@@ -6,10 +6,11 @@ import {
   type MediaFilter,
   type MediaSort,
 } from '../graphql/generated/graphql'
+import { writeEntity } from '../media/writeEntity'
 
 type Items = NonNullable<LibraryPageQuery['library']['items']>
 // Stored edges are embedded objects whose nodes are references to normalized items.
-export type StoredEdge = {
+type StoredEdge = {
   __typename: 'MediaEdge'
   cursor: string
   orderKey: string
@@ -56,18 +57,12 @@ export function storeEdges(cache: ApolloCache, edges: Items['edges']): StoredIte
   })
 }
 
-/**
- * Normalizes one title. Apollo retains every entity written explicitly, against gc; a title is
- * released at once, so it stays only while a list or query still reaches it.
- */
 export function writeTitle(cache: ApolloCache, title: MediaSummaryFieldsFragment) {
-  const reference = cache.writeFragment({
+  return writeEntity(cache, {
     fragment: MediaSummaryFieldsFragmentDoc,
     fragmentName: 'MediaSummaryFields',
     data: title,
   })
-  if (reference) (cache as InMemoryCache).release(reference.__ref)
-  return reference
 }
 
 /** Writes a page's library fields, which every page carries alongside its titles. */

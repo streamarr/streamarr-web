@@ -1,9 +1,11 @@
-import { useApolloClient } from '@apollo/client/react'
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { ApolloClient } from '@apollo/client'
+import { createContext, useContext, type ReactNode } from 'react'
+import { useProfileScope } from '../media/useProfileScope'
 import { createLibraryContents } from './libraryContents'
 
 type Contents = ReturnType<typeof createLibraryContents>
 const LibraryContentsContext = createContext<Contents | null>(null)
+const createContents = (client: ApolloClient) => createLibraryContents({ client })
 
 export function LibraryContentsProvider({
   profileId,
@@ -14,30 +16,9 @@ export function LibraryContentsProvider({
   pathname: string
   children: ReactNode
 }>) {
-  const client = useApolloClient()
-  const [generation, setGeneration] = useState(0)
-  const identity = profileId ? `${profileId}:${generation}` : null
-  const contents = useMemo(
-    () => (identity ? createLibraryContents({ client }) : null),
-    [client, identity],
-  )
-  useEffect(() => {
-    const reset = () => {
-      contents?.dispose()
-      setGeneration((value) => value + 1)
-      return Promise.resolve()
-    }
-    const clear = client.onClearStore(reset)
-    const resetStore = client.onResetStore(reset)
-    return () => {
-      clear()
-      resetStore()
-      contents?.dispose()
-    }
-  }, [client, contents])
-  useEffect(() => contents?.leaveUnlessWithin(pathname), [contents, pathname])
+  const { identity, scope } = useProfileScope({ create: createContents, profileId, pathname })
   return (
-    <LibraryContentsContext key={identity} value={contents}>
+    <LibraryContentsContext key={identity} value={scope}>
       {children}
     </LibraryContentsContext>
   )

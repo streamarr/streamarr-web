@@ -4,12 +4,18 @@ import { describe, expect, it, vi } from 'vitest'
 import type { LibraryFieldsFragment } from '../graphql/generated/graphql'
 import { watchingConnection, watchingMovie } from '../test/continueWatchingFixtures'
 import { deferred } from '../test/deferred'
-import { networkFailure } from '../test/graphqlResponses'
+import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
+import { addLibraries, film, goTo, openHome as openServedHome, serveHome } from '../test/homeServer'
 import { meFixture, profileFixture } from '../test/meFixture'
+import {
+  movieTarget,
+  recentlyAddedEdge,
+  recentlyAddedShelf,
+  seriesTarget,
+} from '../test/recentlyAddedFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
-import { selectedProfileState } from '../test/selectedProfileStateFixture'
 
 const VIEWER = meFixture({ scope: 'profile', profiles: [profileFixture({ selected: true })] })
 const VIEWING_ADMIN = meFixture({
@@ -33,25 +39,14 @@ const SHOWS: LibraryFieldsFragment = {
   type: 'SERIES',
 }
 
-const EVERLIGHT_EDGE = {
-  cursor: 'm1',
-  node: {
-    __typename: 'Movie',
-    id: 'm1',
-    title: 'Everlight',
-    titleSort: 'Everlight',
-    releaseDate: '2024-01-01',
-    runtime: 100,
-    selectedProfileState: selectedProfileState(),
-    images: [],
-    tagline: null,
-    summary: null,
-    createdOn: '2026-08-27T12:00:00Z',
-    genres: [],
-    files: [{ __typename: 'MediaFile', id: 'f1' }],
-    backdropImages: [],
-  },
+const SCANNING = {
+  filepathUri: 'file:///media/movies',
+  status: 'SCANNING',
+  scanStartedOn: '2026-08-28T11:40:00Z',
+  scanCompletedOn: null,
 }
+
+const EVERLIGHT_EDGE = recentlyAddedEdge({ target: movieTarget({ title: 'Everlight' }) })
 
 const NO_ITEMS = {
   edges: [],
@@ -84,7 +79,10 @@ function serve(libraries = [MOVIES], me = VIEWER) {
       HttpResponse.json({
         data: {
           continueWatching: watchingConnection(state.watching),
-          libraries: state.libraries.map((library) => ({ ...library, items: { edges: [] } })),
+          libraries: state.libraries.map((library) => ({
+            ...library,
+            recentlyAdded: recentlyAddedShelf(),
+          })),
         },
       }),
     ),
@@ -105,8 +103,11 @@ function topBar() {
   return screen.getByRole('navigation', { name: 'Primary' })
 }
 
+// Home also follows the items of each Library, which these tests leave to the shelves.
 function libraryOperations(state: Served) {
-  return state.socket.state.subscribes.filter((name) => name.includes('Library')).sort()
+  return state.socket.state.subscribes
+    .filter((name) => name.includes('Library') && !name.startsWith('LibraryItem'))
+    .sort()
 }
 
 function selectsAdministration(state: Served, operationName: string) {
@@ -149,6 +150,32 @@ describe('subscribeToLibraryChanges', () => {
     expect(await within(topBar()).findByRole('link', { name: 'TV shows' })).toBeInTheDocument()
   })
 
+  it.each([
+    ['LosesTheRole', { serverAdmin: true, operations: 32, follows: 'LibraryAdded' }],
+    ['GainsTheRole', { serverAdmin: false, operations: 31, follows: 'AdminLibraryAdded' }],
+  ])(
+    'shouldKeepFollowingAdditionsOnAFullConnectionWhenAServerAdmin%s',
+    async (_change, { serverAdmin, operations, follows }) => {
+      const home = serveHome({ films: [film({ id: 'March', day: 20 })] })
+      home.serverAdmin = serverAdmin
+      addLibraries(home, 14)
+      const { router } = await openServedHome(home)
+      await waitFor(() => expect(home.socket.liveOperations()).toHaveLength(operations))
+
+      home.serverAdmin = !serverAdmin
+      comeBackOnline()
+      await waitFor(() => expect(home.socket.isLive(follows)).toBe(true))
+      expect(home.socket.state.refused).toEqual([])
+
+      await goTo(router, '/library/films')
+      await waitFor(() => expect(home.socket.isLive('RecentlyAddedMediaChanged')).toBe(false))
+      home.socket.publish(follows, {
+        data: { libraryAdded: { ...SHOWS, name: 'Extras', administration: SCANNING } },
+      })
+      expect(await within(topBar()).findByRole('link', { name: 'Extras' })).toBeInTheDocument()
+    },
+  )
+
   it('shouldShowAPushedNameInTheTopBarForAServerAdmin', async () => {
     const state = serve([MOVIES], VIEWING_ADMIN)
     await openHome(state)
@@ -166,12 +193,7 @@ describe('subscribeToLibraryChanges', () => {
         libraryStatusChanged: {
           ...MOVIES,
           name: 'Films',
-          administration: {
-            filepathUri: 'file:///media/movies',
-            status: 'SCANNING',
-            scanStartedOn: '2026-08-28T11:40:00Z',
-            scanCompletedOn: null,
-          },
+          administration: SCANNING,
         },
       },
     })
@@ -211,17 +233,21 @@ describe('subscribeToLibraryChanges', () => {
   it('shouldKeepHomeOnScreenWhileItReadsAgainForAPushedLibrary', async () => {
     const state = serve()
     let homeReads = 0
-    const secondRead = deferred()
+    let answered = Promise.resolve()
     server.use(
       graphql.query('Home', async () => {
         homeReads++
-        if (homeReads > 1) await secondRead.promise
+        await answered
         return HttpResponse.json({
           data: {
             continueWatching: watchingConnection([]),
             libraries: state.libraries.map((library) => ({
               ...library,
-              items: { edges: library.id === MOVIES.id ? [EVERLIGHT_EDGE] : [] },
+              recentlyAdded: recentlyAddedShelf(
+                library.id === MOVIES.id
+                  ? [EVERLIGHT_EDGE]
+                  : [recentlyAddedEdge({ target: seriesTarget({ title: 'Northern Line' }) })],
+              ),
             })),
           },
         })
@@ -229,16 +255,22 @@ describe('subscribeToLibraryChanges', () => {
     )
     await openHome(state)
     const everlight = await screen.findByRole('heading', { name: 'Everlight' })
+    // The socket's opening earns the second read, so the next one can only follow the push.
+    await waitFor(() => expect(homeReads).toBe(2))
+    await waitFor(() => expect(state.socket.isLive('RecentlyAddedMediaChanged')).toBe(true))
+    const answer = deferred()
+    answered = answer.promise
 
     state.libraries = [MOVIES, SHOWS]
     state.socket.publish('LibraryAdded', { data: { libraryAdded: SHOWS } })
 
     // Home's rails need the added Library's titles, which the change does not carry.
-    await waitFor(() => expect(homeReads).toBe(2))
+    await waitFor(() => expect(homeReads).toBe(3))
     expect(everlight).toBeInTheDocument()
-    expect(within(topBar()).getByRole('link', { name: 'TV shows' })).toBeInTheDocument()
-    secondRead.resolve()
-    expect(await screen.findByRole('heading', { name: 'Everlight' })).toBeInTheDocument()
+    expect(screen.queryByText('Northern Line')).not.toBeInTheDocument()
+    answer.resolve()
+    expect(await screen.findByRole('link', { name: /Northern Line/ })).toBeInTheDocument()
+    expect(everlight).toBeInTheDocument()
   })
 
   it('shouldDropAContinueWatchingTitleWhenAPushedRemovalTakesItsLibrary', async () => {

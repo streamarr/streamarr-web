@@ -6,6 +6,7 @@ import type { WatchStatus } from '../graphql/generated/graphql'
 import { describe, expect, it } from 'vitest'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
 import { meFixture, profileFixture } from '../test/meFixture'
+import { movieTarget, recentlyAddedEdge, recentlyAddedShelf } from '../test/recentlyAddedFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 
@@ -63,7 +64,7 @@ const CONTINUE_WATCHING_MOVIE = {
   tagline: null,
   summary: null,
   runtime: 100,
-  createdOn: '2026-08-26T12:00:00Z',
+  addedAt: '2026-08-26T12:00:00Z',
   genres: [],
   images: [],
   selectedProfileState: selectedProfileState({
@@ -79,22 +80,6 @@ const RECENTLY_ADDED = {
   id: LIBRARY_ID,
   name: 'Movies',
   type: 'MOVIE',
-  items: {
-    edges: [
-      {
-        cursor: 'm2',
-        node: {
-          ...NORTHERN_LINE_CARD,
-          tagline: null,
-          summary: null,
-          createdOn: '2026-08-27T12:00:00Z',
-          genres: [],
-          files: [{ __typename: 'MediaFile', id: 'f2' }],
-          backdropImages: [],
-        },
-      },
-    ],
-  },
 }
 
 type SavedWatchState = { watchStatus?: WatchStatus; watchProgress?: unknown }
@@ -159,12 +144,9 @@ function serve(me = WATCHER) {
           libraries: [
             {
               ...RECENTLY_ADDED,
-              items: {
-                edges: RECENTLY_ADDED.items.edges.map((edge) => ({
-                  ...edge,
-                  node: withSaved(edge.node),
-                })),
-              },
+              recentlyAdded: recentlyAddedShelf([
+                recentlyAddedEdge({ target: movieTarget(withSaved(NORTHERN_LINE_CARD)) }),
+              ]),
             },
           ],
         },

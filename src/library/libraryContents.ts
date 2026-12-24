@@ -1,4 +1,3 @@
-import { CombinedGraphQLErrors } from '@apollo/client/errors'
 import type {
   ApolloCache,
   ApolloClient,
@@ -18,21 +17,22 @@ import {
   type LibraryPageQuery,
   type LibraryPageQueryVariables,
 } from '../graphql/generated/graphql'
-import { definedEdges } from '../media/edges'
-import { responsePathHasError } from '../graphql/responseErrors'
+import { listenForChanges } from '../graphql/listenForChanges'
+import { createChangeQueue } from '../media/changeQueue'
+import {
+  expandBounds,
+  placeInWindow,
+  withoutEntity,
+  type WindowBounds,
+} from '../media/loadedWindow'
+import { isTitlePage } from '../media/useProfileScope'
 import { retainLibraryItemsConnection } from '../media/watchedState'
-import { modifyLoadedItems, writeTitle, type StoredEdge, type StoredItems } from './storedItems'
+import { modifyLoadedItems, writeTitle, type StoredItems } from './storedItems'
 
 type Items = NonNullable<LibraryPageQuery['library']['items']>
 type View = {
   variables: LibraryPageQueryVariables & { libraryId: string }
   onItemsChanged: (previous: Items, next: Items) => void
-}
-type Bounds = {
-  first: string | null
-  last: string | null
-  startCursor?: string | null
-  endCursor?: string | null
 }
 
 /** Owns one library view through its detail routes. Query recovery uses the retained observer. */
@@ -107,10 +107,7 @@ export function createLibraryContents({ client }: { client: ApolloClient }) {
     select,
     leaveUnlessWithin(pathname: string) {
       if (!active) return
-      if (
-        pathname === `/library/${active.view.variables.libraryId}` ||
-        /^\/(movie|series|season)\//.test(pathname)
-      )
+      if (pathname === `/library/${active.view.variables.libraryId}` || isTitlePage(pathname))
         return
       release(true)
     },
@@ -150,71 +147,42 @@ function subscribeToLibraryContents({
   const { variables, onItemsChanged } = view
   const { libraryId, sort, filter } = variables
   let stopped = false
-  const subscriptions: { unsubscribe: () => void }[] = []
-  const bounds: Bounds = { first: null, last: null }
+  const subscriptions: (() => void)[] = []
+  const bounds: WindowBounds = { first: null, last: null }
   const releaseConnection = retainLibraryItemsConnection(client.cache, {
     libraryId,
     args: { sort: sort ?? {}, filter: filter ?? {} },
   })
 
+  let loadedTitles = 0
+  const queue = createChangeQueue({ apply: applyChanges, loadedTitles: () => loadedTitles })
+
   function stop() {
     if (stopped) return
     stopped = true
-    clearTimeout(applyTimer)
-    for (const subscription of subscriptions) subscription.unsubscribe()
+    queue.stop()
+    for (const unsubscribe of subscriptions) unsubscribe()
     releaseConnection()
   }
 
-  function listen<TData, TVariables extends OperationVariables>(
+  function listen<TData extends { change: unknown }, TVariables extends OperationVariables>(
     query: TypedDocumentNode<TData, TVariables>,
     args: TVariables,
     apply: (data: TData) => void,
   ) {
     if (stopped) return
-    let refusal: unknown
     subscriptions.push(
-      client
-        .subscribe({ query, variables: args, fetchPolicy: 'no-cache', errorPolicy: 'all' })
-        .subscribe({
-          next: ({ data, error }) => {
-            if (error && (data == null || isTerminalRefusal(error))) refusal = error
-            // A failed edge or item is not a removal. Shared recovery reads incomplete changes again.
-            if (!stopped && data && !responsePathHasError(error, ['change'])) apply(data)
-          },
-          error: (error: unknown) => {
-            if (!stopped) onRefused(error)
-          },
-          complete: () => {
-            if (stopped) return
-            if (refusal !== undefined) {
-              onRefused(refusal)
-              return
-            }
-            onRemoved()
-          },
-        }),
+      listenForChanges(client, {
+        query,
+        variables: args,
+        apply,
+        onRefused,
+        onCompleted: onRemoved,
+      }),
     )
   }
 
-  // A list write costs time, and an entry in Apollo's read caches, in proportion to the loaded
-  // titles. Changes queue, and a list is written again only after an interval that grows with
-  // its length, so a scan's writes cost about the same each second however large the list is.
-  const pending: LiveChange[] = []
-  let applyTimer: ReturnType<typeof setTimeout> | undefined
-  let appliedAt = -Infinity
-  let loadedTitles = 0
-
-  function enqueue(change: LiveChange) {
-    pending.push(change)
-    const interval = Math.min(MAX_LIST_WRITE_INTERVAL_MS, loadedTitles * LIST_WRITE_MS_PER_TITLE)
-    applyTimer ??= setTimeout(applyPending, Math.max(0, appliedAt + interval - Date.now()))
-  }
-
-  function applyPending() {
-    applyTimer = undefined
-    appliedAt = Date.now()
-    const changes = pending.splice(0)
-    if (stopped) return
+  function applyChanges(changes: readonly LiveChange[]) {
     client.cache.batch({
       update(cache) {
         for (const change of changes) normalizeItem(cache, change)
@@ -244,21 +212,20 @@ function subscribeToLibraryContents({
   function applyChange(change: LibraryItemChangeFieldsFragment | null | undefined) {
     if (change?.libraryId !== libraryId) return
     const entity = entityOf(change.itemId, change.kind)
-    if (entity) enqueue({ at: 'changed', entity, change })
+    if (entity) queue.enqueue({ at: 'changed', entity, change })
   }
 
   // Retained through detail routes, so a read of the active queries after missed changes reads
   // this window again too. It follows the screen's variables, so both read from the same title.
   const windowQuery = client.watchQuery({ query: LibraryPageDocument, variables })
-  subscriptions.push(
-    windowQuery.subscribe({
-      next: (result) => {
-        if (!stopped && result.dataState === 'complete' && result.data.library.items)
-          expandBounds(bounds, result.data.library.items)
-      },
-      error: () => {},
-    }),
-  )
+  const windowSubscription = windowQuery.subscribe({
+    next: (result) => {
+      if (!stopped && result.dataState === 'complete' && result.data.library.items)
+        expandBounds(bounds, result.data.library.items)
+    },
+    error: () => {},
+  })
+  subscriptions.push(() => windowSubscription.unsubscribe())
   listen(LibraryItemAddedDocument, { libraryId, sort, filter }, ({ change }) => applyChange(change))
   listen(LibraryItemUpdatedDocument, { libraryId, sort, filter }, ({ change }) =>
     applyChange(change),
@@ -267,7 +234,7 @@ function subscribeToLibraryContents({
     if (change?.libraryId !== libraryId) return
     if (change.kind !== 'MOVIE' && change.kind !== 'SERIES') return
     const entity = entityOf(change.itemId, change.kind)
-    if (entity) enqueue({ at: 'removed', entity })
+    if (entity) queue.enqueue({ at: 'removed', entity })
   })
   listen(LibraryItemCountChangedDocument, { libraryId }, (data) => {
     if (data.change?.id !== libraryId) return
@@ -285,24 +252,6 @@ function subscribeToLibraryContents({
     },
   }
 }
-
-function expandBounds(bounds: Bounds, items: Items) {
-  const startCursor = items.pageInfo.hasPreviousPage ? items.pageInfo.startCursor : null
-  const endCursor = items.pageInfo.hasNextPage ? items.pageInfo.endCursor : null
-  // Server anchors change on recovery and continuation, but survive live removals.
-  if (bounds.startCursor !== startCursor) bounds.first = null
-  if (bounds.endCursor !== endCursor) bounds.last = null
-  bounds.startCursor = startCursor
-  bounds.endCursor = endCursor
-  const edges = definedEdges(items.edges)
-  for (const edge of edges) {
-    if (bounds.first === null || edge.orderKey < bounds.first) bounds.first = edge.orderKey
-    if (bounds.last === null || edge.orderKey > bounds.last) bounds.last = edge.orderKey
-  }
-}
-
-const LIST_WRITE_MS_PER_TITLE = 0.5
-const MAX_LIST_WRITE_INTERVAL_MS = 1000
 
 type LiveChange =
   | { at: 'changed'; entity: string; change: LibraryItemChangeFieldsFragment }
@@ -325,7 +274,7 @@ function finallyRemoved(changes: readonly LiveChange[]) {
 function placeEdge(
   items: StoredItems,
   change: LiveChange,
-  bounds: Bounds,
+  bounds: WindowBounds,
   toReference: (item: StoreObject) => Reference | undefined,
 ): StoredItems {
   if (change.at === 'removed') return withoutEntity(items, change.entity)
@@ -333,51 +282,12 @@ function placeEdge(
   if (edge === null) return withoutEntity(items, change.entity)
   const node = edge?.node
   if (node?.__typename !== 'Movie' && node?.__typename !== 'Series') return items
-  const { orderKey, cursor } = edge
-  const { hasPreviousPage, hasNextPage } = items.pageInfo
-  const beforeWindow = hasPreviousPage && (bounds.first === null || orderKey < bounds.first)
-  const afterWindow = hasNextPage && (bounds.last === null || orderKey > bounds.last)
-  if (beforeWindow || afterWindow) return withoutEntity(items, change.entity)
-  const current = items.edges.find((stored) => stored?.node?.__ref === change.entity)
-  if (current?.cursor === cursor && current.orderKey === orderKey) return items
   const reference = toReference(node)
   if (!reference) return items
-  const others = withoutEntity(items, change.entity).edges
-  const index = others.findIndex((other) => other !== null && other.orderKey > orderKey)
-  const placed: StoredEdge = { __typename: 'MediaEdge', cursor, orderKey, node: reference }
-  return withEdges(items, others.toSpliced(index < 0 ? others.length : index, 0, placed))
-}
-
-function withoutEntity(items: StoredItems, entity: string) {
-  const index = items.edges.findIndex((stored) => stored?.node?.__ref === entity)
-  return index < 0 ? items : withEdges(items, items.edges.toSpliced(index, 1))
-}
-
-function withEdges(items: StoredItems, edges: StoredItems['edges']): StoredItems {
-  const placed = edges.filter((edge) => edge?.node)
-  return {
-    ...items,
-    edges,
-    pageInfo: {
-      ...items.pageInfo,
-      // A partial window can become empty. Its last server cursors still anchor continuation.
-      startCursor: items.pageInfo.hasPreviousPage
-        ? items.pageInfo.startCursor
-        : (placed[0]?.cursor ?? items.pageInfo.startCursor),
-      endCursor: items.pageInfo.hasNextPage
-        ? items.pageInfo.endCursor
-        : (placed.at(-1)?.cursor ?? items.pageInfo.endCursor),
-    },
-  }
-}
-
-function isTerminalRefusal(error: unknown) {
-  return (
-    CombinedGraphQLErrors.is(error) &&
-    error.errors.some(
-      (entry) =>
-        (entry.extensions?.code === 'FORBIDDEN' || entry.extensions?.code === 'PROFILE_REQUIRED') &&
-        (entry.path?.length ?? 0) <= 1,
-    )
+  const { cursor, orderKey } = edge
+  return placeInWindow(
+    items,
+    { __typename: 'MediaEdge', cursor, orderKey, node: reference },
+    bounds,
   )
 }

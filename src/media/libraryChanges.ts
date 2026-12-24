@@ -110,10 +110,10 @@ function subscribeToLibraryChange<TData>(
       }
       if (error) onStop?.(error)
     })
-  // A remount that subscribes before this task runs joins the same operation, as useSubscription's
-  // does, instead of ending it and starting another.
+  // A remount that subscribes in this task joins the same operation instead of starting another.
+  // No later than that: on a full connection the operation that replaces this one needs its place.
   return () => {
     stopped = true
-    setTimeout(() => subscription.unsubscribe())
+    queueMicrotask(() => subscription.unsubscribe())
   }
 }

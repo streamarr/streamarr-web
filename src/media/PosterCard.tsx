@@ -8,6 +8,7 @@ import { WatchedBadge, type WatchedBadgeProps } from './WatchedBadge'
 export function PosterCard({
   title,
   meta,
+  detail,
   image,
   blurHash,
   badge,
@@ -17,6 +18,7 @@ export function PosterCard({
 }: Readonly<{
   title: string
   meta: string
+  detail?: string | null
   image: PickedImage | null
   blurHash: string | null
   badge?: WatchedBadgeProps
@@ -38,6 +40,7 @@ export function PosterCard({
         {title}
       </div>
       <div className={styles.posterMeta}>{meta}</div>
+      {detail && <div className={styles.posterMeta}>{detail}</div>}
     </div>
   )
 }

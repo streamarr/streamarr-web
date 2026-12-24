@@ -11,10 +11,40 @@ query HomeLibraries {
   ...HomeLibraryList
 }
 
+# Never sent. Home stores its list of Libraries with this, which leaves their shelves as they are.
+query HomeLibraryNames {
+  libraries {
+    ...HomeLibrary
+  }
+}
+
 query RecentlyAdded($libraryId: ID!) {
   library(id: $libraryId) {
     id
     ...RecentlyAddedShelf
+  }
+}
+
+query RecentlyAddedPage($libraryId: ID!, $first: Int!, $after: String!) {
+  library(id: $libraryId) {
+    id
+    recentlyAdded(first: $first, after: $after) {
+      ...RecentlyAddedPageFields
+    }
+  }
+}
+
+# A departure has neither media nor an edge. The media tells it from a change that lacks its edge.
+subscription RecentlyAddedMediaChanged($libraryId: ID!) {
+  change: recentlyAddedMediaChanged(libraryId: $libraryId) {
+    libraryId
+    itemId
+    media {
+      id
+    }
+    edge {
+      ...RecentlyAddedEdgeFields
+    }
   }
 }
 
@@ -28,75 +58,180 @@ fragment WatchingShelf on Query {
 
 fragment HomeLibraryList on Query {
   libraries {
-    id
-    name
-    type
+    ...HomeLibrary
     ...RecentlyAddedShelf
   }
 }
 
+fragment HomeLibrary on Library {
+  id
+  name
+  type
+}
+
 fragment RecentlyAddedShelf on Library {
-  items(first: 18, sort: { by: ADDED, direction: DESC }) {
-    edges {
-      cursor
-      node {
-        ...MediaSummaryFields
-        ... on Movie {
-          tagline
-          summary
-          createdOn
-          genres {
-            id
-            name
-          }
-          files {
-            id
-          }
-          backdropImages: images(type: BACKDROP) {
-            ...ImageWithAmbientFields
-          }
-        }
-        ... on Series {
-          tagline
-          summary
-          createdOn
-          genres {
-            id
-            name
-          }
-          backdropImages: images(type: BACKDROP) {
-            ...ImageWithAmbientFields
-          }
-        }
+  recentlyAdded(first: 18) {
+    ...RecentlyAddedPageFields
+  }
+}
+
+fragment RecentlyAddedPageFields on RecentlyAddedConnection {
+  edges {
+    ...RecentlyAddedEdgeFields
+  }
+  pageInfo {
+    hasNextPage
+    hasPreviousPage
+    startCursor
+    endCursor
+  }
+}
+
+fragment RecentlyAddedEdgeFields on RecentlyAddedEdge {
+  ...OrderedEdgeFields
+  node {
+    ...RecentlyAddedMediaFields
+  }
+}
+
+fragment RecentlyAddedMediaFields on RecentlyAddedMedia {
+  id
+  addedAt
+  episodeCount
+  target {
+    __typename
+    ...HomeWatchState
+    ... on Movie {
+      ...MediaSummaryFields
+      # The billboard of a movie being watched shows this date. Series.addedAt can be null, so the
+      # two need different names here.
+      movieAddedAt: addedAt
+      tagline
+      summary
+      genres {
+        id
+        name
+      }
+      files {
+        id
+      }
+      backdropImages: images(type: BACKDROP) {
+        ...ImageWithAmbientFields
+      }
+    }
+    ... on Series {
+      ...MediaSummaryFields
+      ...ArrivedSeriesFields
+    }
+    ... on Season {
+      id
+      title
+      overview
+      ...ArrivedSeasonFields
+    }
+    ... on Episode {
+      id
+      title
+      episodeNumber
+      overview
+      files {
+        id
+      }
+      season {
+        ...ArrivedSeasonFields
       }
     }
   }
 }
 
+fragment ArrivedSeasonFields on Season {
+  id
+  seasonNumber
+  images(type: POSTER) {
+    aspectRatio
+    blurHash
+    variants {
+      id
+      size
+      width
+      height
+      url
+    }
+  }
+  series {
+    ...ArrivedSeriesFields
+  }
+}
+
+# What a season or an episode shows of its series, and the billboard of the series itself.
+fragment ArrivedSeriesFields on Series {
+  id
+  title
+  addedAt
+  tagline
+  summary
+  genres {
+    id
+    name
+  }
+  images(type: POSTER) {
+    aspectRatio
+    blurHash
+    variants {
+      id
+      size
+      width
+      height
+      url
+    }
+  }
+  backdropImages: images(type: BACKDROP) {
+    ...ImageWithAmbientFields
+  }
+}
+
+# Both lists read the same state fields, so either answer can stand in when the other one fails.
+fragment HomeWatchState on RecentlyAddedTarget {
+  ... on Movie {
+    ...MovieWatchState
+    selectedProfileState {
+      watchState {
+        lastWatchedAt
+      }
+    }
+  }
+  ... on Series {
+    ...SeriesWatchState
+    selectedProfileState {
+      watchState {
+        lastWatchedAt
+      }
+    }
+  }
+  ... on Season {
+    ...SeasonWatchState
+  }
+  ... on Episode {
+    ...EpisodeWatchState
+  }
+}
+
 fragment ContinueWatchingItemFields on ContinueWatchingMedia {
   __typename
+  ...HomeWatchState
   ... on Movie {
     id
     title
     tagline
     summary
     runtime
-    createdOn
+    addedAt
     genres {
       id
       name
     }
     images(type: BACKDROP) {
       ...ImageWithAmbientFields
-    }
-    selectedProfileState {
-      watchState {
-        watchProgress {
-          positionSeconds
-          percentComplete
-          durationSeconds
-        }
-      }
     }
     files {
       id
@@ -119,15 +254,6 @@ fragment ContinueWatchingItemFields on ContinueWatchingMedia {
         url
       }
     }
-    selectedProfileState {
-      watchState {
-        watchProgress {
-          positionSeconds
-          percentComplete
-          durationSeconds
-        }
-      }
-    }
     files {
       id
     }
@@ -139,7 +265,7 @@ fragment ContinueWatchingItemFields on ContinueWatchingMedia {
         title
         tagline
         summary
-        createdOn
+        addedAt
         genres {
           id
           name

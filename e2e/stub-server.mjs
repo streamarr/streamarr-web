@@ -100,6 +100,18 @@ const libraries = [
   { __typename: 'Library', id: 'series', name: 'TV Series', type: 'SERIES' },
 ]
 
+const emptyShelf = {
+  __typename: 'RecentlyAddedConnection',
+  edges: [],
+  pageInfo: {
+    __typename: 'PageInfo',
+    hasNextPage: false,
+    hasPreviousPage: false,
+    startCursor: null,
+    endCursor: null,
+  },
+}
+
 const json = (response, status, body) => {
   response.writeHead(status, { 'Content-Type': 'application/json' })
   response.end(JSON.stringify(body))
@@ -277,7 +289,7 @@ function route(request, response, raw) {
       return json(response, 200, {
         data: {
           continueWatching: { edges: [] },
-          libraries: libraries.map((library) => ({ ...library, items: { edges: [] } })),
+          libraries: libraries.map((library) => ({ ...library, recentlyAdded: emptyShelf })),
         },
       })
     }

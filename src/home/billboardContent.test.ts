@@ -1,10 +1,15 @@
-import { describe, expect, it } from 'vitest'
-import type {
-  ContinueWatchingItemFieldsFragment as ContinueWatchingItem,
-  HomeQuery,
-} from '../graphql/generated/graphql'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ContinueWatchingItemFieldsFragment as ContinueWatchingItem } from '../graphql/generated/graphql'
+import {
+  episodeTarget,
+  movieTarget,
+  recentlyAddedMedia,
+  seasonTarget,
+  seriesTarget,
+} from '../test/recentlyAddedFixtures'
 import { selectedProfileState } from '../test/selectedProfileStateFixture'
 import { billboardFromContinueWatching, billboardFromRecentlyAdded } from './billboardContent'
+import type { ArrivedMedia } from './recentlyAdded'
 
 const TEAL = {
   base: '#071f1b',
@@ -32,10 +37,6 @@ function coloredBackdrop(url: string) {
   }
 }
 
-type RecentlyAddedNode = NonNullable<
-  NonNullable<NonNullable<NonNullable<HomeQuery['libraries']>[number]['items']>['edges']>[number]
->['node']
-
 function continueWatchingMovie(
   overrides: Record<string, unknown> = {},
 ): Extract<ContinueWatchingItem, { __typename: 'Movie' }> {
@@ -46,7 +47,7 @@ function continueWatchingMovie(
     tagline: 'Change begins with a whisper.',
     summary: 'A quiet town discovers a secret.',
     runtime: 142,
-    createdOn: '2026-08-26T12:00:00Z',
+    addedAt: '2026-08-26T12:00:00Z',
     genres: [{ id: 'g1', name: 'Drama' }],
     images: [
       {
@@ -88,7 +89,7 @@ function continueWatchingEpisode(
         title: 'Northern Line',
         tagline: 'Their last resort.',
         summary: 'A crime drama.',
-        createdOn: '2026-08-27T09:00:00Z',
+        addedAt: '2026-08-27T09:00:00Z',
         genres: [{ id: 'g2', name: 'Crime' }],
         seasons: [{ id: 's1' }, { id: 's2' }, { id: 's3' }, { id: 's4' }],
         images: [
@@ -107,52 +108,29 @@ function continueWatchingEpisode(
   }
 }
 
-function recentMovie(
-  overrides: Record<string, unknown> = {},
-): Extract<RecentlyAddedNode, { __typename: 'Movie' }> {
-  return {
-    __typename: 'Movie',
-    id: 'movie-2',
-    title: 'Everlight',
-    titleSort: 'Everlight',
-    releaseDate: '2024-01-01',
-    runtime: 90,
-    selectedProfileState: selectedProfileState(),
-    images: [],
-    tagline: 'Change begins with a whisper.',
-    summary: 'A quiet town discovers a secret.',
-    createdOn: '2026-08-28T00:00:00Z',
-    genres: [{ id: 'g1', name: 'Drama' }],
-    files: [{ id: 'file-3' }],
-    backdropImages: [
-      {
-        aspectRatio: 1.78,
-        blurHash: 'HASH2',
-        ambientColors: null,
-        variants: [
-          { id: 'v3', size: 'LARGE', width: 1920, height: 1080, url: 'recent-backdrop.jpg' },
-        ],
-      },
-    ],
-    ...overrides,
-  }
-}
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-08-28T12:00:00Z') })
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('billboardFromContinueWatching', () => {
-  it('maps a Movie: Runtime/Genre/Added metadata, "Play" when never started', () => {
+  it('shouldDescribeAMovieAndOfferPlayWhenItWasNeverStarted', () => {
     const content = billboardFromContinueWatching(continueWatchingMovie())
     expect(content.title).toBe('Everlight')
     expect(content.metadata).toEqual([
       { label: 'Runtime', value: '2h 22m' },
       { label: 'Genre', value: 'Drama' },
-      { label: 'Added', value: expect.stringContaining('ago') as string },
+      { label: 'Added', value: '2 days ago' },
     ])
     expect(content.ctaLabel).toBe('Play')
     expect(content.ctaFileId).toBe('file-1')
     expect(content.ctaPositionSeconds).toBeNull()
   })
 
-  it('maps a Movie in progress to a "Resume" CTA at its saved position', () => {
+  it('shouldOfferResumeAtTheSavedPositionWhenAMovieIsInProgress', () => {
     const content = billboardFromContinueWatching(
       continueWatchingMovie({
         selectedProfileState: selectedProfileState({
@@ -173,32 +151,42 @@ describe('billboardFromContinueWatching', () => {
     expect(content.ctaPositionSeconds).toBeNull()
   })
 
-  it('maps an Episode: Seasons/Genre/Added sourced from the parent series, "Resume S{n} E{n}"', () => {
+  it('shouldDescribeTheSeriesAndResumeTheEpisodeWhenAnEpisodeIsInProgress', () => {
     const content = billboardFromContinueWatching(continueWatchingEpisode())
     expect(content.title).toBe('Northern Line')
     expect(content.metadata).toEqual([
       { label: 'Seasons', value: '4' },
       { label: 'Genre', value: 'Crime' },
-      { label: 'Added', value: expect.stringContaining('ago') as string },
+      { label: 'Added', value: '1 day ago' },
     ])
     expect(content.ctaLabel).toBe('Resume S2 E5')
     expect(content.ctaFileId).toBe('file-2')
     expect(content.ctaPositionSeconds).toBe(600)
   })
 
-  it("falls the episode's synopsis back to the series summary when the episode has none", () => {
+  it('shouldLeaveTheAddedTimeOpenWhenTheSeriesHasNone', () => {
+    const episode = continueWatchingEpisode()
+    const series = { ...episode.season.series, addedAt: null }
+    const content = billboardFromContinueWatching({
+      ...episode,
+      season: { ...episode.season, series },
+    })
+    expect(content.metadata).toContainEqual({ label: 'Added', value: '—' })
+  })
+
+  it('shouldUseTheSeriesSummaryWhenTheEpisodeHasNoOverview', () => {
     const content = billboardFromContinueWatching(continueWatchingEpisode({ overview: null }))
     expect(content.synopsis).toBe('A crime drama.')
   })
 
-  it("carries the movie's ambient theme so the billboard action can take its accent", () => {
+  it('shouldCarryTheAmbientThemeOfAMovie', () => {
     const content = billboardFromContinueWatching(
       continueWatchingMovie({ images: [coloredBackdrop('movie-backdrop.jpg')] }),
     )
     expect(content.ambientTheme).toEqual(TEAL)
   })
 
-  it("carries the series' ambient theme for an episode", () => {
+  it('shouldCarryTheAmbientThemeOfTheSeriesWhenAnEpisodeIsBeingWatched', () => {
     const episode = continueWatchingEpisode()
     const content = billboardFromContinueWatching({
       ...episode,
@@ -210,28 +198,91 @@ describe('billboardFromContinueWatching', () => {
     expect(content.ambientTheme).toEqual(TEAL)
   })
 
-  it('carries no ambient theme when the backdrop has no ambient colors', () => {
+  it('shouldCarryNoAmbientThemeWhenTheBackdropHasNoColors', () => {
     expect(billboardFromContinueWatching(continueWatchingMovie()).ambientTheme).toBeNull()
   })
 
-  it('keeps the episode overview when present', () => {
+  it('shouldUseTheEpisodeOverviewWhenItHasOne', () => {
     const content = billboardFromContinueWatching(continueWatchingEpisode())
     expect(content.synopsis).toBe('The team regroups.')
   })
 })
 
 describe('billboardFromRecentlyAdded', () => {
-  it('maps a recently-added Movie with a "Play" CTA sourced from its file', () => {
-    const content = billboardFromRecentlyAdded(recentMovie())
-    expect(content.ctaLabel).toBe('Play')
-    expect(content.ctaFileId).toBe('file-3')
-    expect(content.ctaPositionSeconds).toBeNull()
+  const added = { label: 'Added', value: '3 weeks ago' }
+  const crime = { label: 'Genre', value: 'Crime' }
+  const series = { title: 'Northern Line', genres: [{ id: 'g2', name: 'Crime' }] }
+
+  it.each([
+    {
+      kind: 'Movie',
+      media: recentlyAddedMedia({ target: movieTarget({ genres: series.genres }) }),
+      title: 'Grid Movie',
+      metadata: [{ label: 'Runtime', value: '1h 30m' }, crime, added],
+      action: { ctaLabel: 'Play', ctaFileId: 'file-3', ctaMediaTitle: { movie: 'movie-2' } },
+    },
+    {
+      kind: 'Episode',
+      media: recentlyAddedMedia({
+        target: episodeTarget({ season: { series } }),
+        episodeCount: 1,
+      }),
+      title: 'Northern Line',
+      metadata: [{ label: 'Episode', value: 'S2 E5 · Breakage' }, crime, added],
+      action: {
+        ctaLabel: 'Play S2 E5',
+        ctaFileId: 'file-5',
+        ctaMediaTitle: { episode: 'episode-5' },
+      },
+    },
+    {
+      kind: 'Season',
+      media: recentlyAddedMedia({ target: seasonTarget({ series }), episodeCount: 3 }),
+      title: 'Northern Line',
+      metadata: [
+        { label: 'Season', value: '2' },
+        { label: 'New episodes', value: '3' },
+        crime,
+        added,
+      ],
+      action: { ctaFileId: null, ctaMediaTitle: null },
+    },
+    {
+      kind: 'Series',
+      media: recentlyAddedMedia({ target: seriesTarget(series), episodeCount: 12 }),
+      title: 'Northern Line',
+      metadata: [
+        { label: 'Seasons', value: '2' },
+        { label: 'New episodes', value: '12' },
+        crime,
+        added,
+      ],
+      action: { ctaFileId: null, ctaMediaTitle: null },
+    },
+  ])('shouldDescribeWhatArrivedFor: $kind', ({ media, title, metadata, action }) => {
+    const content = billboardFromRecentlyAdded(media as ArrivedMedia)
+    expect(content).toMatchObject({ title, ...action, ctaPositionSeconds: null })
+    expect(content.metadata).toEqual(metadata)
   })
 
-  it("carries the recently-added title's ambient theme", () => {
-    const content = billboardFromRecentlyAdded(
-      recentMovie({ backdropImages: [coloredBackdrop('recent-backdrop.jpg')] }),
-    )
+  it.each([
+    ['the season', 'The city floods.', 'The city floods.'],
+    ['the series', null, 'A crime drama.'],
+  ])('shouldTakeTheSeasonBillboardSynopsisFrom %s', (_source, overview, synopsis) => {
+    const target = seasonTarget({ overview, series: { summary: 'A crime drama.' } })
+    const content = billboardFromRecentlyAdded(recentlyAddedMedia({ target }) as ArrivedMedia)
+    expect(content.synopsis).toBe(synopsis)
+  })
+
+  it.each([
+    ['a movie', movieTarget({ backdropImages: [coloredBackdrop('backdrop.jpg')] })],
+    [
+      'an episode',
+      episodeTarget({ season: { series: { backdropImages: [coloredBackdrop('backdrop.jpg')] } } }),
+    ],
+  ])('shouldCarryTheBackdropAndAmbientThemeOf %s', (_kind, target) => {
+    const content = billboardFromRecentlyAdded(recentlyAddedMedia({ target }) as ArrivedMedia)
     expect(content.ambientTheme).toEqual(TEAL)
+    expect(content.backdrop?.url).toBe('backdrop.jpg')
   })
 })
