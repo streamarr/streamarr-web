@@ -30,7 +30,13 @@ import {
   SHOWS,
   type ServedHome,
 } from '../test/homeServer'
-import { addedOn, recentlyAddedEdge, seriesTarget } from '../test/recentlyAddedFixtures'
+import {
+  addedOn,
+  episodeTarget,
+  recentlyAddedEdge,
+  seasonTarget,
+  seriesTarget,
+} from '../test/recentlyAddedFixtures'
 import { selectedProfileState, stoppedAt } from '../test/selectedProfileStateFixture'
 import { server } from '../test/server'
 
@@ -619,29 +625,74 @@ describe('a Recently added shelf that grew past its first page', () => {
     expect(playback().badge).toBe('10')
   })
 
-  it('shouldShowTheMediaThatArrivedBeforeAnOlderLaterPage', async () => {
-    const withCount = (episodeCount: number, day: number) =>
-      recentlyAddedEdge({
-        target: seriesTarget({ id: 'Series 10', title: 'Series 10' }),
-        addedAt: addedOn(day),
-        episodeCount,
-      })
+  const show = { id: 'Show', title: 'Show' }
+  const cards = {
+    episode: { target: episodeTarget({ season: { id: 'one', series: show } }), episodeCount: 1 },
+    season: { target: seasonTarget({ id: 'two', series: show }), episodeCount: 2 },
+    series: {
+      target: seriesTarget({ ...show, seasons: [{ __typename: 'Season', id: 'two' }] }),
+      episodeCount: 3,
+    },
+  }
+
+  it.each([
+    {
+      ...{ before: cards.season, after: cards.series, link: '/series/Show' },
+      ...{ day: 31, position: 0, billboard: 'Show' },
+    },
+    {
+      ...{ before: cards.episode, after: cards.series, link: '/series/Show' },
+      ...{ day: 6, position: 23, billboard: 'Film 30' },
+    },
+    {
+      ...{ before: cards.series, after: cards.season, link: '/season/two' },
+      ...{ day: 6, position: 23, billboard: 'Film 30' },
+    },
+  ])(
+    'shouldShowTheMediaThatArrivedOnDay $day BeforeALaterPageThatStillHasTheMediaBeforeIt: $link',
+    async ({ before, after, link, day, position, billboard }) => {
+      // The billboard shows the media that arrived last in any Library.
+      const { home } = await openGrownHome({ shows: manySeries({ newest: 29 }) })
+      home.shelves.set(FILMS.id, [
+        ...films({ newest: 30, oldest: 8 }),
+        recentlyAddedEdge({ ...before, addedAt: addedOn(5) }),
+      ])
+      const page = holdTheNextPage()
+      returnToTheTab()
+      await act(() => page.asked)
+
+      publish(home, FILMS.id, 'Show', recentlyAddedEdge({ ...after, addedAt: addedOn(day) }))
+      publish(home, FILMS.id, 'Film 29', film({ id: 'Film 29', day: 29, title: 'Film 29 recut' }))
+      await waitFor(() => expect(shelf('Films')).toContain('Film 29 recut'))
+      page.release()
+
+      await waitFor(() => expect(shelf('Films')).not.toContain('Film 7'))
+      const shown = screen.getByRole('link', { name: /^Show/ })
+      expect(shown).toHaveAttribute('href', link)
+      expect(shown).toHaveTextContent(`${after.episodeCount} new episodes`)
+      expect(shelf('Films').indexOf('Show')).toBe(position)
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(billboard)
+    },
+  )
+
+  it('shouldKeepTheProgressOfAFilmThatOnlyTheLaterPageMakesRoomFor', async () => {
     const { home } = await openGrownHome()
-    const older = films({ newest: 30, oldest: 8 }).map((edge) =>
-      edge.node.id === 'Film 10' ? withCount(2, 10) : edge,
-    )
-    home.shelves.set(FILMS.id, older)
+    home.shelves.set(FILMS.id, films({ newest: 30, oldest: 8 }))
     const page = holdTheNextPage()
     returnToTheTab()
     await act(() => page.asked)
 
-    publish(home, FILMS.id, 'Series 10', withCount(3, 31))
-    await waitFor(() => expect(shelf('Films')[0]).toBe('Series 10'))
+    const arrived = film({ id: 'Film 6', day: 6 })
+    publish(home, FILMS.id, 'Film 6', arrived)
+    // Its arrival shows that the client has also handled the change before it.
+    publish(home, FILMS.id, 'Film 31', film({ id: 'Film 31', day: 31 }))
+    await waitFor(() => expect(shelf('Films')[0]).toBe('Film 31'))
+    const watched = { ...arrived.node.target!, selectedProfileState: stoppedAt(600) }
+    act(() => home.socket.publish('WatchStateChanged', watchStateChange(watched)))
     page.release()
 
-    await waitFor(() => expect(shelf('Films')).not.toContain('Film 7'))
-    expect(shelf('Films')[0]).toBe('Series 10')
-    expect(screen.getByRole('link', { name: /Series 10/ })).toHaveTextContent('3 new episodes')
+    await waitFor(() => expect(shelf('Films')).toContain('Film 6'))
+    expect(playback().badge).toBe('10')
   })
 
   it('shouldReadALibraryThatIsAddedBeforeALaterPageArrives', async () => {

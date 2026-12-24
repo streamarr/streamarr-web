@@ -16,7 +16,7 @@ import {
   type WindowBounds,
 } from '../media/loadedWindow'
 import { isTitlePage } from '../media/useProfileScope'
-import { isAnyPartStored, isStored, showMedia, writeTitle, type StoredShelf } from './storedShelf'
+import { isAnyPartStored, showMedia, writeTitle, type StoredShelf } from './storedShelf'
 
 type MediaChange = NonNullable<RecentlyAddedMediaChangedSubscription['change']>
 type Deletion = NonNullable<LibraryItemRemovedSubscription['change']>
@@ -138,10 +138,16 @@ function keepShelfCurrent(
   const queue = createChangeQueue<ShelfChange>({
     apply(changes) {
       for (const noted of notes) noted.push(...changes)
-      applyChanges(changes, storeChangedTitle)
+      applyChanges(changes, storeTitle)
     },
     loadedTitles: () => loadedTitles,
   })
+
+  // Storing each older title of a large scan would fill the cache with ones nothing shows. During a
+  // read, a later page can still make room for one.
+  function storeTitle(batch: ApolloCache, title: Title, isShown: boolean) {
+    if (isShown || notes.size > 0 || isAnyPartStored(batch, title.target!)) writeTitle(batch, title)
+  }
 
   function applyChanges(
     changes: readonly ShelfChange[],
@@ -211,7 +217,9 @@ function keepShelfCurrent(
       const noted: ShelfChange[] = []
       notes.add(noted)
       return {
-        applyAgain: () => applyChanges(noted, storeNotedTitle),
+        // Each title was stored as its change came. What the cache holds of it since, such as the
+        // viewer's progress, can be newer.
+        applyAgain: () => applyChanges(noted, showMedia),
         forget: () => notes.delete(noted),
       }
     },
@@ -220,22 +228,6 @@ function keepShelfCurrent(
       for (const stop of stops) stop()
     },
   }
-}
-
-// Storing each older title of a large scan would fill the cache with ones nothing shows.
-function storeChangedTitle(cache: ApolloCache, title: Title, isShown: boolean) {
-  if (isShown || isAnyPartStored(cache, title.target!)) writeTitle(cache, title)
-}
-
-// The page may still have the media that the title showed before. What the cache holds of the media
-// itself, such as the viewer's progress, can be newer than the change.
-function storeNotedTitle(cache: ApolloCache, title: Title, isShown: boolean) {
-  if (!isShown) return
-  const known = [mediaOf({ itemId: title.id }), title.target!].every((part) =>
-    isStored(cache, part),
-  )
-  if (known) showMedia(cache, title)
-  else writeTitle(cache, title)
 }
 
 const mediaOf = ({ itemId }: { itemId: string }) => ({

@@ -223,8 +223,10 @@ describe('A watch state that another page read only in part', () => {
 
     await goTo(router, '/')
 
-    await screen.findByRole('heading', { name: 'Continue watching' })
-    expect(screen.queryByText(/NaN/)).not.toBeInTheDocument()
+    const heading = await screen.findByRole('heading', { name: 'Continue watching' })
+    const card = within(heading.closest('section')!)
+    expect(card.queryByText(/left/)).not.toBeInTheDocument()
+    expect(card.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '10')
   })
 
   it('shouldNotShowAShareThatItCannotKnowWhenHomeReturnsFromASeries', async () => {

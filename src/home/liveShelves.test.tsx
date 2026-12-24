@@ -25,6 +25,7 @@ import {
   type ServedHome,
 } from '../test/homeServer'
 import {
+  addedOn,
   episodeTarget,
   movieTarget,
   recentlyAddedChange,
@@ -390,11 +391,12 @@ describe('the billboard of a title that also arrives', () => {
     const billboard = screen.getByTestId('billboard-hero')
     expect(billboard).toHaveTextContent('Added: 3 weeks ago')
 
+    const shown = shelf('Films')
     const older = recentlyAddedEdge({ ...arrival, addedAt: daysAgo(15) })
     publish(home, FILMS.id, older.node.id, older)
 
     await waitFor(() => expect(billboard).toHaveTextContent('Added: 2 weeks ago'))
-    expect(shelf('Films')).not.toContain(older.node.id)
+    expect(shelf('Films')).toEqual(shown)
   })
 })
 
@@ -753,7 +755,15 @@ describe('the subscriptions of the Recently added shelves', () => {
 })
 
 describe('a Recently added shelf during a large scan', () => {
-  it('shouldStoreNoTitleThatIsOlderThanThoseItShows', async () => {
+  it.each([
+    ['Movie', movieTarget({ id: 'Older' })],
+    ['Series', seriesTarget({ id: 'Older' })],
+    ['Season', seasonTarget({ id: 'Older', series: { id: 'Its series' } })],
+    [
+      'Episode',
+      episodeTarget({ id: 'Older', season: { id: 'Its season', series: { id: 'Its series' } } }),
+    ],
+  ])('shouldStoreNo%sThatIsOlderThanThoseItShows', async (kind, target) => {
     const newest = Array.from({ length: 24 }, (_, index) =>
       film({
         id: `Film ${index}`,
@@ -762,7 +772,7 @@ describe('a Recently added shelf during a large scan', () => {
     )
     const home = serveHome({ films: newest })
     const { apolloClient } = await openHome(home)
-    const older = film({ id: 'Older', day: 1 })
+    const older = recentlyAddedEdge({ target, addedAt: addedOn(1) })
 
     publish(home, FILMS.id, older.node.id, older)
     // Its arrival shows that the client has also handled the change before it.
@@ -771,7 +781,8 @@ describe('a Recently added shelf during a large scan', () => {
 
     const stored = Object.keys(apolloClient.cache.extract() as object)
     expect(stored).toContain('Movie:Newer')
-    expect(stored).not.toContain('Movie:Older')
+    expect(stored).not.toContain(`${kind}:Older`)
+    expect(stored).not.toContain('Series:Its series')
   })
 })
 
