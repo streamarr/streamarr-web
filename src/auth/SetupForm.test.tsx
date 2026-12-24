@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { renderWithProviders } from '../test/render'
@@ -61,5 +61,33 @@ describe('SetupForm', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Server setup has already been completed. Sign in instead.',
     )
+  })
+
+  it('shouldExplainHowToRecoverWhenCsrfRetryIsRejected', async () => {
+    server.use(
+      http.post('/api/auth/setup', () =>
+        HttpResponse.json(
+          { code: 'CSRF_TOKEN_REQUIRED', message: 'The CSRF token is missing or invalid.' },
+          { status: 403 },
+        ),
+      ),
+    )
+    const { user } = renderWithProviders(<SetupForm onAuthenticated={vi.fn()} />)
+
+    await completeWizard(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your session security check failed. Reload the page and try again.',
+    )
+  })
+
+  it('shouldClearThePasswordWhenTheBrowserSuspendsSetup', async () => {
+    const { user } = renderWithProviders(<SetupForm onAuthenticated={vi.fn()} />)
+    const password = screen.getByLabelText(/^password/i)
+    await user.type(password, 'example')
+
+    fireEvent(window, new PageTransitionEvent('pagehide', { persisted: true }))
+
+    expect(password).toHaveValue('')
   })
 })

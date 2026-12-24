@@ -1,9 +1,12 @@
 import { Alert, Button, PasswordInput, Stack, TextInput } from '@mantine/core'
+import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
+import { retryMessage } from '../api/retryMessage'
 import { AuthTitle } from '../ui/AuthShell'
 import { AuthApiError, type AuthTokens } from './api'
 import { useAuth } from './AuthProvider'
 import { CSRF_REJECTION_MESSAGE, isCsrfRejection } from './csrf'
+import { useDiscardOnPageHide } from './useDiscardOnPageHide'
 
 const FALLBACK_MESSAGE = 'Sign in failed. Please try again.'
 
@@ -15,6 +18,8 @@ export function LoginForm({
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+
+  useDiscardOnPageHide(() => setPassword(''))
 
   async function onSubmit(event: React.SubmitEvent) {
     event.preventDefault()
@@ -58,6 +63,7 @@ export function LoginForm({
             Sign in
           </Button>
         </div>
+        <Link to="/reset">Use a password reset code from a server admin</Link>
       </Stack>
     </form>
   )
@@ -71,5 +77,5 @@ function refusalMessage(error: unknown): string {
   if (isCsrfRejection(error.status, error.code)) {
     return CSRF_REJECTION_MESSAGE
   }
-  return error.serverMessage ?? FALLBACK_MESSAGE
+  return retryMessage(error) ?? error.serverMessage ?? FALLBACK_MESSAGE
 }
