@@ -151,7 +151,6 @@ describe('ResetPasswordScreen', () => {
       code: 'RESOURCE_BUSY',
       message: 'Another change is in progress; try again shortly.',
     },
-    { status: 500, code: 'INTERNAL_ERROR', message: 'The request could not be completed.' },
   ])(
     'shouldAllowRetryWithoutRetypingWhenTheServerRefusesTheChange($code)',
     async ({ status, code, message }) => {
@@ -186,7 +185,10 @@ describe('ResetPasswordScreen', () => {
   it.each([
     { status: 503, body: {} },
     { status: 503, body: { message: 'Credential verification is temporarily unavailable.' } },
-    { status: 500, body: { code: 'UPSTREAM_ERROR', message: 'Please try again.' } },
+    {
+      status: 500,
+      body: { code: 'INTERNAL_ERROR', message: 'The request could not be completed.' },
+    },
     { status: 502, body: { code: 'INTERNAL_ERROR', message: 'Bad gateway.' } },
   ])(
     'shouldTreatTheResetAsUnconfirmedWhenTheResponseIsIndeterminate($status, $body)',

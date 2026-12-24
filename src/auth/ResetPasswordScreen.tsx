@@ -129,9 +129,9 @@ function ResetForm({ onOutcome }: Readonly<{ onOutcome: (step: Step) => void }>)
   )
 }
 
+// The server sends both 503 codes before it saves anything. A 500 can also follow a saved change.
 function isResetRefusal(error: unknown): error is AuthApiError {
   if (!(error instanceof AuthApiError)) return false
-  if (error.status === 500) return error.code === 'INTERNAL_ERROR'
   if (error.status === 503) {
     return error.code === 'RESOURCE_BUSY' || error.code === 'CREDENTIAL_VERIFICATION_UNAVAILABLE'
   }
