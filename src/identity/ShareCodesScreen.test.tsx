@@ -619,6 +619,19 @@ describe('Share codes', () => {
     expect(screen.getByRole('status')).toBeEmptyDOMElement()
   })
 
+  it('shouldTakeTheCodeOffTheListWhenTheServerWithdrewItButItsAnswerIsLost', async () => {
+    const codes = serveInTurn([liveCode()], [])
+    server.use(graphql.mutation('WithdrawShareCode', networkFailure))
+    const { user } = renderAppAt(CODES)
+
+    await user.click(await screen.findByRole('button', { name: 'Withdraw' }))
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Withdraw' })).not.toBeInTheDocument(),
+    )
+    expect(codes.calls).toBe(2)
+  })
+
   it('shouldNotSayTheCodeWasWithdrawnWhenTheAnswerSaysNothingOfTheWithdrawal', async () => {
     serve([liveCode()])
     server.use(

@@ -249,6 +249,8 @@ function HouseholdShareCodes({
       if (!refused) announce('Share code withdrawn.')
     } catch (error) {
       setWithdrawRefusal(requestFailureMessage(error, WITHDRAW_FAILED))
+      // The server may have withdrawn the code though its answer was lost.
+      await readAfterChange()
     } finally {
       setChange(null)
     }
