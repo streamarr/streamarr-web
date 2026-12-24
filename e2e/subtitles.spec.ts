@@ -125,6 +125,22 @@ async function openPlayer(page: Page, request: APIRequestContext, start: PlayerS
   )
 }
 
+// hls.js seeks over a gap at the start, and so early a seek can freeze the page in WebKit on Linux
+// (#304). Chromium reports no gap this short, so only Firefox and WebKit can fail this.
+test('the media that every spec here plays starts at zero', async ({ page, request }) => {
+  await openPlayer(page, request, { mode: 'OFF' })
+
+  await expect
+    .poll(() =>
+      page
+        .locator('video')
+        .evaluate(({ buffered }: HTMLVideoElement) =>
+          buffered.length > 0 ? buffered.start(0) : undefined,
+        ),
+    )
+    .toBe(0)
+})
+
 test('the mode Forced only shows the forced cues in the audio language, and follows an audio switch', async ({
   page,
   request,
