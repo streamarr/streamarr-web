@@ -551,6 +551,7 @@ export interface components {
             accessToken?: string;
             /** Format: date-time */
             accessTokenExpiresAt?: string;
+            knownClientToken?: string;
             refreshToken?: string;
             scope?: string;
         };
@@ -625,13 +626,19 @@ export interface components {
             cookieMode: boolean;
             deviceName?: string;
             email: string;
+            knownClientToken?: string;
             password: string;
+        };
+        PasswordResetResponse: {
+            knownClientToken?: string;
         };
         ReauthRequest: {
             password: string;
         };
         RedeemPasswordResetRequest: {
             code: string;
+            /** @default false */
+            cookieMode: boolean;
             newPassword: string;
         };
         RefreshRequest: {
@@ -976,12 +983,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description No Content */
-            204: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "*/*": components["schemas"]["PasswordResetResponse"];
+                };
             };
             /** @description Refusal: route on `code`, `message` is displayable */
             default: {
