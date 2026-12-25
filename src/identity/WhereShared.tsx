@@ -24,6 +24,7 @@ export type ProfileShareRow = ProfileSharesQuery['profileShares']['edges'][numbe
 export function WhereShared({
   profile,
   shares,
+  hasMore,
   householdName,
   ownHouseholdName,
   readFailure,
@@ -45,6 +46,8 @@ export function WhereShared({
   profile: Readonly<{ id: string; name: string }>
   /** The offers that wait for a decision and the active shares. */
   shares: readonly ProfileShareRow[]
+  /** Whether the list goes on past `shares`, so that a share missing from them can still be there. */
+  hasMore: boolean
   householdName: (householdId: string) => string
   /** The Household that the Account is a member of, where its sessions return. */
   ownHouseholdName: string
@@ -89,6 +92,7 @@ export function WhereShared({
   const endedElsewhere =
     ending !== null &&
     changing === null &&
+    !hasMore &&
     !refusal?.byServer &&
     !shares.some((share) => share.id === ending.id)
   const sayEnded = useEffectEvent(() => {
@@ -110,15 +114,18 @@ export function WhereShared({
   const canceledElsewhere =
     canceling !== null &&
     changing === null &&
+    !hasMore &&
     !refusal?.byServer &&
     !shares.some((share) => share.id === canceling.id && share.status === 'PENDING')
-  const sayNoLongerWaiting = useEffectEvent(() => {
-    if (!canceling) return
+  function sayNotPending(share: ProfileShareRow) {
     onCancelingChange(null)
     onRefusalChange(null)
     onChanged(
-      `The offer to ${canceling.household?.name ?? householdName(canceling.householdId)} is no longer waiting.`,
+      `The offer to ${share.household?.name ?? householdName(share.householdId)} is no longer waiting.`,
     )
+  }
+  const sayNoLongerWaiting = useEffectEvent(() => {
+    if (canceling) sayNotPending(canceling)
   })
 
   useEffect(() => {
@@ -145,9 +152,14 @@ export function WhereShared({
 
   async function sendAndSettle(share: ProfileShareRow, onTaken: () => void): Promise<void> {
     try {
-      const errors = await send(share)
+      const { errors, status } = await send(share)
       if (errors.length > 0) {
         onRefusalChange({ words: errors.map(userErrorMessage).join(' '), byServer: true })
+        return
+      }
+      // A request whose time ran out as its cancel arrived is over, but nobody canceled it.
+      if (status === 'EXPIRED') {
+        sayNotPending(share)
         return
       }
       onTaken()
@@ -156,12 +168,13 @@ export function WhereShared({
     }
   }
 
-  async function send(share: ProfileShareRow): Promise<readonly UserErrorLike[]> {
+  async function send(share: ProfileShareRow) {
     const variables = { input: { shareId: share.id } }
-    if (share.status === 'PENDING') {
-      return refusalsIn((await cancel({ variables })).data?.cancelProfileShare)
-    }
-    return refusalsIn((await end({ variables })).data?.endProfileShare)
+    const payload =
+      share.status === 'PENDING'
+        ? (await cancel({ variables })).data?.cancelProfileShare
+        : (await end({ variables })).data?.endProfileShare
+    return { errors: refusalsIn<UserErrorLike>(payload), status: payload?.share?.status }
   }
 
   function cancelOffer(share: ProfileShareRow) {

@@ -1768,6 +1768,48 @@ describe('Sharing', () => {
     expectOnlyTheFieldsErrorAnnounced(field, REWORDED_CODE_REFUSAL)
   })
 
+  it('shouldNotSayTheRequestWasCanceledWhenItsTimeRanOutFirst', async () => {
+    const held = serveHeldShares([share()])
+    server.use(
+      graphql.mutation('CancelProfileShare', () => {
+        held.shares = [share({ status: 'EXPIRED' })]
+        return HttpResponse.json({
+          data: {
+            cancelProfileShare: {
+              __typename: 'CancelProfileSharePayload',
+              share: { __typename: 'ProfileShare', id: share().id, status: 'EXPIRED' },
+              userErrors: [],
+            },
+          },
+        })
+      }),
+    )
+    const { user } = renderWithProviders(<SharingScreen />)
+    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel invitation' }),
+    )
+
+    expect(await screen.findByText('The offer to Cabin is no longer waiting.')).toBeVisible()
+    expect(screen.queryByText('Invitation to Cabin canceled.')).not.toBeInTheDocument()
+  })
+
+  it('shouldKeepTheConfirmationWhenTheListHasMoreThanItShows', async () => {
+    serve([share({ status: 'ACTIVE' })])
+    const { user } = renderAppAt(SHARING)
+    await user.click(await screen.findByRole('button', { name: 'End share with Cabin' }))
+    const newer = sharesData([shareIntoAnotherHousehold({ status: 'ACTIVE' })])
+    newer.profileShares.pageInfo.hasNextPage = true
+    server.use(graphql.query('ProfileShares', answerWith(newer)))
+
+    comeBackOnline()
+
+    await screen.findByRole('button', { name: 'End share with Lake House', hidden: true })
+    expect(screen.getByRole('dialog', { name: 'End sharing with Cabin?' })).toBeVisible()
+    expect(screen.queryByText(/Sharing with Cabin has already ended/)).not.toBeInTheDocument()
+  })
+
   it('shouldShowTheServersWordsAndKeepTheReviewWhenTheOfferIsRefused', async () => {
     serve()
     server.use(

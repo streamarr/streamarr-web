@@ -15,6 +15,7 @@ import {
 } from '../test/graphqlResponses'
 import { serveGraphqlSocket, SOCKET_RECONNECT_DEADLINE_MS } from '../test/graphqlSocket'
 import { HOUSEHOLD_ID, meFixture } from '../test/meFixture'
+import { deferred } from '../test/deferred'
 import { renderAppAt } from '../test/render'
 import {
   leaveForHome,
@@ -551,6 +552,83 @@ describe('Share invitations', () => {
     ).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('That offer is not pending.')
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Share invitations' })).toHaveFocus(),
+    )
+  })
+
+  // The server counts the time when it stores the answer, a moment after the admin confirmed.
+  it('shouldNotSayTheOfferWasDeclinedWhenItsTimeRanOutFirst', async () => {
+    const held = serveOffers([offer()])
+    server.use(
+      graphql.mutation('RejectProfileShare', () => {
+        held.offers = []
+        const share = { __typename: 'ProfileShare', id: OFFER_ID, status: 'EXPIRED' }
+        return HttpResponse.json({ data: { rejectProfileShare: { ...declinedPayload(), share } } })
+      }),
+    )
+    const { user } = renderAppAt(OFFERS)
+
+    await user.click(await screen.findByRole('button', { name: 'Decline Alex' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
+
+    expect(await screen.findByText('That offer is no longer waiting.')).toBeVisible()
+    expect(screen.queryByText(DECISIONS.Decline.notice)).not.toBeInTheDocument()
+  })
+
+  it('shouldKeepADecidedOfferAwayWhenAReadFromBeforeTheDecisionAnswersAfterIt', async () => {
+    const held = serveOffers([offer()])
+    server.use(
+      graphql.mutation('AcceptProfileShare', () => {
+        held.offers = []
+        return HttpResponse.json({ data: { acceptProfileShare: acceptedPayload() } })
+      }),
+    )
+    const { user } = renderAppAt(OFFERS)
+    await screen.findByRole('button', { name: 'Accept Alex' })
+    const readBefore = { asked: false, answer: deferred() }
+    onTestFinished(readBefore.answer.resolve)
+    server.use(
+      graphql.query(
+        'ShareOffers',
+        async () => {
+          readBefore.asked = true
+          await readBefore.answer.promise
+          return HttpResponse.json({ data: offersData([offer()]) })
+        },
+        { once: true },
+      ),
+    )
+    comeBackOnline()
+    await waitFor(() => expect(readBefore.asked).toBe(true))
+
+    await user.click(screen.getByRole('button', { name: 'Accept Alex' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Accept' }))
+    await screen.findByText(DECISIONS.Accept.notice)
+    const reads = held.reads
+    readBefore.answer.resolve()
+
+    await waitFor(() => expect(held.reads).toBeGreaterThan(reads))
+    await waitFor(() => {
+      expect(screen.getByText('No share invitations are waiting for Smith Family.')).toBeVisible()
+      expect(screen.queryByRole('button', { name: 'Accept Alex' })).not.toBeInTheDocument()
+    })
+  })
+
+  // The page reads the newest requests, so newer ones can push the open one past its end.
+  it('shouldKeepTheConfirmationWhenTheListHasMoreThanItShows', async () => {
+    serveOffers([offer()])
+    const { user } = renderAppAt(OFFERS)
+    await user.click(await screen.findByRole('button', { name: 'Decline Alex' }))
+    const newer = offersData([offer({ id: 'newer', profile: offeredProfile({ name: 'Mara' }) })])
+    newer.householdShares.pageInfo.hasNextPage = true
+    server.use(graphql.query('ShareOffers', answerWith(newer)))
+
+    comeBackOnline()
+
+    await screen.findByRole('button', { name: 'Accept Mara', hidden: true })
+    expect(screen.getByRole('dialog', { name: 'Decline Alex?' })).toBeVisible()
+    expect(screen.queryByText('That offer is no longer waiting.')).not.toBeInTheDocument()
   })
 
   it('shouldTakeTheServersWordsAwayWhenTheAdminClosesTheConfirmation', async () => {

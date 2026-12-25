@@ -1,13 +1,13 @@
 import { Button, Center, Loader } from '@mantine/core'
 import { useApolloClient, useMutation } from '@apollo/client/react'
-import { useEffect, useEffectEvent, useState, type Ref } from 'react'
+import { useEffect, useEffectEvent, useState, type Ref, type RefObject } from 'react'
 import {
   AcceptProfileShareDocument,
   RejectProfileShareDocument,
   ShareOffersDocument,
   type MeQuery,
 } from '../graphql/generated/graphql'
-import { readQueriesAgain } from '../graphql/readAgain'
+import { readQueriesAgain, refetchAfterReadsInFlight } from '../graphql/readAgain'
 import { refusalOfFailure, requestFailureMessage, type Refusal } from '../graphql/requestErrors'
 import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import settingsStyles from '../styles/settings.module.css'
@@ -27,7 +27,7 @@ type OfferedProfile = PendingOffer['profile']
 type Household = MeQuery['me']['household']
 type Decision = 'accept' | 'decline'
 /** An offer whose decision waits for the admin's confirmation. */
-type Confirmation = Readonly<{ offerId: string; decision: Decision }>
+type Confirmation = Readonly<{ offer: PendingOffer; decision: Decision }>
 
 const NO_LONGER_WAITING = 'That offer is no longer waiting.'
 
@@ -46,7 +46,7 @@ export function ShareOffersScreen() {
       <PageNotice count={count} onDismiss={dismiss}>
         {notice}
       </PageNotice>
-      <ShareOffersContent onDecided={announce} liveList={liveList} />
+      <ShareOffersContent onDecided={announce} liveList={liveList} heading={heading} />
     </>
   )
 }
@@ -54,7 +54,12 @@ export function ShareOffersScreen() {
 function ShareOffersContent({
   onDecided,
   liveList,
-}: Readonly<{ onDecided: (notice: string) => void; liveList: Ref<HTMLDivElement> }>) {
+  heading,
+}: Readonly<{
+  onDecided: (notice: string) => void
+  liveList: Ref<HTMLDivElement>
+  heading: RefObject<HTMLElement | null>
+}>) {
   const me = useMe()
 
   if (me.loading && !me.data) {
@@ -64,7 +69,12 @@ function ShareOffersContent({
     return <ShareOffersUnavailable error={me.error} onRetry={me.refetch} />
   }
   return (
-    <HouseholdOffers household={me.data.me.household} onDecided={onDecided} liveList={liveList} />
+    <HouseholdOffers
+      household={me.data.me.household}
+      onDecided={onDecided}
+      liveList={liveList}
+      heading={heading}
+    />
   )
 }
 
@@ -72,11 +82,14 @@ function HouseholdOffers({
   household,
   onDecided,
   liveList,
+  heading,
 }: Readonly<{
   household: Household
   onDecided: (notice: string) => void
   /** The container of the offers, where focus that a change takes away returns to the heading. */
   liveList: Ref<HTMLDivElement>
+  /** Takes focus when a refused decision closes because its offer, and so its button, is gone. */
+  heading: RefObject<HTMLElement | null>
 }>) {
   // Offers arrive, expire and are withdrawn elsewhere, so a visit shows only the server's answer.
   const { query, offers } = useWaitingOffers(
@@ -99,7 +112,7 @@ function HouseholdOffers({
 
   // The query keeps a failed read, and the page shows it in place of the list. Rejecting here
   // would report the decision that the read follows as failed.
-  const readAgain = () => query.refetch().catch(() => undefined)
+  const readAgain = () => refetchAfterReadsInFlight(query.observable).catch(() => undefined)
 
   /**
    * Sends the decision and closes its confirmation once the server takes it; a refusal keeps the
@@ -124,13 +137,18 @@ function HouseholdOffers({
   /** Settles the decision by the server's answer; false when the request got no answer. */
   async function sendAndSettle(offer: PendingOffer, decision: Decision): Promise<boolean> {
     try {
-      const errors = await send(offer, decision)
+      const { errors, status } = await send(offer, decision)
       if (errors.length > 0) {
         const words = errors.map(userErrorMessage).join(' ')
         setRefusal({ offerId: offer.id, words, byServer: true })
         return true
       }
       setConfirmation(null)
+      // An offer whose time ran out as the decision arrived is over, whatever the admin chose.
+      if (status === 'EXPIRED') {
+        onDecided(NO_LONGER_WAITING)
+        return true
+      }
       onDecided(
         decision === 'accept'
           ? `${offeredProfile(offer)} accepted into ${household.name}.`
@@ -143,30 +161,36 @@ function HouseholdOffers({
     }
   }
 
-  async function send(offer: PendingOffer, decision: Decision): Promise<readonly UserErrorLike[]> {
+  async function send(offer: PendingOffer, decision: Decision) {
     const variables = { input: { shareId: offer.id } }
-    if (decision === 'accept') {
-      return refusalsIn((await accept({ variables })).data?.acceptProfileShare)
-    }
-    return refusalsIn((await decline({ variables })).data?.rejectProfileShare)
+    const payload =
+      decision === 'accept'
+        ? (await accept({ variables })).data?.acceptProfileShare
+        : (await decline({ variables })).data?.rejectProfileShare
+    return { errors: refusalsIn<UserErrorLike>(payload), status: payload?.share?.status }
   }
 
   function ask(offer: PendingOffer, decision: Decision) {
     setRefusal(null)
-    setConfirmation({ offerId: offer.id, decision })
+    setConfirmation({ offer, decision })
   }
 
-  const confirming = offers.find((offer) => offer.id === confirmation?.offerId) ?? null
+  // While the list goes on past what it shows, an offer that is missing from it can still wait.
+  const hasMore = query.data?.householdShares.pageInfo.hasNextPage ?? false
+  const confirming =
+    offers.find((offer) => offer.id === confirmation?.offer.id) ??
+    (hasMore ? (confirmation?.offer ?? null) : null)
   // An offer that leaves the list while its confirmation is open, or after the answer to a decision
   // was lost, is no longer the admin's to decide, so the page says so. An offer that leaves while
   // their own decision is on its way, or after the server refused it, is that decision's to report.
-  const open = confirmation?.offerId ?? refusal?.offerId ?? null
+  const open = confirmation?.offer.id ?? refusal?.offerId ?? null
   const gone =
     open !== null &&
     deciding === null &&
     !refusal?.byServer &&
     query.data !== undefined &&
     !query.error &&
+    !hasMore &&
     !offers.some((offer) => offer.id === open)
   // The last offer that left the list so, until the page says it.
   const [left, setLeft] = useState<{ offerId: string } | null>(null)
@@ -180,6 +204,11 @@ function HouseholdOffers({
   useEffect(() => {
     if (left) sayGone()
   }, [left])
+
+  const refusedAndGone = confirmation !== null && confirming === null && refusal !== null
+  useEffect(() => {
+    if (refusedAndGone) heading.current?.focus()
+  }, [refusedAndGone, heading])
 
   if (query.loading && !query.data) {
     return <ShareOffersLoading />
