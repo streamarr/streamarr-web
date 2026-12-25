@@ -5,10 +5,14 @@ import { describe, expect, it } from 'vitest'
 import type {
   Language,
   LanguageSettingsQuery,
+  LanguageSettingsQueryVariables,
   ProfileLanguagePreferencesFieldsFragment,
   SetLanguagePreferencesInput,
   SetLanguagePreferencesMutation,
   SetLanguagePreferencesMutationVariables,
+  SetProfileLanguagePreferencesInput,
+  SetProfileLanguagePreferencesMutation,
+  SetProfileLanguagePreferencesMutationVariables,
 } from '../graphql/generated/graphql'
 import { watchingConnection } from '../test/continueWatchingFixtures'
 import {
@@ -17,7 +21,8 @@ import {
   comeBackOnline,
   networkFailure,
 } from '../test/graphqlResponses'
-import { meFixture } from '../test/meFixture'
+import { languageSettingsFixture } from '../test/languageFixtures'
+import { meFixture, PROFILE_ID, profileFixture } from '../test/meFixture'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 
@@ -37,42 +42,106 @@ function preferences(
 }
 
 type Refusal = NonNullable<
-  SetLanguagePreferencesMutation['setLanguagePreferences']
+  SetProfileLanguagePreferencesMutation['setProfileLanguagePreferences']
 >['userErrors'][number]
 
 function serve({
   saved = preferences(),
   refusal,
-}: { saved?: ProfileLanguagePreferencesFieldsFragment | null; refusal?: Refusal } = {}) {
-  const state = { saved, inputs: [] as SetLanguagePreferencesInput[] }
+}: { saved?: ProfileLanguagePreferencesFieldsFragment; refusal?: Refusal } = {}) {
+  const state = { saved, inputs: [] as SetProfileLanguagePreferencesInput[] }
   server.use(
     graphql.query('Me', () => HttpResponse.json({ data: { me: ME } })),
     graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
     graphql.query<LanguageSettingsQuery>('LanguageSettings', () =>
-      HttpResponse.json({
-        data: { me: { __typename: 'Me', languagePreferences: state.saved } },
-      }),
+      HttpResponse.json({ data: languageSettingsFixture({ saved: state.saved }) }),
+    ),
+    graphql.mutation<
+      SetProfileLanguagePreferencesMutation,
+      SetProfileLanguagePreferencesMutationVariables
+    >('SetProfileLanguagePreferences', ({ variables: { input } }) => {
+      state.inputs.push(input)
+      if (refusal) {
+        return HttpResponse.json({
+          data: {
+            setProfileLanguagePreferences: { languagePreferences: null, userErrors: [refusal] },
+          },
+        })
+      }
+      state.saved = savedFrom(input)
+      return HttpResponse.json({
+        data: {
+          setProfileLanguagePreferences: { languagePreferences: state.saved, userErrors: [] },
+        },
+      })
+    }),
+  )
+  return state
+}
+
+function savedFrom(input: SetLanguagePreferencesInput): ProfileLanguagePreferencesFieldsFragment {
+  return {
+    __typename: 'ProfileLanguagePreferences',
+    audioLanguages: input.audioLanguages,
+    subtitleLanguage: input.subtitleLanguage ?? null,
+    subtitleMode: input.subtitleMode,
+  }
+}
+
+const ROBIN_ID = '44444444-4444-4444-4444-444444444444'
+
+/**
+ * A session that watches as Robin, whose Profile the Account manages or not. `sent` names each
+ * change with the Profile that it is for: the server applies one without an id to the session's.
+ */
+function serveWatchingAsRobin({ managed }: { managed: boolean }) {
+  serve()
+  const state = { saved: preferences(), sent: [] as [string, Language[]][] }
+  const account = meFixture({
+    scope: 'profile',
+    profiles: [
+      profileFixture(),
+      profileFixture({ id: ROBIN_ID, name: 'Robin', personal: false, selected: true }),
+    ],
+  })
+  server.use(
+    graphql.query('Me', () => HttpResponse.json({ data: { me: account } })),
+    graphql.query<LanguageSettingsQuery, LanguageSettingsQueryVariables>(
+      'LanguageSettings',
+      ({ variables: { profileId } }) => {
+        const own = profileId === PROFILE_ID
+        return HttpResponse.json({
+          data: languageSettingsFixture({
+            profileId: String(profileId),
+            selectedId: ROBIN_ID,
+            managed: own || managed,
+            saved: own ? preferences({ audioLanguages: ['FR'] }) : state.saved,
+          }),
+        })
+      },
     ),
     graphql.mutation<SetLanguagePreferencesMutation, SetLanguagePreferencesMutationVariables>(
       'SetLanguagePreferences',
       ({ variables: { input } }) => {
-        state.inputs.push(input)
-        if (refusal) {
-          return HttpResponse.json({
-            data: { setLanguagePreferences: { languagePreferences: null, userErrors: [refusal] } },
-          })
-        }
-        state.saved = {
-          __typename: 'ProfileLanguagePreferences',
-          audioLanguages: input.audioLanguages,
-          subtitleLanguage: input.subtitleLanguage ?? null,
-          subtitleMode: input.subtitleMode,
-        }
+        state.sent.push(["the session's Profile", [input.audioLanguages].flat()])
+        state.saved = savedFrom(input)
         return HttpResponse.json({
           data: { setLanguagePreferences: { languagePreferences: state.saved, userErrors: [] } },
         })
       },
     ),
+    graphql.mutation<
+      SetProfileLanguagePreferencesMutation,
+      SetProfileLanguagePreferencesMutationVariables
+    >('SetProfileLanguagePreferences', ({ variables: { input } }) => {
+      state.sent.push([String(input.profileId), [input.audioLanguages].flat()])
+      state.saved = savedFrom(input)
+      return HttpResponse.json({
+        data: {
+          setProfileLanguagePreferences: { languagePreferences: state.saved, userErrors: [] },
+        },
+      })
+    }),
   )
   return state
 }
@@ -107,7 +176,7 @@ describe('language settings', () => {
     expect(
       within(screen.getByRole('region', { name: 'Languages' })).getByRole('heading', {
         level: 1,
-        name: 'Languages',
+        name: 'Your languages',
       }),
     ).toBeVisible()
   })
@@ -116,7 +185,7 @@ describe('language settings', () => {
     serve()
     const { router } = renderAppAt('/settings/profile')
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Languages' })).toBeVisible()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Your languages' })).toBeVisible()
     expect(router.state.location.pathname).toBe(LANGUAGES)
   })
 
@@ -124,7 +193,7 @@ describe('language settings', () => {
     serve()
     renderAppAt(LANGUAGES)
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Languages' })).toBeVisible()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Your languages' })).toBeVisible()
     expect(await audioLanguages()).toEqual(['Japanese', 'English'])
     expect(screen.getByRole('combobox', { name: 'Subtitle language' })).toHaveValue('English')
     expect(screen.getByRole('radio', { name: /^Forced only/ })).toBeChecked()
@@ -138,7 +207,12 @@ describe('language settings', () => {
 
     await waitFor(() =>
       expect(state.inputs).toEqual([
-        { audioLanguages: ['JA', 'EN', 'FR'], subtitleLanguage: 'EN', subtitleMode: 'FORCED' },
+        {
+          profileId: PROFILE_ID,
+          audioLanguages: ['JA', 'EN', 'FR'],
+          subtitleLanguage: 'EN',
+          subtitleMode: 'FORCED',
+        },
       ]),
     )
     await waitFor(async () =>
@@ -280,7 +354,12 @@ describe('language settings', () => {
 
     await waitFor(() =>
       expect(state.inputs).toEqual([
-        { audioLanguages: ['JA', 'EN'], subtitleLanguage: 'EN', subtitleMode: 'ALWAYS' },
+        {
+          profileId: PROFILE_ID,
+          audioLanguages: ['JA', 'EN'],
+          subtitleLanguage: 'EN',
+          subtitleMode: 'ALWAYS',
+        },
       ]),
     )
     await waitFor(() => expect(screen.getByRole('radio', { name: /^Always/ })).toBeChecked())
@@ -325,7 +404,7 @@ describe('language settings', () => {
 
   it('shouldHoldEditsWhileAReturnToTheScreenReadsThePreferencesAgain', async () => {
     const state = serve()
-    const answer = { me: { __typename: 'Me', languagePreferences: preferences() } }
+    const answer = languageSettingsFixture({ saved: preferences() })
     const reads = answersThenHolds(answer, answer)
     server.use(
       graphql.query('LanguageSettings', reads.resolver),
@@ -350,7 +429,7 @@ describe('language settings', () => {
 
   it('shouldSaveNothingWhileAReadBesideTheScreenMayStillAnswerWithOlderPreferences', async () => {
     const state = serve()
-    const answer = { me: { __typename: 'Me', languagePreferences: preferences() } }
+    const answer = languageSettingsFixture({ saved: preferences() })
     const reads = answersThenHolds(answer, answer)
     server.use(graphql.query('LanguageSettings', reads.resolver))
     const { user } = renderAppAt(LANGUAGES)
@@ -370,7 +449,7 @@ describe('language settings', () => {
 
   it('shouldSayTheChangeWasNotSavedWhenAReadBesideTheScreenHoldsIt', async () => {
     serve()
-    const answer = { me: { __typename: 'Me', languagePreferences: preferences() } }
+    const answer = languageSettingsFixture({ saved: preferences() })
     const reads = answersThenHolds(answer, answer)
     server.use(graphql.query('LanguageSettings', reads.resolver))
     const { user } = renderAppAt(LANGUAGES)
@@ -407,7 +486,7 @@ describe('language settings', () => {
 
   it('shouldSayTheChangeWasNotSavedWhenTheRequestFails', async () => {
     serve()
-    server.use(graphql.mutation('SetLanguagePreferences', () => networkFailure()))
+    server.use(graphql.mutation('SetProfileLanguagePreferences', () => networkFailure()))
     const { user } = renderAppAt(LANGUAGES)
 
     await user.click(await screen.findByRole('button', { name: 'Remove Japanese' }))
@@ -419,7 +498,7 @@ describe('language settings', () => {
   it('shouldShowTheServersWordsWhenTheChangeFailsWithThem', async () => {
     serve()
     server.use(
-      graphql.mutation('SetLanguagePreferences', () =>
+      graphql.mutation('SetProfileLanguagePreferences', () =>
         HttpResponse.json({
           errors: [{ message: 'Profile storage is offline.', extensions: { code: 'UNAVAILABLE' } }],
         }),
@@ -444,12 +523,95 @@ describe('language settings', () => {
     expect(state.inputs).toEqual([])
   })
 
-  it('shouldAskForAProfileWhenNoneIsSelected', async () => {
-    serve({ saved: null })
+  it('shouldAskForAProfileWhenNoneIsSelectedAndThePersonHasNoneOfTheirOwnThere', async () => {
+    serve()
+    server.use(
+      graphql.query('Me', () => HttpResponse.json({ data: { me: meFixture({ profiles: [] }) } })),
+    )
     renderAppAt(LANGUAGES)
 
-    expect(await screen.findByText('Choose a Profile to set its languages.')).toBeVisible()
+    expect(await screen.findByText('Choose a Profile to change its settings.')).toBeVisible()
     expect(screen.queryByRole('list', { name: 'Audio languages' })).toBeNull()
+  })
+
+  it('shouldOfferRetryWhenTheAccountCannotBeReadAfterASwitch', async () => {
+    serve()
+    const { apolloClient, user } = renderAppAt(LANGUAGES)
+    await screen.findByRole('button', { name: 'Remove Japanese' })
+    server.use(graphql.query('Me', () => networkFailure(), { once: true }))
+
+    await act(async () => {
+      await apolloClient.resetStore().catch(() => undefined)
+    })
+
+    expect(await screen.findByText("Couldn't load your Profile settings.")).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await audioLanguages()).toEqual(['Japanese', 'English'])
+  })
+})
+
+describe('language settings while watching as another Profile', () => {
+  it.each([true, false])(
+    'shouldSayWhoseLanguagesTheyAreWhenThePersonWatchesAsAnotherProfile(managed: %s)',
+    async (managed) => {
+      serveWatchingAsRobin({ managed })
+      renderAppAt(LANGUAGES)
+
+      expect(
+        await screen.findByRole('heading', { level: 1, name: "Robin's languages" }),
+      ).toBeVisible()
+      expect(await audioLanguages()).toEqual(['Japanese', 'English'])
+    },
+  )
+
+  it('shouldNameTheProfileInTheChangeWhenTheAccountManagesIt', async () => {
+    const state = serveWatchingAsRobin({ managed: true })
+    const { user } = renderAppAt(LANGUAGES)
+
+    await user.click(await screen.findByRole('button', { name: 'Remove Japanese' }))
+
+    await waitFor(async () => expect(await audioLanguages()).toEqual(['English']))
+    expect(state.sent).toEqual([[ROBIN_ID, ['EN']]])
+  })
+
+  it('shouldChangeTheProfileThroughTheSessionWhenTheAccountDoesNotManageIt', async () => {
+    const state = serveWatchingAsRobin({ managed: false })
+    const { user } = renderAppAt(LANGUAGES)
+
+    await user.click(await screen.findByRole('button', { name: 'Remove Japanese' }))
+
+    await waitFor(async () => expect(await audioLanguages()).toEqual(['English']))
+    expect(state.sent).toEqual([["the session's Profile", ['EN']]])
+  })
+
+  it('shouldSayWhoseLanguagesWereNotSavedWhenTheRequestFails', async () => {
+    serveWatchingAsRobin({ managed: true })
+    server.use(graphql.mutation('SetProfileLanguagePreferences', () => networkFailure()))
+    const { user } = renderAppAt(LANGUAGES)
+
+    await user.click(await screen.findByRole('button', { name: 'Remove Japanese' }))
+
+    expect(await screen.findByText("Couldn't save Robin's languages. Try again.")).toBeVisible()
+  })
+
+  // Another tab can switch the session, and what the session has selected is then no longer Robin.
+  it('shouldShowTheNextProfilesLanguagesAsItsOwnWhenTheSessionHasMovedOn', async () => {
+    serveWatchingAsRobin({ managed: false })
+    server.use(
+      graphql.query('LanguageSettings', () =>
+        HttpResponse.json({
+          data: languageSettingsFixture({
+            selectedId: PROFILE_ID,
+            saved: preferences({ audioLanguages: ['FR'] }),
+          }),
+        }),
+      ),
+    )
+    renderAppAt(LANGUAGES)
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Your languages' })).toBeVisible()
+    expect(await audioLanguages()).toEqual(['French'])
+    expect(screen.queryByText("Robin's languages")).not.toBeInTheDocument()
   })
 })
 
@@ -465,7 +627,7 @@ describe('language settings beside the profile menu', () => {
       graphql.query('LanguageSettings', () => {
         reads.preferences++
         return HttpResponse.json({
-          data: { me: { __typename: 'Me', languagePreferences: preferences() } },
+          data: languageSettingsFixture({ saved: preferences() }),
         })
       }),
     )

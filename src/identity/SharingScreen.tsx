@@ -96,7 +96,7 @@ function SharingContent({
 
   return (
     <ProfileSharing
-      profile={{ id: personal.id, name: personal.name, own: true }}
+      profile={{ id: personal.id, name: personal.name, own: true, watched: personal.selected }}
       ownHouseholdName={me.household.name}
       onChanged={onChanged}
       liveList={liveList}

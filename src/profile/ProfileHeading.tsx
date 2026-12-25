@@ -1,0 +1,30 @@
+import type { ReactNode, Ref } from 'react'
+import settingsStyles from '../styles/settings.module.css'
+import { ProfileAvatar, ProfileLine } from './ProfileIdentity'
+import type { SettingsProfile } from './settingsProfile'
+import styles from './ProfileIdentity.module.css'
+
+/** A page's heading, which says whose settings it holds: "Your languages", "Robin's languages". */
+export function ProfileHeading({
+  profile,
+  headingRef,
+  children,
+}: Readonly<{
+  profile: SettingsProfile
+  /** Receives the heading, which can then take focus from script. */
+  headingRef?: Ref<HTMLHeadingElement>
+  children: ReactNode
+}>) {
+  return (
+    <div className={`${settingsStyles.pageHeading} ${styles.heading}`}>
+      <ProfileAvatar profile={profile} large />
+      <div className={styles.words}>
+        <h1 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
+          {children}
+        </h1>
+        {/* The heading of the reader's own Profile says "your" already. */}
+        {!profile.own && <ProfileLine profile={profile} />}
+      </div>
+    </div>
+  )
+}

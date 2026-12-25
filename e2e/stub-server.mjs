@@ -90,6 +90,23 @@ function languageTabs({ id, movie, series, season }) {
   }
 }
 
+// Every Profile that a page of Profile settings asks about is one that the Account manages.
+function languageSettings({ profileId }) {
+  return {
+    me: {
+      __typename: 'Me',
+      selectedProfile: { __typename: 'SelectableProfile', id: profile.id },
+      languagePreferences: profileLanguages,
+    },
+    profileAdministration: {
+      __typename: 'ProfileAdministration',
+      id: profileId,
+      readerAuthority: 'MANAGES',
+      languagePreferences: profileLanguages,
+    },
+  }
+}
+
 // The player reads the episode's or movie's subtitle mode, and the wider levels' for Subtitles Off.
 function playerSubtitleModes({ id, movie }) {
   const title = (typename, titleId) => ({
@@ -390,6 +407,9 @@ function route(request, response, raw) {
       })
     }
     if (operationName === 'Libraries') return json(response, 200, { data: { libraries } })
+    if (operationName === 'LanguageSettings') {
+      return json(response, 200, { data: languageSettings(variables) })
+    }
     if (operationName === 'LanguageTabs') {
       return json(response, 200, { data: languageTabs(variables) })
     }

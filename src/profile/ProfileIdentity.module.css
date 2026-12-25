@@ -1,0 +1,64 @@
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  color: var(--color-white);
+  font-size: var(--font-size-label);
+  font-weight: var(--font-weight-semibold);
+}
+
+.large {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-emphasis);
+}
+
+.words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.line {
+  color: var(--text-secondary);
+  font-size: var(--font-size-label);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* The reader's own Profile says so at full strength; what is true of the others is quiet. */
+.own {
+  color: var(--text-primary);
+  font-weight: var(--font-weight-medium);
+}
+
+.watching {
+  white-space: nowrap;
+
+  & > svg {
+    margin-right: var(--spacing-4);
+    vertical-align: -2px;
+  }
+}
+
+.heading.heading {
+  justify-content: flex-start;
+  gap: var(--spacing-14);
+
+  & h1 {
+    display: block;
+    margin-top: 0;
+    overflow-wrap: anywhere;
+  }
+
+  & .line {
+    font-size: var(--font-size-body);
+  }
+}
