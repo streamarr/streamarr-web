@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import { MeDocument } from '../graphql/generated/graphql'
+import { MarkWatchedDocument, MeDocument } from '../graphql/generated/graphql'
 import { deferred } from '../test/deferred'
 import { comeBackOnline } from '../test/graphqlResponses'
 import { profileFixture } from '../test/meFixture'
@@ -85,6 +85,40 @@ describe('a session that ended', () => {
 
     await waitFor(() => expect(app.router.state.status).toBe('idle'))
     expect(app.router.state.location.href).toBe('/login')
+  })
+
+  it('shouldStaySignedInWhenAChangeFromTheEndedSessionIsRefusedAfterTheNextSignIn', async () => {
+    const signedIn = serveOnePerson()
+    const received = deferred()
+    const refusal = deferred()
+    server.use(
+      http.post('/graphql', async ({ request }) => {
+        const { operationName } = (await request.clone().json()) as { operationName: string }
+        if (operationName !== 'MarkWatched') return undefined
+        received.resolve()
+        await refusal.promise
+        return sessionEnded()
+      }),
+    )
+    const app = renderAppAt(SHARING)
+    await share()
+    const change = app.apolloClient.mutate({
+      mutation: MarkWatchedDocument,
+      variables: { input: { itemId: 'movie-1' } },
+    })
+    await received.promise
+    signedIn.state = 'ended'
+    comeBackOnline()
+    await settleOnSignIn(app)
+    await signIn(app.user)
+    await share()
+
+    refusal.resolve()
+    await act(() => expect(change).rejects.toThrow())
+
+    await waitFor(() => expect(app.router.state.status).toBe('idle'))
+    expect(app.router.state.location.pathname).toBe(SHARING)
+    expect(await share()).toBeVisible()
   })
 
   describe.each([

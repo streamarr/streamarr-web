@@ -204,6 +204,11 @@ class IdentitySwitchGate {
     entries.forEach((entry) => entry.refuse())
   }
 
+  /** Whether the operation began under the identity that is current now. */
+  isCurrent(operation: ApolloLink.Operation): boolean {
+    return operation.getContext()[IDENTITY_GENERATION] === this.generation
+  }
+
   bindToCurrent(): DefaultContext {
     return { [IDENTITY_GENERATION]: this.generation }
   }
@@ -265,6 +270,7 @@ export function createApolloClient(
   subscriptionLink?: ApolloLink,
   signInWatch?: ApolloLink,
 ): ApolloClient {
+  const gate = new IdentitySwitchGate()
   const errorLink = new ErrorLink(({ error, operation, forward }) => {
     const context = extractAuthContext(error)
     if (
@@ -283,8 +289,9 @@ export function createApolloClient(
       return
     }
 
+    // A change can wait so long for its answer that the person has signed in again by then.
     const route = decideAuthRoute(context)
-    if (route) {
+    if (route && gate.isCurrent(operation)) {
       onAuthRoute(route)
     }
   })
@@ -350,11 +357,8 @@ export function createApolloClient(
     },
   })
 
-  // Error link next: forward() on a CSRF rejection re-enters the CSRF link, which re-reads the
-  // re-minted cookie before the HTTP link sends.
-  const gate = new IdentitySwitchGate()
-  // The gate comes first and again before the CSRF link, which a CSRF retry re-enters: a retry the
-  // gate held reads the cookie only when it is released.
+  // The gate comes first, and again before the CSRF link, which a CSRF retry re-enters to read the
+  // new cookie. A retry that the gate held reads the cookie only when it is released.
   const httpChain = ApolloLink.from([
     gate.link,
     discardResponsesSentBeforeStoreReset(cache),
