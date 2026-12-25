@@ -143,8 +143,12 @@ function serveLists(shares: ShareNode[], devices: DeviceNode[]) {
   server.use(
     graphql.query('Me', () => HttpResponse.json({ data: { me: meFixture() } })),
     graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-    // Household settings open on Share offers, the way back to this page.
-    graphql.query('ShareOffers', () => HttpResponse.json({ data: sharesData() })),
+    // Household settings open on Share codes, the way back to this page.
+    graphql.query('HouseholdShareCodes', () =>
+      HttpResponse.json({
+        data: { householdShareCodes: { __typename: 'ShareCodeConnection', edges: [] } },
+      }),
+    ),
     graphql.query('SharedWithHousehold', ({ variables }) => {
       expect(variables).toEqual({ householdId: HOUSEHOLD_ID })
       return HttpResponse.json({ data: sharesData(shares) })
@@ -306,7 +310,7 @@ describe('Shared with us', () => {
     expect(within(tvs).queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('shouldListSharedWithUsAfterShareCodesWhenHouseholdSettingsOpen', async () => {
+  it('shouldListSharedWithUsLastWhenHouseholdSettingsOpen', async () => {
     serve()
     renderAppAt(VISITORS)
 
@@ -315,7 +319,7 @@ describe('Shared with us', () => {
       within(menu)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Pending share requests', 'Share codes', 'Shared with us'])
+    ).toEqual(['Share codes', 'Pending share requests', 'Shared with us'])
     expect(within(menu).getByRole('link', { name: 'Shared with us' })).toHaveAttribute(
       'aria-current',
       'page',

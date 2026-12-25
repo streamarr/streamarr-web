@@ -108,18 +108,6 @@ function serve(codes: ShareCodeNode[] = []) {
   server.use(
     graphql.query('Me', () => HttpResponse.json({ data: { me: watchingAdmin() } })),
     graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-    // Household settings open on Share offers, the way back to this page.
-    graphql.query('ShareOffers', () =>
-      HttpResponse.json({
-        data: {
-          householdShares: {
-            __typename: 'ProfileShareConnection',
-            edges: [],
-            pageInfo: { endCursor: null, hasNextPage: false },
-          },
-        },
-      }),
-    ),
     graphql.query('IssuedShareCodeStatus', ({ variables }) =>
       HttpResponse.json({ data: { shareCode: liveCode({ id: variables.shareCodeId as string }) } }),
     ),
@@ -283,7 +271,7 @@ describe('Share codes', () => {
     },
   )
 
-  it('shouldListShareCodesUnderShareOffersWhenHouseholdSettingsOpen', async () => {
+  it('shouldListShareCodesFirstAndThenTheRequestsTheyBringWhenHouseholdSettingsOpen', async () => {
     serve()
     renderAppAt(CODES)
 
@@ -291,7 +279,7 @@ describe('Share codes', () => {
     const sections = within(menu)
       .getAllByRole('link')
       .map((link) => link.textContent)
-    expect(sections).toEqual(['Pending share requests', 'Share codes', 'Shared with us'])
+    expect(sections).toEqual(['Share codes', 'Pending share requests', 'Shared with us'])
     expect(within(menu).getByRole('link', { name: 'Share codes' })).toHaveAttribute(
       'aria-current',
       'page',

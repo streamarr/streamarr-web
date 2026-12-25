@@ -85,7 +85,8 @@
 }
 .railLayout {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  /* The menu grows past its width where a page's name needs it, so that every name keeps one line. */
+  grid-template-columns: minmax(200px, max-content) minmax(0, 1fr);
   gap: 42px;
   max-width: 1460px;
   margin: 26px auto 0;
@@ -445,7 +446,7 @@
 }
 @media (max-width: 1200px) {
   .railLayout {
-    grid-template-columns: 175px minmax(0, 1fr);
+    grid-template-columns: minmax(175px, max-content) minmax(0, 1fr);
     gap: 25px;
   }
   .railTitle {

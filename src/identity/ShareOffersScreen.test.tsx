@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { delay, graphql, HttpResponse } from 'msw'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { watchingConnection } from '../test/continueWatchingFixtures'
 import { focusesOf, leaveTheConfirmation, type WayOut } from '../test/focus'
 import {
   answersInTurn,
@@ -48,6 +49,7 @@ const SHARE_OFFERS: SettingsPage = {
   heading: 'Pending share requests',
   section: 'Pending share requests',
 }
+const CODES = '/settings/household/codes'
 const CABIN_ID = '55555555-5555-5555-5555-555555555555'
 const HOUR = 60 * 60 * 1000
 
@@ -68,6 +70,21 @@ function serve(offers: OfferNode[] = [], me = meFixture()) {
     ),
   )
   return socket
+}
+
+// The server's answer to how many requests are pending, which decides where Household settings open.
+function pendingCount(pendingOfferCount: number) {
+  return {
+    householdAdministration: { __typename: 'HouseholdAdministration', pendingOfferCount },
+  }
+}
+
+function serveHomePage() {
+  server.use(
+    graphql.query('Home', () =>
+      HttpResponse.json({ data: { continueWatching: watchingConnection([]), libraries: [] } }),
+    ),
+  )
 }
 
 // The offers the server holds at each read, and whether it fails to read them: a test changes
@@ -151,16 +168,81 @@ function refuseToDecline() {
 }
 
 describe('Household settings', () => {
-  it('shouldOpenShareOffersAsTheFirstSectionWhenAHouseholdAdminOpensHouseholdSettings', async () => {
+  it('shouldOpenOnShareCodesWhenNoShareRequestIsPending', async () => {
     serve()
     const { router } = renderAppAt('/settings/household')
 
-    const page = await screen.findByRole('region', { name: 'Pending share requests' })
+    const page = await screen.findByRole('region', { name: 'Share codes' })
     expect(
-      await within(page).findByRole('heading', { level: 1, name: 'Pending share requests' }),
+      await within(page).findByRole('heading', { level: 1, name: 'Share codes' }),
     ).toBeVisible()
+    const menu = screen.getByRole('navigation', { name: 'Household settings' })
+    expect(within(menu).getByRole('link', { name: 'Share codes' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    expect(router.state.location.pathname).toBe(CODES)
+  })
+
+  it('shouldOpenOnPendingShareRequestsWhenOneIsPending', async () => {
+    serve([offer()])
+    server.use(graphql.query('PendingOfferCount', answerWith(pendingCount(1))))
+    const { router } = renderAppAt('/settings/household')
+
+    const page = await screen.findByRole('region', { name: 'Pending share requests' })
+    expect(await within(page).findByRole('button', { name: "Accept Alex's Profile" })).toBeVisible()
+    const menu = screen.getByRole('navigation', { name: 'Household settings' })
+    expect(within(menu).getByRole('link', { name: 'Pending share requests' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
     expect(router.state.location.pathname).toBe(OFFERS)
   })
+
+  it('shouldOpenNoPageUntilTheServerCountsThePendingShareRequests', async () => {
+    serve([offer()])
+    const counted = heldAnswer(pendingCount(1))
+    server.use(graphql.query('PendingOfferCount', counted.answer))
+    const { router } = renderAppAt('/settings/household')
+
+    expect(
+      await screen.findByRole('status', { name: 'Loading Household settings' }),
+    ).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/settings/household')
+    counted.release()
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(OFFERS))
+  })
+
+  it('shouldOpenOnShareCodesWhenThePendingShareRequestsCannotBeCounted', async () => {
+    serve([offer()])
+    server.use(graphql.query('PendingOfferCount', serverFailure))
+    const { router } = renderAppAt('/settings/household')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Share codes' })).toBeVisible()
+    expect(router.state.location.pathname).toBe(CODES)
+  })
+
+  it.each([
+    { pending: 0, opens: CODES },
+    { pending: 2, opens: OFFERS },
+  ])(
+    'shouldOpenWhereTheProfileMenusCountPointsWhenTheAdminOpensThemFromThere($pending)',
+    async ({ pending, opens }) => {
+      serve([offer()])
+      serveHomePage()
+      server.use(graphql.query('PendingOfferCount', answerWith(pendingCount(pending))))
+      const { user, router } = renderAppAt('/')
+      await screen.findByRole('button', { name: /^Profile menu/ })
+
+      await openFromTheProfileMenu(user, 'Household settings')
+      await waitFor(() => expect(router.state.location.pathname).toBe(opens))
+
+      // The page that chose is not one to come back to: Back leaves Household settings.
+      act(() => router.history.back())
+      await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+    },
+  )
 
   it('shouldSayHouseholdSettingsAreForAdminsWhenAHouseholdMemberOpensThem', async () => {
     serve([], meFixture({ householdRole: 'MEMBER' }))
@@ -218,9 +300,7 @@ describe('Household settings', () => {
     serve()
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Pending share requests' }),
-    ).toBeVisible()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Share codes' })).toBeVisible()
   })
 
   it('shouldShowTheServersWordsWhenTheServerRefusesTheAccessCheck', async () => {
