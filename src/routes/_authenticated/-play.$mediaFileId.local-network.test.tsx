@@ -1,4 +1,4 @@
-// @vitest-environment-options {"url": "https://nas.local/"}
+// @vitest-environment-options {"url": "https://nas.local:8443/"}
 import { act, cleanup, waitFor } from '@testing-library/react'
 import { HttpResponse, graphql } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -47,7 +47,7 @@ describe('/play/$mediaFileId on the local network', () => {
     renderAppAt('/play/file-1')
     await waitFor(() => expect(hls.loadSource).toHaveBeenCalledWith(STREAM_URL))
 
-    expect(window.location.hostname).toBe('nas.local')
+    expect(window.location.host).toBe('nas.local:8443')
     expect(created.map((input) => input.networkRoute)).toEqual(['LOCAL_NETWORK'])
   })
 })

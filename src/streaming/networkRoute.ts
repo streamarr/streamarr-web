@@ -3,11 +3,12 @@ import type { NetworkRoute } from '../graphql/generated/graphql'
 const LOCAL_SUFFIXES = ['.local', '.home.arpa']
 
 /**
- * How the page reached the server, from its `location.hostname` (ADR 0104). A host that is not known
- * to be local is the internet. So is loopback, because a tunnel can forward a loopback port.
+ * How the page reached the server, from its `location.hostname` (ADR 0104), which the browser writes
+ * in lower case. A host that is not known to be local is the internet. So is loopback, because a
+ * tunnel can forward a loopback port.
  */
 export function networkRouteOf(hostname: string): NetworkRoute {
-  const host = hostname.toLowerCase().replace(/\.$/, '')
+  const host = hostname.replace(/\.$/, '')
   if (LOCAL_SUFFIXES.some((suffix) => host.endsWith(suffix)) || isLocalAddress(host)) {
     return 'LOCAL_NETWORK'
   }
