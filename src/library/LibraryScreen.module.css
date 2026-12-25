@@ -36,6 +36,9 @@
   display: flex;
   /* The grid slides within its own box during a letter jump; nothing around it may move. */
   overflow: clip;
+  /* Room for the focus ring, which the grid would clip. Pulled back here and padded in the grid. */
+  --focus-ring-room: var(--spacing-4);
+  margin: calc(-1 * var(--focus-ring-room)) 0 0 calc(-1 * var(--focus-ring-room));
 }
 
 .grid {
@@ -48,7 +51,8 @@
   scrollbar-gutter: stable;
   /* LibraryGrid preserves scroll position when prepending; native anchoring would add it twice. */
   overflow-anchor: none;
-  padding-right: var(--spacing-8);
+  padding: var(--focus-ring-room) var(--spacing-8) 0 var(--focus-ring-room);
+  scroll-padding-top: var(--focus-ring-room);
 }
 
 /* The spacer is as tall as every row; only the rows near the viewport are its children. */

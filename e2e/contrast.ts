@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 /** WCAG 2 contrast ratio between two sRGB colors with channels from 0 to 255. */
 export function contrast(one: number[], other: number[]): number {
@@ -75,8 +75,12 @@ function over({ channels, alpha }: Paint, below: number[]): number[] {
 
 /** The color of each pixel in an element's box as the browser paints it, read from a screenshot. */
 export async function paintedPixels(element: Locator): Promise<number[][]> {
-  const png = (await element.screenshot()).toString('base64')
-  return element.page().evaluate(async (base64) => {
+  return screenshotPixels(element.page(), await element.screenshot())
+}
+
+/** The color of each pixel in a PNG screenshot, row by row, decoded by the page's browser. */
+export async function screenshotPixels(page: Page, png: Buffer): Promise<number[][]> {
+  return page.evaluate(async (base64) => {
     const image = new Image()
     image.src = `data:image/png;base64,${base64}`
     await image.decode()
@@ -92,7 +96,7 @@ export async function paintedPixels(element: Locator): Promise<number[][]> {
     return Array.from({ length: data.length / 4 }, (_, pixel) =>
       Array.from(data.subarray(pixel * 4, pixel * 4 + 3)),
     )
-  }, png)
+  }, png.toString('base64'))
 }
 
 /**

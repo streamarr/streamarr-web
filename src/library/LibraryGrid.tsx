@@ -21,6 +21,7 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import { PosterCard } from '../media/PosterCard'
+import posterCardStyles from '../media/PosterCard.module.css'
 import { summarizeMedia, summaryLetter } from '../media/summarizeMedia'
 import { useIntersectionObserver } from '../media/useIntersectionObserver'
 import { badgeFromWatchState } from '../media/WatchedBadge'
@@ -324,7 +325,9 @@ export function LibraryGrid({
     const card = cards.get(requested)
     if (card) {
       cardFocus.current.requested = null
-      card.focus()
+      // Firefox does not scroll on focus while any part of the card is in view.
+      card.focus({ preventScroll: true })
+      card.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       return
     }
     // A card that left with its result will never mount again; its request must not stand in
@@ -591,7 +594,7 @@ function LibraryCard({
     [edge.node.id, focus],
   )
   const linkProps = {
-    className: styles.cardLink,
+    className: `${styles.cardLink} ${posterCardStyles.highlightsArt}`,
     tabIndex: tabStop ? 0 : -1,
     onFocus: () => onFocus(edge.node.id),
     ref: registerCard,

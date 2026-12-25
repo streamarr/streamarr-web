@@ -44,10 +44,11 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
     // Firefox and WebKit run only the capability, direct-play, subtitle and subtitle layer specs,
-    // whose browser answers differ by engine.
+    // whose browser answers differ by engine. Firefox also runs the library card highlight: it
+    // leaves a focused card that is partly in view where it is, and paints outlines differently.
     {
       name: 'firefox',
-      testMatch: CAPABILITY_SPECS,
+      testMatch: [...CAPABILITY_SPECS, 'library-card-highlight.spec.ts'],
       use: { ...devices['Desktop Firefox'] },
     },
     // WebKit also plays HLS in the element, as Safari does on an iPhone, through its restarts.

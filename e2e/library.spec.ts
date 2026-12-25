@@ -190,14 +190,6 @@ for (const viewport of [
       element.scrollTop = 600
     })
     const gridStillMounted = () => gridNode.evaluate((element) => element.isConnected)
-    const cardTopOffset = (title: string) =>
-      page.getByText(title, { exact: true }).evaluate((element) => {
-        const card = element.closest('a')!
-        // A virtual row can be between removal and re-render for an instant; poll again then.
-        const gridElement = card.closest('[data-scroll-restoration-id="library-grid"]')
-        if (!gridElement) return Number.POSITIVE_INFINITY
-        return Math.abs(card.getBoundingClientRect().top - gridElement.getBoundingClientRect().top)
-      })
     // Only the rows near the viewport exist, so a page that lands above the letter shows through
     // the row before it, and the old rows are whichever were rendered at the press.
     const backfillResponse = () =>
@@ -250,7 +242,7 @@ for (const viewport of [
     await firstBackfill
     await expect(page.getByText('M Title 11', { exact: true })).toBeAttached()
     expect(await gridStillMounted()).toBe(true)
-    await expect.poll(() => cardTopOffset('N Title 00')).toBeLessThanOrEqual(1)
+    await expect.poll(() => distanceFromTheTop(page, 'N Title 00')).toBeLessThanOrEqual(1)
     const frames = await page.evaluate(() => {
       const { gridFrames } = window as unknown as {
         gridFrames: {
@@ -278,13 +270,13 @@ for (const viewport of [
     await page.getByRole('button', { name: 'T', exact: true }).click()
     await secondBackfill
     await expect(page.getByText('S Title 11', { exact: true })).toBeAttached()
-    await expect.poll(() => cardTopOffset('T Title 00')).toBeLessThanOrEqual(1)
+    await expect.poll(() => distanceFromTheTop(page, 'T Title 00')).toBeLessThanOrEqual(1)
     // A revisit is a cache hit and must land the same way.
     const revisitBackfill = backfillResponse()
     await page.getByRole('button', { name: 'N', exact: true }).click()
     await revisitBackfill
     await expect(page.getByText('M Title 11', { exact: true })).toBeAttached()
-    await expect.poll(() => cardTopOffset('N Title 00')).toBeLessThanOrEqual(1)
+    await expect.poll(() => distanceFromTheTop(page, 'N Title 00')).toBeLessThanOrEqual(1)
     expect(await gridStillMounted()).toBe(true)
   })
 }
@@ -817,16 +809,7 @@ test('selecting the URL letter again returns to its first title after scrolling'
   expect(new URL(page.url()).searchParams.get('letter')).toBe('N')
   await nButton.click()
   expect(new URL(page.url()).searchParams.get('letter')).toBe('N')
-  await expect
-    .poll(() =>
-      landing.evaluate((el) => {
-        const card = el.closest('a')!
-        const gridElement = card.closest('[data-scroll-restoration-id="library-grid"]')
-        if (!gridElement) return Number.POSITIVE_INFINITY
-        return Math.abs(card.getBoundingClientRect().top - gridElement.getBoundingClientRect().top)
-      }),
-    )
-    .toBeLessThanOrEqual(1)
+  await expect.poll(() => distanceFromTheTop(page, 'N Title 00')).toBeLessThanOrEqual(1)
 })
 
 test('Back after a letter jump restores the previous grid position', async ({ page, request }) => {
@@ -1283,4 +1266,18 @@ test('reading the library again deep in a long scroll keeps the rows in view', a
 // The grid's scroll container, found by the id its scroll position is restored under.
 function libraryGrid(page: Page) {
   return page.locator('[data-scroll-restoration-id="library-grid"]')
+}
+
+// How far a title's card is from the place where the grid's first row starts.
+function distanceFromTheTop(page: Page, title: string) {
+  return page.getByText(title, { exact: true }).evaluate((element) => {
+    const card = element.closest('a')!
+    // A virtual row can be between removal and re-render for an instant; poll again then.
+    const gridElement = card.closest('[data-scroll-restoration-id="library-grid"]')
+    if (!gridElement) return Number.POSITIVE_INFINITY
+    const start =
+      gridElement.getBoundingClientRect().top +
+      Number.parseFloat(getComputedStyle(gridElement).paddingTop)
+    return Math.abs(card.getBoundingClientRect().top - start)
+  })
 }

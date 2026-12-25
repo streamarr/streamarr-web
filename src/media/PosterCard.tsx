@@ -28,8 +28,14 @@ export function PosterCard({
 }>) {
   return (
     <div className={styles.posterCard}>
-      <div className={styles.posterArt} data-color-scheme="dark">
-        <MediaImage image={image} blurHash={blurHash} alt={title} loading={imageLoading} />
+      <div className={styles.posterArt} data-color-scheme="dark" data-testid="poster-art">
+        <MediaImage
+          image={image}
+          blurHash={blurHash}
+          alt={title}
+          className={styles.posterImage}
+          loading={imageLoading}
+        />
         {overlay}
         {badge && <WatchedBadge {...badge} />}
         {progressPercent != null && progressPercent > 0 && (
