@@ -1,5 +1,6 @@
 import { useLocation, useNavigate, useRouter } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
+import { AFTER_SESSION_CHANGE } from '../auth/sessionChange'
 
 /**
  * Has Profile settings that show the Profile being watched as go on with the next one after a
@@ -26,8 +27,7 @@ export function useFollowWatchedProfile(watchedId: string | undefined, signedIn:
     const { href } = router.state.location
     const followed = followedTo(href, left, watchedId)
     if (followed === href) return
-    // The switch has mounted the page anew, so it holds no text to ask about.
-    void navigate({ href: followed, replace: true, ignoreBlocker: true })
+    void navigate({ href: followed, replace: true, ...AFTER_SESSION_CHANGE })
   }, [watchedId, signedIn, choosing, router, navigate])
 }
 

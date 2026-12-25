@@ -1,12 +1,13 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { delay, graphql, HttpResponse } from 'msw'
+import { delay, graphql, http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import type { ProfileSharesQueryVariables } from '../graphql/generated/graphql'
 import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
+import { serveHouseholdSession } from '../test/householdSession'
 import { HOUSEHOLD_ID } from '../test/meFixture'
 import { share, sharesData, type ShareNode } from '../test/profileShareFixtures'
 import { renderAppAt } from '../test/render'
-import { server } from '../test/server'
+import { managedProfilesFixture, server } from '../test/server'
 import { ALEX, ROBIN, SAM, serveSettingsProfiles, type TestProfile } from '../test/settingsProfiles'
 import { serveShareCodeQuestions, SHARE_CODE } from '../test/shareCodeFixtures'
 
@@ -442,5 +443,55 @@ describe('a share code that the person typed and did not send', () => {
     expect(await heading('Sharing your Profile')).toBeVisible()
     expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
     expect(screen.queryByRole('dialog', QUESTION)).not.toBeInTheDocument()
+  })
+
+  // The session that the code was typed for is over, so nothing could send the code any more.
+  describe('once the session is another one', () => {
+    const signIn = () => screen.findByRole('heading', { name: 'Sign in' })
+    const pinOfAlex = () => screen.findByRole('heading', { name: /^Enter Alex.s PIN$/ })
+    const openMenu = async ({ user }: ReturnType<typeof renderAppAt>) =>
+      user.click(await screen.findByRole('button', { name: /^Profile menu/ }))
+
+    async function typeHalfACode() {
+      const session = serveHouseholdSession({ alex: { pinConfigured: true } })
+      serveShares()
+      server.use(
+        graphql.query('ManagedProfiles', () =>
+          HttpResponse.json({
+            data: managedProfilesFixture([{ ...ALEX, id: 'p-alex', linked: true }]),
+          }),
+        ),
+        http.post('/api/auth/refresh/revoke', () => new HttpResponse(null, { status: 204 })),
+      )
+      const app = renderAppAt(SHARING)
+      await app.user.click(
+        await screen.findByRole('button', { name: 'Share with another Household' }),
+      )
+      const field = screen.getByRole('textbox', { name: 'Share code from the other Household' })
+      await app.user.type(field, 'BCDF')
+      expect(field).toHaveValue('BCDF')
+      return { app, session }
+    }
+
+    it('shouldOpenSignInWithoutAQuestionWhenThePersonSignsOut', async () => {
+      const { app } = await typeHalfACode()
+      await openMenu(app)
+
+      await app.user.click(screen.getByRole('button', { name: /sign out/i }))
+
+      expect(await signIn()).toBeVisible()
+      expect(app.router.state.location.pathname).toBe('/login')
+    })
+
+    it('shouldAskForThePinWithoutAQuestionWhenThePersonSwitchesTheHousehold', async () => {
+      const { app, session } = await typeHalfACode()
+      await openMenu(app)
+      await app.user.click(screen.getByRole('button', { name: 'Switch Household' }))
+
+      await app.user.click(screen.getByRole('button', { name: /^Cabin/ }))
+
+      expect(await pinOfAlex()).toBeVisible()
+      expect(session.requests).toEqual(['select-household Cabin'])
+    })
   })
 })
