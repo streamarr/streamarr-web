@@ -33,7 +33,8 @@ export function ShareRequest({
           </span>
         </span>
       </span>
-      <span className={styles.decision}>
+      {/* The card is the same blue in both themes, so its red button keeps the light theme's reds. */}
+      <span className={styles.decision} data-color-scheme="light">
         {expiresAt && <span className={styles.expiry}>{expiryLabel(expiresAt, new Date())}</span>}
         {children}
       </span>

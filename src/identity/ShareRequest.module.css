@@ -16,7 +16,7 @@
 
   /* Inside the card, blue and white change places, so the buttons, the text and the focus ring of
      the page all stay visible on it. */
-  & > * {
+  & > :is(.subject, .decision) {
     --selection-active: var(--color-white);
     --text-on-selection: var(--color-blue-deep);
     --indicator-active-track: var(--color-white);

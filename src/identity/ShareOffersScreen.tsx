@@ -12,6 +12,7 @@ import { refusalOfFailure, requestFailureMessage, type Refusal } from '../graphq
 import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import settingsStyles from '../styles/settings.module.css'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { DestructiveButton } from '../ui/DestructiveButton'
 import { FailurePanel } from '../ui/Failure'
 import { PageNotice } from '../ui/PageNotice'
 import { useFocusFallback } from '../ui/useFocusFallback'
@@ -246,14 +247,14 @@ function HouseholdOffers({
                     >
                       Accept
                     </Button>
-                    <Button
-                      variant="default"
+                    <DestructiveButton
+                      inverted
                       aria-label={`Decline ${offeredProfile(offer)}`}
                       disabled={deciding !== null}
                       onClick={() => ask(offer, 'decline')}
                     >
                       Decline
-                    </Button>
+                    </DestructiveButton>
                   </span>
                 </ShareRequest>
               ))}

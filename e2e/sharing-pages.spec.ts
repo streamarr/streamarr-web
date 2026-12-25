@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { paintedText, textContrast } from './contrast'
 import {
   alexsShares,
   BOTH_WARNINGS,
@@ -26,6 +27,12 @@ async function boxOf(element: Locator) {
   const box = await element.boundingBox()
   expect(box).not.toBeNull()
   return box!
+}
+
+/** A button's own fill and the colour of its words. */
+async function paintOf(button: Locator) {
+  const { color, layers } = await paintedText(button)
+  return { color, fill: layers[0].background }
 }
 
 /** What the person would paste now, read by a paste into a field of the test's own. */
@@ -138,6 +145,68 @@ test("a Profile's own pending request is the same blue card, apart from the shar
   const [shareBox, cardBox] = await Promise.all([boxOf(share), boxOf(card)])
   expect(cardBox.y - (shareBox.y + shareBox.height)).toBeCloseTo(14, 0)
 })
+
+// The card is the same blue in both appearances, so its red button is the same there too.
+for (const { path, name, before, confirm } of [
+  {
+    path: '/settings/profile/sharing',
+    name: 'Cancel request to Lake House',
+    before: 'Stop sharing with Cabin',
+    confirm: 'Cancel request',
+  },
+  {
+    path: '/settings/household/offers',
+    name: "Decline Mara's Profile",
+    before: "Accept Mara's Profile",
+    confirm: 'Decline',
+  },
+]) {
+  test(`${confirm} is deep red with pale words on the blue card in both appearances`, async ({
+    page,
+    request,
+  }) => {
+    await serveSharingPages(page, request, {
+      ProfileShares: alexsShares,
+      ShareOffers: THREE_OFFERS,
+    })
+    // The change is never answered, so the buttons of the page stay disabled.
+    await page.route('**/graphql', (route) => {
+      const { operationName } = route.request().postDataJSON() as { operationName?: string }
+      if (/^(Cancel|Reject)ProfileShare$/.test(operationName ?? '')) return undefined
+      return route.fallback()
+    })
+    const action = page.getByRole('button', { name })
+    const words: string[] = []
+
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await page.goto(path)
+      const paint = await paintOf(action)
+      expect(paint.fill).toBe(await tokenColour(page, '--color-red-error-text-deep'))
+      expect(textContrast(await paintedText(action))).toBeGreaterThanOrEqual(4.5)
+      words.push(paint.color)
+
+      await page.getByRole('button', { name: before }).focus()
+      await page.keyboard.press('Tab')
+      await expect(action).toBeFocused()
+      await expect(action).toHaveCSS('outline-style', 'solid')
+      await expect(action).toHaveCSS(
+        'outline-color',
+        await tokenColour(page, '--text-on-selection'),
+      )
+
+      await action.hover()
+      expect((await paintOf(action)).fill).not.toBe(paint.fill)
+      expect(textContrast(await paintedText(action))).toBeGreaterThanOrEqual(4.5)
+
+      await action.click()
+      await page.getByRole('dialog').getByRole('button', { name: confirm }).click()
+      await expect(action).toBeDisabled()
+      expect(textContrast(await paintedText(action))).toBeGreaterThanOrEqual(3)
+    }
+    expect(words[1]).toBe(words[0])
+  })
+}
 
 test('each live code puts Withdraw below the code at phone width', async ({ page, request }) => {
   await serveSharingPages(page, request, { HouseholdShareCodes: THREE_CODES })

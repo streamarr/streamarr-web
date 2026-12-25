@@ -1,4 +1,3 @@
-import { Button } from '@mantine/core'
 import { useMutation } from '@apollo/client/react'
 import { useEffect, useEffectEvent, useRef, type ReactNode, type Ref } from 'react'
 import {
@@ -228,15 +227,15 @@ export function WhereShared({
                 facts={[`Waiting for an admin of ${household} to accept`]}
                 expiresAt={share.expiresAt}
               >
-                <Button
+                <DestructiveButton
+                  inverted
                   ref={rowAction(share.id)}
-                  variant="default"
                   aria-label={`Cancel request to ${household}`}
                   disabled={changing !== null}
                   onClick={() => ask(share, onCancelingChange)}
                 >
                   Cancel request
-                </Button>
+                </DestructiveButton>
               </ShareRequest>
             )
           return (
