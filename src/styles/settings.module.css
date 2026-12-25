@@ -370,24 +370,30 @@
   gap: var(--spacing-12);
   padding-top: 2px;
 }
+/* Plain text on a quiet panel: a notice also says what failed or is unknown, so it never takes the
+   colour of a success. */
 .notice {
   display: flex;
   align-items: center;
-  gap: 11px;
-  background: color-mix(in srgb, var(--semantic-success) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--semantic-success) 22%, transparent);
+  gap: var(--spacing-12);
+  background: var(--surface-panel);
   border-radius: var(--radius-md);
-  color: var(--semantic-success);
+  color: var(--text-primary);
   font-size: var(--font-size-body);
-  padding: 15px 17px;
+  padding: var(--spacing-14) var(--spacing-16);
   margin-bottom: 22px;
 }
 .notice button {
+  display: flex;
+  padding: var(--spacing-4);
   border: 0;
   background: transparent;
-  color: var(--semantic-success);
+  color: var(--text-secondary);
   margin-left: auto;
-  font-size: var(--font-size-title);
+
+  &:hover {
+    color: var(--text-primary);
+  }
 }
 .failureRow {
   margin-bottom: var(--spacing-16);

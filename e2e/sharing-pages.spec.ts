@@ -11,6 +11,7 @@ import {
   THREE_OFFERS,
   VISITOR_TVS,
 } from './sharingPages'
+import { tokenColour } from './tokenColour'
 
 // The sharing pages at phone width: a row's action sits under its text rather than squeezing it,
 // and a group of actions wraps or stacks rather than leaving the page or one button behind. At
@@ -238,6 +239,21 @@ test('an issued code and its link are copied on a page that gets no clipboard, a
     await expect(button).toBeFocused()
     expect(await pasted(page)).toBe(copied)
   }
+})
+
+// A notice also says what failed or is unknown, so it never takes the colour of a success.
+test('a page notice is plain text on a quiet panel', async ({ page, request }) => {
+  await serveSharingPages(page, request, codeIssueAnswers())
+  await page.goto('/settings/household/codes')
+  await page.getByRole('button', { name: 'Issue a share code' }).click()
+  await page.getByRole('button', { name: 'Copy code' }).click()
+
+  const dismiss = page.getByRole('button', { name: 'Dismiss notification' })
+  const notice = page.locator('div', { has: dismiss, hasText: /^Code copied\.$/ })
+  await expect(notice).toHaveCSS('color', await tokenColour(page, '--text-primary'))
+  await expect(notice).toHaveCSS('background-color', await tokenColour(page, '--surface-panel'))
+  await expect(notice).toHaveCSS('border-top-width', '0px')
+  await expect(dismiss).toHaveCSS('color', await tokenColour(page, '--text-secondary'))
 })
 
 test('an issued code shares its content edges with Live codes below it at phone and desktop width', async ({
