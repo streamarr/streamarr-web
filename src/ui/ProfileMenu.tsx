@@ -7,6 +7,7 @@ import { initials, tileColor } from './ProfileTile'
 import { AppearanceChoice } from './AppearanceChoice'
 import { countText } from './countText'
 import { Icon, type IconName } from './Icon'
+import { useSwitchFocus } from './SwitchFocusProvider'
 import { UnreadCount } from './UnreadCount'
 import { UnreadDot } from './UnreadDot'
 import { canManageServer } from '../admin/access'
@@ -56,6 +57,9 @@ export function ProfileMenu({
   const anchor = useRef<HTMLDivElement>(null)
   const chip = useRef<HTMLButtonElement>(null)
   const panelId = useId()
+  // A switch mounts the page anew, so the chip that the menu closes to is another one.
+  const switchFocus = useSwitchFocus()
+  useEffect(() => switchFocus?.take('profile-menu', chip.current), [switchFocus])
 
   useEffect(() => {
     if (!opened) {
@@ -103,10 +107,12 @@ export function ProfileMenu({
     }
     setBusy(true)
     setFailure(null)
+    switchFocus?.expect('profile-menu')
     try {
       await selectProfile(profile.id)
       close()
     } catch (error) {
+      switchFocus?.cancel()
       reportSwitchFailure(error)
     } finally {
       setBusy(false)

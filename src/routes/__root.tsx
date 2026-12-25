@@ -16,6 +16,7 @@ import { AmbientThemeProvider, useAmbientTheme } from '../media/ambientThemeCont
 import type { DecodingAnswers } from '../streaming/decodingAnswers'
 import { HomeShell } from '../ui/HomeShell'
 import { MenuCountsProvider } from '../ui/MenuCountsProvider'
+import { SwitchFocusProvider } from '../ui/SwitchFocusProvider'
 import { TopBar } from '../ui/TopBar'
 
 interface RouterContext {
@@ -66,17 +67,19 @@ function RootLayout() {
   const { subscriptions } = Route.useRouteContext()
   return (
     <AmbientThemeProvider>
-      <LibraryContentsProvider profileId={profileId} pathname={pathname}>
-        <LiveShelvesProvider
-          profileId={profileId}
-          pathname={pathname}
-          subscriptions={subscriptions}
-        >
-          <MenuCountsProvider me={signedIn && !ceremony ? current : undefined}>
-            <RootFrame />
-          </MenuCountsProvider>
-        </LiveShelvesProvider>
-      </LibraryContentsProvider>
+      <SwitchFocusProvider pathname={pathname}>
+        <LibraryContentsProvider profileId={profileId} pathname={pathname}>
+          <LiveShelvesProvider
+            profileId={profileId}
+            pathname={pathname}
+            subscriptions={subscriptions}
+          >
+            <MenuCountsProvider me={signedIn && !ceremony ? current : undefined}>
+              <RootFrame />
+            </MenuCountsProvider>
+          </LiveShelvesProvider>
+        </LibraryContentsProvider>
+      </SwitchFocusProvider>
     </AmbientThemeProvider>
   )
 }
