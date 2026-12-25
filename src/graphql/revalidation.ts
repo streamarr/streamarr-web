@@ -60,6 +60,7 @@ export function installRevalidation({
   window.addEventListener('online', revalidate)
   document.addEventListener('visibilitychange', onVisibilityChange)
   return () => {
+    readAgainAfterInFlight = false
     stopMissedChanges()
     window.removeEventListener('online', revalidate)
     document.removeEventListener('visibilitychange', onVisibilityChange)

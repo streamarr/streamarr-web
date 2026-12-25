@@ -10788,6 +10788,39 @@ describe('Player', () => {
         expect(video).toMatchObject({ currentTime: 0, paused: false })
       })
 
+      it('shouldStayEndedWhenAChangeWasMissedDuringAReadSentBeforeThatEnd', async () => {
+        const reports = serveSession()
+        await startAt(PAST_THE_REAL_END_SECONDS)
+        await waitFor(() => expect(graphqlSocket.isLive(sessionChanged)).toBe(true))
+        const sent = deferred()
+        const answered = deferred()
+        server.use(
+          graphql.query('PlaybackSession', async () => {
+            sent.resolve()
+            await answered.promise
+            return HttpResponse.json({ data: { playbackSession: null } })
+          }),
+        )
+        act(() => {
+          window.dispatchEvent(new Event('online'))
+        })
+        await sent.promise
+        act(() =>
+          graphqlSocket.publish(sessionChanged, {
+            data: { playbackSessionChanged: null },
+            errors: [{ message: 'The change could not be read.' }],
+          }),
+        )
+        await publishStream({ ...SESSION, mediaEndSeconds: REAL_END_SECONDS })
+        await waitFor(() => expect(reports.at(-1)?.state).toBe('STOPPED'))
+        hls.loadSource.mockClear()
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+        answered.resolve()
+
+        await expectPlaybackStaysEnded(reports)
+      })
+
       it('shouldStayEndedWhenTheServerNamesARealEndAtTheTopAgain', async () => {
         const ended = { ...SESSION, mediaEndSeconds: 0 }
         const reports = serveSession(ended)
