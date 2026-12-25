@@ -620,6 +620,28 @@ describe('Share codes', () => {
     expect(screen.getByRole('status')).toBeEmptyDOMElement()
   })
 
+  it.each([
+    ['is lost', networkFailure],
+    ['says nothing of the code', () => HttpResponse.json({ data: { issueShareCode: null } })],
+  ])('shouldListTheCodeThatTheServerIssuedWhenItsAnswer(%s)', async (_what, answer) => {
+    const codes: ShareCodeNode[] = []
+    serve(codes)
+    server.use(
+      graphql.mutation('IssueShareCode', () => {
+        codes.push(liveCode({ issuedByDisplayName: 'Ana' }))
+        return answer()
+      }),
+    )
+    const { user } = renderAppAt(CODES)
+    await screen.findByText(/^No live share codes\./)
+
+    await user.click(screen.getByRole('button', { name: 'Issue a share code' }))
+
+    expect(await screen.findByText("Couldn't issue a share code.")).toBeVisible()
+    expect(await screen.findByText(/by Ana$/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Withdraw' })).toBeEnabled()
+  })
+
   it('shouldTakeTheCodeOffTheListWhenTheServerWithdrewItButItsAnswerIsLost', async () => {
     const codes = serveInTurn([liveCode()], [])
     server.use(graphql.mutation('WithdrawShareCode', networkFailure))

@@ -235,14 +235,14 @@ function HouseholdShareCodes({
         return
       }
       const answer = data?.issueShareCode?.issued
-      if (!answer) {
-        setRefusal(ISSUE_FAILED)
-        return
-      }
+      if (!answer) throw new Error('The answer carries no code.')
       setShown(answer)
       await readAfterChange()
     } catch (error) {
       setRefusal(requestFailureMessage(error, ISSUE_FAILED))
+      // The server may have issued a code though its answer was lost. The list shows that code, so
+      // that the admin can withdraw it. In an outage, a failed read keeps the codes on screen.
+      await readQueriesAgain(client, [HouseholdShareCodesDocument])
     } finally {
       setChange(null)
     }
