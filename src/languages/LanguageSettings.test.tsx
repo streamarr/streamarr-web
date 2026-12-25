@@ -24,7 +24,7 @@ import {
 import { languageSettingsFixture } from '../test/languageFixtures'
 import { meFixture, PROFILE_ID, profileFixture } from '../test/meFixture'
 import { renderAppAt } from '../test/render'
-import { server } from '../test/server'
+import { managedProfilesFixture, server } from '../test/server'
 
 const LANGUAGES = '/settings/profile/languages'
 const ME = meFixture({ scope: 'profile' })
@@ -527,6 +527,9 @@ describe('language settings', () => {
     serve()
     server.use(
       graphql.query('Me', () => HttpResponse.json({ data: { me: meFixture({ profiles: [] }) } })),
+      graphql.query('ManagedProfiles', () =>
+        HttpResponse.json({ data: managedProfilesFixture([]) }),
+      ),
     )
     renderAppAt(LANGUAGES)
 

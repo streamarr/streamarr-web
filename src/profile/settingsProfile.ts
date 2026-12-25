@@ -1,4 +1,5 @@
 import type { MeQuery } from '../graphql/generated/graphql'
+import type { ManagedProfiles } from './useManagedProfiles'
 
 /** The Profile that the pages of Profile settings are about. */
 export interface SettingsProfile {
@@ -8,6 +9,8 @@ export interface SettingsProfile {
   own: boolean
   /** Whether the session watches as it. */
   watched: boolean
+  /** Whether the Account manages it, or null until the list of managed Profiles is read. */
+  managed: boolean | null
 }
 
 type Named = Pick<SettingsProfile, 'name' | 'own'>
@@ -32,16 +35,27 @@ export function TheProfile(profile: Named): string {
   return `${Whose(profile)} Profile`
 }
 
-/** The Profile that the session watches as, or the reader's own while it watches as none. */
-export function watchedProfile(me: MeQuery['me']): SettingsProfile | null {
+/**
+ * The Profiles whose settings the person can open: those that the Account manages, and the one that
+ * the session watches as. The reader's own comes first, and the others follow by name.
+ */
+export function settingsProfiles(
+  me: MeQuery['me'],
+  managed: ManagedProfiles['profiles'],
+): SettingsProfile[] {
+  // Where the answer doesn't say which one is the reader's own, every Profile goes by its name.
   const own = me.selectableProfiles.edges.map(({ node }) => node).find(({ personal }) => personal)
   const watched = me.selectedProfile
-  const profile = watched ?? own
-  if (!profile) return null
-  return {
-    id: profile.id,
-    name: profile.name,
-    own: profile.id === own?.id,
-    watched: profile.id === watched?.id,
-  }
+  // Until the list is read, nothing but the session's own answer says who there is to choose from.
+  const known = managed ?? (own && !watched ? [own] : [])
+  const profiles = new Map([watched, ...known].flatMap((each) => (each ? [[each.id, each]] : [])))
+  return [...profiles.values()]
+    .map(({ id, name }) => ({
+      id,
+      name,
+      own: id === own?.id,
+      watched: id === watched?.id,
+      managed: managed && managed.some((each) => each.id === id),
+    }))
+    .sort((a, b) => Number(b.own) - Number(a.own) || a.name.localeCompare(b.name))
 }

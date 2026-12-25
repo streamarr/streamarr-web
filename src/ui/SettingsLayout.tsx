@@ -15,11 +15,14 @@ export interface SettingsSection {
 export function SettingsLayout({
   title,
   sections,
+  search,
   pageRef,
   children = <Outlet />,
 }: Readonly<{
   title: string
   sections: readonly SettingsSection[]
+  /** What the address of each section says beside the section itself. */
+  search?: LinkProps['search']
   /** Receives the page's region, which can take focus. */
   pageRef?: (page: HTMLElement | null) => void
   /** What stands around the page of the section, or in its place while it can't be shown. */
@@ -35,6 +38,7 @@ export function SettingsLayout({
           <Link
             key={section.to}
             to={section.to}
+            search={search}
             className={styles.section}
             aria-current={section === current ? 'page' : undefined}
           >

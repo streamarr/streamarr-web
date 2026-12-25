@@ -22,7 +22,11 @@ export function useLinkCode(): string | undefined {
 
   useEffect(() => {
     if (code) {
-      void navigate({ to: '.', search: {}, replace: true })
+      void navigate({
+        to: '.',
+        search: (search) => ({ ...search, code: undefined }),
+        replace: true,
+      })
     }
   }, [code, navigate])
 

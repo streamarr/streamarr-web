@@ -13,10 +13,13 @@ import {
 import { isReading } from '../graphql/readAgain'
 import { requestFailureMessage } from '../graphql/requestErrors'
 import { userErrorMessage } from '../graphql/userErrors'
+import { useLandingNotice } from '../profile/landingNotice'
 import { ProfileHeading } from '../profile/ProfileHeading'
 import { whose, Whose, type SettingsProfile } from '../profile/settingsProfile'
 import { FailureRow } from '../ui/Failure'
 import { Icon } from '../ui/Icon'
+import { PageNotice } from '../ui/PageNotice'
+import { usePageNotice } from '../ui/usePageNotice'
 import settingsStyles from '../styles/settings.module.css'
 import { languageListing, languageName } from './languages'
 import { SUBTITLE_MODES } from './subtitleModes'
@@ -77,6 +80,8 @@ export function LanguageSettings({ profile }: Readonly<{ profile: SettingsProfil
   // the screen shows with an answer older than the save.
   const busy = saving || query.loading
   const [refusal, setRefusal] = useState<string | null>(null)
+  const { notice, count, heading, announce, dismiss } = usePageNotice()
+  useLandingNotice(announce)
   const unsaved = `Couldn't save ${whose(profile)} languages. Try again.`
 
   async function change(next: Preferences) {
@@ -105,7 +110,12 @@ export function LanguageSettings({ profile }: Readonly<{ profile: SettingsProfil
 
   return (
     <div className={styles.page}>
-      <ProfileHeading profile={profile}>{Whose(profile)} languages</ProfileHeading>
+      <ProfileHeading profile={profile} headingRef={heading}>
+        {Whose(profile)} languages
+      </ProfileHeading>
+      <PageNotice count={count} onDismiss={dismiss}>
+        {notice}
+      </PageNotice>
       <LanguageSettingsContent
         whose={whose(profile)}
         saved={preferences?.saved ?? null}

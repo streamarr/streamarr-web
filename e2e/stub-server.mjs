@@ -90,6 +90,30 @@ function languageTabs({ id, movie, series, season }) {
   }
 }
 
+// The Account manages only its own Profile, unless a spec says otherwise.
+const managedProfiles = {
+  me: {
+    __typename: 'Me',
+    managedProfiles: {
+      __typename: 'ManagedProfileConnection',
+      edges: [
+        {
+          node: {
+            __typename: 'ManagedProfile',
+            profile: {
+              __typename: 'ProfileAdministration',
+              id: profile.id,
+              name: profile.name,
+              household,
+            },
+          },
+        },
+      ],
+      pageInfo: { __typename: 'PageInfo', hasNextPage: false, endCursor: profile.id },
+    },
+  },
+}
+
 // Every Profile that a page of Profile settings asks about is one that the Account manages.
 function languageSettings({ profileId }) {
   return {
@@ -407,6 +431,9 @@ function route(request, response, raw) {
       })
     }
     if (operationName === 'Libraries') return json(response, 200, { data: { libraries } })
+    if (operationName === 'ManagedProfiles') {
+      return json(response, 200, { data: managedProfiles })
+    }
     if (operationName === 'LanguageSettings') {
       return json(response, 200, { data: languageSettings(variables) })
     }

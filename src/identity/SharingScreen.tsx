@@ -10,6 +10,7 @@ import {
 import { useLiveList } from '../graphql/liveList'
 import { refetchAfterReadsInFlight } from '../graphql/readAgain'
 import { requestFailureMessage, type Refusal } from '../graphql/requestErrors'
+import { useLandingNotice } from '../profile/landingNotice'
 import type { SettingsProfile } from '../profile/settingsProfile'
 import { EmptyState } from '../ui/EmptyState'
 import { FailurePanel } from '../ui/Failure'
@@ -48,6 +49,7 @@ const OVER_STATUSES: readonly ProfileShareStatus[] = [
  */
 export function SharingScreen({ arrivingCode = null }: Readonly<{ arrivingCode?: string | null }>) {
   const { notice, count, heading, announce, dismiss } = usePageNotice()
+  useLandingNotice(announce)
   const liveList = useFocusFallback(heading)
   const [code, setCode] = useState(arrivingCode)
 
@@ -96,7 +98,13 @@ function SharingContent({
 
   return (
     <ProfileSharing
-      profile={{ id: personal.id, name: personal.name, own: true, watched: personal.selected }}
+      profile={{
+        id: personal.id,
+        name: personal.name,
+        own: true,
+        watched: personal.selected,
+        managed: true,
+      }}
       ownHouseholdName={me.household.name}
       onChanged={onChanged}
       liveList={liveList}
