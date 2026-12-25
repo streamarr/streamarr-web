@@ -18,7 +18,7 @@ import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
 import styles from './Sharing.module.css'
 import { SharedProfileText } from './SharedProfileText'
-import { createShareListUpdater } from './shareLists'
+import { createShareListUpdater, placedShare } from './shareLists'
 import { SharingSection } from './SharingSection'
 import { expiryLabel, UPDATE_FAILED_MESSAGE } from './shareText'
 import { useMe } from './useMe'
@@ -73,17 +73,15 @@ function HouseholdOffers({
   const { cache } = useApolloClient()
   const variables = { householdId: household.id }
   const [applyChange] = useState(createShareListUpdater)
-  useShareChanges((change) =>
+  useShareChanges((change) => {
+    const placed = placedShare(change, change.offersPlacement, variables)
+    if (!placed) return
     cache.updateQuery({ query: ShareOffersDocument, variables }, (data) => {
       if (!data) return undefined
-      const edge =
-        change.offersEdge && change.share?.householdId === household.id
-          ? { ...change.offersEdge, node: change.share }
-          : null
-      const edges = applyChange(data.householdShares, { shareId: change.shareId, edge })
+      const edges = applyChange(data.householdShares, placed)
       return { ...data, householdShares: { ...data.householdShares, edges } }
-    }),
-  )
+    })
+  })
   // Offers arrive, expire and are withdrawn elsewhere, so a visit shows only the server's answer.
   const query = useQuery(ShareOffersDocument, { variables, fetchPolicy: 'network-only' })
   const [accept] = useMutation(AcceptProfileShareDocument)

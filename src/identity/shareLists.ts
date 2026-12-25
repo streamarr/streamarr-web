@@ -3,12 +3,15 @@ import type {
   OrderedEdgeFieldsFragment,
   ProfileShareChangedSubscription,
   ProfileShareStatus,
+  SharePlacementFieldsFragment,
 } from '../graphql/generated/graphql'
 
 /** One committed change to a Profile share, as profileShareChanged delivers it. */
 export type ShareChange = NonNullable<ProfileShareChangedSubscription['profileShareChanged']>
 /** A share as a change carries it: every field that any list of shares reads. */
-export type LiveShare = NonNullable<ShareChange['share']>
+export type LiveShare = Extract<ShareChange['share'], { __typename: 'ProfileShare' }>
+type ShareEdge = Extract<SharePlacementFieldsFragment, { __typename: 'ProfileShareEdge' }>
+type RemovedShare = Extract<SharePlacementFieldsFragment, { __typename: 'RemovedFromList' }>
 
 /** A profileShares list: one Profile's shares, in the statuses it asks for. */
 export interface ProfileShareList {
@@ -50,6 +53,22 @@ export function keepsInHouseholdShares(
 }
 
 /**
+ * What a change does to a list: the share at its place there, or its removal. Null leaves the list
+ * as it is, for a share of another list and for a place or a share that the server could not read.
+ */
+export function placedShare(
+  { share }: Pick<ShareChange, 'share'>,
+  placement: SharePlacementFieldsFragment | null,
+  list: Partial<Pick<LiveShare, 'householdId' | 'profileId'>>,
+): (ShareEdge & { node: LiveShare }) | RemovedShare | null {
+  if (placement?.__typename !== 'ProfileShareEdge') return placement
+  if (share?.__typename !== 'ProfileShare') return null
+  const { householdId = share.householdId, profileId = share.profileId } = list
+  const listed = share.householdId === householdId && share.profileId === profileId
+  return listed ? { ...placement, node: share } : null
+}
+
+/**
  * Applies server-ordered changes within the loaded pages. The last loaded order key survives a
  * change removing that row; a new query or continuation supplies the next page boundary.
  */
@@ -59,18 +78,17 @@ export function createShareListUpdater() {
 
   return function apply<TEdge extends OrderedEdgeFieldsFragment & { node: { id: string } }>(
     list: { edges: TEdge[]; pageInfo: { endCursor: string | null; hasNextPage: boolean } },
-    change: { shareId: string; edge: TEdge | null },
+    change: (TEdge & ShareEdge) | RemovedShare,
   ): TEdge[] {
     if (list.pageInfo.endCursor !== endCursor) {
       endCursor = list.pageInfo.endCursor
       lastOrderKey = list.edges.find((edge) => edge.cursor === endCursor)?.orderKey ?? null
     }
+    if (change.__typename === 'RemovedFromList') return withoutNode(list.edges, change.nodeId)
     const beyondLoaded =
-      change.edge !== null &&
-      list.pageInfo.hasNextPage &&
-      (lastOrderKey === null || change.edge.orderKey > lastOrderKey)
-    if (change.edge === null || beyondLoaded) return withoutNode(list.edges, change.shareId)
-    return placeOrderedEdge(list.edges, change.edge)
+      list.pageInfo.hasNextPage && (lastOrderKey === null || change.orderKey > lastOrderKey)
+    if (beyondLoaded) return withoutNode(list.edges, change.node.id)
+    return placeOrderedEdge(list.edges, change)
   }
 }
 

@@ -162,26 +162,41 @@ fragment ProfileShareFields on ProfileShare {
   }
 }
 
+# Where a change places its share in a list, or that the list no longer holds it.
+fragment SharePlacementFields on ProfileSharePlacement {
+  __typename
+  ... on ProfileShareEdge {
+    cursor
+    orderKey
+  }
+  ... on RemovedFromList {
+    nodeId
+  }
+}
+
 # A share carries every field that a list of shares reads, so a change can take its place in any of them.
 subscription ProfileShareChanged {
   profileShareChanged {
     shareId
-    offersEdge: householdSharesEdge(statuses: [PENDING]) {
-      cursor
-      orderKey
+    offersPlacement: householdSharesPlacement(statuses: [PENDING]) {
+      ...SharePlacementFields
     }
-    visitorsEdge: householdSharesEdge(statuses: [ACTIVE], visitorsOnly: true) {
-      cursor
-      orderKey
+    visitorsPlacement: householdSharesPlacement(statuses: [ACTIVE], visitorsOnly: true) {
+      ...SharePlacementFields
     }
-    profileEdge: profileSharesEdge {
-      cursor
-      orderKey
+    profilePlacement: profileSharesPlacement {
+      ...SharePlacementFields
     }
     share {
-      ...ShareOfferFields
-      ...ProfileShareFields
-      ...VisitorShareFields
+      __typename
+      ... on ProfileShare {
+        ...ShareOfferFields
+        ...ProfileShareFields
+        ...VisitorShareFields
+      }
+      ... on RemovedProfileShare {
+        shareId
+      }
     }
   }
 }

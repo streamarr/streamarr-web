@@ -23,7 +23,7 @@ import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
 import styles from './Sharing.module.css'
 import { SharedProfileText } from './SharedProfileText'
-import { createShareListUpdater } from './shareLists'
+import { createShareListUpdater, placedShare } from './shareLists'
 import { SharingSection } from './SharingSection'
 import { UPDATE_FAILED_MESSAGE } from './shareText'
 import { useMe } from './useMe'
@@ -94,17 +94,16 @@ function SharedProfiles({
     const { cache } = client
     const data = cache.readQuery({ query: SharedWithHouseholdDocument, variables })
     const prior = data?.householdShares.edges.find((edge) => edge.node.id === change.shareId)?.node
-    const relevant = change.share === null || change.share.householdId === household.id
+    const elsewhere =
+      change.share?.__typename === 'ProfileShare' && change.share.householdId !== household.id
+    const left = change.visitorsPlacement?.__typename === 'RemovedFromList' && !elsewhere
     // An ended share hides its Profile facts, so an unseen one may have unlinked visitor TVs too.
-    if (relevant && !change.visitorsEdge && prior?.profile?.personalProfile !== false) {
+    if (left && prior?.profile?.personalProfile !== false) {
       void readQueriesAgain(client, [VisitorDevicesDocument])
     }
-    if (!data) return
-    const edge =
-      change.visitorsEdge && change.share?.householdId === household.id
-        ? { ...change.visitorsEdge, node: change.share }
-        : null
-    const edges = applyChange(data.householdShares, { shareId: change.shareId, edge })
+    const placed = placedShare(change, change.visitorsPlacement, variables)
+    if (!data || !placed) return
+    const edges = applyChange(data.householdShares, placed)
     cache.writeQuery({
       query: SharedWithHouseholdDocument,
       variables,

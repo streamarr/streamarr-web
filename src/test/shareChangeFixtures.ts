@@ -3,6 +3,7 @@ import { expect } from 'vitest'
 import type { LiveShare } from '../identity/shareLists'
 import type { serveGraphqlSocket } from './graphqlSocket'
 import { HOUSEHOLD_ID, PROFILE_ID } from './meFixture'
+import { removedFromList } from './removedFromList'
 
 type GraphqlSocket = ReturnType<typeof serveGraphqlSocket>
 
@@ -12,7 +13,6 @@ const WEEK = 7 * 24 * 60 * 60 * 1000
 export const IN_A_WEEK = new Date(Date.now() + WEEK).toISOString()
 
 type LiveShareFixture = Omit<LiveShare, 'profile' | 'household'> & {
-  __typename: 'ProfileShare'
   profile: (NonNullable<LiveShare['profile']> & { __typename: 'ProfileSummary' }) | null
   household: (NonNullable<LiveShare['household']> & { __typename: 'HouseholdSummary' }) | null
 }
@@ -55,24 +55,22 @@ export const HIDDEN_ONCE_OVER = {
 
 /** The change the server sends for a share, or for a share that no longer exists. */
 export function shareChanged(shareId: string, share: LiveShare | null) {
+  const placement = (listed: boolean) =>
+    listed
+      ? { __typename: 'ProfileShareEdge' as const, cursor: shareId, orderKey: 'a' }
+      : removedFromList(shareId)
+  const waiting =
+    share?.status === 'PENDING' &&
+    (share.expiresAt === null || Date.parse(share.expiresAt) > Date.now())
   return {
     data: {
       profileShareChanged: {
         __typename: 'ProfileShareChange',
         shareId,
-        share,
-        offersEdge:
-          share?.status === 'PENDING' &&
-          (share.expiresAt === null || Date.parse(share.expiresAt) > Date.now())
-            ? { __typename: 'ProfileShareEdge', cursor: shareId, orderKey: 'a' }
-            : null,
-        visitorsEdge:
-          share?.status === 'ACTIVE' && share.visitor
-            ? { __typename: 'ProfileShareEdge', cursor: shareId, orderKey: 'a' }
-            : null,
-        profileEdge: share
-          ? { __typename: 'ProfileShareEdge', cursor: shareId, orderKey: 'a' }
-          : null,
+        share: share ?? { __typename: 'RemovedProfileShare' as const, shareId },
+        offersPlacement: placement(waiting),
+        visitorsPlacement: placement(share?.status === 'ACTIVE' && share.visitor === true),
+        profilePlacement: placement(share !== null),
       },
     },
   }

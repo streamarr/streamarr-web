@@ -10,7 +10,7 @@ import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
 import { ArrivingShareCodeContext } from './arrivingShareCode'
 import styles from './Sharing.module.css'
-import { createShareListUpdater } from './shareLists'
+import { createShareListUpdater, placedShare } from './shareLists'
 import { useMe } from './useMe'
 import { useShareChanges } from './useShareChanges'
 import { WhereShared, type ProfileShareRow } from './WhereShared'
@@ -84,17 +84,15 @@ function ProfileSharing({
   const variables = { profileId: profile.id }
   const [applyChange] = useState(createShareListUpdater)
   // The query asks for the Profile's shares at every status.
-  useShareChanges((change) =>
+  useShareChanges((change) => {
+    const placed = placedShare(change, change.profilePlacement, variables)
+    if (!placed) return
     cache.updateQuery({ query: ProfileSharesDocument, variables }, (data) => {
       if (!data) return undefined
-      const edge =
-        change.profileEdge && change.share?.profileId === profile.id
-          ? { ...change.profileEdge, node: change.share }
-          : null
-      const edges = applyChange(data.profileShares, { shareId: change.shareId, edge })
+      const edges = applyChange(data.profileShares, placed)
       return { ...data, profileShares: { ...data.profileShares, edges } }
-    }),
-  )
+    })
+  })
   // Offers are accepted, declined and expire elsewhere, so a visit shows only the server's answer.
   const query = useQuery(ProfileSharesDocument, { variables, fetchPolicy: 'network-only' })
   // A failed read reports through the query's own error. Rejecting here would report the change

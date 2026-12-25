@@ -714,7 +714,7 @@ describe('Shared with us as shares change elsewhere', () => {
       data: {
         profileShareChanged: {
           ...event.data.profileShareChanged,
-          visitorsEdge: { __typename: 'ProfileShareEdge', cursor: changed.id, orderKey },
+          visitorsPlacement: { __typename: 'ProfileShareEdge', cursor: changed.id, orderKey },
         },
       },
     }

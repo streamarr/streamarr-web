@@ -1601,6 +1601,13 @@ describe('Sharing as shares change elsewhere', () => {
     })
   }
 
+  const lakeHouse = () =>
+    changedShare({
+      id: 'lake-house',
+      householdId: 'lake-house',
+      household: { __typename: 'HouseholdSummary', id: 'lake-house', name: 'Lake House' },
+    })
+
   async function openWith(shares: ShareNode[]) {
     const socket = serve([membershipShare(), ...shares], me([SMITH_FAMILY, CABIN]))
     // The whole app, whose reads after a missed change belong to its signed-in pages.
@@ -1646,36 +1653,55 @@ describe('Sharing as shares change elsewhere', () => {
     expect(screen.queryByRole('button', { name: 'End share with Cabin' })).not.toBeInTheDocument()
   })
 
-  it.each(['share', 'profileEdge'])(
-    'shouldKeepAShareWhenIts%sArrivesWithErrors',
-    async (failedField) => {
-      const { socket } = await openWith([share({ status: 'ACTIVE' })])
-      // The change is reported missed, so the shares read again; held, that read cannot hide what
-      // the change did to the list.
-      server.use(graphql.query('ProfileShares', () => delay('infinite')))
+  it.each([
+    ['share', { share: null }],
+    ['profilePlacement', { profilePlacement: null }],
+  ])('shouldKeepAShareWhenIts%sArrivesUnread', async (failedField, unread) => {
+    const { socket } = await openWith([share({ status: 'ACTIVE' })])
+    // The change is reported missed, so the shares read again; held, that read cannot hide what
+    // the change did to the list.
+    server.use(graphql.query('ProfileShares', () => delay('infinite')))
 
-      socket.publish('ProfileShareChanged', {
-        data: {
-          profileShareChanged: { __typename: 'ProfileShareChange', shareId: SHARE_ID, share: null },
-        },
-        errors: [{ message: 'boom', path: ['profileShareChanged', failedField] }],
-      })
-      socket.publish(
-        'ProfileShareChanged',
-        shareChanged(
-          'lake-house',
-          changedShare({
-            id: 'lake-house',
-            householdId: 'lake-house',
-            household: { __typename: 'HouseholdSummary', id: 'lake-house', name: 'Lake House' },
-          }),
-        ),
-      )
+    const ended = shareChanged(SHARE_ID, changedShare({ status: 'ENDED' })).data.profileShareChanged
+    socket.publish('ProfileShareChanged', {
+      data: { profileShareChanged: { ...ended, ...unread } },
+      errors: [{ message: 'boom', path: ['profileShareChanged', failedField] }],
+    })
+    socket.publish('ProfileShareChanged', shareChanged('lake-house', lakeHouse()))
 
-      await screen.findByRole('button', { name: 'Cancel invitation to Lake House' })
-      expect(screen.getByRole('button', { name: 'End share with Cabin' })).toBeEnabled()
-    },
-  )
+    await screen.findByRole('button', { name: 'Cancel invitation to Lake House' })
+    expect(screen.getByRole('button', { name: 'End share with Cabin' })).toBeEnabled()
+  })
+
+  it('shouldKeepAShareAsListedWhenAFieldOfItsChangeArrivesWithAnError', async () => {
+    const { socket } = await openWith([share({ status: 'ACTIVE' })])
+    server.use(graphql.query('ProfileShares', () => delay('infinite')))
+
+    const unnamed = changedShare({ status: 'ACTIVE', household: null })
+    socket.publish('ProfileShareChanged', {
+      ...shareChanged(SHARE_ID, unnamed),
+      errors: [{ message: 'boom', path: ['profileShareChanged', 'share', 'household'] }],
+    })
+    socket.publish('ProfileShareChanged', shareChanged('lake-house', lakeHouse()))
+
+    await screen.findByRole('button', { name: 'Cancel invitation to Lake House' })
+    expect(screen.getByRole('button', { name: 'End share with Cabin' })).toBeEnabled()
+  })
+
+  it('shouldTakeOutAShareThatLeftTheListWhenTheShareItselfArrivesUnread', async () => {
+    const { socket } = await openWith([share({ status: 'ACTIVE' })])
+    server.use(graphql.query('ProfileShares', () => delay('infinite')))
+
+    const removed = shareChanged(SHARE_ID, null).data.profileShareChanged
+    socket.publish('ProfileShareChanged', {
+      data: { profileShareChanged: { ...removed, share: null } },
+      errors: [{ message: 'boom', path: ['profileShareChanged', 'share'] }],
+    })
+
+    expect(
+      await screen.findByText("Alex's Profile isn't shared with another Household."),
+    ).toBeVisible()
+  })
 
   it('shouldLeaveOutAShareOfAnotherProfileWhenItsChangeArrives', async () => {
     const { socket } = await openWith([])

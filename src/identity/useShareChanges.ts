@@ -28,9 +28,10 @@ export function useShareChanges(onChange: (change: ShareChange) => void) {
       .subscribe(({ data, error }) => {
         const change = data?.profileShareChanged
         if (stopped || !change) return
-        // Not even a removal: the transport reports the change missed, and the queries read again.
-        if (responsePathHasError(error, ['profileShareChanged'])) return
-        apply(change)
+        // A share with a failed field counts as unread, so no list takes it; what left a list still
+        // leaves. The transport reports the change missed, and the queries read again.
+        const unread = responsePathHasError(error, ['profileShareChanged', 'share'])
+        apply(unread ? { ...change, share: null } : change)
       })
     // An open socket reports nothing for a new operation on its own.
     void subscriptions.reportMissedChangesOnceSubscribed()

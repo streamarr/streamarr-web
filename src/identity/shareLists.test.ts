@@ -3,11 +3,13 @@ import {
   keepsInHouseholdShares,
   keepsInProfileShares,
   createShareListUpdater,
+  placedShare,
   type HouseholdShareList,
   type LiveShare,
 } from './shareLists'
 import { HOUSEHOLD_ID, PROFILE_ID } from '../test/meFixture'
-import { HIDDEN_ONCE_OVER, liveShare } from '../test/shareChangeFixtures'
+import { removedFromList } from '../test/removedFromList'
+import { HIDDEN_ONCE_OVER, liveShare, shareChanged } from '../test/shareChangeFixtures'
 
 const NOW = new Date()
 // A minute ago, so that an offer that expired then is no longer waiting for a decision.
@@ -87,14 +89,59 @@ describe('keepsInProfileShares', () => {
   })
 })
 
+describe('placedShare', () => {
+  const changed = (kept: LiveShare | null) =>
+    shareChanged(share().id, kept).data.profileShareChanged
+
+  it('shouldCarryTheShareInItsEdgeWhenTheListHoldsIt', () => {
+    const change = changed(share())
+
+    expect(placedShare(change, change.offersPlacement, { householdId: HOUSEHOLD })).toEqual({
+      ...change.offersPlacement,
+      node: change.share,
+    })
+  })
+
+  it.each([
+    ['leaves the list', share({ status: 'CANCELED' })],
+    ['no longer exists', null],
+  ])('shouldNameTheRemovedShareWhenIt(%s)', (_, kept) => {
+    const change = changed(kept)
+
+    expect(placedShare(change, change.offersPlacement, { householdId: HOUSEHOLD })).toEqual(
+      removedFromList(change.shareId),
+    )
+  })
+
+  it.each([
+    ['its place', { offersPlacement: null }],
+    ['the share', { share: null }],
+  ])('shouldChangeNothingWhenTheServerCouldNotRead(%s)', (_, unread) => {
+    const change = { ...changed(share()), ...unread }
+
+    expect(placedShare(change, change.offersPlacement, { householdId: HOUSEHOLD })).toBeNull()
+  })
+
+  it.each([
+    ['another Household', { householdId: 'cabin' }],
+    ['another Profile', { profileId: 'robin' }],
+  ])('shouldChangeNothingWhenTheListIsOf(%s)', (_, list) => {
+    const change = changed(share())
+
+    expect(placedShare(change, change.offersPlacement, list)).toBeNull()
+  })
+})
+
 describe('createShareListUpdater', () => {
-  const alex = { cursor: 'alex', orderKey: 'm', node: share({ id: 'share-alex' }) }
-  const robin = {
-    cursor: 'robin',
-    orderKey: 'z',
-    node: share({ id: 'share-robin', profileId: 'robin' }),
-  }
-  const middle = { cursor: 'middle', orderKey: 't', node: share({ id: 'share-middle' }) }
+  const edge = (cursor: string, orderKey: string, node: LiveShare) => ({
+    __typename: 'ProfileShareEdge' as const,
+    cursor,
+    orderKey,
+    node,
+  })
+  const alex = edge('alex', 'm', share({ id: 'share-alex' }))
+  const robin = edge('robin', 'z', share({ id: 'share-robin', profileId: 'robin' }))
+  const middle = edge('middle', 't', share({ id: 'share-middle' }))
   function page(edges: (typeof alex)[], hasNextPage = false) {
     return { edges, pageInfo: { hasNextPage, endCursor: edges.at(-1)?.cursor ?? null } }
   }
@@ -102,7 +149,7 @@ describe('createShareListUpdater', () => {
   it('shouldPlaceAnOlderShareAfterTheLoadedShareWhenTheServerOrdersItLater', () => {
     const apply = createShareListUpdater()
 
-    const edges = apply(page([alex]), { shareId: robin.node.id, edge: robin })
+    const edges = apply(page([alex]), robin)
 
     expect(edges.map((edge) => edge.node.id)).toEqual(['share-alex', 'share-robin'])
     expect(edges[1]).toEqual(robin)
@@ -112,15 +159,15 @@ describe('createShareListUpdater', () => {
     const apply = createShareListUpdater()
     const changed = { ...robin, orderKey: 'a', node: { ...robin.node, status: 'ACTIVE' as const } }
 
-    const edges = apply(page([alex, robin]), { shareId: robin.node.id, edge: changed })
+    const edges = apply(page([alex, robin]), changed)
 
     expect(edges).toEqual([changed, alex])
   })
 
-  it('shouldRemoveTheShareWhenTheServerSaysItIsInNoList', () => {
+  it('shouldRemoveTheShareWhenTheServerSaysItLeftTheList', () => {
     const apply = createShareListUpdater()
 
-    const edges = apply(page([alex, robin]), { shareId: alex.node.id, edge: null })
+    const edges = apply(page([alex, robin]), removedFromList(alex.node.id))
 
     expect(edges).toEqual([robin])
   })
@@ -128,7 +175,7 @@ describe('createShareListUpdater', () => {
   it('shouldKeepTheListWhenTheChangeConcernsNoListedShare', () => {
     const apply = createShareListUpdater()
 
-    const edges = apply(page([alex]), { shareId: robin.node.id, edge: null })
+    const edges = apply(page([alex]), removedFromList(robin.node.id))
 
     expect(edges).toEqual([alex])
   })
@@ -136,7 +183,7 @@ describe('createShareListUpdater', () => {
   it('shouldWaitForTheNextPageWhenAChangedShareIsBeyondTheLoadedBoundary', () => {
     const apply = createShareListUpdater()
 
-    const edges = apply(page([alex], true), { shareId: robin.node.id, edge: robin })
+    const edges = apply(page([alex], true), robin)
 
     expect(edges).toEqual([alex])
   })
@@ -146,28 +193,28 @@ describe('createShareListUpdater', () => {
     const listed = page([alex, robin], true)
     const withoutLast = {
       ...listed,
-      edges: apply(listed, { shareId: robin.node.id, edge: null }),
+      edges: apply(listed, removedFromList(robin.node.id)),
     }
 
-    const edges = apply(withoutLast, { shareId: middle.node.id, edge: middle })
+    const edges = apply(withoutLast, middle)
 
     expect(edges).toEqual([alex, middle])
   })
 
   it('shouldExpandTheBoundaryWhenTheNextPageLoads', () => {
     const apply = createShareListUpdater()
-    expect(apply(page([alex], true), { shareId: middle.node.id, edge: middle })).toEqual([alex])
+    expect(apply(page([alex], true), middle)).toEqual([alex])
 
-    const edges = apply(page([alex, robin], true), { shareId: middle.node.id, edge: middle })
+    const edges = apply(page([alex, robin], true), middle)
 
     expect(edges).toEqual([alex, middle, robin])
   })
 
   it('shouldAllowEveryServerPositionWhenTheFinalPageHasLoaded', () => {
     const apply = createShareListUpdater()
-    expect(apply(page([alex], true), { shareId: robin.node.id, edge: robin })).toEqual([alex])
+    expect(apply(page([alex], true), robin)).toEqual([alex])
 
-    const edges = apply(page([alex]), { shareId: robin.node.id, edge: robin })
+    const edges = apply(page([alex]), robin)
 
     expect(edges).toEqual([alex, robin])
   })
@@ -175,7 +222,7 @@ describe('createShareListUpdater', () => {
   it('shouldWaitForAPageBoundaryWhenNoLoadedRowSuppliesOne', () => {
     const apply = createShareListUpdater()
 
-    const edges = apply(page([], true), { shareId: robin.node.id, edge: robin })
+    const edges = apply(page([], true), robin)
 
     expect(edges).toEqual([])
   })
