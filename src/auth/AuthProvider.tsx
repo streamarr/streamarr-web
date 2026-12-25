@@ -59,6 +59,10 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
+// The answer to a switch that a sign-in or a sign-out overtook. The page that waited for it has
+// closed, and what it would do next, as opening a page or sign-in, would happen to someone else.
+const NEVER = new Promise<never>(() => {})
+
 export function AuthProvider({
   sessionStore,
   renewal,
@@ -123,8 +127,11 @@ export function AuthProvider({
         // The reset mounts the open page anew. Its reads would fail in front of the person before
         // the next page takes its place, so they wait until it has.
         const sendHeld = holdOperations(apollo)
-        await opening
-        sendHeld()
+        try {
+          await opening
+        } finally {
+          sendHeld()
+        }
       })
       // The reset rejects when an open page cannot read again, or closes before its answer. The
       // page shows its own failure, and the switch has been made either way.
@@ -148,6 +155,7 @@ export function AuthProvider({
           },
         })
       } catch (error) {
+        if (identitySwitch.isOutdated()) return NEVER
         if (error instanceof AuthApiError && !switched) {
           identitySwitch.failed()
           throw error
@@ -157,6 +165,7 @@ export function AuthProvider({
         await forgetEarlierIdentity()
         throw error
       }
+      if (identitySwitch.isOutdated()) return NEVER
       identitySwitch.succeeded()
       try {
         adopt(tokens)
