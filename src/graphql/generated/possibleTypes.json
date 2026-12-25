@@ -126,6 +126,10 @@
       "RestrictedAccountCannotAdministerError",
       "RestrictedProfileRequiresHouseholdAdminError"
     ],
+    "ChangedProfileShare": [
+      "ProfileShare",
+      "RemovedProfileShare"
+    ],
     "ClearLanguageOverrideError": [
       "InvalidIdError",
       "ItemNotFoundError"
@@ -520,6 +524,10 @@
       "PlaybackStartupFailedError",
       "StartPositionOutOfRangeError",
       "TranscodeCapacityUnavailableError"
+    ],
+    "ProfileSharePlacement": [
+      "ProfileShareEdge",
+      "RemovedFromList"
     ],
     "RecentlyAddedItem": [
       "Episode",
