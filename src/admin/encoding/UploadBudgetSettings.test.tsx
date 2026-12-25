@@ -255,6 +255,33 @@ describe('upload budget settings', () => {
     },
   )
 
+  it('shouldKeepTheEnteredSpeedInTheFieldWhileASaveIsInFlight', async () => {
+    const state = serve()
+    const answer = deferred()
+    server.use(
+      graphql.mutation<ChangeUploadBudgetMutation, ChangeUploadBudgetMutationVariables>(
+        'ChangeUploadBudget',
+        async ({ variables }) => {
+          state.changes.push(variables.input.internetUploadMegabitsPerSecond)
+          await answer.promise
+          return HttpResponse.json({
+            data: { changeUploadBudget: { uploadBudgetSetting: on(30, 24), userErrors: [] } },
+          })
+        },
+      ),
+    )
+    const { user } = renderAppAt(ENCODING)
+    const field = await enterSpeed(user, '30')
+    await user.click(saveButton())
+    await waitFor(() => expect(state.changes).toEqual([30]))
+
+    await user.type(field, '5')
+
+    expect(field).toHaveValue('30')
+    answer.resolve()
+    expect(await screen.findByText('Streams use up to 80%: 24 of 30 Mb/s.')).toBeInTheDocument()
+  })
+
   it('shouldClearTheRefusalWhenAdminEditsARefusedSpeed', async () => {
     serve()
     const { user } = renderAppAt(ENCODING)
@@ -309,17 +336,20 @@ describe('upload budget settings', () => {
     expect(screen.getByText('Off: streams use as much upload as they need.')).toBeInTheDocument()
   })
 
-  it('shouldShowAFailureWhenTheChangeCannotBeConfirmed', async () => {
+  it.each([
+    { answer: 'a request error', body: { errors: [{ message: 'offline' }] } },
+    {
+      answer: 'neither a setting nor an error',
+      body: { data: { changeUploadBudget: { uploadBudgetSetting: null, userErrors: [] } } },
+    },
+  ])('shouldShowAFailureWhenTheChangeCannotBeConfirmed($answer)', async ({ body }) => {
     serve()
-    server.use(
-      graphql.mutation('ChangeUploadBudget', () =>
-        HttpResponse.json({ errors: [{ message: 'offline' }] }),
-      ),
-    )
+    server.use(graphql.mutation('ChangeUploadBudget', () => HttpResponse.json(body)))
     const { user } = renderAppAt(ENCODING)
-    await enterSpeed(user, '20')
+    const field = await enterSpeed(user, '20')
     await user.click(saveButton())
     expect(await screen.findByText(UNCONFIRMED)).toBeInTheDocument()
+    expect(field).toHaveValue('20')
   })
 
   it('shouldKeepTheUnconfirmedMessageWhenAdminEntersAnotherSpeedAfterAnUnconfirmedSave', async () => {
