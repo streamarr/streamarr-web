@@ -178,12 +178,18 @@ describe('idle segment retention settings', () => {
     reread.resolve()
   })
 
-  it('shouldKeepSaveDisabledWhenFieldIsEmpty', async () => {
-    serve()
+  it.each([
+    { entry: 'nothing', typed: '' },
+    { entry: 'only spaces', typed: '  ' },
+  ])('shouldKeepSaveDisabledWhenFieldHolds($entry)', async ({ typed }) => {
+    const state = serve()
     const { user } = renderAppAt(ENCODING)
     const field = await retentionField()
     await user.clear(field)
+    await user.type(field, `${typed}{Enter}`)
     expect(saveButton()).toBeDisabled()
+    expect(field).toBeValid()
+    expect(state.changes).toEqual([])
   })
 
   it.each([
@@ -204,6 +210,53 @@ describe('idle segment retention settings', () => {
       expect(field).toHaveAccessibleDescription(expect.stringContaining(refusal))
       expect(field).toHaveValue(entered)
       expect(state.changes).toEqual([])
+    },
+  )
+
+  it.each([
+    { entered: '7.5', how: 'types' },
+    { entered: '7,5', how: 'types' },
+    { entered: '1,000', how: 'types' },
+    { entered: '-5', how: 'types' },
+    { entered: '90.', how: 'types' },
+    { entered: 'an hour', how: 'types' },
+    { entered: '7.5', how: 'pastes' },
+    { entered: '1,000', how: 'pastes' },
+    { entered: '-30', how: 'pastes' },
+    { entered: '90 minutes', how: 'pastes' },
+  ])(
+    'shouldRefuseWithoutAskingServerWhenAdminEntersNoWholeNumber($how $entered)',
+    async ({ entered, how }) => {
+      const state = serve()
+      const { user } = renderAppAt(ENCODING)
+      const field = await retentionField()
+      await user.clear(field)
+      if (how === 'pastes') await user.paste(entered)
+      else await user.type(field, entered)
+      expect(saveButton()).toBeEnabled()
+
+      await user.click(saveButton())
+
+      expect(await screen.findByText('Enter a whole number of minutes.')).toBeInTheDocument()
+      expect(field).toBeInvalid()
+      expect(field).toHaveAccessibleDescription(
+        expect.stringContaining('Enter a whole number of minutes.'),
+      )
+      expect(field).toHaveValue(entered)
+      expect(state.changes).toEqual([])
+    },
+  )
+
+  it.each(['030', ' 30 '])(
+    'shouldSaveWholeNumberWhenAdminEntersItInAnotherForm(%j)',
+    async (entered) => {
+      const state = serve()
+      const { user } = renderAppAt(ENCODING)
+      const field = await retentionField()
+      await user.clear(field)
+      await user.type(field, `${entered}{Enter}`)
+      await waitFor(() => expect(state.changes).toEqual([30]))
+      await waitFor(() => expect(field).toHaveValue('30'))
     },
   )
 
