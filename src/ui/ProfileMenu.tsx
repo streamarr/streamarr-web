@@ -7,11 +7,14 @@ import { initials, tileColor } from './ProfileTile'
 import { AppearanceChoice } from './AppearanceChoice'
 import { countText } from './countText'
 import { Icon, type IconName } from './Icon'
+import { MenuChoice } from './MenuChoice'
+import { MenuHousehold } from './MenuHousehold'
 import { useSwitchFocus } from './SwitchFocusProvider'
 import { UnreadCount } from './UnreadCount'
 import { UnreadDot } from './UnreadDot'
 import { canManageServer } from '../admin/access'
 import { canManageHousehold } from '../identity/householdAccess'
+import type { SwitchHousehold } from '../identity/useHouseholdSwitch'
 import { canReadNotifications } from '../notifications/notificationAccess'
 import styles from './ProfileMenu.module.css'
 
@@ -22,6 +25,7 @@ const SWITCH_FAILED_MESSAGE = "Couldn't switch Profiles."
 
 export function ProfileMenu({
   me,
+  onHouseholdChosen,
   onPinRequired,
   onSignedOut,
   onUnauthenticated,
@@ -33,6 +37,8 @@ export function ProfileMenu({
   waitingOffers = 0,
 }: Readonly<{
   me: Me
+  /** Switches to another Household; resolves to the refusal to show, or to null once it is done. */
+  onHouseholdChosen: SwitchHousehold
   onPinRequired: (profileId: string) => void
   onSignedOut: () => void
   onUnauthenticated: () => void
@@ -52,10 +58,12 @@ export function ProfileMenu({
   const { selectProfile } = useAuth()
   const signOut = useSignOut(onSignedOut)
   const [opened, setOpened] = useState(false)
+  const [choosingHousehold, setChoosingHousehold] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const anchor = useRef<HTMLDivElement>(null)
   const chip = useRef<HTMLButtonElement>(null)
+  const switchButton = useRef<HTMLButtonElement>(null)
   const panelId = useId()
   // A switch mounts the page anew, so the chip that the menu closes to is another one.
   const switchFocus = useSwitchFocus()
@@ -71,9 +79,12 @@ export function ProfileMenu({
       }
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        close()
+      if (event.key !== 'Escape') return
+      if (choosingHousehold) {
+        chooseHousehold(false)
+        return
       }
+      close()
     }
     document.addEventListener('mousedown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
@@ -81,7 +92,7 @@ export function ProfileMenu({
       document.removeEventListener('mousedown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [opened])
+  }, [opened, choosingHousehold])
 
   const profiles = me.selectableProfiles.edges.map((edge) => edge.node)
   const current = profiles.find((profile) => profile.selected)
@@ -97,6 +108,13 @@ export function ProfileMenu({
   function close() {
     setOpened(false)
     chip.current?.focus()
+  }
+
+  // The list of Households takes the focus as it opens, and gives it back as it closes.
+  function chooseHousehold(choosing: boolean) {
+    setFailure(null)
+    setChoosingHousehold(choosing)
+    if (!choosing) switchButton.current?.focus()
   }
 
   async function switchTo(profile: SelectableProfile) {
@@ -119,6 +137,20 @@ export function ProfileMenu({
     }
   }
 
+  async function switchHousehold(householdId: string) {
+    setBusy(true)
+    setFailure(null)
+    switchFocus?.expect('profile-menu')
+    const { refusal } = await onHouseholdChosen(householdId)
+    setBusy(false)
+    if (refusal === null) {
+      close()
+      return
+    }
+    switchFocus?.cancel()
+    setFailure(refusal)
+  }
+
   // REST errors bypass the Apollo error link, so a session-level 401 is routed from here.
   function reportSwitchFailure(error: unknown) {
     if (isSessionRefusal(error)) {
@@ -131,6 +163,7 @@ export function ProfileMenu({
 
   function toggle() {
     setFailure(null)
+    setChoosingHousehold(false)
     setOpened((open) => !open)
   }
 
@@ -161,53 +194,51 @@ export function ProfileMenu({
       )}
       {opened && (
         <div id={panelId} className={styles.profileMenu} data-testid="profile-menu">
-          {profiles.map((profile, index) => (
-            <button
-              key={profile.id}
-              type="button"
-              className={
-                profile.selected
-                  ? `${styles.profileMenuRow} ${styles.profileMenuRowCurrent}`
-                  : styles.profileMenuRow
-              }
-              disabled={busy || profile.locked || profile.selected}
-              aria-label={rowLabel(profile)}
-              onClick={() => switchTo(profile)}
-            >
-              <span className={styles.profileMenuAvatar} style={{ background: tileColor(index) }}>
-                {initials(profile.name)}
-              </span>
-              <span className={styles.profileMenuName}>
-                <span className={styles.profileMenuLabel}>{profile.name}</span>
-                {profile.selected && roleLabel(me) && (
-                  <span className={styles.profileMenuRole}>{roleLabel(me)}</span>
-                )}
-              </span>
-              {profile.selected && (
-                <Icon name="check" size={16} className={styles.profileMenuCheck} />
-              )}
-            </button>
-          ))}
-          {failure && (
-            <div className={styles.profileMenuError} role="alert">
-              {failure}
-            </div>
+          <MenuHousehold
+            me={me}
+            profiles={profiles.map((profile, index) => (
+              <MenuChoice
+                key={profile.id}
+                name={profile.name}
+                label={rowLabel(profile)}
+                detail={profile.selected ? roleLabel(me) : null}
+                color={tileColor(index)}
+                current={profile.selected}
+                unavailable={profile.locked}
+                busy={busy}
+                onChoose={() => void switchTo(profile)}
+              />
+            ))}
+            settings={
+              householdSettings && (
+                <MenuEntry
+                  icon="settings"
+                  label={`${me.household.name} settings`}
+                  count={{ value: waitingOffers, words: offersWaiting }}
+                  onChoose={closeThen(householdSettings)}
+                />
+              )
+            }
+            choosing={choosingHousehold}
+            onChoosing={chooseHousehold}
+            switchButton={switchButton}
+            busy={busy}
+            refusal={failure}
+            onHouseholdChosen={(householdId) => void switchHousehold(householdId)}
+          />
+          {notifications && (
+            <MenuEntry
+              icon="notifications"
+              label="Notifications"
+              count={{ value: unreadNotifications, words: (text) => `${text} unread` }}
+              onChoose={closeThen(notifications)}
+            />
           )}
-          <div className={styles.profileMenuDivider} aria-hidden />
-          <AppearanceChoice />
           {me.selectedProfile && onProfileSettings && (
             <MenuEntry
               icon="settings"
               label="Profile settings"
               onChoose={closeThen(onProfileSettings)}
-            />
-          )}
-          {householdSettings && (
-            <MenuEntry
-              icon="settings"
-              label={`${me.household.name} settings`}
-              count={{ value: waitingOffers, words: offersWaiting }}
-              onChoose={closeThen(householdSettings)}
             />
           )}
           {canManageServer(me) && onServerSettings && (
@@ -217,15 +248,10 @@ export function ProfileMenu({
               onChoose={closeThen(onServerSettings)}
             />
           )}
-          {notifications && (
-            <MenuEntry
-              icon="notifications"
-              label="Notifications"
-              count={{ value: unreadNotifications, words: (text) => `${text} unread` }}
-              onChoose={closeThen(notifications)}
-            />
-          )}
-          <MenuEntry icon="sign-out" label="Sign out" onChoose={closeThen(signOut)} />
+          <div className={styles.lastLine}>
+            <AppearanceChoice />
+            <MenuEntry icon="sign-out" label="Sign out" onChoose={closeThen(signOut)} />
+          </div>
         </div>
       )}
     </div>
@@ -247,8 +273,8 @@ function MenuEntry({
   const text = countText(count?.value ?? 0)
   const name = text && count ? `${label}, ${count.words(text)}` : undefined
   return (
-    <button type="button" className={styles.profileMenuRow} aria-label={name} onClick={onChoose}>
-      <Icon name={icon} size={20} />
+    <button type="button" className={styles.entry} aria-label={name} onClick={onChoose}>
+      <Icon name={icon} size={16} />
       <span>{label}</span>
       {text && <UnreadCount text={text} />}
     </button>

@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { graphql, HttpResponse, http } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import type { MeQuery } from '../graphql/generated/graphql'
@@ -34,6 +34,7 @@ function renderMenu(overrides: Partial<MenuProps> = {}) {
   return renderWithProviders(
     <ProfileMenu
       me={household()}
+      onHouseholdChosen={vi.fn(async () => ({ switched: true, refusal: null }))}
       onPinRequired={vi.fn()}
       onSignedOut={vi.fn()}
       onUnauthenticated={vi.fn()}
@@ -61,6 +62,32 @@ describe('ProfileMenu', () => {
     expect(screen.getByRole('button', { name: 'Sam' })).toBeEnabled()
     expect(screen.getByRole('button', { name: /toni \(pin protected\)/i })).toBeEnabled()
     expect(screen.getByRole('button', { name: /rob \(locked\)/i })).toBeDisabled()
+  })
+
+  it('shouldListTheHouseholdsOwnFirstAndThenWhatBelongsToThePerson', async () => {
+    const { user } = renderMenu({
+      onHouseholdSettings: vi.fn(),
+      onNotifications: vi.fn(),
+      onProfileSettings: vi.fn(),
+      onServerSettings: vi.fn(),
+    })
+
+    await openMenu(user)
+
+    const household = within(screen.getByRole('group', { name: 'Household: Smith Family' }))
+    expect(household.getByRole('button', { name: 'Smith Family settings' })).toBeVisible()
+    const entries = within(screen.getByTestId('profile-menu')).getAllByRole('button')
+    expect(entries.map((entry) => entry.getAttribute('aria-label') ?? entry.textContent)).toEqual([
+      'Alex',
+      'Sam',
+      'Toni (PIN protected)',
+      'Rob (locked)',
+      'Smith Family settings',
+      'Notifications',
+      'Profile settings',
+      'Server settings',
+      'Sign out',
+    ])
   })
 
   it('shouldReturnFocusToTheChipWhenEscapeClosesThePanel', async () => {
@@ -266,5 +293,15 @@ describe('Appearance', () => {
     expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked()
     await user.keyboard('{ArrowLeft}{ArrowLeft}')
     expect(system).toBeChecked()
+  })
+
+  it('shouldNameEachGlyphUnderThePointer', async () => {
+    const { user } = renderMenu()
+
+    await openMenu(user)
+
+    const choice = within(screen.getByRole('group', { name: 'Appearance' }))
+    for (const name of ['System', 'Light', 'Dark'])
+      expect(choice.getByTitle(name)).toContainElement(choice.getByRole('radio', { name }))
   })
 })
