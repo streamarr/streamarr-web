@@ -18,16 +18,31 @@ export function ProfileAvatar({
   )
 }
 
-/** The quiet line under a Profile's name that tells it apart, or nothing when its name is enough. */
-export function ProfileLine({ profile }: Readonly<{ profile: SettingsProfile }>) {
-  if (profile.own) return <span className={`${styles.line} ${styles.own}`}>Your Profile</span>
-  if (!profile.watched) return null
+const WATCHING = 'Watching now'
+
+/** What tells a Profile apart beside its name: nothing, when the name is enough. */
+function factsOf({ own, watched, belongsTo }: SettingsProfile): string[] {
+  if (own) return ['Your Profile']
+  return [...(watched ? [WATCHING] : []), ...(belongsTo ? [`Belongs to ${belongsTo}`] : [])]
+}
+
+/** A Profile's name and what tells it apart, as a control that stands for it is named. */
+export function profileLabel(profile: SettingsProfile): string {
+  return [profile.name, ...factsOf(profile)].join(', ')
+}
+
+/** The quiet lines under a Profile's name that tell it apart. */
+export function ProfileFacts({ profile }: Readonly<{ profile: SettingsProfile }>) {
+  const facts = factsOf(profile)
+  if (facts.length === 0) return null
   return (
-    <span className={styles.line}>
-      <span className={styles.watching}>
-        <Icon name="play" size={14} />
-        Watching now
-      </span>
+    <span className={profile.own ? `${styles.facts} ${styles.own}` : styles.facts}>
+      {facts.map((fact) => (
+        <span key={fact}>
+          {fact === WATCHING && <Icon name="play" size={14} />}
+          {fact}
+        </span>
+      ))}
     </span>
   )
 }

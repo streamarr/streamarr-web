@@ -8,6 +8,7 @@ import settingsStyles from '../styles/settings.module.css'
 import { FailurePanel, FailureRow } from '../ui/Failure'
 import { SettingsLayout, type SettingsSection } from '../ui/SettingsLayout'
 import { LandingNoticeContext } from './landingNotice'
+import { ProfileChoice } from './ProfileChoice'
 import { settingsProfiles, type SettingsProfile } from './settingsProfile'
 import { SettingsProfileContext } from './settingsProfileContext'
 import { useManagedProfiles } from './useManagedProfiles'
@@ -48,16 +49,16 @@ function SettingsOfAddressedProfile({ me }: Readonly<{ me: MeQuery['me'] }>) {
   const first = profiles.find(({ watched }) => watched) ?? profiles.at(0)
   const chosen = asked === undefined ? first : profiles.find(({ id }) => id === asked)
 
-  const open = (profile: SettingsProfile) =>
+  const open = (profile: SettingsProfile, { replace = false }: { replace?: boolean } = {}) =>
     void navigate({
       to: '.',
       search: (search) => ({ ...search, profile: profile.id }),
-      replace: true,
+      replace,
     })
 
   const unnamed = asked === undefined && chosen !== undefined
   const nameIt = useEffectEvent(() => {
-    if (chosen) open(chosen)
+    if (chosen) open(chosen, { replace: true })
   })
   useEffect(() => {
     if (unnamed) nameIt()
@@ -74,7 +75,7 @@ function SettingsOfAddressedProfile({ me }: Readonly<{ me: MeQuery['me'] }>) {
     })
   }
   const leaveIt = useEffectEvent(() => {
-    if (first) open(first)
+    if (first) open(first, { replace: true })
   })
   useEffect(() => {
     if (unknown) leaveIt()
@@ -91,6 +92,7 @@ function SettingsOfAddressedProfile({ me }: Readonly<{ me: MeQuery['me'] }>) {
   return (
     <SettingsLayout
       title="Profile settings"
+      subject={chosen && <ProfileChoice profiles={profiles} chosen={chosen} onChoose={open} />}
       sections={SECTIONS}
       search={chosen && { profile: chosen.id }}
     >

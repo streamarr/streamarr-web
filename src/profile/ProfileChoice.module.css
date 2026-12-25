@@ -1,0 +1,97 @@
+/* Wide enough for "Belongs to" and a Household's name, whichever Profile is chosen. */
+.choice {
+  width: 216px;
+  margin-bottom: var(--spacing-14);
+}
+
+.only {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-10);
+}
+
+.box {
+  border: var(--border-width-hairline) solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  overflow: hidden;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-10);
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  text-align: left;
+
+  /* On a hovered row's lighter fill, what is quiet otherwise would be too faint to read. */
+  &:hover {
+    --profile-facts: var(--text-primary);
+
+    background: var(--surface-panel);
+  }
+
+  & > svg {
+    flex: none;
+    margin-left: auto;
+    color: var(--text-secondary);
+  }
+}
+
+.words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.name {
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+/* The ring is drawn inside the box, whose edge would cut it off. */
+.box .row:focus-visible {
+  outline-offset: -2px;
+}
+
+.others {
+  position: relative;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border-top: var(--border-width-hairline) solid var(--border-hairline);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+
+  & .row {
+    padding: 6px;
+    border-radius: var(--radius-sm);
+  }
+}
+
+/* A hairline that ends short of the edges sets the reader's own Profile apart. */
+.own:not(:last-child) {
+  position: relative;
+  margin-bottom: 9px;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: auto 8px -5px;
+    height: 1px;
+    background: var(--border-hairline);
+  }
+}
+
+@media (max-width: 760px) {
+  .choice {
+    width: auto;
+  }
+}

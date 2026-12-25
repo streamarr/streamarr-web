@@ -1,13 +1,17 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { delay, graphql, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
+import type { Language } from '../graphql/generated/graphql'
 import {
+  answerDelivered,
   answersInTurn,
   answerWith,
   comeBackOnlineUntil,
   networkFailure,
 } from '../test/graphqlResponses'
+import { profileLanguagesFixture } from '../test/languageFixtures'
 import { renderAppAt } from '../test/render'
+import { deferred } from '../test/deferred'
 import { managedProfilesFixture, server } from '../test/server'
 import { ALEX, ROBIN, SAM, serveSettingsProfiles, type TestProfile } from '../test/settingsProfiles'
 
@@ -171,5 +175,217 @@ describe('the Profiles that the Account manages', () => {
 
     expect(await heading("Robin's languages")).toBeVisible()
     expect(screen.queryByText("Couldn't load the Profiles you manage.")).not.toBeInTheDocument()
+  })
+})
+
+const control = () => screen.findByRole('button', { name: /, choose another Profile$/ })
+/** The Profiles that the open control offers, each as a screen reader hears it. */
+const offered = () =>
+  within(screen.getByRole('list', { name: 'Profiles' }))
+    .getAllByRole('button')
+    .map((row) => row.getAttribute('aria-label'))
+
+describe('the choice of the Profile', () => {
+  it('shouldOfferTheOtherProfilesWithThePersonsOwnFirstWhenItOpens', async () => {
+    serveSettingsProfiles({ watching: ROBIN })
+    const { user } = renderAppAt(LANGUAGES)
+
+    const choice = await control()
+    expect(choice).toHaveAccessibleName('Robin, Watching now, choose another Profile')
+    expect(choice).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('list', { name: 'Profiles' })).not.toBeInTheDocument()
+    await user.click(choice)
+
+    expect(choice).toHaveAttribute('aria-expanded', 'true')
+    expect(offered()).toEqual(['Alex, Your Profile', 'Sam, Belongs to Cabin'])
+  })
+
+  it('shouldSayThatTheProfileIsThePersonsOwnWhileItIsClosed', async () => {
+    serveSettingsProfiles()
+    renderAppAt(LANGUAGES)
+
+    expect(await control()).toHaveAccessibleName('Alex, Your Profile, choose another Profile')
+  })
+
+  it('shouldOpenTheChosenProfileAndKeepFocusOnTheControl', async () => {
+    serveSettingsProfiles()
+    const { router, user } = renderAppAt(LANGUAGES)
+
+    await user.click(await control())
+    await user.click(screen.getByRole('button', { name: 'Sam, Belongs to Cabin' }))
+
+    expect(await heading("Sam's languages")).toBeVisible()
+    expect(await audioLanguages()).toEqual(['German'])
+    expect(router.state.location.search).toEqual({ profile: SAM.id })
+    const choice = await control()
+    expect(choice).toHaveAccessibleName('Sam, Belongs to Cabin, choose another Profile')
+    expect(choice).toHaveAttribute('aria-expanded', 'false')
+    expect(choice).toHaveFocus()
+  })
+
+  it('shouldReturnToTheEarlierProfileWhenThePersonGoesBack', async () => {
+    serveSettingsProfiles()
+    const { router, user } = renderAppAt(LANGUAGES)
+    await user.click(await control())
+    await user.click(screen.getByRole('button', { name: 'Robin' }))
+    await heading("Robin's languages")
+
+    act(() => router.history.back())
+
+    expect(await heading('Your languages')).toBeVisible()
+    expect(await audioLanguages()).toEqual(['English'])
+  })
+
+  it('shouldShowOnlyTheNameWhenThereIsNobodyElseToChoose', async () => {
+    serveSettingsProfiles({ managed: [ALEX] })
+    renderAppAt(LANGUAGES)
+
+    await heading('Your languages')
+    const menu = screen.getByRole('navigation', { name: 'Profile settings' })
+    expect(await within(menu).findByText('Alex')).toBeVisible()
+    expect(within(menu).queryByText('Your Profile')).not.toBeInTheDocument()
+    expect(within(menu).queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('shouldOfferTheWatchedProfileWhenTheAccountDoesNotManageIt', async () => {
+    serveSettingsProfiles({ managed: [ALEX, SAM], watching: ROBIN })
+    const { user } = renderAppAt(languagesOf(ALEX))
+
+    await user.click(await control())
+
+    expect(offered()).toEqual(['Robin, Watching now', 'Sam, Belongs to Cabin'])
+  })
+
+  it('shouldTellTwoProfilesWithOneNameApartByTheirHousehold', async () => {
+    const other: TestProfile = { ...SAM, name: 'Robin' }
+    serveSettingsProfiles({ managed: [other, ALEX, ROBIN] })
+    const { user } = renderAppAt(LANGUAGES)
+
+    await user.click(await control())
+    expect(offered()).toEqual(['Robin', 'Robin, Belongs to Cabin'])
+    await user.click(screen.getByRole('button', { name: 'Robin, Belongs to Cabin' }))
+
+    expect(await heading("Robin's languages")).toBeVisible()
+    expect(await audioLanguages()).toEqual(['German'])
+    const page = screen.getByRole('region', { name: 'Languages' })
+    expect(within(page).getByText('Belongs to Cabin')).toBeVisible()
+  })
+
+  it('shouldCallNoProfileThePersonsOwnWhenTheServerDoesNotSayWhichOneIs', async () => {
+    serveSettingsProfiles({ watching: ROBIN, selectable: [ROBIN] })
+    const { user } = renderAppAt(LANGUAGES)
+
+    await user.click(await control())
+
+    expect(offered()).toEqual(['Alex', 'Sam, Belongs to Cabin'])
+  })
+
+  it('shouldMoveThroughTheProfilesWithTheKeyboard', async () => {
+    serveSettingsProfiles({ watching: ROBIN })
+    const { user } = renderAppAt(LANGUAGES)
+    const choice = await control()
+    act(() => choice.focus())
+
+    await user.keyboard('{ArrowDown}')
+    const row = (name: string) => screen.getByRole('button', { name })
+    expect(row('Alex, Your Profile')).toHaveFocus()
+    await user.keyboard('{ArrowDown}')
+    expect(row('Sam, Belongs to Cabin')).toHaveFocus()
+    await user.keyboard('{ArrowDown}')
+    expect(row('Alex, Your Profile')).toHaveFocus()
+    await user.keyboard('{ArrowUp}')
+    expect(row('Sam, Belongs to Cabin')).toHaveFocus()
+    await user.keyboard('{Home}')
+    expect(row('Alex, Your Profile')).toHaveFocus()
+    await user.keyboard('{End}{Escape}')
+
+    expect(choice).toHaveFocus()
+    expect(choice).toHaveAttribute('aria-expanded', 'false')
+    await user.keyboard('{ArrowDown}{End}{Enter}')
+    expect(await heading("Sam's languages")).toBeVisible()
+  })
+
+  it('shouldCloseWithoutAChoiceWhenThePersonPressesTheControlAgain', async () => {
+    serveSettingsProfiles()
+    const { user } = renderAppAt(LANGUAGES)
+
+    await user.click(await control())
+    await user.click(await control())
+
+    expect(screen.queryByRole('list', { name: 'Profiles' })).not.toBeInTheDocument()
+    expect(await heading('Your languages')).toBeVisible()
+  })
+})
+
+describe('a change that is on its way while the person chooses another Profile', () => {
+  it('shouldGoToTheProfileThatThePageNamedAndLeaveTheNextOneAlone', async () => {
+    const state = serveSettingsProfiles()
+    const answered = deferred()
+    server.use(
+      graphql.mutation('SetProfileLanguagePreferences', async ({ variables }) => {
+        const { profileId, audioLanguages } = variables.input as {
+          profileId: string
+          audioLanguages: Language[]
+        }
+        await answered.promise
+        state.sent.push([profileId, audioLanguages])
+        return HttpResponse.json({
+          data: {
+            setProfileLanguagePreferences: {
+              languagePreferences: profileLanguagesFixture({ audioLanguages }),
+              userErrors: [],
+            },
+          },
+        })
+      }),
+    )
+    const { user } = renderAppAt(languagesOf(ROBIN))
+    await user.click(await screen.findByRole('button', { name: 'Remove French' }))
+
+    await user.click(await control())
+    await user.click(screen.getByRole('button', { name: 'Sam, Belongs to Cabin' }))
+    await heading("Sam's languages")
+    // The next Profile's page waits for nothing that the earlier one sent.
+    expect(await screen.findByRole('button', { name: 'Remove German' })).toBeEnabled()
+    answered.resolve()
+
+    await waitFor(() => expect(state.sent).toEqual([[ROBIN.id, []]]))
+    expect(await audioLanguages()).toEqual(['German'])
+  })
+
+  it('shouldShowNoRefusalOfTheEarlierProfileOnTheNextOnesPage', async () => {
+    serveSettingsProfiles()
+    const refused = deferred()
+    server.use(
+      graphql.mutation('SetProfileLanguagePreferences', async () => {
+        await refused.promise
+        return HttpResponse.json({
+          data: {
+            setProfileLanguagePreferences: {
+              languagePreferences: null,
+              userErrors: [
+                {
+                  __typename: 'RepeatedAudioLanguageError',
+                  message: 'Robin twice.',
+                  inputPath: [],
+                },
+              ],
+            },
+          },
+        })
+      }),
+    )
+    const { user } = renderAppAt(languagesOf(ROBIN))
+    await user.click(await screen.findByRole('button', { name: 'Remove French' }))
+    await user.click(await control())
+    await user.click(screen.getByRole('button', { name: 'Sam, Belongs to Cabin' }))
+    await heading("Sam's languages")
+
+    const delivered = answerDelivered('SetProfileLanguagePreferences')
+    refused.resolve()
+    await delivered
+
+    expect(await audioLanguages()).toEqual(['German'])
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
