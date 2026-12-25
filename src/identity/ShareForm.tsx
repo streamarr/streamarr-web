@@ -14,6 +14,7 @@ import {
   userErrorMessageOr,
   type UserErrorLike,
 } from '../graphql/userErrors'
+import { theProfile, TheProfile, type SettingsProfile } from '../profile/settingsProfile'
 import { Icon } from '../ui/Icon'
 import { shareCodeIn } from './shareCode'
 import styles from './Sharing.module.css'
@@ -66,7 +67,7 @@ export function ShareForm({
   onAnswerLost,
   onCancel,
 }: Readonly<{
-  profile: Readonly<{ id: string; name: string }>
+  profile: SettingsProfile
   /** Called when the person sends the share, before the server answers. */
   onSend: () => void
   /** A code that the page's link carried: the form opens with it and continues at once. */
@@ -204,7 +205,7 @@ export function ShareForm({
         return
       case 'cannot-offer':
         setRefusal(
-          "Your Profile can't be shared with this code. The code may have stopped working, or you may not be allowed to share your Profile.",
+          `${TheProfile(profile)} can't be shared with this code. The code may have stopped working, or you may not be allowed to share ${theProfile(profile)}.`,
         )
         return
       case 'review':
@@ -234,7 +235,7 @@ export function ShareForm({
   return (
     <form className={styles.shareForm} noValidate onSubmit={submit} data-testid="share-form">
       {review ? (
-        <ShareReview profileName={profile.name} review={review} questionRef={question} />
+        <ShareReview profile={profile} review={review} questionRef={question} />
       ) : (
         <TextInput
           ref={field}
@@ -271,21 +272,23 @@ export function ShareForm({
 }
 
 function ShareReview({
-  profileName,
+  profile,
   review: { householdName, effects },
   questionRef,
-}: Readonly<{ profileName: string; review: Review; questionRef: Ref<HTMLHeadingElement> }>) {
+}: Readonly<{ profile: SettingsProfile; review: Review; questionRef: Ref<HTMLHeadingElement> }>) {
   return (
     <div className={styles.review}>
       <h3 ref={questionRef} tabIndex={-1} className={styles.question}>
-        Share your Profile with {householdName}?
+        Share {theProfile(profile)} with {householdName}?
       </h3>
       {effects.wouldLock && (
-        <ReviewWarning>Your Profile would be locked there until it has a PIN.</ReviewWarning>
+        <ReviewWarning>
+          {TheProfile(profile)} would be locked there until it has a PIN.
+        </ReviewWarning>
       )}
       {effects.nameConflict && (
         <ReviewWarning>
-          Another Profile there is already named {profileName}. An admin there cannot accept the
+          Another Profile there is already named {profile.name}. An admin there cannot accept the
           request until one of them is renamed.
         </ReviewWarning>
       )}
