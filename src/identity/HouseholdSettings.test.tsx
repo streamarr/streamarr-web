@@ -77,7 +77,7 @@ describe('Household settings opened while the admin visits another Household', (
     expect(await screen.findByRole('heading', { level: 1, name: region })).toBeVisible()
     await waitFor(() => expect(screen.getByRole('region', { name: region })).toHaveFocus())
     expect(router.state.location.pathname).toBe(opens)
-    expect(router.history.length).toBe(pages)
+    expect(router.history).toHaveLength(pages)
     expect(session).toMatchObject({
       household: SMITH_FAMILY,
       profileId: 'p-alex',
