@@ -33,6 +33,20 @@ function replyChannel() {
   return { port1, port2 }
 }
 
+type BridgeDependencies = Parameters<typeof createRenewalBridge>[0]
+
+/** A bridge without a shared worker or a CSRF token, except where a test gives its own. */
+function createBridge(
+  dependencies: Pick<BridgeDependencies, 'serviceWorkers'> & Partial<BridgeDependencies>,
+) {
+  return createRenewalBridge({
+    sharedPort: null,
+    readCsrfToken: () => null,
+    createReplyChannel: replyChannel,
+    ...dependencies,
+  })
+}
+
 describe('renewal bridge', () => {
   afterEach(() => {
     vi.useRealTimers()
@@ -63,11 +77,10 @@ describe('renewal bridge', () => {
       ready: Promise.resolve({ active: serviceWorker }),
       addEventListener: vi.fn(),
     }
-    createRenewalBridge({
+    createBridge({
       sharedPort,
       serviceWorkers,
       readCsrfToken: () => 'current-csrf',
-      createReplyChannel: replyChannel,
     })
 
     sharedPort.receive({ type: 'refresh-due', requestId: 7 })
@@ -88,11 +101,9 @@ describe('renewal bridge', () => {
       ready: Promise.resolve({ active: serviceWorker }),
       addEventListener: vi.fn(),
     }
-    const bridge = createRenewalBridge({
+    const bridge = createBridge({
       sharedPort,
       serviceWorkers,
-      readCsrfToken: () => null,
-      createReplyChannel: replyChannel,
     })
 
     bridge.adoptExpiry('2026-08-06T12:10:00Z')
@@ -118,11 +129,9 @@ describe('renewal bridge', () => {
         onServiceWorkerMessage = listener
       },
     }
-    createRenewalBridge({
+    createBridge({
       sharedPort,
       serviceWorkers,
-      readCsrfToken: () => null,
-      createReplyChannel: replyChannel,
     })
 
     onServiceWorkerMessage?.({
@@ -145,15 +154,13 @@ describe('renewal bridge', () => {
         })
       },
     }
-    const bridge = createRenewalBridge({
+    const bridge = createBridge({
       sharedPort,
       serviceWorkers: {
         controller: serviceWorker,
         ready: Promise.resolve({ active: serviceWorker }),
         addEventListener: vi.fn(),
       },
-      readCsrfToken: () => null,
-      createReplyChannel: replyChannel,
     })
 
     await bridge.refreshNow()
@@ -177,15 +184,13 @@ describe('renewal bridge', () => {
         })
       },
     }
-    const bridge = createRenewalBridge({
+    const bridge = createBridge({
       sharedPort,
       serviceWorkers: {
         controller: serviceWorker,
         ready: Promise.resolve({ active: serviceWorker }),
         addEventListener: vi.fn(),
       },
-      readCsrfToken: () => null,
-      createReplyChannel: replyChannel,
     })
 
     await expect(bridge.refreshNow()).resolves.toEqual({
@@ -205,15 +210,13 @@ describe('renewal bridge', () => {
       },
     }
 
-    const bridge = createRenewalBridge({
+    const bridge = createBridge({
       sharedPort,
       serviceWorkers: {
         controller: serviceWorker,
         ready: Promise.resolve({ active: serviceWorker }),
         addEventListener: vi.fn(),
       },
-      readCsrfToken: () => null,
-      createReplyChannel: replyChannel,
     })
 
     await expect(bridge.refreshNow()).resolves.toEqual({ kind: 'rejected' })
@@ -225,15 +228,12 @@ describe('renewal bridge', () => {
         transfer[0].postMessage(null)
       },
     }
-    const bridge = createRenewalBridge({
-      sharedPort: null,
+    const bridge = createBridge({
       serviceWorkers: {
         controller: serviceWorker,
         ready: Promise.resolve({ active: serviceWorker }),
         addEventListener: vi.fn(),
       },
-      readCsrfToken: () => null,
-      createReplyChannel: replyChannel,
     })
 
     await expect(bridge.refreshNow()).resolves.toEqual({ kind: 'unavailable' })
@@ -242,15 +242,12 @@ describe('renewal bridge', () => {
   it('shouldTreatAMissingServiceWorkerReplyAsTemporarilyUnavailable', async () => {
     vi.useFakeTimers()
     const serviceWorker = { postMessage: vi.fn() }
-    const bridge = createRenewalBridge({
-      sharedPort: null,
+    const bridge = createBridge({
       serviceWorkers: {
         controller: serviceWorker,
         ready: Promise.resolve({ active: serviceWorker }),
         addEventListener: vi.fn(),
       },
-      readCsrfToken: () => null,
-      createReplyChannel: replyChannel,
       replyTimeoutMs: 100,
     })
 
@@ -262,15 +259,12 @@ describe('renewal bridge', () => {
   })
 
   it('shouldReportUnavailableWhenNoServiceWorkerControlsThePage', async () => {
-    const bridge = createRenewalBridge({
-      sharedPort: null,
+    const bridge = createBridge({
       serviceWorkers: {
         controller: null,
         ready: Promise.resolve({ active: null }),
         addEventListener: vi.fn(),
       },
-      readCsrfToken: () => null,
-      createReplyChannel: replyChannel,
     })
 
     await expect(bridge.refreshNow()).resolves.toEqual({ kind: 'unavailable' })
@@ -279,15 +273,12 @@ describe('renewal bridge', () => {
   it('shouldReportUnavailableWhenNoServiceWorkerEverTakesControl', async () => {
     // navigator.serviceWorker.ready never settles when no registration's scope matches the page.
     vi.useFakeTimers()
-    const bridge = createRenewalBridge({
-      sharedPort: null,
+    const bridge = createBridge({
       serviceWorkers: {
         controller: null,
         ready: new Promise(() => {}),
         addEventListener: vi.fn(),
       },
-      readCsrfToken: () => null,
-      createReplyChannel: replyChannel,
       discoveryTimeoutMs: 100,
     })
 
@@ -298,15 +289,12 @@ describe('renewal bridge', () => {
   })
 
   it('shouldReportUnavailableWhenServiceWorkerReadinessFails', async () => {
-    const bridge = createRenewalBridge({
-      sharedPort: null,
+    const bridge = createBridge({
       serviceWorkers: {
         controller: null,
         ready: Promise.reject(new TypeError('registration failed')),
         addEventListener: vi.fn(),
       },
-      readCsrfToken: () => null,
-      createReplyChannel: replyChannel,
     })
 
     await expect(bridge.refreshNow()).resolves.toEqual({ kind: 'unavailable' })
@@ -318,15 +306,12 @@ describe('renewal bridge', () => {
         throw new DOMException('worker stopped', 'InvalidStateError')
       },
     }
-    const bridge = createRenewalBridge({
-      sharedPort: null,
+    const bridge = createBridge({
       serviceWorkers: {
         controller: serviceWorker,
         ready: Promise.resolve({ active: serviceWorker }),
         addEventListener: vi.fn(),
       },
-      readCsrfToken: () => null,
-      createReplyChannel: replyChannel,
     })
 
     await expect(bridge.refreshNow()).resolves.toEqual({ kind: 'unavailable' })
@@ -338,15 +323,12 @@ describe('renewal bridge', () => {
         transfer[0].postMessage({ kind: 'rejected' })
       },
     }
-    const bridge = createRenewalBridge({
-      sharedPort: null,
+    const bridge = createBridge({
       serviceWorkers: {
         controller: null,
         ready: Promise.resolve({ active }),
         addEventListener: vi.fn(),
       },
-      readCsrfToken: () => null,
-      createReplyChannel: replyChannel,
     })
 
     await expect(bridge.refreshNow()).resolves.toEqual({ kind: 'rejected' })
@@ -355,15 +337,13 @@ describe('renewal bridge', () => {
   it('shouldStopBothWorkerLayersWhenTheSessionEnds', async () => {
     const sharedPort = new FakeSharedPort()
     const serviceWorker = { postMessage: vi.fn() }
-    const bridge = createRenewalBridge({
+    const bridge = createBridge({
       sharedPort,
       serviceWorkers: {
         controller: serviceWorker,
         ready: Promise.resolve({ active: serviceWorker }),
         addEventListener: vi.fn(),
       },
-      readCsrfToken: () => null,
-      createReplyChannel: replyChannel,
     })
 
     bridge.stop()
@@ -377,15 +357,13 @@ describe('renewal bridge', () => {
   it('shouldDisconnectFromTheSharedClockWhenThePageGoesAway', () => {
     // A SharedWorker only forgets a port when told; a closed tab is otherwise invisible to it.
     const sharedPort = new FakeSharedPort()
-    createRenewalBridge({
+    createBridge({
       sharedPort,
       serviceWorkers: {
         controller: null,
         ready: Promise.resolve({ active: null }),
         addEventListener: vi.fn(),
       },
-      readCsrfToken: () => null,
-      createReplyChannel: replyChannel,
     })
 
     window.dispatchEvent(new Event('pagehide'))
@@ -399,15 +377,12 @@ describe('renewal bridge', () => {
         throw new DOMException('worker stopped', 'InvalidStateError')
       }),
     }
-    const bridge = createRenewalBridge({
-      sharedPort: null,
+    const bridge = createBridge({
       serviceWorkers: {
         controller: serviceWorker,
         ready: Promise.resolve({ active: serviceWorker }),
         addEventListener: vi.fn(),
       },
-      readCsrfToken: () => null,
-      createReplyChannel: replyChannel,
     })
 
     bridge.adoptExpiry('2026-08-06T12:10:00Z')
@@ -418,7 +393,7 @@ describe('renewal bridge', () => {
   it('shouldIgnoreMalformedAndUnknownWorkerMessages', () => {
     const sharedPort = new FakeSharedPort()
     let onServiceWorkerMessage: ((event: { data: unknown }) => void) | undefined
-    createRenewalBridge({
+    createBridge({
       sharedPort,
       serviceWorkers: {
         controller: null,
@@ -427,8 +402,6 @@ describe('renewal bridge', () => {
           onServiceWorkerMessage = listener
         },
       },
-      readCsrfToken: () => null,
-      createReplyChannel: replyChannel,
     })
 
     for (const data of [
@@ -464,8 +437,7 @@ describe('renewal bridge', () => {
       },
       close: closeSecond,
     }
-    const bridge = createRenewalBridge({
-      sharedPort: null,
+    const bridge = createBridge({
       serviceWorkers: {
         controller: {
           postMessage(_message, transfer) {
@@ -475,7 +447,6 @@ describe('renewal bridge', () => {
         ready: Promise.resolve({ active: null }),
         addEventListener: vi.fn(),
       },
-      readCsrfToken: () => null,
       createReplyChannel: () => ({ port1, port2 }),
       replyTimeoutMs: 100,
     })
