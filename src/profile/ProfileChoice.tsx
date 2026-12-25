@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -39,12 +40,7 @@ export function ProfileChoice({
   }
 
   if (others.length === 0) {
-    return (
-      <div className={`${styles.choice} ${styles.only}`}>
-        <ProfileAvatar profile={chosen} />
-        <span className={styles.name}>{chosen.name}</span>
-      </div>
-    )
+    return <OnlyProfile profile={chosen} listWasOpen={opened} onListGone={() => setOpened(false)} />
   }
 
   return (
@@ -58,6 +54,7 @@ export function ProfileChoice({
         aria-controls={opened ? listId : undefined}
         onClick={() => setOpened(!opened)}
         onKeyDown={(event) => {
+          if (event.key === 'Escape') setOpened(false)
           if (event.key !== 'ArrowDown' || opened) return
           event.preventDefault()
           setOpened(true)
@@ -78,6 +75,32 @@ export function ProfileChoice({
           onClose={close}
         />
       )}
+    </div>
+  )
+}
+
+/** The box without a choice. It takes the focus of a list whose last Profile just left. */
+function OnlyProfile({
+  profile,
+  listWasOpen,
+  onListGone,
+}: Readonly<{ profile: SettingsProfile; listWasOpen: boolean; onListGone: () => void }>) {
+  const box = useRef<HTMLDivElement>(null)
+  const closeList = useEffectEvent(() => {
+    if (!listWasOpen) return
+    if (document.activeElement === document.body) box.current?.focus()
+    onListGone()
+  })
+  useEffect(() => closeList(), [])
+  return (
+    <div
+      ref={box}
+      tabIndex={-1}
+      className={`${styles.choice} ${styles.only}`}
+      data-testid="only-profile"
+    >
+      <ProfileAvatar profile={profile} />
+      <span className={styles.name}>{profile.name}</span>
     </div>
   )
 }

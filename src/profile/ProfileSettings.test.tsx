@@ -333,6 +333,20 @@ describe('the choice of the Profile', () => {
     expect(await heading("Sam's languages")).toBeVisible()
   })
 
+  it('shouldCloseOnEscapeWhenFocusIsBackOnTheControl', async () => {
+    serveSettingsProfiles({ watching: ROBIN })
+    const { user } = renderAppAt(LANGUAGES)
+    const choice = await control()
+    await user.click(choice)
+    await user.tab({ shift: true })
+    expect(choice).toHaveFocus()
+
+    await user.keyboard('{Escape}')
+
+    expect(choice).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('list', { name: 'Profiles' })).not.toBeInTheDocument()
+  })
+
   it('shouldCloseWithoutAChoiceWhenThePersonPressesTheControlAgain', async () => {
     serveSettingsProfiles()
     const { user } = renderAppAt(LANGUAGES)
@@ -551,6 +565,27 @@ describe('a Profile that the Account no longer manages', () => {
     await waitFor(() => expect(offered()).toEqual(['Sam, Belongs to Cabin']))
     const choice = await control()
     await waitFor(() => expect(choice).toHaveFocus())
+  })
+})
+
+describe('the last other Profile leaving the open list', () => {
+  it('shouldCloseTheListAndKeepFocusOnTheProfileThatIsLeft', async () => {
+    const state = serveSettingsProfiles({ managed: [ALEX, ROBIN] })
+    const { user } = renderAppAt(LANGUAGES)
+    await heading('Your languages')
+    await user.click(await control())
+    expect(screen.getByRole('button', { name: 'Robin' })).toHaveFocus()
+    state.managed = [ALEX]
+
+    comeBackOnline()
+
+    await waitFor(() =>
+      expect(screen.queryByRole('list', { name: 'Profiles' })).not.toBeInTheDocument(),
+    )
+    expect(screen.getByTestId('only-profile')).toHaveFocus()
+    state.managed = [ALEX, SAM]
+    comeBackOnline()
+    expect(await control()).toHaveAttribute('aria-expanded', 'false')
   })
 })
 
