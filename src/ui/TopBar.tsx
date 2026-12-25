@@ -1,10 +1,12 @@
-import { Link, useLocation, useNavigate } from '@tanstack/react-router'
+import { Link, useLocation, useNavigate, useRouter } from '@tanstack/react-router'
+import { backTo } from '../auth/resume'
 import { useSignInAgain } from '../auth/useSignInAgain'
 import { useSignOut } from '../auth/useSignOut'
 import type { MeQuery } from '../graphql/generated/graphql'
 import { useHouseholdSwitch } from '../identity/useHouseholdSwitch'
 import { useMe } from '../identity/useMe'
 import { useLibraries } from '../media/useLibraries'
+import { followedTo } from '../profile/useFollowWatchedProfile'
 import { Lockup } from './Lockup'
 import { useMenuCounts } from './MenuCountsProvider'
 import { ProfileMenu } from './ProfileMenu'
@@ -74,6 +76,7 @@ function AccountTrail() {
 /** The Profile menu of a known identity, with the places it opens. */
 function AccountMenu({ me, toSignIn }: Readonly<{ me: Me; toSignIn: () => void }>) {
   const navigate = useNavigate()
+  const router = useRouter()
   const signInAgain = useSignInAgain()
   const switchHousehold = useHouseholdSwitch(me)
   const { unreadNotifications, waitingOffers } = useMenuCounts()
@@ -88,9 +91,10 @@ function AccountMenu({ me, toSignIn }: Readonly<{ me: Me; toSignIn: () => void }
       onProfileSettings={() => navigate({ to: '/settings/profile/languages' })}
       onHouseholdSettings={() => navigate({ to: '/settings/household' })}
       onNotifications={() => navigate({ to: '/notifications' })}
-      onPinRequired={(profileId) =>
-        navigate({ to: '/select-profile', search: { profile: profileId } })
-      }
+      onPinRequired={(profileId) => {
+        const page = followedTo(router.state.location.href, me.selectedProfile?.id, profileId)
+        return navigate({ to: '/select-profile', search: { profile: profileId, ...backTo(page) } })
+      }}
       onSignedOut={toSignIn}
       onUnauthenticated={signInAgain}
     />

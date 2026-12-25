@@ -70,7 +70,7 @@ function RootLayout() {
   if (current !== known) setKnown(current)
   const pathname = useLocation({ select: (location) => location.pathname })
   const { subscriptions } = Route.useRouteContext()
-  useFollowWatchedProfile(profileId)
+  useFollowWatchedProfile(profileId, signedIn)
   return (
     <AmbientThemeProvider>
       <SwitchFocusProvider pathname={pathname}>
