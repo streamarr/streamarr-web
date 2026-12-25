@@ -22,6 +22,12 @@ export function decideAuthRoute(ctx: AuthErrorContext): '/login' | '/select-prof
   return null
 }
 
+/** Whether the server refused the request because its access token expired. */
+export function isExpiredToken(error: unknown): boolean {
+  const { networkStatus, networkCode } = extractAuthContext(error)
+  return networkStatus === 401 && networkCode === 'EXPIRED_TOKEN'
+}
+
 /** Whether the server refused the request because the identity may not make it. */
 export function isForbidden(error: unknown): boolean {
   const context = extractAuthContext(error)

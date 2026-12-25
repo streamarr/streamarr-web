@@ -91,6 +91,12 @@ function RootLayout() {
   )
 }
 
+function usePlayerIsOpen() {
+  return useRouterState({
+    select: (state) => state.matches.some((match) => PLAYER_ROUTES.has(match.routeId)),
+  })
+}
+
 function RootFrame() {
   // 'success', not just present: the match exists (with a 'pending' status) the instant the path
   // matches, before beforeLoad's session probe has actually vouched for it — chrome mounted then
@@ -108,9 +114,7 @@ function RootFrame() {
     select: (state) => state.matches.some((match) => AMBIENT_ROUTES.has(match.routeId)),
   })
   const theme = useAmbientTheme()
-  const player = useRouterState({
-    select: (state) => state.matches.some((match) => PLAYER_ROUTES.has(match.routeId)),
-  })
+  const player = usePlayerIsOpen()
 
   if (ceremony || player) {
     return <Outlet />

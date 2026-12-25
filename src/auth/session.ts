@@ -1,5 +1,5 @@
 import type { ApolloClient } from '@apollo/client'
-import { decideAuthRoute, extractAuthContext } from '../graphql/errorRouting'
+import { decideAuthRoute, extractAuthContext, isExpiredToken } from '../graphql/errorRouting'
 import { MeDocument } from '../graphql/generated/graphql'
 
 // Only the server can say whether live session cookies exist (they are httpOnly); this caches
@@ -65,12 +65,11 @@ export function probeSession(client: ApolloClient): Promise<SessionAnswer> {
 }
 
 function answerFromRejection(error: unknown): SessionAnswer {
-  const context = extractAuthContext(error)
   // Escaped every renewal layer: on arrival that is "anonymous".
-  if (context.networkStatus === 401 && context.networkCode === 'EXPIRED_TOKEN') {
+  if (isExpiredToken(error)) {
     return 'anonymous'
   }
-  const route = decideAuthRoute(context)
+  const route = decideAuthRoute(extractAuthContext(error))
   if (route === '/login') {
     return 'anonymous'
   }
