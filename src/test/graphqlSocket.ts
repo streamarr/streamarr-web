@@ -128,6 +128,10 @@ export function serveGraphqlSocket() {
       accessExpired = true
       closeAll(4100, 'Access token expired')
     },
+    /** Accepts sockets again, as after a sign-in. */
+    renewAccess() {
+      accessExpired = false
+    },
     openSockets: () => clients.size,
   }
 }

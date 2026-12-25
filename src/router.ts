@@ -52,6 +52,10 @@ export function createAppRouter({
     renewal: { refreshNow: refreshForSocket },
     onSignedOut: () => routeAuth('/login'),
   })
+  // An expired sign-in that works again, as after a sign-in in another tab, makes the page live too.
+  session.onExpiryChange(() => {
+    if (!session.isExpired() && session.peek() === 'authenticated') subscriptions.reconnectNow()
+  })
   // Back returns to where the reader was: the window on ambient pages and any scrolled panel.
   const router = createRouter({
     routeTree,

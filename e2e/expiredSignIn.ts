@@ -1,4 +1,5 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import type { ManagedLibrary } from '../src/admin/libraries/libraryModel'
 import { STUB_URL } from './ports'
 
 type Answer = Record<string, unknown> | ((variables: Record<string, unknown>) => object)
@@ -83,4 +84,36 @@ export async function signInAsDev(page: Page) {
   await page.getByLabel('Email').fill('dev@streamarr.test')
   await page.getByLabel(/^password/i).fill('correct horse battery staple')
   await page.getByRole('button', { name: 'Sign in' }).click()
+}
+
+/** The one library of the server settings' Libraries page, whose status changes arrive live. */
+export const MOVIES: ManagedLibrary = {
+  __typename: 'Library',
+  id: 'movies',
+  name: 'Movies',
+  type: 'MOVIE',
+  backend: 'LOCAL',
+  administration: {
+    filepathUri: 'file:///media/movies/',
+    status: 'HEALTHY',
+    scanStartedOn: '2026-09-21T13:00:00Z',
+    scanCompletedOn: '2026-09-21T13:01:00Z',
+  },
+}
+
+/** Starts a scan elsewhere, and waits until the open Libraries page says so without a reload. */
+export async function expectScanToShowLive(page: Page, request: APIRequestContext) {
+  const status = page
+    .getByRole('article', { name: 'Movies settings' })
+    .locator('[data-library-status]')
+  await expect(status).toHaveText('Healthy')
+  await expectLive(request)
+  const administration = { ...MOVIES.administration, status: 'SCANNING' }
+  await request.post(`${STUB_URL}/__test/socket/publish`, {
+    data: {
+      operationName: 'LibraryStatusChanged',
+      payload: { data: { libraryStatusChanged: { ...MOVIES, administration } } },
+    },
+  })
+  await expect(status).toHaveText('Scanning')
 }

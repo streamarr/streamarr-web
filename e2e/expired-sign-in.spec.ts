@@ -5,8 +5,10 @@ import {
   comeBackOnline,
   EXPIRED,
   expectLive,
+  expectScanToShowLive,
   expireSignIn,
   goAway,
+  MOVIES,
   receivedRequests,
   serveWhileSignedIn,
   signInAsDev,
@@ -27,6 +29,7 @@ test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
 const PHONE = { width: 390, height: 844 }
 const DESKTOP = { width: 1440, height: 900 }
 const SHARING = '/settings/profile/sharing'
+const LIBRARIES = '/settings/server/libraries'
 
 const toastOf = (page: Page) => page.getByTestId('expired-sign-in')
 const signInAgain = (page: Page) => page.getByRole('button', { name: 'Sign in again' })
@@ -110,21 +113,43 @@ test('a screen reader hears the sentence once, and the person goes on typing', a
   ])
 })
 
-test('signing in from the toast leads back to the same page', async ({ page, request }) => {
-  await serveWhileSignedIn(page, request, { ProfileShares: alexsShares })
-  await page.goto(`${SHARING}?from=menu`)
-  await expect(page.getByRole('button', { name: 'Share with another Household' })).toBeVisible()
+test('signing in from the toast leads back to the same page, which is live again', async ({
+  page,
+  request,
+}) => {
+  await serveWhileSignedIn(page, request, { AdminLibraries: { libraries: [MOVIES] } })
+  await page.goto(`${LIBRARIES}?from=menu`)
+  await expectLive(request)
   await expireSignIn(request)
-  await comeBackOnline(page)
 
   await signInAgain(page).click()
 
   await expect(page).toHaveURL(/\/login\?redirect=/)
   await expect(page.getByText(EXPIRED)).toBeHidden()
   await signInAsDev(page)
-  await expect(page).toHaveURL(`${SHARING}?from=menu`)
-  await expect(page.getByRole('button', { name: 'Share with another Household' })).toBeVisible()
+  await expect(page).toHaveURL(`${LIBRARIES}?from=menu`)
   await expect(page.getByText(EXPIRED)).toBeHidden()
+  await expectScanToShowLive(page, request)
+})
+
+test('a sign-in in another tab takes the toast away, and the page is live again', async ({
+  page,
+  context,
+  request,
+}) => {
+  await serveWhileSignedIn(page, request, { AdminLibraries: { libraries: [MOVIES] } })
+  await page.goto(LIBRARIES)
+  await expectLive(request)
+  await expireSignIn(request)
+  await expect(page.getByText(EXPIRED)).toBeVisible()
+
+  const otherTab = await context.newPage()
+  await otherTab.goto('/login')
+  await signInAsDev(otherTab)
+  await otherTab.close()
+
+  await expect(page.getByText(EXPIRED)).toBeHidden()
+  await expectScanToShowLive(page, request)
 })
 
 test('the player stays clear of the toast, which waits on the page behind it', async ({

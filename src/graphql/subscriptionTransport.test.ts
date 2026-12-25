@@ -346,6 +346,35 @@ describe('subscription transport', () => {
     expect(completed).not.toHaveBeenCalled()
   })
 
+  it('shouldConnectWithoutTheRestOfTheWaitWhenAskedToReconnectNow', async () => {
+    const { subscribe, transport } = setup()
+    const first = await connectAndSubscribe(subscribe)
+    first.serverClose(1001, 'Going away')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(FakeWebSocket.instances).toHaveLength(1)
+
+    transport.reconnectNow()
+    await settle()
+
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    latestSocket().accept()
+    await settle()
+    expect(latestSocket().subscriptionIds()).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(FakeWebSocket.instances).toHaveLength(2)
+  })
+
+  it('shouldKeepAnOpenSocketWhenAskedToReconnectNow', async () => {
+    const { subscribe, transport } = setup()
+    const socket = await connectAndSubscribe(subscribe)
+
+    transport.reconnectNow()
+    await settle()
+
+    expect(socket.closedWith).toBeNull()
+    expect(FakeWebSocket.instances).toHaveLength(1)
+  })
+
   it('shouldCloseTheSocketAndEndEveryOperationWhenStopped', async () => {
     const { subscribe, transport, results, completed } = setup()
     const socket = await connectAndSubscribe(subscribe)

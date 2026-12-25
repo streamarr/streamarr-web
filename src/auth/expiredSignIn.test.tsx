@@ -258,6 +258,20 @@ describe('an expired sign-in on a page that sends no request', () => {
     expect(await screen.findByText(EXPIRED, {}, withinTheReconnect)).toBeVisible()
   })
 
+  it('shouldBeLiveAgainAtOnceWhenThePersonReturnsFromASignInInAnotherTab', async () => {
+    const { signedIn, socket } = await openUntilTheTokenExpires('expired')
+    await screen.findByText(EXPIRED, {}, withinTheReconnect)
+    // The next retries are seconds apart, and get further apart.
+    await waitFor(() => expect(socket.state.connections).toBe(3), { timeout: 4_000 })
+
+    signedIn.state = 'valid'
+    socket.renewAccess()
+    comeBackOnline()
+
+    await waitFor(() => expect(socket.isLive('WatchStateChanged')).toBe(true))
+    expect(screen.queryByText(EXPIRED)).not.toBeInTheDocument()
+  })
+
   it('shouldOpenSignInWhenThePersonHasSignedOutMeanwhile', async () => {
     const { router } = await openUntilTheTokenExpires('ended')
 
