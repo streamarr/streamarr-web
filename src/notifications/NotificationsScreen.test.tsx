@@ -32,6 +32,7 @@ import { leaveForHome, returnThroughTheProfileMenu, type SettingsPage } from '..
 import { server } from '../test/server'
 import { signIn } from '../test/signIn'
 import { intersectionObserverInstances } from '../../vitest.setup'
+import type { Placement } from './notificationList'
 
 const NOTIFICATIONS = '/notifications'
 const NOTIFICATIONS_PAGE: SettingsPage = { area: 'Notifications', heading: 'Notifications' }
@@ -130,6 +131,22 @@ function withUntypedNodes(page: NotificationsQuery) {
 }
 
 describe('Notifications', () => {
+  it('shouldTakeTheRestOfAChangeWhenItAlsoPlacesSomethingInAWayOfALaterServer', async () => {
+    const { socket } = serve(notificationsPage([offerNotification()]))
+    renderAppAt(NOTIFICATIONS)
+    await screen.findByText(OFFER_LINE)
+    await followingNotificationChanges(socket)
+    const later = { __typename: 'MovedToArchive' } as unknown as Placement
+
+    socket.publish(
+      'NotificationsChanged',
+      notificationsChanged([later, notificationEdge(answerNotification(), 0)]),
+    )
+
+    expect(await screen.findByText(ANSWER_LINE)).toBeVisible()
+    expect(screen.getByText(OFFER_LINE)).toBeVisible()
+  })
+
   it('shouldOpenNotificationsWhenTheAccountChoosesThemInTheProfileMenu', async () => {
     serve(notificationsPage([offerNotification()]))
     server.use(
@@ -483,6 +500,11 @@ describe('Reading Notifications', () => {
       answer: () => HttpResponse.error(),
       message: "Couldn't mark notifications as read.",
     },
+    {
+      failure: 'an answer without a result',
+      answer: () => HttpResponse.json({ data: { markNotificationsRead: null } }),
+      message: "Couldn't mark notifications as read.",
+    },
   ])(
     'shouldKeepNotificationsUnreadAndAllowAnotherMarkWhenThereIs $failure',
     async ({ answer, message }) => {
@@ -694,6 +716,29 @@ describe('Older Notifications', () => {
     await user.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await screen.findByText('“Cabin” accepted the Profile “Leo”.')).toBeVisible()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shouldOfferNoRetryWhenTheListReadAgainHasNoOlderNotificationsLeft', async () => {
+    serve()
+    const newest = { page: NEWEST }
+    server.use(
+      graphql.query('Notifications', ({ variables }) =>
+        (variables as { after?: string | null }).after
+          ? HttpResponse.json({ errors: [{ message: 'boom' }] })
+          : HttpResponse.json({ data: newest.page }),
+      ),
+    )
+    renderAppAt(NOTIFICATIONS)
+    await screen.findByText('“Cabin” accepted the Profile “Alex”.')
+    await reachTheEndOfTheList()
+    await screen.findByRole('alert')
+
+    newest.page = notificationsPage([answerAbout('Alex')])
+    comeBackOnline()
+
+    await waitFor(() => expect(lines()).toHaveLength(1))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   })
 
   it('shouldKeepTheOlderNotificationsItLoadedWhenTheListIsReadAgain', async () => {
