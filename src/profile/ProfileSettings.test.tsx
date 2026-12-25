@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { delay, graphql, HttpResponse } from 'msw'
+import { delay, graphql, http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import type { Language } from '../graphql/generated/graphql'
 import {
@@ -552,5 +552,51 @@ describe('a Notification about whom the Account manages', () => {
     )
 
     await waitFor(() => expect(offered()).toEqual(['Robin', 'Sam, Belongs to Cabin']))
+  })
+})
+
+describe('a switch of the watched Profile while Profile settings are open', () => {
+  /** Switches from the Profile menu, as the server answers it. */
+  async function switchTo(
+    user: ReturnType<typeof renderAppAt>['user'],
+    state: ReturnType<typeof serveSettingsProfiles>,
+    profile: TestProfile,
+  ) {
+    server.use(
+      http.post('/api/auth/select-profile', () => {
+        state.watching = profile
+        return HttpResponse.json({ accessTokenExpiresAt: hoursAgo(-1), scope: 'profile' })
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: /^Profile menu/ }))
+    await user.click(await screen.findByRole('button', { name: profile.name }))
+  }
+
+  it('shouldGoOnWithTheNextOneWhenTheyShowTheOneThatThePersonLeaves', async () => {
+    const state = serveSettingsProfiles({ managed: [ALEX, SAM] })
+    const { router, user } = renderAppAt(LANGUAGES)
+    await heading('Your languages')
+
+    await switchTo(user, state, ROBIN)
+
+    expect(await heading("Robin's languages")).toBeVisible()
+    expect(router.state.location.search).toEqual({ profile: ROBIN.id })
+    expect(router.history).toHaveLength(1)
+    await user.click(await screen.findByRole('button', { name: 'Remove French' }))
+    await waitFor(() => expect(state.sent).toEqual([['Robin', []]]))
+    expect(screen.queryByText(/^You (no longer|don't) manage/)).not.toBeInTheDocument()
+  })
+
+  it('shouldStayWithTheChosenProfileWhenItIsAnotherThanTheOneThatThePersonLeaves', async () => {
+    const state = serveSettingsProfiles()
+    const { user } = renderAppAt(languagesOf(SAM))
+    await heading("Sam's languages")
+
+    await switchTo(user, state, ROBIN)
+
+    await waitFor(() => expect(state.watching).toEqual(ROBIN))
+    expect(await heading("Sam's languages")).toBeVisible()
+    await user.click(await control())
+    expect(offered()).toEqual(['Alex, Your Profile', 'Robin, Watching now'])
   })
 })
