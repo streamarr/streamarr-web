@@ -657,6 +657,22 @@ test('a refused issue leaves Issue a share code where the person clicked it', as
   expect((await boxOf(issue)).y).toBeCloseTo(before.y, 0)
 })
 
+// The dialog stays in the panel that opens it, where the panel's gaps would count it as an item.
+test('a confirmation takes no room in its panel, closed or open', async ({ page, request }) => {
+  await page.setViewportSize(DESKTOP)
+  await serveSharingPages(page, request, { ProfileShares: alexsShares })
+  await page.goto('/settings/profile/sharing')
+  const panel = page.getByRole('region', { name: 'Where your Profile is shared' })
+  const last = await boxOf(panel.getByRole('button', { name: 'Earlier share requests' }))
+  const closed = await boxOf(panel)
+  expect(closed.y + closed.height - (last.y + last.height)).toBeCloseTo(35, 0)
+
+  await page.getByRole('button', { name: 'Stop sharing with Cabin' }).click()
+
+  await expect(page.getByRole('dialog')).toBeVisible()
+  expect((await boxOf(panel)).height).toBeCloseTo(closed.height, 0)
+})
+
 test('a confirmation in the settings titles itself at 17px semibold', async ({ page, request }) => {
   await page.setViewportSize(DESKTOP)
   await serveSharingPages(page, request, { ProfileShares: alexsShares })
