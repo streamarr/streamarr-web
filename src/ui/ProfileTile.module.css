@@ -74,17 +74,3 @@
   flex: none;
   color: var(--color-white);
 }
-
-/* A Profile's mark in a list row, rendered by RowAvatar: two spacing steps square. */
-.rowAvatar {
-  width: calc(2 * var(--spacing-16));
-  height: calc(2 * var(--spacing-16));
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-semibold);
-  flex: none;
-  color: var(--color-white);
-}

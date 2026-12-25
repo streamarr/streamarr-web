@@ -66,13 +66,6 @@
   }
 }
 
-.rowProfile {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-12);
-  min-width: 0;
-}
-
 .rowText {
   display: flex;
   flex-wrap: wrap;
@@ -114,8 +107,8 @@
   align-self: flex-start;
 }
 
-/* Below the list it follows, a hairline across the panel apart, as each row is from the one above
-   it, so the form reads as a block of its own. */
+/* A hairline across the panel sets the form apart from the cards above it, so it reads as a block of
+   its own. */
 .shareForm {
   display: flex;
   flex-direction: column;

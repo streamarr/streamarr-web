@@ -186,6 +186,18 @@ export const SHARED_WITH_US = {
   ]),
 }
 
+/** A Profile shared with us by an Account's membership, which no admin can stop. */
+export const SHARED_BY_MEMBERSHIP = {
+  householdShares: connection('ProfileShareConnection', [
+    visitorShare({
+      id: 'mara',
+      name: 'Mara',
+      offeredBy: 'Sam',
+      overrides: { requiredByAccountMembership: true },
+    }),
+  ]),
+}
+
 export const VISITOR_TVS = {
   householdDevices: connection('DeviceRegistrationConnection', [
     {

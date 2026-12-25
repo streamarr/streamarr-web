@@ -259,6 +259,7 @@ function HouseholdOffers({
               {offers.map((offer) => (
                 <ShareCard
                   key={offer.id}
+                  pending
                   name={offer.profile.name}
                   facts={profileFacts(
                     offer.profile,

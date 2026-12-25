@@ -19,11 +19,14 @@ import settingsStyles from '../styles/settings.module.css'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { DestructiveButton } from '../ui/DestructiveButton'
 import { FailurePanel, FailureRow } from '../ui/Failure'
+import { Icon } from '../ui/Icon'
 import { PageNotice } from '../ui/PageNotice'
+import { profileColor } from '../ui/ProfileTile'
 import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
 import styles from './Sharing.module.css'
-import { SharedProfileText } from './SharedProfileText'
+import { ShareCard } from './ShareCard'
+import { profileFacts } from './shareText'
 import {
   createShareListUpdater,
   placedShare,
@@ -207,11 +210,15 @@ function SharedProfiles({
       )}
       <ul ref={liveList} className={styles.rows}>
         {shares.map((share) => (
-          <li key={share.id} className={styles.row}>
-            <SharedProfileText
-              profile={share.profile}
-              byline={share.offeredByDisplayName && `Shared by ${share.offeredByDisplayName}`}
-            />
+          <ShareCard
+            key={share.id}
+            name={share.profile.name}
+            markColor={profileColor(share.profile.id)}
+            facts={profileFacts(
+              share.profile,
+              share.offeredByDisplayName && `Shared by ${share.offeredByDisplayName}`,
+            )}
+          >
             {/* Account membership keeps this share, and the server refuses to end it. */}
             {!share.requiredByAccountMembership && (
               <DestructiveButton
@@ -222,7 +229,7 @@ function SharedProfiles({
                 Stop sharing
               </DestructiveButton>
             )}
-          </li>
+          </ShareCard>
         ))}
       </ul>
       <MoreRows
@@ -327,16 +334,17 @@ function VisitorTvs({
       )}
       <ul ref={liveList} className={styles.rows}>
         {tvs.map((tv) => (
-          <li key={tv.id} className={styles.row}>
-            <span className={styles.rowText}>
-              {tv.displayName}
-              <span className={styles.status}>
-                {tv.authorizingAccountDisplayName
-                  ? `Linked by ${tv.authorizingAccountDisplayName}`
-                  : 'Linked by a deleted Account'}
-              </span>
-              <span className={styles.status}>{DAY.format(new Date(tv.pairedAt))}</span>
-            </span>
+          <ShareCard
+            key={tv.id}
+            name={tv.displayName}
+            mark={<Icon name="series" size={24} />}
+            facts={[
+              tv.authorizingAccountDisplayName
+                ? `Linked by ${tv.authorizingAccountDisplayName}`
+                : 'Linked by a deleted Account',
+              DAY.format(new Date(tv.pairedAt)),
+            ]}
+          >
             <DestructiveButton
               aria-label={`Unlink ${tv.displayName}`}
               disabled={unlinking.sending}
@@ -344,7 +352,7 @@ function VisitorTvs({
             >
               Unlink
             </DestructiveButton>
-          </li>
+          </ShareCard>
         ))}
       </ul>
       <MoreRows

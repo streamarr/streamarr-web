@@ -225,6 +225,7 @@ export function WhereShared({
             return (
               <ShareCard
                 key={share.id}
+                pending
                 name={household}
                 facts={[`Waiting for an admin of ${household} to accept`]}
                 expiresAt={share.expiresAt}
@@ -241,8 +242,7 @@ export function WhereShared({
               </ShareCard>
             )
           return (
-            <li key={share.id} className={styles.row}>
-              <span className={styles.rowText}>{household}</span>
+            <ShareCard key={share.id} name={household}>
               <DestructiveButton
                 ref={rowAction(share.id)}
                 aria-label={`Stop sharing with ${household}`}
@@ -251,7 +251,7 @@ export function WhereShared({
               >
                 Stop sharing
               </DestructiveButton>
-            </li>
+            </ShareCard>
           )
         })}
       </ul>

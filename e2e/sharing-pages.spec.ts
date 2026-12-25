@@ -9,6 +9,7 @@ import {
   NO_OFFERS,
   serveSharingPages,
   SHARE_CODE,
+  SHARED_BY_MEMBERSHIP,
   SHARED_WITH_US,
   THREE_CODES,
   THREE_OFFERS,
@@ -154,7 +155,7 @@ test('a pending share request is a blue card led by the name of the Profile', as
   expect(nameBox.y).toBeLessThan(markBox.y + markBox.height)
 })
 
-test("a Profile's own pending request is the same blue card, apart from the shares in the list", async ({
+test("a Profile's own pending request is the blue card among its shares, which are grey", async ({
   page,
   request,
 }) => {
@@ -165,9 +166,134 @@ test("a Profile's own pending request is the same blue card, apart from the shar
 
   await expect(card).toHaveCSS('background-color', await tokenColour(page, '--selection-active'))
   await expect(card.getByText('Lake House', { exact: true })).toHaveCSS('font-size', '20px')
-  await expect(share).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(share).toHaveCSS(
+    'background-color',
+    await tokenColour(page, '--surface-panel-strong'),
+  )
   const [shareBox, cardBox] = await Promise.all([boxOf(share), boxOf(card)])
   expect(cardBox.y - (shareBox.y + shareBox.height)).toBeCloseTo(14, 0)
+})
+
+/** The card of one share, found by the name it leads with. */
+function cardOf(page: Page, name: string) {
+  return page.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
+}
+
+/** A page of each kind of share that waits for nobody. */
+const SETTLED_SHARES = {
+  ProfileShares: TWO_ACTIVE_SHARES,
+  SharedWithHousehold: SHARED_WITH_US,
+  VisitorDevices: VISITOR_TVS,
+}
+
+// The grey is see-through, so what is behind the card decides whether its words can be read.
+for (const { path, name, fact, action } of [
+  {
+    path: '/settings/household/visitors',
+    name: 'Mara',
+    fact: 'Shared by Sam',
+    action: "Stop sharing Mara's Profile",
+  },
+  {
+    path: '/settings/household/visitors',
+    name: 'Living room TV',
+    fact: 'Linked by Mara',
+    action: 'Unlink Living room TV',
+  },
+  {
+    path: '/settings/profile/sharing',
+    name: 'Cabin',
+    fact: null,
+    action: 'Stop sharing with Cabin',
+  },
+]) {
+  test(`the share of ${name}, which waits for nobody, is a grey card readable in both appearances`, async ({
+    page,
+    request,
+  }) => {
+    await serveSharingPages(page, request, SETTLED_SHARES)
+    const card = cardOf(page, name)
+    const title = card.getByText(name, { exact: true })
+    const words = [title, card.getByRole('button', { name: action })]
+    if (fact) words.push(card.getByText(fact))
+
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await page.goto(path)
+      const grey = await tokenColour(page, '--surface-panel-strong')
+      await expect(card).toHaveCSS('background-color', grey)
+      await expect(card).toHaveCSS('padding', '20px')
+      await expect(title).toHaveCSS('font-size', '20px')
+      for (const text of words) {
+        expect(textContrast(await paintedText(text))).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+}
+
+test("a card's mark is a Profile's initials on its own colour, a Household's on grey, or a TV", async ({
+  page,
+  request,
+}) => {
+  await serveSharingPages(page, request, SETTLED_SHARES)
+  await page.goto('/settings/household/visitors')
+  const [mara, leo] = [page.getByText('MA', { exact: true }), page.getByText('LE', { exact: true })]
+  const colours = await Promise.all([paintOf(mara), paintOf(leo)])
+  const grey = await tokenColour(page, '--surface-panel-heavy')
+  const tv = cardOf(page, 'Living room TV').locator('svg')
+
+  expect(colours[0].fill).not.toBe(colours[1].fill)
+  for (const [index, mark] of [mara, leo].entries()) {
+    expect(colours[index].color).toBe(await tokenColour(page, '--color-white'))
+    expect(textContrast(await paintedText(mark))).toBeGreaterThanOrEqual(4.5)
+  }
+  await expect(tv.locator('..')).toHaveCSS('background-color', grey)
+  const [glyph, tvMark, profileMark] = await Promise.all(
+    [tv, tv.locator('..'), mara].map((part) => boxOf(part)),
+  )
+  expect(glyph.width).toBe(24)
+  expect([tvMark.width, tvMark.height]).toEqual([profileMark.width, profileMark.height])
+
+  await page.goto('/settings/profile/sharing')
+  const household = page.getByText('CA', { exact: true })
+  await expect(household).toHaveCSS('background-color', grey)
+  await expect(household).toHaveCSS('color', await tokenColour(page, '--text-primary'))
+})
+
+test('a card without an action leaves no room for one at phone width', async ({
+  page,
+  request,
+}) => {
+  await serveSharingPages(page, request, { SharedWithHousehold: SHARED_BY_MEMBERSHIP })
+  await page.goto('/settings/household/visitors')
+  const card = cardOf(page, 'Mara')
+
+  await expect(card).toHaveCSS('padding-bottom', '20px')
+  const below = await card.evaluate(
+    (element) =>
+      element.getBoundingClientRect().bottom -
+      element.firstElementChild!.getBoundingClientRect().bottom,
+  )
+  expect(below).toBeCloseTo(20, 0)
+})
+
+test('what follows the last card is as far from it as one card is from the next', async ({
+  page,
+  request,
+}) => {
+  await serveSharingPages(page, request, { ProfileShares: TWO_ACTIVE_SHARES })
+  await page.goto('/settings/profile/sharing')
+  await expect(cardOf(page, 'Cabin')).toHaveCSS('padding-top', '20px')
+
+  const [first, last, action] = await Promise.all(
+    [
+      cardOf(page, 'Cabin'),
+      cardOf(page, 'Lake House'),
+      page.getByRole('button', { name: 'Share with another Household' }),
+    ].map((part) => boxOf(part)),
+  )
+  expect(last.y - (first.y + first.height)).toBeCloseTo(14, 0)
+  expect(action.y - (last.y + last.height)).toBeCloseTo(14, 0)
 })
 
 // The card is the same blue in both appearances, so its red button is the same there too.
@@ -388,7 +514,7 @@ test('the review of a share request keeps each action whole and inside the form 
   }
 })
 
-test('the share form sits under the list a full-width hairline apart, as each row does, at desktop width', async ({
+test('the share form sits under the cards a full-width hairline apart at desktop width', async ({
   page,
   request,
 }) => {
@@ -397,15 +523,14 @@ test('the share form sits under the list a full-width hairline apart, as each ro
   await page.goto('/settings/profile/sharing')
   await page.getByRole('button', { name: 'Share with another Household' }).click()
 
-  const lastRow = page.getByRole('listitem').last()
   const form = page.getByTestId('share-form')
   await expect(form).toBeVisible()
-  const [row, formBox] = await Promise.all([boxOf(lastRow), boxOf(form)])
-  expect(formBox.x).toBeCloseTo(row.x, 0)
-  expect(formBox.width).toBeCloseTo(row.width, 0)
-  expect(formBox.y).toBeGreaterThan(row.y + row.height)
-  const divider = (element: Element) => getComputedStyle(element).borderTop
-  expect(await form.evaluate(divider)).toBe(await lastRow.evaluate(divider))
+  const [card, formBox] = await Promise.all([boxOf(page.getByRole('listitem').last()), boxOf(form)])
+  expect(formBox.x).toBeCloseTo(card.x, 0)
+  expect(formBox.width).toBeCloseTo(card.width, 0)
+  expect(formBox.y - (card.y + card.height)).toBeCloseTo(14, 0)
+  await expect(form).toHaveCSS('border-top-width', '1px')
+  await expect(form).toHaveCSS('border-top-color', await tokenColour(page, '--border-hairline'))
 })
 
 test('an issued code puts Copy code on a line of its own, then Copy link and Done together, each whole, at phone width', async ({
