@@ -10,6 +10,7 @@ import { requestFailureMessage } from '../../graphql/requestErrors'
 import { userErrorMessage } from '../../graphql/userErrors'
 import { FailureRow } from '../../ui/Failure'
 import styles from '../../styles/settings.module.css'
+import { wholeNumber } from './wholeNumber'
 
 const UNCONFIRMED =
   "Couldn't confirm the change. Refresh the page to check the saved upload speed before trying again."
@@ -136,7 +137,7 @@ function UploadBudgetForm({
   refusal: string | null
   onSave: (megabitsPerSecond: number | null) => void
 }>) {
-  const requested = requestedSpeed(value)
+  const requested = wholeNumber(value)
   const changed = requested !== (setting.internetUploadMegabitsPerSecond ?? null)
 
   function submit(event: React.SubmitEvent) {
@@ -173,14 +174,6 @@ function UploadBudgetForm({
       </div>
     </form>
   )
-}
-
-// An empty field asks to turn the budget off. An entry with a separator is no whole number, even
-// `10,000`, which means ten in some countries and ten thousand in others.
-function requestedSpeed(value: string): number | null {
-  const entry = value.trim()
-  if (entry === '') return null
-  return /^-?\d+$/.test(entry) ? Number(entry) : Number.NaN
 }
 
 function speedRefusal(
