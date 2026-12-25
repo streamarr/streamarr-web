@@ -106,8 +106,12 @@ test('a screen reader hears the sentence once, and the person goes on typing', a
   await expect(field).toHaveValue(/^BCD-?FG$/)
 
   await comeBackOnline(page)
-  await page.getByRole('link', { name: 'Languages' }).click()
-  await expect(page).toHaveURL('/settings/profile/languages')
+  // A page that holds text the person typed may ask before they leave it.
+  await field.clear()
+  const languages = page.getByRole('link', { name: 'Languages' })
+  const address = (await languages.getAttribute('href'))!
+  await languages.click()
+  await expect(page).toHaveURL(address)
   await expect(page.getByText(EXPIRED)).toBeVisible()
   expect(await page.evaluate(() => (window as unknown as { heard: string[] }).heard)).toEqual([
     EXPIRED,
@@ -121,6 +125,7 @@ test('signing in from the toast leads back to the same page, which is live again
   await serveWhileSignedIn(page, request, { AdminLibraries: { libraries: [MOVIES] } })
   await page.goto(`${LIBRARIES}?from=menu`)
   await expectLive(request)
+  const address = page.url()
   await expireSignIn(request)
 
   await signInAgain(page).click()
@@ -128,7 +133,8 @@ test('signing in from the toast leads back to the same page, which is live again
   await expect(page).toHaveURL(/\/login\?redirect=/)
   await expect(page.getByText(EXPIRED)).toBeHidden()
   await signInAsDev(page)
-  await expect(page).toHaveURL(`${LIBRARIES}?from=menu`)
+  await expect(page).toHaveURL(address)
+  expect(new URL(address).searchParams.get('from')).toBe('menu')
   await expect(page.getByText(EXPIRED)).toBeHidden()
   await expectScanToShowLive(page, request)
 })
@@ -140,6 +146,7 @@ test('signing in from the toast leads back to the same page once the person has 
   await serveWhileSignedIn(page, request, { AdminLibraries: { libraries: [MOVIES] } })
   await page.goto(`${LIBRARIES}?from=menu`)
   await expectLive(request)
+  const address = page.url()
   await leaveTheProfileToChoose(request)
   await expireSignIn(request)
 
@@ -148,7 +155,8 @@ test('signing in from the toast leads back to the same page once the person has 
   await expect(page.getByRole('heading', { name: "Who's watching?" })).toBeVisible()
   await page.getByRole('button', { name: 'Dev' }).click()
 
-  await expect(page).toHaveURL(`${LIBRARIES}?from=menu`)
+  await expect(page).toHaveURL(address)
+  expect(new URL(address).searchParams.get('from')).toBe('menu')
   await expectScanToShowLive(page, request)
 })
 

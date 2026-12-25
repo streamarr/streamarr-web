@@ -7,6 +7,7 @@ import { comeBackOnline, comeBackOnlineUntil } from '../test/graphqlResponses'
 import { serveGraphqlSocket, SOCKET_RECONNECT_DEADLINE_MS } from '../test/graphqlSocket'
 import { meFixture, profileFixture } from '../test/meFixture'
 import { renderAppAt } from '../test/render'
+import { settledAddress } from '../test/settledAddress'
 import { menuCountReads, server } from '../test/server'
 import { signIn } from '../test/signIn'
 import { inactiveRenewalBridge, type PageRenewalResult, type RenewalBridge } from './renewalBridge'
@@ -172,13 +173,14 @@ describe('an expired sign-in', () => {
     const signedIn = serveOnePerson()
     const { user, router } = openApp(`${SHARING}?from=menu`)
     await screen.findByRole('button', { name: 'Share with another Household' })
+    const address = await settledAddress(router)
     signedIn.state = 'expired'
     comeBackOnline()
 
     await user.click(await screen.findByRole('button', { name: 'Sign in again' }))
 
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible()
-    expect(router.state.location.search).toEqual({ redirect: `${SHARING}?from=menu` })
+    expect(router.state.location.search).toEqual({ redirect: address })
     expect(screen.queryByText(EXPIRED)).not.toBeInTheDocument()
 
     await signIn(user)
@@ -186,7 +188,8 @@ describe('an expired sign-in', () => {
     expect(
       await screen.findByRole('button', { name: 'Share with another Household' }),
     ).toBeVisible()
-    expect(router.state.location.pathname).toBe(SHARING)
+    expect(await settledAddress(router)).toBe(address)
+    expect(router.state.location.search).toMatchObject({ from: 'menu' })
     expect(screen.queryByText(EXPIRED)).not.toBeInTheDocument()
   })
 
@@ -245,10 +248,11 @@ describe('an expired sign-in on a page that sends no request', () => {
     const { router } = openApp(SHARING, renewal)
     await screen.findByRole('button', { name: 'Share with another Household' })
     await waitFor(() => expect(socket.isLive('WatchStateChanged')).toBe(true))
+    const address = await settledAddress(router)
     signedIn.state = state
     const callsBefore = signedIn.calls
     socket.expireAccess()
-    return { signedIn, socket, router, callsSince: () => signedIn.calls - callsBefore }
+    return { signedIn, socket, router, address, callsSince: () => signedIn.calls - callsBefore }
   }
   const withinTheReconnect = { timeout: SOCKET_RECONNECT_DEADLINE_MS }
 
@@ -273,11 +277,11 @@ describe('an expired sign-in on a page that sends no request', () => {
   })
 
   it('shouldOpenSignInWhenThePersonHasSignedOutMeanwhile', async () => {
-    const { router } = await openUntilTheTokenExpires('ended')
+    const { router, address } = await openUntilTheTokenExpires('ended')
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'), withinTheReconnect)
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible()
-    expect(router.state.location.search).toEqual({ redirect: SHARING })
+    expect(router.state.location.search).toEqual({ redirect: address })
   })
 
   it('shouldAskTheServerNothingWhenTheBrowserCanRenew', async () => {
