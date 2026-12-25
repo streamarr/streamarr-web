@@ -6,7 +6,7 @@ export const Route = createFileRoute('/_authenticated/settings/household/codes')
 })
 
 function ShareCodesPage() {
-  // A page served over plain http, as on a LAN, gets no clipboard: copying then says why it failed.
+  // A page served over plain http, as on a LAN, gets no clipboard: the code is then copied the older way.
   const clipboard = (navigator.clipboard as Clipboard | undefined) ?? null
   return <ShareCodesScreen clipboard={clipboard} origin={window.location.origin} />
 }

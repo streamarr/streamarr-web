@@ -226,6 +226,27 @@ function failingClipboard(cause: Error) {
   return { writeText: () => Promise.reject(cause) }
 }
 
+/**
+ * Gives the page the browser's older way to copy, which jsdom lacks, and answers what it copied. A
+ * browser copies nothing without a selection, and copies the selection unless the page gives a text.
+ */
+function olderCopying({ refuses = false } = {}) {
+  const clipboard = { text: '' }
+  const execCommand = (command: string) => {
+    const selected = document.getSelection()?.toString() ?? ''
+    if (refuses || command !== 'copy' || selected === '') return false
+    let given = ''
+    const event = Object.assign(new Event('copy', { bubbles: true, cancelable: true }), {
+      clipboardData: { setData: (_type: string, text: string) => (given = text) },
+    })
+    clipboard.text = document.dispatchEvent(event) ? selected : given
+    return true
+  }
+  Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand })
+  onTestFinished(() => void Reflect.deleteProperty(document, 'execCommand'))
+  return clipboard
+}
+
 describe('Share codes', () => {
   it.each([
     [
@@ -435,10 +456,58 @@ describe('Share codes', () => {
   })
 
   it.each([
+    { because: 'the page has no HTTPS', clipboard: null },
+    {
+      because: 'the browser blocks the clipboard',
+      clipboard: failingClipboard(new DOMException('Write permission denied.', 'NotAllowedError')),
+    },
+  ])(
+    'shouldCopyTheCodeAndItsLinkTheOlderWayWhenTheClipboardCannotBeUsed($because)',
+    async ({ clipboard }) => {
+      const copied = olderCopying()
+      serveHouseholdHolding([])
+      const { user } = renderWithProviders(
+        <ShareCodesScreen clipboard={clipboard} origin="https://streamarr.test" />,
+      )
+      await issue(user)
+      const copyCode = screen.getByRole('button', { name: 'Copy code' })
+
+      await user.click(copyCode)
+
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Code copied.'))
+      expect(copied.text).toBe(SHARE_CODE)
+      expect(copyCode).toHaveFocus()
+
+      await user.click(screen.getByRole('button', { name: 'Copy link' }))
+
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Link copied.'))
+      expect(copied.text).toBe(`https://streamarr.test/settings/profile/sharing?code=${SHARE_CODE}`)
+      expect(document.getSelection()?.toString()).toBe('')
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    },
+  )
+
+  it('shouldSayWhyWhenTheBrowserRefusesTheOlderWayToCopyToo', async () => {
+    olderCopying({ refuses: true })
+    serveHouseholdHolding([])
+    const { user } = renderWithProviders(
+      <ShareCodesScreen clipboard={null} origin="https://streamarr.test" />,
+    )
+    await issue(user)
+
+    await user.click(screen.getByRole('button', { name: 'Copy code' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't copy the code. This page uses HTTP, and your browser lets a page copy only over HTTPS. The code is selected, so you can copy it yourself.",
+    )
+    expect(document.getSelection()?.toString()).toBe(SHARE_CODE)
+  })
+
+  it.each([
     {
       because: 'the page has no HTTPS',
       clipboard: null,
-      reason: 'This page uses HTTP, and browsers let a page copy only over HTTPS.',
+      reason: 'This page uses HTTP, and your browser lets a page copy only over HTTPS.',
     },
     {
       because: 'the browser blocks it',

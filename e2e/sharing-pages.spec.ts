@@ -26,6 +26,21 @@ async function boxOf(element: Locator) {
   return box!
 }
 
+/** What the person would paste now, read by a paste into a field of the test's own. */
+async function pasted(page: Page) {
+  await page.evaluate(() => {
+    const field = document.createElement('textarea')
+    field.id = 'paste-here'
+    document.body.append(field)
+    field.focus()
+  })
+  await page.keyboard.press('ControlOrMeta+V')
+  return page.locator('#paste-here').evaluate((field: HTMLTextAreaElement) => {
+    field.remove()
+    return field.value
+  })
+}
+
 async function expectNoSidewaysScroll(page: Page) {
   const root = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
@@ -204,6 +219,31 @@ test('an issued code puts Copy code on a line of its own, then Copy link and Don
   expect(Math.round(done.y)).toBe(Math.round(copyLink.y))
   expect(copyLink.x).toBeCloseTo(code.x, 0)
   expect(done.x + done.width).toBeCloseTo(code.x + code.width, 0)
+})
+
+test('an issued code and its link are copied on a page that gets no clipboard, as over plain http', async ({
+  page,
+  request,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }),
+  )
+  await serveSharingPages(page, request, codeIssueAnswers())
+  await page.goto('/settings/household/codes')
+  await page.getByRole('button', { name: 'Issue a share code' }).click()
+  const { origin } = new URL(page.url())
+
+  for (const [action, notice, copied] of [
+    ['Copy code', 'Code copied.', SHARE_CODE],
+    ['Copy link', 'Link copied.', `${origin}/settings/profile/sharing?code=${SHARE_CODE}`],
+  ]) {
+    const button = page.getByRole('button', { name: action })
+    await button.click()
+
+    await expect(page.getByRole('status').filter({ hasText: notice })).toBeAttached()
+    await expect(button).toBeFocused()
+    expect(await pasted(page)).toBe(copied)
+  }
 })
 
 test('an issued code shares its content edges with Live codes below it at phone and desktop width', async ({

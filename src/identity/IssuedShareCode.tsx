@@ -69,8 +69,15 @@ export function IssuedShareCode({
       onCopied(notice)
       return
     }
+    // The older way to copy needs a selection. If it fails too, the person copies the selected code.
+    const selection = document.getSelection()
+    if (shown.current) selection?.selectAllChildren(shown.current)
+    if (copyInPlaceOfSelection(text)) {
+      selection?.removeAllRanges()
+      onCopied(notice)
+      return
+    }
     setFailure(`${failed} ${refusal} ${instead}`)
-    if (shown.current) document.getSelection()?.selectAllChildren(shown.current)
   }
 
   return (
@@ -156,9 +163,9 @@ function endedCodeMessage(status: ShareCodeStatus | null): string {
   }
 }
 
-/** Copies the text, and answers null once it is copied, or why the browser did not copy it. */
+/** Copies the text to the clipboard, and answers null, or why the browser did not copy it. */
 async function copyRefusal(clipboard: CodeClipboard, text: string): Promise<string | null> {
-  if (!clipboard) return 'This page uses HTTP, and browsers let a page copy only over HTTPS.'
+  if (!clipboard) return 'This page uses HTTP, and your browser lets a page copy only over HTTPS.'
   try {
     await clipboard.writeText(text)
     return null
@@ -171,4 +178,24 @@ async function copyRefusal(clipboard: CodeClipboard, text: string): Promise<stri
 
 function isBlocked(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'NotAllowedError'
+}
+
+/**
+ * Copies the text the older way, which also works on a page served over plain http: the browser
+ * copies what is selected, and the page puts the text in its place. Answers whether it was copied.
+ */
+function copyInPlaceOfSelection(text: string): boolean {
+  // The method is deprecated, so a browser may come without it.
+  const page: { execCommand?: (command: 'copy') => boolean } = document
+  let placed = false
+  const place = (event: ClipboardEvent) => {
+    if (!event.clipboardData) return
+    event.clipboardData.setData('text/plain', text)
+    event.preventDefault()
+    placed = true
+  }
+  document.addEventListener('copy', place)
+  const copied = page.execCommand?.('copy') ?? false
+  document.removeEventListener('copy', place)
+  return copied && placed
 }
