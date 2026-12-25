@@ -714,6 +714,10 @@ function startSessionPlayback({
       return
     }
     endedAtRealEnd = true
+    // Playback that ends before it starts has no start left to make, so only the viewer plays it.
+    resume = undefined
+    playRequested = true
+    playingAsReported = false
     releaseDeliveryWaiters(false)
     // Playback that ended has started; only attaching the stream again starts it anew.
     startupDeadline.end()
@@ -784,6 +788,15 @@ function startSessionPlayback({
 
   // The server named the real end only after the playhead may have reached it and stalled there.
   function learnRealEnd(seconds: number) {
+    // The server holds the first segment of a start past the real end, so no frame ever shows. Attaching
+    // the stream again, now that its end is known, ends playback without loading it. A known end moves
+    // the resume point to the top, so the stream detaches first.
+    if (!firstFrameShown && resumePoint().position >= seconds) {
+      detachSource()
+      realEnd = seconds
+      adoptPlayback(attachedPlayback)
+      return
+    }
     realEnd = seconds
     if (seekingBeforeRealEnd()) {
       return
@@ -1219,6 +1232,10 @@ function startSessionPlayback({
     const startPosition = resume?.position ?? startAt ?? 0
     if (realEnd !== null && startPosition >= realEnd) {
       endAtRealEnd()
+      // Only the viewer's Play goes on from here, in a new playback session. So nothing that the
+      // server still says about this one counts, nor does a read that is already on its way.
+      stopFollowing?.()
+      changes++
       onSourcePhase({ at: 'ended' })
       return
     }
