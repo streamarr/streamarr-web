@@ -582,7 +582,9 @@ function startSessionPlayback({
   // Chromium pauses a playing element as its load fails, and reports the pause after the failure;
   // the play or pause the element reported last still holds what the viewer chose.
   let pauseOfTheFailureDue = false
-  let playingAsReported = false
+  // The viewer can have played the element before this playback had a stream for it. The element then
+  // plays the stream once it comes, and reports no second play.
+  let playingAsReported = !video.paused
   function trackTimeline() {
     return attachTimeline(video, {
       // Seeking before metadata is loaded is unreliable across browsers; the event is the safe point.
@@ -901,7 +903,7 @@ function startSessionPlayback({
       reportingFormat && !preparing
         ? PLAYBACK_FAILURE_MESSAGE
         : 'Playback is taking too long to start. Try again.'
-    onSourcePhase({ at: 'failed', message })
+    failPlayback(message)
     requestCleanup()
   }
   // The subscribe frame is not a registration receipt. Reserve the last second of the
@@ -2154,6 +2156,17 @@ function startSessionPlayback({
   function showFailure(message: string) {
     startupDeadline.end()
     if (playbackSessionId) endPlayback()
+    failPlayback(message)
+  }
+
+  // Detaching a stream pauses the element, but the viewer can have played it before one attached.
+  // Retry still plays then, so the timeline must not take this pause for the viewer's.
+  function failPlayback(message: string) {
+    if (!video.paused) {
+      resume = resumePoint()
+      timeline.detach()
+      video.pause()
+    }
     onSourcePhase({ at: 'failed', message })
   }
 
