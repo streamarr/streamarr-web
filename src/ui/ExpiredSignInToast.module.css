@@ -20,6 +20,13 @@
     light-dark(var(--color-ink-14), color-mix(in srgb, var(--color-ground) 70%, transparent));
 }
 
+/* The toast can't be closed, so each page ends this far above the window's edge, and a control that
+   takes focus scrolls clear of it. */
+:global(html):has(.toast) {
+  --toast-room: calc(var(--toast-height, 0px) + 2 * var(--spacing-24));
+  scroll-padding-bottom: var(--toast-room);
+}
+
 .lock {
   color: var(--semantic-error-text);
 }

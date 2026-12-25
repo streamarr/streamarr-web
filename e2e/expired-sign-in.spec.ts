@@ -13,8 +13,10 @@ import {
   watchForTheToast,
 } from './expiredSignIn'
 import { navigateUnderServiceWorkerControl } from './serviceWorkerControl'
+import { movie } from './movieDetail'
 import { alexsShares } from './sharingPages'
 import { playbackSession } from './subtitleStream'
+import type { LibraryPageQuery } from '../src/graphql/generated/graphql'
 
 // Blocked workers make this a browser that can't renew a sign-in, as every page over plain HTTP is.
 test.use({ serviceWorkers: 'block' })
@@ -208,4 +210,110 @@ test.describe('in a browser that renews', () => {
     await expectLive(request)
     expect(await toasts()).toEqual([])
   })
+})
+
+/** How far the element ends above the toast; less than nothing while the toast covers it. */
+async function clearance(page: Page, element: Locator) {
+  const [toast, box] = await Promise.all([toastOf(page), element].map(boxOf))
+  return toast.y - (box.y + box.height)
+}
+
+const EMPTY_LIBRARY_OF_EVERY_LETTER: LibraryPageQuery = {
+  library: {
+    __typename: 'Library',
+    id: 'movies',
+    name: 'Movies',
+    itemCount: 26,
+    alphabetIndex: [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((letter) => ({
+      letter: letter as LibraryPageQuery['library']['alphabetIndex'][number]['letter'],
+      count: 1,
+    })),
+    items: {
+      edges: [],
+      pageInfo: { hasNextPage: false, hasPreviousPage: false, startCursor: null, endCursor: null },
+    },
+  },
+}
+
+const PAGE_ENDS = [
+  {
+    kind: 'a page that scrolls inside the window',
+    path: SHARING,
+    viewport: PHONE,
+    last: (page: Page) => page.getByRole('button', { name: 'Earlier share requests' }),
+  },
+  {
+    kind: "a title's page",
+    path: '/movie/m1',
+    viewport: { width: 390, height: 600 },
+    last: (page: Page) => page.getByText('Supporting Actor'),
+  },
+  {
+    kind: 'a page without the top bar',
+    path: '/link',
+    viewport: { width: 390, height: 420 },
+    last: (page: Page) => page.getByTestId('code-input-cell').last(),
+  },
+]
+
+for (const { kind, path, viewport, last } of PAGE_ENDS) {
+  test(`the end of ${kind} scrolls clear of the toast`, async ({ page, request }) => {
+    await page.setViewportSize(viewport)
+    await serveWhileSignedIn(page, request, { ProfileShares: alexsShares, MovieDetail: movie })
+    await page.goto(path)
+    await expect(last(page)).toBeAttached()
+    await expireSignIn(request)
+    await comeBackOnline(page)
+    await expect(page.getByText(EXPIRED)).toBeVisible()
+
+    await page.mouse.move(viewport.width / 2, 200)
+    await page.mouse.wheel(0, 10_000)
+
+    await expect.poll(() => clearance(page, last(page))).toBeGreaterThan(0)
+  })
+}
+
+test('a control that takes focus scrolls clear of the toast', async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 700 })
+  await serveWhileSignedIn(page, request, { ProfileShares: alexsShares })
+  await page.goto(SHARING)
+  const share = page.getByRole('button', { name: 'Share with another Household' })
+  await expect(share).toBeAttached()
+  await expireSignIn(request)
+  await comeBackOnline(page)
+  await expect(page.getByText(EXPIRED)).toBeVisible()
+
+  await page.getByRole('button', { name: 'Cancel request to Lake House' }).focus()
+  await page.keyboard.press('Tab')
+
+  await expect(share).toBeFocused()
+  await expect.poll(() => clearance(page, share)).toBeGreaterThan(0)
+})
+
+test("the library's last letter stays above the toast", async ({ page, request }) => {
+  await page.setViewportSize(DESKTOP)
+  await serveWhileSignedIn(page, request, { LibraryPage: EMPTY_LIBRARY_OF_EVERY_LETTER })
+  await page.goto('/library/movies?by=TITLE&direction=ASC')
+  const lastLetter = page.getByRole('button', { name: 'Z', exact: true })
+  await expect(lastLetter).toBeVisible()
+
+  await expireSignIn(request)
+  await comeBackOnline(page)
+
+  await expect(page.getByText(EXPIRED)).toBeVisible()
+  await expect.poll(() => clearance(page, lastLetter)).toBeGreaterThan(0)
+})
+
+test('the Profile menu ends above the toast on a small screen', async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 500 })
+  await serveWhileSignedIn(page, request)
+  await page.goto('/')
+  await expect(page.getByText('Nothing to watch yet.')).toBeVisible()
+  await expireSignIn(request)
+  await comeBackOnline(page)
+  await expect(page.getByText(EXPIRED)).toBeVisible()
+
+  await page.getByRole('button', { name: /^Profile menu/ }).click()
+
+  expect(await clearance(page, page.getByTestId('profile-menu'))).toBeGreaterThan(0)
 })

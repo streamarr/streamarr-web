@@ -1,4 +1,5 @@
 import { Button } from '@mantine/core'
+import { useLayoutEffect, useRef } from 'react'
 import styles from './ExpiredSignInToast.module.css'
 import { Icon } from './Icon'
 
@@ -11,8 +12,23 @@ export function ExpiredSignInToast({
   shown,
   onSignInAgain,
 }: Readonly<{ shown: boolean; onSignInAgain: () => void }>) {
+  const toast = useRef<HTMLDivElement>(null)
+  // The stylesheet turns the height into the room that every page leaves at its end.
+  useLayoutEffect(() => {
+    if (!shown || !toast.current) return undefined
+    const { style } = document.documentElement
+    const observer = new ResizeObserver(([{ borderBoxSize }]) => {
+      style.setProperty('--toast-height', `${borderBoxSize[0].blockSize}px`)
+    })
+    observer.observe(toast.current)
+    return () => {
+      observer.disconnect()
+      style.removeProperty('--toast-height')
+    }
+  }, [shown])
+
   return (
-    <div className={shown ? styles.toast : undefined} data-testid="expired-sign-in">
+    <div ref={toast} className={shown ? styles.toast : undefined} data-testid="expired-sign-in">
       {shown && <Icon name="lock" size={20} className={styles.lock} />}
       <p aria-live="polite" className={styles.sentence}>
         {shown && 'Your sign-in expired, so this page has stopped updating.'}
