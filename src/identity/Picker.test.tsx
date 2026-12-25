@@ -401,6 +401,35 @@ describe('Picker', () => {
     expect(await screen.findByRole('button', { name: /Visiting Alex/ })).toBeInTheDocument()
   })
 
+  // The server keeps the session of a linked Device in its Household and refuses every switch.
+  it('shouldNameTheHouseholdAndOfferNoOtherWhenTheSessionBelongsToALinkedDevice', async () => {
+    server.use(
+      graphql.query('Me', () =>
+        HttpResponse.json({
+          data: {
+            me: meFixture({
+              usableHouseholds: TWO_HOUSEHOLDS,
+              contextHouseholdId: OTHER_HOUSEHOLD_ID,
+              contextHouseholdName: 'Cabin',
+              deviceBound: true,
+            }),
+          },
+        }),
+      ),
+      http.post('/api/auth/select-profile', () => HttpResponse.json(TOKENS)),
+    )
+    const onProfileSelected = vi.fn()
+    const { user } = renderWithProviders(<PickerHarness onProfileSelected={onProfileSelected} />)
+    const alex = await screen.findByRole('button', { name: /Alex/ })
+
+    expect(screen.getByText('Cabin')).toBeVisible()
+    expect(screen.queryByText('Smith Family')).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+
+    await user.click(alex)
+    await waitFor(() => expect(onProfileSelected).toHaveBeenCalledWith(TOKENS))
+  })
+
   it('shouldRetryLoadingProfilesAfterAFailure', async () => {
     server.use(graphql.query('Me', failsOnceThen({ me: meFixture() }).resolver))
     const { user } = renderWithProviders(<PickerHarness onProfileSelected={vi.fn()} />)
