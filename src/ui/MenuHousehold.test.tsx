@@ -157,6 +157,19 @@ describe('The Household in the Profile menu', () => {
     expect(alerts).toEqual([])
   })
 
+  it('shouldKeepThePageWhenThePickerAsksForThePin', async () => {
+    serveHouseholdSession({ alex: { pinConfigured: true } })
+    const { user, router } = renderAppAt('/notifications')
+    const households = await openTheHouseholds(user)
+
+    await user.click(households.getByRole('button', { name: 'Cabin' }))
+    await user.type(await screen.findByLabelText('PIN'), '4242')
+    await user.click(screen.getByRole('button', { name: 'Unlock' }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/notifications'))
+    await waitFor(async () => expect(await chip()).toHaveFocus())
+  })
+
   it('shouldOpenTheHouseholdsPickerWhenTheProfileIsNotSharedThere', async () => {
     const session = serveHouseholdSession({ alexIsSharedWithCabin: false })
     const { user, visited, alerts } = renderAndFollow()
