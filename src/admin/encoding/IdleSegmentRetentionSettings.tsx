@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@apollo/client/react'
-import { Button, Center, Loader, NumberInput } from '@mantine/core'
+import { Button, Center, Loader, TextInput } from '@mantine/core'
 import { useEffect, useRef, useState } from 'react'
 import {
   ChangeIdleSegmentRetentionDocument,
@@ -10,6 +10,7 @@ import { requestFailureMessage } from '../../graphql/requestErrors'
 import { userErrorMessage } from '../../graphql/userErrors'
 import { FailureRow } from '../../ui/Failure'
 import styles from '../../styles/settings.module.css'
+import { wholeNumber } from './wholeNumber'
 
 const DESCRIPTION = "How long the server keeps a stream's segments."
 
@@ -32,7 +33,7 @@ export function IdleSegmentRetentionSettings() {
     notifyOnNetworkStatusChange: true,
   })
   const [change, { loading: saving }] = useMutation(ChangeIdleSegmentRetentionDocument)
-  const [draft, setDraft] = useState<string | number | null>(null)
+  const [draft, setDraft] = useState<string | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
   // Only a confirmed save resolves an unconfirmed one: a refusal or an edit says nothing about
   // whether the earlier change took effect.
@@ -54,16 +55,16 @@ export function IdleSegmentRetentionSettings() {
   }
 
   // A correction should not sit under the refusal it answers.
-  function edit(value: string | number) {
+  function edit(value: string) {
     setDraft(value)
     setRefusal(null)
   }
 
   async function save(minutes: number, bounds: IdleSegmentRetentionSettingFieldsFragment) {
-    // A value too large for GraphQL's Int fails the whole request, which would read as unconfirmed.
-    const outside = rangeRefusal(minutes, bounds)
-    setRefusal(outside)
-    if (outside) return
+    // A value that is no GraphQL Int fails the whole request, which would read as unconfirmed.
+    const refused = retentionRefusal(minutes, bounds)
+    setRefusal(refused)
+    if (refused) return
     try {
       const { data } = await change({ variables: { input: { minutes } } })
       const payload = data?.changeIdleSegmentRetention
@@ -104,7 +105,7 @@ export function IdleSegmentRetentionSettings() {
       )}
       <RetentionForm
         setting={setting}
-        value={draft ?? setting.minutes}
+        value={draft ?? String(setting.minutes)}
         onEdit={edit}
         busy={saving || query.loading}
         saving={saving}
@@ -125,14 +126,14 @@ function RetentionForm({
   onSave,
 }: Readonly<{
   setting: IdleSegmentRetentionSettingFieldsFragment
-  value: string | number
-  onEdit: (value: string | number) => void
+  value: string
+  onEdit: (value: string) => void
   busy: boolean
   saving: boolean
   refusal: string | null
   onSave: (minutes: number) => void
 }>) {
-  const minutes = typeof value === 'number' ? value : null
+  const minutes = wholeNumber(value)
   const changed = minutes !== null && minutes !== setting.minutes
 
   function submit(event: React.SubmitEvent) {
@@ -143,17 +144,13 @@ function RetentionForm({
 
   return (
     <form className={styles.form} onSubmit={submit}>
-      <NumberInput
+      {/* A number field drops a sign or a separator and saves the digits that are left. */}
+      <TextInput
         label="Idle segment retention"
         description={`${DESCRIPTION} ${allowedRange(setting)}`}
         value={value}
-        onChange={onEdit}
-        min={setting.minimumMinutes}
-        max={setting.maximumMinutes}
-        clampBehavior="none"
-        allowDecimal={false}
-        allowNegative={false}
-        hideControls
+        onChange={(event) => onEdit(event.currentTarget.value)}
+        inputMode="numeric"
         rightSection={<span className={styles.fieldNote}>minutes</span>}
         rightSectionWidth={80}
         readOnly={saving}
@@ -173,10 +170,11 @@ function RetentionForm({
   )
 }
 
-function rangeRefusal(
+function retentionRefusal(
   minutes: number,
   bounds: IdleSegmentRetentionSettingFieldsFragment,
 ): string | null {
+  if (Number.isNaN(minutes) || minutes < 0) return 'Enter a whole number of minutes.'
   if (minutes < bounds.minimumMinutes)
     return `The shortest retention is ${duration(bounds.minimumMinutes)}.`
   if (minutes > bounds.maximumMinutes)
