@@ -1365,8 +1365,8 @@ describe('Sharing', () => {
     await waitFor(() => expect(question).toHaveFocus())
     expect(screen.getByText('An admin of Cabin must accept it. The code works once.')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Share Profile' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument()
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
     expect(asked.lookUps).toEqual([{ input: { code: SENT_SHARE_CODE } }])
     expect(asked.previews).toEqual([{ profileId: PROFILE_ID, shareCode: SENT_SHARE_CODE }])
@@ -1659,10 +1659,9 @@ describe('Sharing', () => {
 
     expect(field).toHaveValue(SHARE_CODE)
     lookUp.release()
-    await user.click(await screen.findByRole('button', { name: 'Back' }))
     expect(
-      screen.getByRole('textbox', { name: 'Share code from the other Household' }),
-    ).toHaveValue(SHARE_CODE)
+      await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' }),
+    ).toBeVisible()
   })
 
   it('shouldWarnInTheReviewWhenTheProfileWouldLockAndItsNameIsTaken', async () => {
@@ -1683,40 +1682,6 @@ describe('Sharing', () => {
       ),
     ).toBeVisible()
     expect(screen.getByRole('button', { name: 'Share Profile' })).toBeEnabled()
-  })
-
-  it('shouldReturnToTheCodeWithItsTextAndFocusWhenThePersonGoesBack', async () => {
-    serve()
-    const asked = serveShareCodeQuestions()
-    const { user } = renderWithProviders(<SharingScreen />)
-
-    await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
-    await user.click(await screen.findByRole('button', { name: 'Back' }))
-
-    const field = screen.getByRole('textbox', { name: 'Share code from the other Household' })
-    expect(field).toHaveValue(SHARE_CODE)
-    expect(field).toHaveFocus()
-    expect(field).toBeValid()
-    expect(
-      screen.queryByRole('heading', { name: 'Share your Profile with Cabin?' }),
-    ).not.toBeInTheDocument()
-    expect(asked.lookUps).toHaveLength(1)
-  })
-
-  it('shouldShowTheSameReviewWithoutAskingAgainWhenThePersonGoesBackAndContinuesWithTheSameCode', async () => {
-    serve()
-    const asked = serveShareCodeQuestions({ preview: sharePreviewFixture({ wouldLock: true }) })
-    const { user } = renderWithProviders(<SharingScreen />)
-    await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
-    await user.click(await screen.findByRole('button', { name: 'Back' }))
-
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
-
-    const question = await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' })
-    await waitFor(() => expect(question).toHaveFocus())
-    expect(screen.getByText('Your Profile would be locked there until it has a PIN.')).toBeVisible()
-    expect(asked.lookUps).toHaveLength(1)
-    expect(asked.previews).toHaveLength(1)
   })
 
   it('shouldCloseTheFormFromTheReviewWhenThePersonCancels', async () => {
@@ -1956,10 +1921,8 @@ describe('Sharing', () => {
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
     await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
     await noticed(ANSWER_LOST)
-    await user.click(screen.getByRole('button', { name: 'Back' }))
-    const field = screen.getByRole('textbox', { name: 'Share code from the other Household' })
-    await user.clear(field)
-    await user.type(field, 'BCDF-GHJL{Enter}')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await user.type(await openShareForm(user), 'BCDF-GHJL{Enter}')
     await screen.findByRole('heading', { name: 'Share your Profile with Lake House?' })
 
     await user.click(screen.getByRole('button', { name: 'Share Profile' }))

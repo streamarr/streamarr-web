@@ -136,12 +136,10 @@ async function openTheReview(page: Page, request: APIRequestContext) {
   await page.getByRole('textbox', { name: 'Share code from the other Household' }).fill(SHARE_CODE)
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByRole('heading', { name: 'Share your Profile with Cabin?' })).toBeVisible()
-  return ['Share Profile', 'Back', 'Cancel'].map((name) =>
-    page.getByRole('button', { name, exact: true }),
-  )
+  return ['Share Profile', 'Cancel'].map((name) => page.getByRole('button', { name, exact: true }))
 }
 
-test('the review of an offer puts Share Profile on a line of its own, then Back and Cancel together, each whole, at phone width', async ({
+test('the review of a share request keeps Share Profile and Cancel whole and on one line at phone width', async ({
   page,
   request,
 }) => {
@@ -150,18 +148,14 @@ test('the review of an offer puts Share Profile on a line of its own, then Back 
   await expectNoSidewaysScroll(page)
 
   const form = await boxOf(page.getByTestId('share-form'))
-  const [offer, back, cancel] = await Promise.all(actions.map(boxOf))
-  // Send invitation spans the form; Back and Cancel share the line under it, edge to edge.
-  expect(offer.x).toBeCloseTo(form.x, 0)
-  expect(offer.x + offer.width).toBeCloseTo(form.x + form.width, 0)
-  expect(back.y).toBeGreaterThanOrEqual(offer.y + offer.height)
-  expect(Math.round(cancel.y)).toBe(Math.round(back.y))
-  expect(back.x).toBeCloseTo(form.x, 0)
-  expect(cancel.x + cancel.width).toBeCloseTo(form.x + form.width, 0)
+  const [share, cancel] = await Promise.all(actions.map(boxOf))
+  expect(share.x).toBeCloseTo(form.x, 0)
+  expect(Math.round(cancel.y)).toBe(Math.round(share.y))
+  expect(cancel.x + cancel.width).toBeLessThanOrEqual(form.x + form.width)
 })
 
-// A 320 pixel phone zoomed to 125%: too narrow for Back and Cancel to share a line.
-test('the review of an offer keeps each action whole and inside the form at 256 pixels wide', async ({
+// A 320 pixel phone zoomed to 125%: too narrow for Share Profile and Cancel to share a line.
+test('the review of a share request keeps each action whole and inside the form at 256 pixels wide', async ({
   page,
   request,
 }) => {
@@ -212,7 +206,7 @@ test('an issued code puts Copy code on a line of its own, then Copy link and Don
   await expectNoSidewaysScroll(page)
   const code = await boxOf(page.getByText(SHARE_CODE, { exact: true }))
   const [copyCode, copyLink, done] = await Promise.all(actions.map(boxOf))
-  // As in the review of an offer: the first action spans the panel, the other two share a line.
+  // The first action spans the panel, the other two share a line.
   expect(copyCode.x).toBeCloseTo(code.x, 0)
   expect(copyCode.x + copyCode.width).toBeCloseTo(code.x + code.width, 0)
   expect(copyLink.y).toBeGreaterThanOrEqual(copyCode.y + copyCode.height)

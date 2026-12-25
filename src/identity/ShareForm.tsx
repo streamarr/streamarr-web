@@ -221,11 +221,6 @@ export function ShareForm({
     field.current?.focus()
   }
 
-  function back() {
-    setRefusal(null)
-    setReview(null)
-  }
-
   function submit(event: SubmitEvent) {
     event.preventDefault()
     if (sending) return
@@ -263,15 +258,10 @@ export function ShareForm({
           {refusal}
         </p>
       )}
-      <div className={review ? `${styles.actions} ${styles.leadingActions}` : styles.actions}>
+      <div className={styles.actions}>
         <Button type="submit" loading={sending}>
           {review ? 'Share Profile' : 'Continue'}
         </Button>
-        {review && (
-          <Button variant="default" disabled={sending} onClick={back}>
-            Back
-          </Button>
-        )}
         <Button variant="default" disabled={sending} onClick={onCancel}>
           Cancel
         </Button>

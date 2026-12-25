@@ -111,7 +111,7 @@ export function IssuedShareCode({
           </Button>
         </div>
       )}
-      {/* At phone width, as in the review of an offer: Copy code across a line, the others under it. */}
+      {/* At phone width: Copy code across a line, the others under it. */}
       <div ref={copyActions} className={`${sharingStyles.actions} ${sharingStyles.leadingActions}`}>
         <Button
           disabled={!live}
