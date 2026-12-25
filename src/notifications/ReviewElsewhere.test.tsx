@@ -106,7 +106,7 @@ describe('Review while the admin visits another Household', () => {
   })
 
   it('shouldBringThePersonToTheRequestOnceTheySignInWhenTheSessionHasEnded', async () => {
-    serveVisitingAdmin()
+    const { marked } = serveVisitingAdmin()
     refuseTheHousehold(401, { code: 'AUTHENTICATION_REQUIRED' })
     const { user, router } = renderAppAt('/notifications')
 
@@ -115,6 +115,7 @@ describe('Review while the admin visits another Household', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
     expect(router.state.location.search).toEqual({ redirect: OFFERS })
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeVisible()
+    expect(marked).toEqual([])
   })
 
   it('shouldOfferNoSwitchWhenTheAccountNoLongerAdministersItsHousehold', async () => {

@@ -15,10 +15,10 @@ export function useSwitchHome(me: MeQuery['me']) {
     if (switching) return false
     setSwitching(true)
     setRefusal(null)
-    const refused = await switchHousehold(me.household.id, page)
+    const outcome = await switchHousehold(me.household.id, page)
     setSwitching(false)
-    setRefusal(refused)
-    return refused === null
+    setRefusal(outcome.refusal)
+    return outcome.switched
   }
 
   return { open, switching, refusal }

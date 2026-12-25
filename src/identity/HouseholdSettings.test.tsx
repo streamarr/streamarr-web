@@ -96,6 +96,9 @@ describe('Household settings opened while the admin visits another Household', (
 
     await waitFor(() => expect(router.state.location.pathname).toBe(OFFERS))
     await waitFor(() => expect(settingsMenu()).toBeVisible())
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Pending share requests' })).toHaveFocus(),
+    )
   })
 
   it('shouldSayWhyAndKeepTheButtonFocusedWhenTheServerRefusesTheSwitch', async () => {
