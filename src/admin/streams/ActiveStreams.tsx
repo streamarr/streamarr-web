@@ -109,7 +109,11 @@ export function ActiveStreams() {
 function StreamsHeading({ streams }: Readonly<{ streams: readonly Stream[] }>) {
   const summary = summaryText(streams)
   return (
-    <div className={`${settingsStyles.pageHeading} ${styles.pageHeading}`}>
+    <div
+      className={
+        summary ? `${settingsStyles.pageHeading} ${styles.pageHeading}` : settingsStyles.pageHeading
+      }
+    >
       <h1>
         Active streams
         {streams.length > 0 && (

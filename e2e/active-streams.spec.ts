@@ -245,7 +245,15 @@ test('with nothing playing, the page says so under a glyph, in the middle of a p
   await fixture(page, [])
   await page.goto(PAGE)
 
-  await expectEmptyState(page.getByText('Nothing is playing right now.'))
+  const sentence = page.getByText('Nothing is playing right now.')
+  await expectEmptyState(sentence)
+  // The panel is as far below the title as on the other settings pages.
+  const [title, panel] = await Promise.all(
+    [page.getByRole('heading', { level: 1 }), sentence.locator('..')].map((part) =>
+      part.boundingBox(),
+    ),
+  )
+  expect(panel!.y - (title!.y + title!.height)).toBeCloseTo(28, 0)
 })
 
 test('with nothing playing, the title sits where the other settings pages put theirs', async ({
