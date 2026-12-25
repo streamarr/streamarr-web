@@ -177,7 +177,7 @@ function InvitationReview({
             {preview.profileName}
           </h2>
           <p className={styles.facts}>
-            {preview.profileKind === 'KID' && <span>Kid</span>}
+            {preview.profileKind === 'KID' && <span>Kids</span>}
             <span>{enumLabel(preview.householdRole)}</span>
             {preview.mode === 'LINK' && <span>Your existing Profile</span>}
           </p>
