@@ -1,6 +1,6 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { MarkWatchedDocument, MeDocument } from '../graphql/generated/graphql'
 import { deferred } from '../test/deferred'
 import { comeBackOnline } from '../test/graphqlResponses'
@@ -10,6 +10,7 @@ import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 import { settledAddress } from '../test/settledAddress'
 import { signIn } from '../test/signIn'
+import { inactiveRenewalBridge } from './renewalBridge'
 
 const SHARING = '/settings/profile/sharing'
 const SAM = profileFixture({ id: 'p-sam', name: 'Sam', personal: false })
@@ -119,6 +120,30 @@ describe('a session that ended', () => {
     await waitFor(() => expect(app.router.state.status).toBe('idle'))
     expect(app.router.state.location.pathname).toBe(SHARING)
     expect(await share()).toBeVisible()
+  })
+
+  it.each([
+    { how: 'the person signs in again from the toast', state: 'expired' },
+    { how: 'the server ended the session', state: 'ended' },
+  ] as const)('shouldOpenSignInWithoutAskingAPageThatHoldsTextWhen $how', async ({ state }) => {
+    const signedIn = serveOnePerson()
+    const app = renderAppAt(SHARING, { renewal: inactiveRenewalBridge })
+    await share()
+    const address = await settledAddress(app.router)
+    const holdsThePerson = vi.fn(() => true)
+    app.router.history.block({ blockerFn: holdsThePerson })
+    await app.user.click(screen.getByRole('link', { name: 'Languages' }))
+    await waitFor(() => expect(holdsThePerson).toHaveBeenCalledOnce())
+    expect(app.router.state.location.href).toBe(address)
+
+    signedIn.state = state
+    comeBackOnline()
+    if (state === 'expired')
+      await app.user.click(await screen.findByRole('button', { name: 'Sign in again' }))
+    await settleOnSignIn(app)
+
+    expect(app.router.state.location.search).toEqual({ redirect: address })
+    expect(holdsThePerson).toHaveBeenCalledOnce()
   })
 
   describe.each([
