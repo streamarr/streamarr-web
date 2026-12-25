@@ -89,6 +89,7 @@ function ResetForm({ onOutcome }: Readonly<{ onOutcome: (outcome: Outcome) => vo
         )}
         <PasswordInput
           label="Password reset code"
+          description="Ask a server admin for this code."
           value={code}
           onChange={(event) => setCode(event.currentTarget.value.trim())}
           visible={codeVisible}

@@ -145,7 +145,7 @@ async function signOut(page: Page) {
 }
 
 async function resetPassword(page: Page) {
-  await page.getByRole('link', { name: 'Use a password reset code from a server admin' }).click()
+  await page.getByRole('link', { name: 'Reset password' }).click()
   await page.getByLabel(/^password reset code/i).fill('Example code')
   await page.getByLabel(/^new password/i).fill('Example password')
   await page.getByLabel(/^confirm password/i).fill('Example password')
