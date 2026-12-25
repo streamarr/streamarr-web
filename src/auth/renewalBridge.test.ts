@@ -5,7 +5,9 @@ import {
   type BridgeMessagePort,
   type ServiceWorkerConnection,
 } from './renewalBridge'
+import type { RenewalResult } from './renewalProtocol'
 import type { RenewalPort } from './renewalSharedWorker'
+import { deferred } from '../test/deferred'
 
 class FakeSharedPort implements RenewalPort {
   readonly posted: unknown[] = []
@@ -33,14 +35,31 @@ function replyChannel() {
   return { port1, port2 }
 }
 
+function answeringWorker(result: RenewalResult) {
+  return {
+    postMessage(_message: unknown, transfer?: BridgeMessagePort[]) {
+      transfer?.[0].postMessage(result)
+    },
+  }
+}
+
+// navigator.serviceWorker.ready never settles while the page has no registration.
+function noWorkerYet(): ServiceWorkerConnection {
+  return { controller: null, ready: new Promise(() => {}), addEventListener: vi.fn() }
+}
+
 type BridgeDependencies = Parameters<typeof createRenewalBridge>[0]
 
-/** A bridge without a shared worker or a CSRF token, except where a test gives its own. */
+/**
+ * A bridge without a shared worker or a CSRF token, in a browser that registers service workers,
+ * except where a test gives its own.
+ */
 function createBridge(
   dependencies: Pick<BridgeDependencies, 'serviceWorkers'> & Partial<BridgeDependencies>,
 ) {
   return createRenewalBridge({
     sharedPort: null,
+    registerServiceWorker: () => Promise.resolve({}),
     readCsrfToken: () => null,
     createReplyChannel: replyChannel,
     ...dependencies,
@@ -52,13 +71,87 @@ describe('renewal bridge', () => {
     vi.useRealTimers()
   })
 
-  it('shouldExposeAnInertFallbackWhenBrowserWorkersAreUnavailable', async () => {
+  it('shouldSayThatABrowserWithoutServiceWorkersCannotRenew', async () => {
     inactiveRenewalBridge.adoptExpiry('2026-08-06T12:10:00Z')
     inactiveRenewalBridge.stop()
 
-    await expect(inactiveRenewalBridge.refreshNow()).resolves.toEqual({
-      kind: 'unavailable',
+    await expect(inactiveRenewalBridge.refreshNow()).resolves.toEqual({ kind: 'unsupported' })
+  })
+
+  it.each([
+    {
+      refusal: 'rejects the registration',
+      registerServiceWorker: () =>
+        Promise.reject(new DOMException('The operation is insecure.', 'SecurityError')),
+    },
+    // An extension can put its own register() in place of the browser's.
+    { refusal: 'registers nothing', registerServiceWorker: () => Promise.resolve(undefined) },
+  ])('shouldSayThatABrowserCannotRenewWhenIt $refusal', async ({ registerServiceWorker }) => {
+    const bridge = createBridge({ serviceWorkers: noWorkerYet(), registerServiceWorker })
+
+    await expect(bridge.refreshNow()).resolves.toEqual({ kind: 'unsupported' })
+  })
+
+  it.each([
+    {
+      answer: 'the server is away',
+      registerServiceWorker: () => Promise.reject(new TypeError('Script /sw.js load failed')),
+    },
+    {
+      answer: 'the server does not answer',
+      registerServiceWorker: () => new Promise<never>(() => {}),
+    },
+  ])(
+    'shouldReportUnavailableWhenNoServiceWorkerRegistersBecause $answer',
+    async ({ registerServiceWorker }) => {
+      vi.useFakeTimers()
+      const bridge = createBridge({
+        serviceWorkers: noWorkerYet(),
+        registerServiceWorker,
+        discoveryTimeoutMs: 100,
+      })
+
+      const renewal = bridge.refreshNow()
+      await vi.advanceTimersByTimeAsync(200)
+
+      await expect(renewal).resolves.toEqual({ kind: 'unavailable' })
+    },
+  )
+
+  it('shouldRenewThroughAServiceWorkerThatRegistersOnceTheServerIsBack', async () => {
+    vi.useFakeTimers()
+    const registered = deferred()
+    const active = answeringWorker({ kind: 'renewed', expiresAt: '2026-08-06T12:10:00Z' })
+    const registerServiceWorker = vi
+      .fn<() => Promise<unknown>>()
+      .mockRejectedValueOnce(new TypeError('Script /sw.js load failed'))
+      .mockImplementationOnce(() => {
+        registered.resolve()
+        return Promise.resolve({})
+      })
+    const bridge = createBridge({
+      serviceWorkers: { ...noWorkerYet(), ready: registered.promise.then(() => ({ active })) },
+      registerServiceWorker,
+      discoveryTimeoutMs: 100,
     })
+    const whileAway = bridge.refreshNow()
+    await vi.advanceTimersByTimeAsync(200)
+    await expect(whileAway).resolves.toEqual({ kind: 'unavailable' })
+
+    await expect(bridge.refreshNow()).resolves.toEqual({
+      kind: 'renewed',
+      expiresAt: '2026-08-06T12:10:00Z',
+    })
+  })
+
+  it('shouldRenewThroughTheControllingServiceWorkerWhenTheBrowserRefusesAnother', async () => {
+    const bridge = createBridge({
+      serviceWorkers: { ...noWorkerYet(), controller: answeringWorker({ kind: 'rejected' }) },
+      registerServiceWorker: () =>
+        Promise.reject(new DOMException('The operation is insecure.', 'SecurityError')),
+    })
+
+    await expect(bridge.refreshNow()).resolves.toEqual({ kind: 'rejected' })
   })
 
   it('shouldExecuteASharedWorkerTickThroughTheServiceWorker', async () => {

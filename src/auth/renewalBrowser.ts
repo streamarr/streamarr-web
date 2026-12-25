@@ -6,6 +6,13 @@ import {
   type ServiceWorkerConnection,
 } from './renewalBridge'
 import type { RenewalPort } from './renewalSharedWorker'
+import { decideRegistration } from '../sw/registration'
+
+/** Resolves at once with the registration that the page already has, if there is one. */
+export function registerSessionServiceWorker(): Promise<ServiceWorkerRegistration> {
+  const { scriptUrl, options } = decideRegistration(import.meta.env.DEV)
+  return navigator.serviceWorker.register(scriptUrl, options)
+}
 
 export function createBrowserRenewalBridge(): RenewalBridge {
   const workerUrl = import.meta.env.DEV ? '/src/auth/renewal-worker.ts' : '/renewal-worker.js'
@@ -24,6 +31,7 @@ export function createBrowserRenewalBridge(): RenewalBridge {
   return createRenewalBridge({
     sharedPort,
     serviceWorkers: navigator.serviceWorker as unknown as ServiceWorkerConnection,
+    registerServiceWorker: registerSessionServiceWorker,
     readCsrfToken: readCsrfCookie,
     createReplyChannel: () => {
       const channel = new MessageChannel()
