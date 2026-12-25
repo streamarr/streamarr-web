@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { LanguageSettings } from '../../languages/LanguageSettings'
-import { useSettingsProfile } from '../../profile/settingsProfileContext'
+import { useOpenProfile } from '../../profile/openProfile'
 
 export const Route = createFileRoute('/_authenticated/settings/profile/languages')({
   component: LanguagesPage,
@@ -8,6 +8,6 @@ export const Route = createFileRoute('/_authenticated/settings/profile/languages
 
 // A change in flight, and what the server said of it, stay with the Profile that they are about.
 function LanguagesPage() {
-  const profile = useSettingsProfile()
-  return <LanguageSettings key={profile.id} profile={profile} />
+  const { profile, readManagedAgain } = useOpenProfile()
+  return <LanguageSettings key={profile.id} profile={profile} onRefused={readManagedAgain} />
 }

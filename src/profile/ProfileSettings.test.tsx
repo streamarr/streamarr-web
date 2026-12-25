@@ -6,16 +6,41 @@ import {
   answerDelivered,
   answersInTurn,
   answerWith,
+  comeBackOnline,
   comeBackOnlineUntil,
   networkFailure,
 } from '../test/graphqlResponses'
+import { serveGraphqlSocket } from '../test/graphqlSocket'
 import { profileLanguagesFixture } from '../test/languageFixtures'
+import {
+  followingNotificationChanges,
+  hoursAgo,
+  notificationEdge,
+  notificationsChanged,
+} from '../test/notificationFixtures'
 import { renderAppAt } from '../test/render'
 import { deferred } from '../test/deferred'
 import { managedProfilesFixture, server } from '../test/server'
 import { ALEX, ROBIN, SAM, serveSettingsProfiles, type TestProfile } from '../test/settingsProfiles'
 
 const LANGUAGES = '/settings/profile/languages'
+
+function serveNothingShared() {
+  server.use(
+    graphql.query('ProfileShares', () =>
+      HttpResponse.json({
+        data: {
+          profileShares: {
+            __typename: 'ProfileShareConnection',
+            edges: [],
+            pageInfo: { hasNextPage: false, endCursor: null },
+          },
+        },
+      }),
+    ),
+  )
+}
+
 const languagesOf = ({ id }: TestProfile) => `${LANGUAGES}?profile=${id}`
 const heading = (name: string) => screen.findByRole('heading', { level: 1, name })
 
@@ -88,6 +113,8 @@ describe('the Profile that the address of Profile settings names', () => {
     )
     await waitFor(() => expect(router.state.location.search).toEqual({ profile: ALEX.id }))
     expect(router.history).toHaveLength(1)
+    // Nothing that had focus is gone, so the page starts as every other one does.
+    expect(document.body).toHaveFocus()
   })
 
   it('shouldOpenTheWatchedProfileWhenTheAddressNamesItAndTheAccountDoesNotManageIt', async () => {
@@ -387,5 +414,143 @@ describe('a change that is on its way while the person chooses another Profile',
 
     expect(await audioLanguages()).toEqual(['German'])
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})
+
+/** A Notification as it arrives, new and unread. */
+function news(
+  __typename:
+    'ProfileManagementRemovedNotification' | 'ProfileManagerInvitationReceivedNotification',
+) {
+  const about = { id: 'news', message: 'What happened.', latestEventAt: hoursAgo(0), unread: true }
+  return notificationEdge({ __typename, ...about, expiresAt: null, resolution: null }, 1)
+}
+
+describe('a Profile that the Account no longer manages', () => {
+  it('shouldGiveWayToTheWatchedOneAndSaySoWhenThePersonComesBackToThePage', async () => {
+    const state = serveSettingsProfiles()
+    const { router, user } = renderAppAt(languagesOf(ROBIN))
+    await user.click(await screen.findByRole('radio', { name: /^Always/ }))
+    await heading("Robin's languages")
+    state.managed = [ALEX, SAM]
+
+    comeBackOnline()
+
+    const title = await heading('Your languages')
+    expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
+    await waitFor(() => expect(router.state.location.search).toEqual({ profile: ALEX.id }))
+    // The control that had focus went with Robin's page.
+    expect(title).toHaveFocus()
+    await user.click(await control())
+    expect(offered()).toEqual(['Sam, Belongs to Cabin'])
+  })
+
+  it('shouldTakeNoChangeAndGiveWayWhenTheServerRefusesOne', async () => {
+    const state = serveSettingsProfiles()
+    const { user } = renderAppAt(languagesOf(ROBIN))
+    const remove = await screen.findByRole('button', { name: 'Remove French' })
+    state.managed = [ALEX, SAM]
+
+    await user.click(remove)
+
+    expect(await heading('Your languages')).toBeVisible()
+    expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
+    expect(state.sent).toEqual([])
+  })
+
+  it('shouldKeepThePageAndChangeItThroughTheSessionWhenItIsTheWatchedOne', async () => {
+    const state = serveSettingsProfiles({ watching: ROBIN })
+    const { user } = renderAppAt(LANGUAGES)
+    const remove = await screen.findByRole('button', { name: 'Remove French' })
+    state.managed = [ALEX, SAM]
+
+    await user.click(remove)
+
+    expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
+    expect(await heading("Robin's languages")).toBeVisible()
+    expect(state.sent).toEqual([])
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove French' })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: 'Remove French' }))
+    await waitFor(() => expect(state.sent).toEqual([['Robin', []]]))
+  })
+
+  it('shouldGiveWayWhenItsPageLearnsThatFirst', async () => {
+    const state = serveSettingsProfiles()
+    serveNothingShared()
+    const { user } = renderAppAt(languagesOf(ROBIN))
+    await heading("Robin's languages")
+    await user.click(screen.getByRole('link', { name: 'Sharing' }))
+    await screen.findByRole('region', { name: 'Sharing' })
+    state.managed = [ALEX, SAM]
+
+    await user.click(screen.getByRole('link', { name: 'Languages' }))
+
+    expect(await heading('Your languages')).toBeVisible()
+    expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
+  })
+
+  it('shouldSayWhyOnlyOnThePageThatOpensWhenThePersonGoesOnFromThere', async () => {
+    const state = serveSettingsProfiles()
+    serveNothingShared()
+    const { user } = renderAppAt(languagesOf(ROBIN))
+    await heading("Robin's languages")
+    state.managed = [ALEX, SAM]
+    comeBackOnline()
+    await screen.findByText('You no longer manage Robin.')
+
+    await user.click(screen.getByRole('link', { name: 'Sharing' }))
+    await screen.findByRole('region', { name: 'Sharing' })
+
+    await waitFor(() =>
+      expect(screen.queryByText('You no longer manage Robin.')).not.toBeInTheDocument(),
+    )
+  })
+
+  it('shouldLeaveTheListWithoutTakingFocusFromThePersonWhoIsChoosing', async () => {
+    const state = serveSettingsProfiles()
+    const { user } = renderAppAt(LANGUAGES)
+    await user.click(await control())
+    expect(screen.getByRole('button', { name: 'Robin' })).toHaveFocus()
+    state.managed = [ALEX, SAM]
+
+    comeBackOnline()
+
+    await waitFor(() => expect(offered()).toEqual(['Sam, Belongs to Cabin']))
+    const choice = await control()
+    await waitFor(() => expect(choice).toHaveFocus())
+  })
+})
+
+describe('a Notification about whom the Account manages', () => {
+  it('shouldTakeAwayTheProfileThatSomeoneRemovedTheAccountFrom', async () => {
+    const socket = serveGraphqlSocket()
+    const state = serveSettingsProfiles()
+    renderAppAt(languagesOf(ROBIN))
+    await heading("Robin's languages")
+    await followingNotificationChanges(socket)
+    state.managed = [ALEX, SAM]
+
+    socket.publish(
+      'NotificationsChanged',
+      notificationsChanged([news('ProfileManagementRemovedNotification')]),
+    )
+
+    expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
+  })
+
+  it('shouldOfferTheProfileThatTheAccountHasBegunToManage', async () => {
+    const socket = serveGraphqlSocket()
+    const state = serveSettingsProfiles({ managed: [ALEX, ROBIN] })
+    const { user } = renderAppAt(LANGUAGES)
+    await followingNotificationChanges(socket)
+    await user.click(await control())
+    state.managed = [ALEX, ROBIN, SAM]
+
+    socket.publish(
+      'NotificationsChanged',
+      notificationsChanged([news('ProfileManagerInvitationReceivedNotification')]),
+    )
+
+    await waitFor(() => expect(offered()).toEqual(['Robin', 'Sam, Belongs to Cabin']))
   })
 })
