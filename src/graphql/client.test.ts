@@ -1,6 +1,8 @@
 import { gql, type NormalizedCacheObject } from '@apollo/client'
 import { HttpResponse, graphql, http } from 'msw'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { CSRF_HEADER, readCsrfCookie } from '../auth/csrf'
+import { issueCsrfToken, refuseCsrfToken } from '../test/csrfCookie'
 import { server } from '../test/server'
 import { deferred } from '../test/deferred'
 import { beginIdentitySwitch, boundToCurrentIdentity, createApolloClient } from './client'
@@ -10,17 +12,11 @@ import { meFixture } from '../test/meFixture'
 const ME = meFixture({ scope: 'profile' })
 
 describe('apollo client', () => {
-  afterEach(() => {
-    document.cookie = '__Host-XSRF-TOKEN=; Max-Age=0; Secure; Path=/'
-    document.cookie = 'XSRF-TOKEN=; Max-Age=0; Path=/'
-  })
-
   it('shouldOmitCsrfHeaderWhenNoTokenCookieIssuedYet', async () => {
-    document.cookie = 'XSRF-TOKEN=; max-age=0'
     let header: string | null = 'unset'
     server.use(
       graphql.query('Me', ({ request }) => {
-        header = request.headers.get('X-XSRF-TOKEN')
+        header = request.headers.get(CSRF_HEADER)
         return HttpResponse.json({ data: { me: ME } })
       }),
     )
@@ -45,39 +41,30 @@ describe('apollo client', () => {
   })
 
   it('shouldAttachCsrfHeaderMatchingTheCookieOnEveryOperation', async () => {
-    document.cookie = '__Host-XSRF-TOKEN=csrf-graphql; Secure; Path=/'
+    issueCsrfToken('csrf-graphql')
     const headers: (string | null)[] = []
     server.use(
       graphql.query('Me', ({ request }) => {
-        headers.push(request.headers.get('X-XSRF-TOKEN'))
+        headers.push(request.headers.get(CSRF_HEADER))
         return HttpResponse.json({ data: { me: ME } })
       }),
     )
     const client = createApolloClient(vi.fn())
 
     await client.query({ query: MeDocument })
-    document.cookie = '__Host-XSRF-TOKEN=csrf-replaced; Secure; Path=/'
+    issueCsrfToken('csrf-replaced')
     await client.query({ query: MeDocument, fetchPolicy: 'network-only' })
 
     expect(headers).toEqual(['csrf-graphql', 'csrf-replaced'])
   })
 
   it('shouldRetryOnceWithTheRemintedTokenWhenCsrfIsRejected', async () => {
-    document.cookie = '__Host-XSRF-TOKEN=stale-token; Secure; Path=/'
+    issueCsrfToken('stale-token')
     const headers: (string | null)[] = []
     server.use(
       http.post('/graphql', ({ request }) => {
-        headers.push(request.headers.get('X-XSRF-TOKEN'))
-        if (headers.length === 1) {
-          document.cookie = '__Host-XSRF-TOKEN=fresh-token; Secure; Path=/'
-          return HttpResponse.json(
-            {
-              code: 'CSRF_TOKEN_REQUIRED',
-              message: 'The CSRF token is missing or invalid.',
-            },
-            { status: 403 },
-          )
-        }
+        headers.push(request.headers.get(CSRF_HEADER))
+        if (headers.length === 1) return refuseCsrfToken()
         return HttpResponse.json({ data: { me: ME } })
       }),
     )
@@ -85,7 +72,7 @@ describe('apollo client', () => {
     await expect(createApolloClient(vi.fn()).query({ query: MeDocument })).resolves.toMatchObject({
       data: { me: ME },
     })
-    expect(headers).toEqual(['stale-token', 'fresh-token'])
+    expect(headers).toEqual(['stale-token', readCsrfCookie()])
   })
 
   it('shouldSendNothingWhileASwitchIsUnderwayWhenTheSwitchBeginsAsAnOperationStarts', async () => {
@@ -153,7 +140,7 @@ describe('apollo client', () => {
     server.use(
       http.post('/graphql', () => {
         attempts += 1
-        return HttpResponse.json({ code: 'CSRF_TOKEN_REQUIRED' }, { status: 403 })
+        return refuseCsrfToken()
       }),
     )
 
