@@ -127,6 +127,9 @@ async function readPage(client: ApolloClient, after: string | null): Promise<Man
     query: ManagedProfilesDocument,
     variables: { after },
     fetchPolicy: 'no-cache',
+    // Apollo would otherwise answer this read with an earlier one that is still on its way, whose
+    // answer can be from before the change that asked for this one.
+    context: { queryDeduplication: false },
   })
   if (!data) throw new Error('The list of managed Profiles came without data.')
   return data

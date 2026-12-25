@@ -9,6 +9,7 @@ import {
   comeBackOnline,
   comeBackOnlineUntil,
   networkFailure,
+  refusedWith,
 } from '../test/graphqlResponses'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
 import { profileLanguagesFixture } from '../test/languageFixtures'
@@ -458,6 +459,38 @@ describe('a Profile that the Account no longer manages', () => {
     expect(state.sent).toEqual([])
   })
 
+  // The server answers a ServerAdmin who doesn't manage the Profile so.
+  it('shouldGiveWayWhenTheServerRefusesAChangeWithAnErrorOfTheRequest', async () => {
+    const state = serveSettingsProfiles()
+    server.use(graphql.mutation('SetProfileLanguagePreferences', () => refusedWith('Not allowed.')))
+    const { user } = renderAppAt(languagesOf(ROBIN))
+    const remove = await screen.findByRole('button', { name: 'Remove French' })
+    state.managed = [ALEX, SAM]
+
+    await user.click(remove)
+
+    expect(await heading('Your languages')).toBeVisible()
+    expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
+  })
+
+  it('shouldOfferRetryWhenTheListCannotBeReadAfterTheServerRefusedThePage', async () => {
+    const state = serveSettingsProfiles()
+    serveNothingShared()
+    const { user } = renderAppAt(languagesOf(ALEX))
+    await heading('Your languages')
+    state.managed = [ALEX, SAM]
+    server.use(graphql.query('ManagedProfiles', networkFailure, { once: true }))
+
+    await user.click(await control())
+    await user.click(screen.getByRole('button', { name: 'Robin' }))
+
+    expect(await screen.findByText("Couldn't load the Profiles you manage.")).toBeVisible()
+    expect(screen.queryByRole('status', { name: /^Loading/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await heading('Your languages')).toBeVisible()
+    expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
+  })
+
   it('shouldKeepThePageAndChangeItThroughTheSessionWhenItIsTheWatchedOne', async () => {
     const state = serveSettingsProfiles({ watching: ROBIN })
     const { user } = renderAppAt(LANGUAGES)
@@ -534,6 +567,37 @@ describe('a Notification about whom the Account manages', () => {
       'NotificationsChanged',
       notificationsChanged([news('ProfileManagementRemovedNotification')]),
     )
+
+    expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
+  })
+
+  it('shouldTakeAwayTheProfileWhenAReadFromBeforeTheRemovalAnswersAfterIt', async () => {
+    const socket = serveGraphqlSocket()
+    const state = serveSettingsProfiles()
+    renderAppAt(languagesOf(ROBIN))
+    await heading("Robin's languages")
+    await followingNotificationChanges(socket)
+    const readBefore = { asked: false, answer: deferred() }
+    server.use(
+      graphql.query(
+        'ManagedProfiles',
+        async () => {
+          readBefore.asked = true
+          await readBefore.answer.promise
+          return HttpResponse.json({ data: managedProfilesFixture([ALEX, ROBIN, SAM]) })
+        },
+        { once: true },
+      ),
+    )
+    comeBackOnline()
+    await waitFor(() => expect(readBefore.asked).toBe(true))
+    state.managed = [ALEX, SAM]
+
+    socket.publish(
+      'NotificationsChanged',
+      notificationsChanged([news('ProfileManagementRemovedNotification')]),
+    )
+    readBefore.answer.resolve()
 
     expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
   })

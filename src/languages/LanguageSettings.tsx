@@ -10,6 +10,7 @@ import {
   type LanguageSettingsQuery,
   type ProfileLanguagePreferencesFieldsFragment,
 } from '../graphql/generated/graphql'
+import { isForbidden } from '../graphql/errorRouting'
 import { isReading } from '../graphql/readAgain'
 import { requestFailureMessage } from '../graphql/requestErrors'
 import { userErrorMessage } from '../graphql/userErrors'
@@ -118,6 +119,7 @@ export function LanguageSettings({
       }
     } catch (error) {
       setRefusal(requestFailureMessage(error, unsaved))
+      if (isForbidden(error)) onRefused()
     }
   }
 
@@ -132,6 +134,7 @@ export function LanguageSettings({
       <LanguageSettingsContent
         whose={whose(profile)}
         saved={preferences?.saved ?? null}
+        refused={refused}
         error={query.error}
         onRetry={query.refetch}
         busy={busy}
@@ -204,6 +207,7 @@ function useSavedLanguages(profileId: string, managed: boolean) {
 function LanguageSettingsContent({
   whose,
   saved,
+  refused,
   error,
   onRetry,
   busy,
@@ -213,6 +217,8 @@ function LanguageSettingsContent({
   /** "your", or "Robin's". */
   whose: string
   saved: Saved | null
+  /** Whether the reader may not have them. The page gives way once the server says who may. */
+  refused: boolean
   error: unknown
   onRetry: () => Promise<unknown>
   /** While a save or a read is in flight: the controls take no change. */
@@ -227,6 +233,7 @@ function LanguageSettingsContent({
       </FailureRow>
     )
   }
+  if (refused) return null
   if (!saved) {
     return (
       <Center h={200}>

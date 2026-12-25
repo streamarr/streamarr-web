@@ -1,5 +1,6 @@
 import { Center, Loader } from '@mantine/core'
 import { Outlet } from '@tanstack/react-router'
+import { useState } from 'react'
 import type { MeQuery } from '../graphql/generated/graphql'
 import { requestFailureMessage } from '../graphql/requestErrors'
 import { useMe } from '../identity/useMe'
@@ -45,8 +46,14 @@ function SettingsOfAddressedProfile({ me }: Readonly<{ me: MeQuery['me'] }>) {
   const complete = managed.profiles !== null
   const profiles = settingsProfiles(me, managed.profiles)
   const { chosen, open, landing } = useAddressedProfile(profiles, complete)
+  // The server refused what the list on screen allows, so the page can't go on with that list.
+  const [outdated, setOutdated] = useState(false)
+  const readManagedAgain = () => {
+    setOutdated(true)
+    return managed.readAgain()
+  }
   const listFailure =
-    !complete && managed.error ? (
+    (!complete || outdated) && managed.error ? (
       <FailureRow className={settingsStyles.failureRow} onRetry={managed.readAgain}>
         {requestFailureMessage(managed.error, "Couldn't load the Profiles you manage.")}
       </FailureRow>
@@ -61,7 +68,7 @@ function SettingsOfAddressedProfile({ me }: Readonly<{ me: MeQuery['me'] }>) {
     >
       {listFailure}
       {chosen && (
-        <OpenProfileContext value={{ profile: chosen, readManagedAgain: managed.readAgain }}>
+        <OpenProfileContext value={{ profile: chosen, readManagedAgain }}>
           <LandingNoticeContext value={landing}>
             <Outlet />
           </LandingNoticeContext>
