@@ -95,7 +95,7 @@ function SharedWithUsContent({
   }
   const { household } = me.data.me
   return (
-    <div className={styles.sections}>
+    <div className={settingsStyles.formPanel} data-testid="shared-with-us">
       <SharedProfiles
         household={household}
         announce={announce}
@@ -183,12 +183,17 @@ function SharedProfiles({
 
   useEffect(() => rememberPersonalShares(personalShares.current, listed), [listed])
 
+  const title = `Profiles shared with ${household.name}`
   if (query.loading && !query.data) {
-    return <ListLoading label="Loading shared Profiles" />
+    return (
+      <SharingSection inPanel title={title} failure={null}>
+        <ListLoading label="Loading shared Profiles" />
+      </SharingSection>
+    )
   }
   if (query.error || !query.data || !active) {
     return (
-      <SharingSection title={`Profiles shared with ${household.name}`} failure={null}>
+      <SharingSection inPanel title={title} failure={null}>
         <FailureRow onRetry={readAgain}>
           {requestFailureMessage(query.error, "Couldn't load the Profiles shared here.")}
         </FailureRow>
@@ -199,10 +204,7 @@ function SharedProfiles({
   const shares = active.filter(namesItsProfile)
 
   return (
-    <SharingSection
-      title={`Profiles shared with ${household.name}`}
-      failure={ending.pending ? null : ending.refusal}
-    >
+    <SharingSection inPanel title={title} failure={ending.pending ? null : ending.refusal}>
       {shares.length === 0 && !query.data.householdShares.pageInfo.hasNextPage && (
         <p className={styles.note}>
           No Profile from another Household is shared with {household.name}.
@@ -311,12 +313,17 @@ function VisitorTvs({
     heading,
   })
 
+  const title = 'TVs linked by visitors'
   if (query.loading && !query.data) {
-    return <ListLoading label="Loading linked TVs" />
+    return (
+      <SharingSection inPanel title={title} failure={null}>
+        <ListLoading label="Loading linked TVs" />
+      </SharingSection>
+    )
   }
   if (query.error || !query.data || !tvs) {
     return (
-      <SharingSection title="TVs linked by visitors" failure={null}>
+      <SharingSection inPanel title={title} failure={null}>
         <FailureRow onRetry={readAgain}>
           {requestFailureMessage(query.error, "Couldn't load the TVs linked here.")}
         </FailureRow>
@@ -325,10 +332,7 @@ function VisitorTvs({
   }
 
   return (
-    <SharingSection
-      title="TVs linked by visitors"
-      failure={unlinking.pending ? null : unlinking.refusal}
-    >
+    <SharingSection inPanel title={title} failure={unlinking.pending ? null : unlinking.refusal}>
       {tvs.length === 0 && !query.data.householdDevices.pageInfo.hasNextPage && (
         <p className={styles.note}>No visitor has linked a TV here.</p>
       )}

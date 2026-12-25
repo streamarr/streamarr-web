@@ -419,6 +419,36 @@ test('each Profile and TV shared with us puts its action below it at phone width
   await expectNoSidewaysScroll(page)
 })
 
+test('the Profiles and the TVs shared with us are one panel, with a hairline midway between them', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize(DESKTOP)
+  await serveSharingPages(page, request, SETTLED_SHARES)
+  await page.goto('/settings/household/visitors')
+  const panel = page.getByTestId('shared-with-us')
+  const tvs = panel.getByRole('region', { name: 'TVs linked by visitors' })
+
+  await expect(panel).toHaveCSS('background-color', await tokenColour(page, '--surface-wash'))
+  await expect(tvs).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(tvs).toHaveCSS('border-top-width', '1px')
+  await expect(tvs).toHaveCSS('border-top-color', await tokenColour(page, '--border-hairline'))
+  await expect(tvs).toHaveCSS('border-left-width', '0px')
+
+  const [box, leo, below, title, tv] = await Promise.all(
+    [
+      panel,
+      cardOf(page, 'Leo'),
+      tvs,
+      tvs.getByRole('heading', { name: 'TVs linked by visitors' }),
+      cardOf(page, 'Living room TV'),
+    ].map((part) => boxOf(part)),
+  )
+  expect(below.y - (leo.y + leo.height)).toBeCloseTo(24, 0)
+  expect(title.y - below.y).toBeCloseTo(25, 0)
+  expect(box.y + box.height - (tv.y + tv.height)).toBeCloseTo(35, 0)
+})
+
 test('each share of the Profile puts its action below the Household at phone width', async ({
   page,
   request,
