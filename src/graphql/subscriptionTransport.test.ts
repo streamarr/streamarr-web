@@ -299,6 +299,20 @@ describe('subscription transport', () => {
     expect(FakeWebSocket.instances).toHaveLength(2)
   })
 
+  it('shouldNotRenewOnceTheLastOperationEndedDuringTheWait', async () => {
+    const { subscribe, renewal } = setup()
+    const operation = subscribe()
+    await settle()
+    latestSocket().refuseHandshake()
+    await settle()
+
+    operation.unsubscribe()
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(renewal).not.toHaveBeenCalled()
+    expect(FakeWebSocket.instances).toHaveLength(1)
+  })
+
   it('shouldSignOutAndStopReconnectingWhenRenewalIsRejected', async () => {
     const renewal = vi.fn(async (): Promise<RenewalResult> => ({ kind: 'rejected' }))
     const { subscribe, onSignedOut, completed } = setup({ renewal })

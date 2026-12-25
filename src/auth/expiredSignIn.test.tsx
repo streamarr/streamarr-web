@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { MeDocument } from '../graphql/generated/graphql'
 import { watchingConnection } from '../test/continueWatchingFixtures'
 import { comeBackOnline, comeBackOnlineUntil } from '../test/graphqlResponses'
+import { serveGraphqlSocket, SOCKET_RECONNECT_DEADLINE_MS } from '../test/graphqlSocket'
 import { meFixture, profileFixture } from '../test/meFixture'
 import { renderAppAt } from '../test/render'
 import { menuCountReads, server } from '../test/server'
@@ -21,7 +22,7 @@ const SHARE_CODE = 'Share code from the other Household'
 function serveOnePerson({ profileSelected = false } = {}) {
   const signedIn = {
     as: 'Sam',
-    state: 'valid' as 'valid' | 'expired' | 'unreachable',
+    state: 'valid' as 'valid' | 'expired' | 'ended' | 'unreachable',
     /** How often a page asked who is signed in. */
     calls: 0,
   }
@@ -36,6 +37,8 @@ function serveOnePerson({ profileSelected = false } = {}) {
       if (signedIn.state === 'unreachable') return HttpResponse.error()
       if (signedIn.state === 'expired')
         return HttpResponse.json({ code: 'EXPIRED_TOKEN' }, { status: 401 })
+      if (signedIn.state === 'ended')
+        return HttpResponse.json({ code: 'AUTHENTICATION_REQUIRED' }, { status: 401 })
       return undefined
     }),
     http.post('/api/auth/login', () => {
@@ -231,5 +234,55 @@ describe('an expired sign-in', () => {
 
     await act(() => router.navigate({ to: SHARING }))
     expect(await screen.findByText(EXPIRED)).toBeVisible()
+  })
+})
+
+describe('an expired sign-in on a page that sends no request', () => {
+  /** Opens a page whose live connection then ends, because the access token expired. */
+  async function openUntilTheTokenExpires(state: 'expired' | 'ended', renewal?: RenewalBridge) {
+    const signedIn = serveOnePerson({ profileSelected: true })
+    const socket = serveGraphqlSocket()
+    const { router } = openApp(SHARING, renewal)
+    await screen.findByRole('button', { name: 'Share with another Household' })
+    await waitFor(() => expect(socket.isLive('WatchStateChanged')).toBe(true))
+    signedIn.state = state
+    const callsBefore = signedIn.calls
+    socket.expireAccess()
+    return { signedIn, socket, router, callsSince: () => signedIn.calls - callsBefore }
+  }
+  const withinTheReconnect = { timeout: SOCKET_RECONNECT_DEADLINE_MS }
+
+  it('shouldSaySoOnceTheServerClosesTheLiveConnection', async () => {
+    await openUntilTheTokenExpires('expired')
+
+    expect(await screen.findByText(EXPIRED, {}, withinTheReconnect)).toBeVisible()
+  })
+
+  it('shouldOpenSignInWhenThePersonHasSignedOutMeanwhile', async () => {
+    const { router } = await openUntilTheTokenExpires('ended')
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'), withinTheReconnect)
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible()
+    expect(router.state.location.search).toEqual({ redirect: SHARING })
+  })
+
+  it('shouldAskTheServerNothingWhenTheBrowserCanRenew', async () => {
+    const { socket, callsSince } = await openUntilTheTokenExpires(
+      'expired',
+      browserThatAnswers({ kind: 'unavailable' }),
+    )
+
+    // Two retries, at most one and two seconds after the connection before each ended.
+    await waitFor(() => expect(socket.state.connections).toBe(3), { timeout: 4_000 })
+    expect(callsSince()).toBe(0)
+  })
+
+  it('shouldAskTheServerOnceForAllRetriesOfTheConnection', async () => {
+    const { socket, callsSince } = await openUntilTheTokenExpires('expired')
+    await screen.findByText(EXPIRED, {}, withinTheReconnect)
+
+    await waitFor(() => expect(socket.state.connections).toBe(3), { timeout: 4_000 })
+
+    expect(callsSince()).toBe(1)
   })
 })

@@ -1,11 +1,16 @@
 import type { ApolloClient } from '@apollo/client'
 import { createRouter, type RouterHistory } from '@tanstack/react-router'
-import { inactiveRenewalBridge, type RenewalBridge } from './auth/renewalBridge'
+import {
+  inactiveRenewalBridge,
+  type PageRenewalResult,
+  type RenewalBridge,
+} from './auth/renewalBridge'
 import { backTo } from './auth/resume'
 import { createSessionStore, probeSession } from './auth/session'
 import { AFTER_SESSION_CHANGE } from './auth/sessionChange'
 import { createSignInWatch } from './auth/signInWatch'
 import { type AuthRoute, createApolloClient } from './graphql/client'
+import { MeDocument } from './graphql/generated/graphql'
 import { createSubscriptionTransport } from './graphql/subscriptionTransport'
 import { routeTree } from './routeTree.gen'
 import type { DecodingAnswers } from './streaming/decodingAnswers'
@@ -33,9 +38,18 @@ export function createAppRouter({
     }
     return answer
   })
+  // A browser reports a refused handshake as it reports an absent server. Where nothing renews the
+  // sign-in, the page asks over HTTP, and the client's links act on the answer as on any other.
+  const refreshForSocket = async (): Promise<PageRenewalResult> => {
+    const result = await renewal.refreshNow()
+    if (result.kind === 'unsupported' && !session.isExpired()) {
+      void apolloClient.query({ query: MeDocument, fetchPolicy: 'network-only' }).catch(() => {})
+    }
+    return result
+  }
   const subscriptions = createSubscriptionTransport({
     url: graphqlSocketUrl(window.location),
-    renewal,
+    renewal: { refreshNow: refreshForSocket },
     onSignedOut: () => routeAuth('/login'),
   })
   // Back returns to where the reader was: the window on ambient pages and any scrolled panel.

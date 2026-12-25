@@ -1,12 +1,18 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { contrast, paintedMark, paintedPixels, paintedText, textContrast } from './contrast'
 import {
+  comeBack,
   comeBackOnline,
   EXPIRED,
+  expectLive,
   expireSignIn,
+  goAway,
+  receivedRequests,
   serveWhileSignedIn,
   signInAsDev,
+  watchForTheToast,
 } from './expiredSignIn'
+import { navigateUnderServiceWorkerControl } from './serviceWorkerControl'
 import { alexsShares } from './sharingPages'
 import { playbackSession } from './subtitleStream'
 
@@ -147,4 +153,59 @@ test('the player stays clear of the toast, which waits on the page behind it', a
 
   await page.goBack()
   await expect(page.getByText(EXPIRED)).toBeVisible()
+})
+
+test('a page that nobody touches says so once the server ends its live connection', async ({
+  page,
+  request,
+}) => {
+  await serveWhileSignedIn(page, request)
+  await page.goto('/')
+  await expect(page.getByText('Nothing to watch yet.')).toBeVisible()
+  await expectLive(request)
+
+  await expireSignIn(request)
+
+  await expect(page.getByText(EXPIRED)).toBeVisible()
+  await expect(page.getByText('Nothing to watch yet.')).toBeVisible()
+})
+
+test('a page whose server goes away and comes back shows no toast', async ({ page, request }) => {
+  await serveWhileSignedIn(page, request)
+  await page.goto('/')
+  await expect(page.getByText('Nothing to watch yet.')).toBeVisible()
+  await expectLive(request)
+  const toasts = await watchForTheToast(page)
+  const before = (await receivedRequests(request)).length
+
+  await goAway(request)
+  // The page tries the connection again, then asks over HTTP why it was refused.
+  await expect
+    .poll(async () => (await receivedRequests(request)).slice(before))
+    .toEqual(expect.arrayContaining(['GET /graphql', 'POST /graphql']))
+  await comeBack(request)
+
+  await expectLive(request)
+  expect(await toasts()).toEqual([])
+})
+
+test.describe('in a browser that renews', () => {
+  test.use({ serviceWorkers: 'allow' })
+
+  test('a sign-in that is renewed shows no toast', async ({ page, request }) => {
+    await serveWhileSignedIn(page, request)
+    await navigateUnderServiceWorkerControl(page)
+    await expect(page.getByText('Nothing to watch yet.')).toBeVisible()
+    await expectLive(request)
+    const toasts = await watchForTheToast(page)
+    const before = (await receivedRequests(request)).length
+
+    await expireSignIn(request)
+    await expect
+      .poll(async () => (await receivedRequests(request)).slice(before))
+      .toEqual(expect.arrayContaining(['POST /api/auth/refresh', 'GET /graphql']))
+
+    await expectLive(request)
+    expect(await toasts()).toEqual([])
+  })
 })

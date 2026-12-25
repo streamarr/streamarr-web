@@ -35,15 +35,40 @@ export async function expireSignIn(request: APIRequestContext) {
   await request.post(`${STUB_URL}/__test/expire-sign-in`)
 }
 
+/** Stops the stub, as a server that restarts: its sockets drop, and it refuses requests and handshakes. */
+export async function goAway(request: APIRequestContext) {
+  await request.post(`${STUB_URL}/__test/go-away`)
+}
+
+export async function comeBack(request: APIRequestContext) {
+  await request.post(`${STUB_URL}/__test/come-back`)
+}
+
 /** Reads the page again, as a browser that comes back online does. */
 export async function comeBackOnline(page: Page) {
   await page.evaluate(() => window.dispatchEvent(new Event('online')))
 }
 
-/** The operations that the page is subscribed to over its socket. */
-export async function liveOperations(request: APIRequestContext): Promise<string[]> {
-  const report = await request.get(`${STUB_URL}/__test/socket`)
-  return ((await report.json()) as { live: string[] }).live
+/** Waits until the page's live connection carries its subscriptions. */
+export async function expectLive(request: APIRequestContext) {
+  await expect
+    .poll(async () => {
+      const report = await request.get(`${STUB_URL}/__test/socket`)
+      return ((await report.json()) as { live: string[] }).live
+    })
+    .toContain('WatchStateChanged')
+}
+
+/** Notes from now on whether the page ever says that the sign-in expired, even for a moment. */
+export async function watchForTheToast(page: Page) {
+  await page.evaluate((sentence) => {
+    const seen: string[] = []
+    Object.assign(window, { seen })
+    new MutationObserver(() => {
+      if (document.body.textContent.includes(sentence)) seen.push(sentence)
+    }).observe(document.body, { childList: true, characterData: true, subtree: true })
+  }, EXPIRED)
+  return () => page.evaluate(() => (window as unknown as { seen: string[] }).seen)
 }
 
 /** The requests that the stub has received since the sign-in, as "POST /graphql". */

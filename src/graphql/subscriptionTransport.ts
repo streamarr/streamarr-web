@@ -106,6 +106,8 @@ export function createSubscriptionTransport({
   const renewBeforeReconnecting = async (connection: Connection): Promise<void> => {
     if (connection !== current || !connection.renewBeforeReconnect) return
     connection.renewBeforeReconnect = false
+    // Without an operation left, graphql-ws doesn't reconnect.
+    if (operations.size === 0) return
     const result = await renewal.refreshNow()
     if (result.kind === 'rejected' && connection === current) {
       stop()
