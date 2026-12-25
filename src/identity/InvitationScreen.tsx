@@ -25,6 +25,8 @@ import styles from './Invitation.module.css'
 
 const FAILURE_MESSAGE = 'Something went wrong. Please try again.'
 
+const ACCEPT_BY = new Intl.DateTimeFormat('en', { dateStyle: 'long', timeStyle: 'short' })
+
 type Phase =
   | { at: 'code' }
   | { at: 'looking' }
@@ -182,8 +184,8 @@ function InvitationReview({
             {preview.mode === 'LINK' && <span>Your existing Profile</span>}
           </p>
           <p className={styles.note}>
-            Your account will use {preview.recipientEmail}. The invitation expires{' '}
-            {new Date(preview.expiresAt).toLocaleString()}.
+            You'll sign in with {preview.recipientEmail}. Accept this invitation by{' '}
+            {ACCEPT_BY.format(new Date(preview.expiresAt))}.
           </p>
         </section>
         {preview.mode === 'LINK' && <ConnectReview preview={preview} />}

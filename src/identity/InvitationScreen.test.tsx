@@ -60,6 +60,22 @@ describe('InvitationScreen', () => {
     await waitFor(() => expect(onAccepted).toHaveBeenCalledWith(TOKENS))
   })
 
+  it('shouldSayHowThePersonSignsInAndWhenToAcceptByInTheirOwnTimeWhenAnInvitationIsReviewed', async () => {
+    const expiresAt = new Date(2027, 0, 1, 9, 39, 12).toISOString()
+    server.use(
+      http.post('/api/auth/invitation/lookup', () =>
+        HttpResponse.json(invitationPreviewFixture({ expiresAt })),
+      ),
+    )
+    renderWithProviders(<InvitationScreen initialCode={CODE} onAccepted={vi.fn()} />)
+
+    expect(
+      await screen.findByText(
+        "You'll sign in with kai@example.com. Accept this invitation by January 1, 2027 at 9:39 AM.",
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('shouldReadEveryMissTheSameWay', async () => {
     server.use(
       http.post('/api/auth/invitation/lookup', () =>
