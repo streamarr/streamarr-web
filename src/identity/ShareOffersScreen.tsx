@@ -1,6 +1,6 @@
 import { Button, Center, Loader } from '@mantine/core'
 import { useApolloClient, useMutation } from '@apollo/client/react'
-import { useEffect, useEffectEvent, useState, type Ref, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type Ref, type RefObject } from 'react'
 import {
   AcceptProfileShareDocument,
   RejectProfileShareDocument,
@@ -23,11 +23,8 @@ import { UPDATE_FAILED_MESSAGE } from './shareText'
 import { readMeAgain, useMe } from './useMe'
 import { useWaitingOffers, type PendingOffer } from './useWaitingOffers'
 
-type OfferedProfile = PendingOffer['profile']
 type Household = MeQuery['me']['household']
 type Decision = 'accept' | 'decline'
-/** An offer whose decision waits for the admin's confirmation. */
-type Confirmation = Readonly<{ offer: PendingOffer; decision: Decision }>
 
 const NO_LONGER_WAITING = 'That request is no longer pending.'
 
@@ -88,7 +85,7 @@ function HouseholdOffers({
   onDecided: (notice: string) => void
   /** The container of the offers, where focus that a change takes away returns to the heading. */
   liveList: Ref<HTMLDivElement>
-  /** Takes focus when a refused decision closes because its offer, and so its button, is gone. */
+  /** Takes focus when a refused decline closes because its offer, and so its button, is gone. */
   heading: RefObject<HTMLElement | null>
 }>) {
   // Offers arrive, expire and are withdrawn elsewhere, so a visit shows only the server's answer.
@@ -99,24 +96,34 @@ function HouseholdOffers({
   const client = useApolloClient()
   const [accept] = useMutation(AcceptProfileShareDocument)
   const [decline] = useMutation(RejectProfileShareDocument)
-  // The offer whose acceptance or decline waits for the admin's confirmation. The confirmation shows
-  // the offer as the latest read lists it, and closes when that read no longer lists the offer.
-  const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
+  // The offer whose decline waits for the admin's confirmation. The confirmation shows the offer as
+  // the latest read lists it, and closes when that read no longer lists the offer.
+  const [declining, setDeclining] = useState<PendingOffer | null>(null)
   // The offer whose decision is on its way; no other decision starts until it lands.
   const [deciding, setDeciding] = useState<string | null>(null)
-  // Whether a decision, or the read of the offers that follows it, is on its way. No confirmation
-  // confirms until that read answers: a read sent before one decision could otherwise answer after a
+  // Whether a decision, or the read of the offers that follows it, is on its way. No other decision
+  // is sent until that read answers: a read sent before one decision could otherwise answer after a
   // second decision and bring back the second offer.
   const [changing, setChanging] = useState(false)
   const [refusal, setRefusal] = useState<(Refusal & { offerId: string }) | null>(null)
+  /** The Accept that the admin pressed, until its decision and the read after it are over. */
+  const pressed = useRef<HTMLButtonElement | null>(null)
+
+  // Accept works again after a refusal, and takes back the focus that it gave up, unless the admin
+  // has moved on. An Accept whose offer is gone leaves the focus to the page's heading.
+  useEffect(() => {
+    if (changing) return
+    if (document.activeElement === document.body) pressed.current?.focus()
+    pressed.current = null
+  }, [changing])
 
   // The query keeps a failed read, and the page shows it in place of the list. Rejecting here
   // would report the decision that the read follows as failed.
   const readAgain = () => refetchAfterReadsInFlight(query.observable).catch(() => undefined)
 
   /**
-   * Sends the decision and closes its confirmation once the server takes it; a refusal keeps the
-   * confirmation open with the server's words. Either way the offers are then read again.
+   * Sends the decision. A refusal shows the server's words, in the confirmation while one is open
+   * and above the offers otherwise. Either way the offers are then read again.
    */
   async function decide(offer: PendingOffer, decision: Decision) {
     setRefusal(null)
@@ -144,7 +151,7 @@ function HouseholdOffers({
         setRefusal({ offerId: offer.id, words, byServer: true })
         return true
       }
-      setConfirmation(null)
+      setDeclining(null)
       // An offer whose time ran out as the decision arrived is over, whatever the admin chose.
       if (status === 'EXPIRED') {
         onDecided(NO_LONGER_WAITING)
@@ -171,20 +178,27 @@ function HouseholdOffers({
     return { errors: refusalsIn<UserErrorLike>(payload), status: payload?.share?.status }
   }
 
-  function ask(offer: PendingOffer, decision: Decision) {
+  // Ending the share later is easy, so accepting asks nothing.
+  function acceptNow(offer: PendingOffer, button: HTMLButtonElement) {
+    // Browsers differ in where the focus goes when its button is disabled, so the button lets go.
+    button.blur()
+    pressed.current = button
+    void decide(offer, 'accept')
+  }
+
+  function askToDecline(offer: PendingOffer) {
     setRefusal(null)
-    setConfirmation({ offer, decision })
+    setDeclining(offer)
   }
 
   // While the list goes on past what it shows, an offer that is missing from it can still wait.
   const hasMore = query.data?.householdShares.pageInfo.hasNextPage ?? false
   const confirming =
-    offers.find((offer) => offer.id === confirmation?.offer.id) ??
-    (hasMore ? (confirmation?.offer ?? null) : null)
+    offers.find((offer) => offer.id === declining?.id) ?? (hasMore ? declining : null)
   // An offer that leaves the list while its confirmation is open, or after the answer to a decision
   // was lost, is no longer the admin's to decide, so the page says so. An offer that leaves while
   // their own decision is on its way, or after the server refused it, is that decision's to report.
-  const open = confirmation?.offer.id ?? refusal?.offerId ?? null
+  const open = declining?.id ?? refusal?.offerId ?? null
   const gone =
     open !== null &&
     deciding === null &&
@@ -197,7 +211,7 @@ function HouseholdOffers({
   const [left, setLeft] = useState<{ offerId: string } | null>(null)
   if (gone) {
     setLeft({ offerId: open })
-    setConfirmation(null)
+    setDeclining(null)
     setRefusal(null)
   }
   const sayGone = useEffectEvent(() => onDecided(NO_LONGER_WAITING))
@@ -206,7 +220,7 @@ function HouseholdOffers({
     if (left) sayGone()
   }, [left])
 
-  const refusedAndGone = confirmation !== null && confirming === null && refusal !== null
+  const refusedAndGone = declining !== null && confirming === null && refusal !== null
   useEffect(() => {
     if (refusedAndGone) heading.current?.focus()
   }, [refusedAndGone, heading])
@@ -242,8 +256,8 @@ function HouseholdOffers({
                     <Button
                       variant="filled"
                       aria-label={`Accept ${offeredProfile(offer)}`}
-                      disabled={deciding !== null}
-                      onClick={() => ask(offer, 'accept')}
+                      disabled={changing}
+                      onClick={(event) => acceptNow(offer, event.currentTarget)}
                     >
                       Accept
                     </Button>
@@ -251,7 +265,7 @@ function HouseholdOffers({
                       inverted
                       aria-label={`Decline ${offeredProfile(offer)}`}
                       disabled={deciding !== null}
-                      onClick={() => ask(offer, 'decline')}
+                      onClick={() => askToDecline(offer)}
                     >
                       Decline
                     </DestructiveButton>
@@ -262,30 +276,23 @@ function HouseholdOffers({
           </div>
         )}
       </div>
+      {/* A declined offer spent its share code, which stays spent: asking again takes a new one. */}
       <ConfirmDialog
         opened={confirming !== null}
-        title={
-          confirming && confirmation
-            ? question(confirming, confirmation.decision, household.name)
-            : ''
-        }
-        body={
-          confirming && confirmation
-            ? consequence(confirming, confirmation.decision, household.name)
-            : ''
-        }
-        confirmLabel={confirmation?.decision === 'decline' ? 'Decline' : 'Accept'}
-        destructive={confirmation?.decision === 'decline'}
+        title={confirming ? `Decline ${offeredProfile(confirming)}?` : ''}
+        body={`Whoever asked needs a new share code from ${household.name} to ask again.`}
+        confirmLabel="Decline"
+        destructive
         icon={null}
         pending={confirming !== null && deciding === confirming.id}
         disabled={changing}
         error={refusal?.words}
         onClose={() => {
-          setConfirmation(null)
+          setDeclining(null)
           setRefusal(null)
         }}
         onConfirm={() => {
-          if (confirming && confirmation) void decide(confirming, confirmation.decision)
+          if (confirming) void decide(confirming, 'decline')
         }}
       />
     </>
@@ -302,29 +309,6 @@ function factsOf({ offeredByDisplayName, profile }: PendingOffer): string[] {
 
 function offeredProfile(offer: PendingOffer): string {
   return `${offer.profile.name}'s Profile`
-}
-
-function question(offer: PendingOffer, decision: Decision, household: string): string {
-  if (decision === 'decline') return `Decline ${offeredProfile(offer)}?`
-  return `Accept ${offeredProfile(offer)} into ${household}?`
-}
-
-// A declined offer spent its code, so offering the Profile again takes a new code from this
-// Household.
-function consequence(offer: PendingOffer, decision: Decision, household: string): string {
-  if (decision === 'decline') {
-    return `Whoever asked needs a new share code from ${household} to ask again.`
-  }
-  return acceptance(offer.profile, household)
-}
-
-/** What accepting the offer does, as is true of this Profile. */
-function acceptance(profile: OfferedProfile, household: string): string {
-  const arrives = profile.personalProfile
-    ? `This is someone's Personal Profile. Accepting admits that person to ${household}: they can select any Profile available here, browse its libraries and link a TV to it.`
-    : `${profile.name}'s Profile becomes available in ${household}.`
-  if (!profile.restricted) return arrives
-  return `${arrives} It is restricted, so admins of ${household} supervise it here.`
 }
 
 function ShareOffersLoading() {
