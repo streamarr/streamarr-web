@@ -138,6 +138,10 @@
     "ChangeShareCodeLimitError": [
       "ShareCodeLimitOutOfRangeError"
     ],
+    "ChangedProfileShare": [
+      "ProfileShare",
+      "RemovedProfileShare"
+    ],
     "ClearLanguageOverrideError": [
       "InvalidIdError",
       "ItemNotFoundError"
@@ -521,6 +525,10 @@
       "ProfileShareEndedNotification",
       "ProfileShareOfferedNotification"
     ],
+    "NotificationPlacement": [
+      "NotificationEdge",
+      "RemovedFromList"
+    ],
     "OfferProfileShareError": [
       "ProfileAlreadySharedError",
       "ProfileNotFoundError",
@@ -552,6 +560,10 @@
       "PlaybackStartupFailedError",
       "StartPositionOutOfRangeError",
       "TranscodeCapacityUnavailableError"
+    ],
+    "ProfileSharePlacement": [
+      "ProfileShareEdge",
+      "RemovedFromList"
     ],
     "RecentlyAddedItem": [
       "Episode",
