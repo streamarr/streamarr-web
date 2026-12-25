@@ -192,20 +192,66 @@ describe('upload budget settings', () => {
 
   it.each([
     { entered: '0', refusal: 'The lowest upload speed is 1 Mb/s.' },
+    { entered: '00', refusal: 'The lowest upload speed is 1 Mb/s.' },
+    { entered: '-5', refusal: 'The lowest upload speed is 1 Mb/s.' },
     { entered: '10001', refusal: 'The highest upload speed is 10,000 Mb/s.' },
     { entered: '2147483648', refusal: 'The highest upload speed is 10,000 Mb/s.' },
+    { entered: '10000000000000', refusal: 'The highest upload speed is 10,000 Mb/s.' },
   ])(
     'shouldRefuseWithoutAskingTheServerWhenTheSpeedIsOutsideTheAllowedRange($entered)',
     async ({ entered, refusal }) => {
       const state = serve()
       const { user } = renderAppAt(ENCODING)
       const field = await enterSpeed(user, entered)
+      expect(saveButton()).toBeEnabled()
       await user.click(saveButton())
       expect(await screen.findByText(refusal)).toBeInTheDocument()
       expect(field).toBeInvalid()
       expect(field).toHaveAccessibleDescription(expect.stringContaining(refusal))
       expect(field).toHaveValue(entered)
       expect(state.changes).toEqual([])
+    },
+  )
+
+  // A speed test reports a fraction, and a copied speed can hold a thousands separator.
+  it.each([
+    { entered: '20.5', how: 'types' },
+    { entered: '16.42', how: 'types' },
+    { entered: '20,5', how: 'types' },
+    { entered: '1,000', how: 'types' },
+    { entered: '20.', how: 'types' },
+    { entered: '-', how: 'types' },
+    { entered: '10,000', how: 'pastes' },
+    { entered: '1,000', how: 'pastes' },
+    { entered: '20.5', how: 'pastes' },
+    { entered: '940.25 Mbps', how: 'pastes' },
+  ])(
+    'shouldRefuseWithoutAskingTheServerWhenAdminEntersNoWholeNumber($how $entered)',
+    async ({ entered, how }) => {
+      const state = serve(on(20, 16))
+      const { user } = renderAppAt(ENCODING)
+      const field = await enterSpeed(user, '')
+      if (how === 'pastes') await user.paste(entered)
+      else await user.type(field, entered)
+      expect(saveButton()).toBeEnabled()
+
+      await user.click(saveButton())
+
+      expect(await screen.findByText('Enter a whole number of Mb/s.')).toBeInTheDocument()
+      expect(field).toBeInvalid()
+      expect(field).toHaveValue(entered)
+      expect(state.changes).toEqual([])
+    },
+  )
+
+  it.each(['020', ' 20 '])(
+    'shouldSaveTheWholeNumberWhenAdminEntersItInAnotherForm(%j)',
+    async (entered) => {
+      const state = serve()
+      const { user } = renderAppAt(ENCODING)
+      const field = await enterSpeed(user, `${entered}{Enter}`)
+      await waitFor(() => expect(state.changes).toEqual([20]))
+      await waitFor(() => expect(field).toHaveValue('20'))
     },
   )
 

@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@apollo/client/react'
-import { Button, Center, Loader, NumberInput } from '@mantine/core'
+import { Button, Center, Loader, TextInput } from '@mantine/core'
 import { useEffect, useRef, useState } from 'react'
 import {
   ChangeUploadBudgetDocument,
@@ -25,7 +25,7 @@ export function UploadBudgetSettings() {
     notifyOnNetworkStatusChange: true,
   })
   const [change, { loading: saving }] = useMutation(ChangeUploadBudgetDocument)
-  const [draft, setDraft] = useState<string | number | null>(null)
+  const [draft, setDraft] = useState<string | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
   // Only a confirmed save resolves an unconfirmed one: a refusal or an edit says nothing about
   // whether the earlier change took effect.
@@ -47,16 +47,16 @@ export function UploadBudgetSettings() {
   }
 
   // A correction should not sit under the refusal it answers.
-  function edit(value: string | number) {
+  function edit(value: string) {
     setDraft(value)
     setRefusal(null)
   }
 
   async function save(megabitsPerSecond: number | null, bounds: UploadBudgetSettingFieldsFragment) {
-    // A value too large for GraphQL's Int fails the whole request, which would read as unconfirmed.
-    const outside = rangeRefusal(megabitsPerSecond, bounds)
-    setRefusal(outside)
-    if (outside) return
+    // A value that is no GraphQL Int fails the whole request, which would read as unconfirmed.
+    const refused = speedRefusal(megabitsPerSecond, bounds)
+    setRefusal(refused)
+    if (refused) return
     try {
       const { data } = await change({
         variables: { input: { internetUploadMegabitsPerSecond: megabitsPerSecond } },
@@ -108,7 +108,7 @@ export function UploadBudgetSettings() {
       )}
       <UploadBudgetForm
         setting={setting}
-        value={draft ?? setting.internetUploadMegabitsPerSecond ?? ''}
+        value={draft ?? String(setting.internetUploadMegabitsPerSecond ?? '')}
         onEdit={edit}
         busy={saving || query.loading}
         saving={saving}
@@ -129,36 +129,32 @@ function UploadBudgetForm({
   onSave,
 }: Readonly<{
   setting: UploadBudgetSettingFieldsFragment
-  value: string | number
-  onEdit: (value: string | number) => void
+  value: string
+  onEdit: (value: string) => void
   busy: boolean
   saving: boolean
   refusal: string | null
   onSave: (megabitsPerSecond: number | null) => void
 }>) {
   const requested = requestedSpeed(value)
-  const changed = requested !== undefined && requested !== setting.internetUploadMegabitsPerSecond
+  const changed = requested !== (setting.internetUploadMegabitsPerSecond ?? null)
 
   function submit(event: React.SubmitEvent) {
     event.preventDefault()
-    if (requested === undefined || !changed || busy) return
+    if (!changed || busy) return
     onSave(requested)
   }
 
   return (
     <form className={styles.form} onSubmit={submit}>
-      <NumberInput
+      {/* A number field drops a sign or a separator and saves the digits that are left. */}
+      <TextInput
         label="Internet upload speed"
         description={description(setting)}
         placeholder="Off"
         value={value}
-        onChange={onEdit}
-        min={setting.minimumInternetUploadMegabitsPerSecond}
-        max={setting.maximumInternetUploadMegabitsPerSecond}
-        clampBehavior="none"
-        allowDecimal={false}
-        allowNegative={false}
-        hideControls
+        onChange={(event) => onEdit(event.currentTarget.value)}
+        inputMode="numeric"
         rightSection={<span className={styles.fieldNote}>Mb/s</span>}
         rightSectionWidth={64}
         readOnly={saving}
@@ -179,17 +175,20 @@ function UploadBudgetForm({
   )
 }
 
-// An empty field asks to turn the budget off; an entry that is not yet a number asks for nothing.
-function requestedSpeed(value: string | number): number | null | undefined {
-  if (value === '') return null
-  return typeof value === 'number' ? value : undefined
+// An empty field asks to turn the budget off. An entry with a separator is no whole number, even
+// `10,000`, which means ten in some countries and ten thousand in others.
+function requestedSpeed(value: string): number | null {
+  const entry = value.trim()
+  if (entry === '') return null
+  return /^-?\d+$/.test(entry) ? Number(entry) : Number.NaN
 }
 
-function rangeRefusal(
+function speedRefusal(
   megabitsPerSecond: number | null,
   bounds: UploadBudgetSettingFieldsFragment,
 ): string | null {
   if (megabitsPerSecond === null) return null
+  if (Number.isNaN(megabitsPerSecond)) return 'Enter a whole number of Mb/s.'
   const lowest = bounds.minimumInternetUploadMegabitsPerSecond
   const highest = bounds.maximumInternetUploadMegabitsPerSecond
   if (megabitsPerSecond < lowest) return `The lowest upload speed is ${megabits(lowest)} Mb/s.`
