@@ -164,6 +164,7 @@ async function expectFingerSize(menu: Locator) {
   for (const control of await controls.all()) {
     const { width = 0, height = 0 } = (await control.boundingBox()) ?? {}
     const smallest = Math.min(width, height)
-    expect(smallest, await control.getAttribute('aria-label')).toBeGreaterThanOrEqual(44)
+    const name = (await control.getAttribute('aria-label')) ?? (await control.textContent())
+    expect(smallest, name ?? undefined).toBeGreaterThanOrEqual(44)
   }
 }
