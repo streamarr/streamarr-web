@@ -19,9 +19,9 @@ import { PageNotice } from '../ui/PageNotice'
 import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
 import styles from './Sharing.module.css'
+import { ShareCard } from './ShareCard'
 import { statusAt } from './shareLists'
-import { ShareRequest } from './ShareRequest'
-import { UPDATE_FAILED_MESSAGE } from './shareText'
+import { profileFacts, UPDATE_FAILED_MESSAGE } from './shareText'
 import { readMeAgain, useMe } from './useMe'
 import { useNow } from './useNow'
 import { useWaitingOffers, type PendingOffer } from './useWaitingOffers'
@@ -257,10 +257,13 @@ function HouseholdOffers({
           <div className={`${settingsStyles.formPanel} ${styles.section}`}>
             <ul className={styles.rows}>
               {offers.map((offer) => (
-                <ShareRequest
+                <ShareCard
                   key={offer.id}
                   name={offer.profile.name}
-                  facts={factsOf(offer)}
+                  facts={profileFacts(
+                    offer.profile,
+                    offer.offeredByDisplayName && `Requested by ${offer.offeredByDisplayName}`,
+                  )}
                   expiresAt={offer.expiresAt}
                 >
                   <span className={styles.actions}>
@@ -281,7 +284,7 @@ function HouseholdOffers({
                       Decline
                     </DestructiveButton>
                   </span>
-                </ShareRequest>
+                </ShareCard>
               ))}
             </ul>
           </div>
@@ -310,14 +313,6 @@ function HouseholdOffers({
       />
     </>
   )
-}
-
-function factsOf({ offeredByDisplayName, profile }: PendingOffer): string[] {
-  return [
-    ...(offeredByDisplayName ? [`Requested by ${offeredByDisplayName}`] : []),
-    ...(profile.personalProfile ? ['Personal Profile'] : []),
-    ...(profile.restricted ? ['Restricted'] : []),
-  ]
 }
 
 function offeredProfile(offer: PendingOffer): string {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { expiryLabel } from './shareText'
+import { expiryLabel, profileFacts } from './shareText'
 
 const NOW = new Date('2026-08-20T12:00:00Z')
 
@@ -23,5 +23,21 @@ describe('expiryLabel', () => {
 
   it('shouldSayExpiredWhenTheTimeHasPassed', () => {
     expect(expiryLabel('2026-08-20T11:59:00Z', NOW)).toBe('Expired')
+  })
+})
+
+describe('profileFacts', () => {
+  it('shouldLeadWithWhoBroughtTheProfileWhenTheServerNamesThem', () => {
+    const profile = { personalProfile: true, restricted: true }
+
+    expect(profileFacts(profile, 'Shared by Sam')).toEqual([
+      'Shared by Sam',
+      'Personal Profile',
+      'Restricted',
+    ])
+  })
+
+  it.each([null, undefined])('shouldSayNothingWhenNothingIsKnownOfTheProfile(%s)', (byline) => {
+    expect(profileFacts({ personalProfile: false, restricted: false }, byline)).toEqual([])
   })
 })

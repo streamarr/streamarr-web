@@ -10,7 +10,7 @@ import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/use
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { DestructiveButton } from '../ui/DestructiveButton'
 import { FailureRow } from '../ui/Failure'
-import { ShareRequest } from './ShareRequest'
+import { ShareCard } from './ShareCard'
 import { ShareWithAnotherHousehold } from './ShareWithAnotherHousehold'
 import { SharingSection } from './SharingSection'
 import { statusAt } from './shareLists'
@@ -223,7 +223,7 @@ export function WhereShared({
           const household = householdName(share.householdId)
           if (share.status === 'PENDING')
             return (
-              <ShareRequest
+              <ShareCard
                 key={share.id}
                 name={household}
                 facts={[`Waiting for an admin of ${household} to accept`]}
@@ -238,7 +238,7 @@ export function WhereShared({
                 >
                   Cancel request
                 </DestructiveButton>
-              </ShareRequest>
+              </ShareCard>
             )
           return (
             <li key={share.id} className={styles.row}>

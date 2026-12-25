@@ -1,5 +1,5 @@
 /* A pending share request, on the brand blue. */
-.request {
+.card {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -85,7 +85,7 @@
 
 /* At phone width the decision goes under the name, so the name keeps the card's width. */
 @media (max-width: 760px) {
-  .request {
+  .card {
     flex-direction: column;
     align-items: flex-start;
   }

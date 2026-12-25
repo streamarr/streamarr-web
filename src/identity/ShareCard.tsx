@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react'
 import { initials } from '../ui/ProfileTile'
-import styles from './ShareRequest.module.css'
+import styles from './ShareCard.module.css'
 import { expiryLabel } from './shareText'
 
 /**
  * A pending share request as a card: whose Profile it brings, or which Household it goes to, the
  * facts that are true of it and the time left. `children` are what the person may do about it.
  */
-export function ShareRequest({
+export function ShareCard({
   name,
   facts,
   expiresAt,
@@ -19,7 +19,7 @@ export function ShareRequest({
   children: ReactNode
 }>) {
   return (
-    <li className={styles.request}>
+    <li className={styles.card}>
       <span className={styles.subject}>
         <span className={styles.mark} aria-hidden>
           {initials(name)}
