@@ -1270,6 +1270,7 @@ function startSessionPlayback({
     })
     retryPeriod = period
     const options: StreamSourceOptions = {
+      startPositionSeconds: resume?.position ?? startAt,
       startupDeadline,
       retryPeriod: period,
       videoPreference: hlsVideoPreference(declaration, dynamicRange),
@@ -2532,6 +2533,8 @@ interface StreamFailure {
 }
 
 interface StreamSourceOptions {
+  /** Where hls.js starts to load the stream; without one, it starts where the playlist does. */
+  startPositionSeconds?: number
   onFatal: () => void
   onFirstFrame: () => void
   onFormatFailure: (reason: PlaybackFormatFailure) => void
@@ -2571,14 +2574,17 @@ function attach(video: HTMLVideoElement, url: string, options: HlsSourceOptions)
   const failSubtitles = (rendition: number) => {
     if (tracks.stopFailedSubtitles(rendition)) options.onSubtitlesFailed()
   }
-  const hls: Hls = new Hls(
-    hlsPlaybackConfig({
+  const hls: Hls = new Hls({
+    ...hlsPlaybackConfig({
       player: () => hls,
       videoPreference: options.videoPreference,
       onSubtitleRenditionFailed: failSubtitles,
       retryPeriod: options.retryPeriod,
     }),
-  )
+    // The metadata loads with the first segment, too late for the element's seek to choose it. The
+    // server writes no EXT-X-START for a stream session that replaces one that has played.
+    startPosition: options.startPositionSeconds ?? -1,
+  })
   const tracks = hlsTrackSource({
     hls,
     createDeadline: createStartupDeadline,

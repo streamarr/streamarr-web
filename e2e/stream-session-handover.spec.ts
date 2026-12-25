@@ -16,7 +16,10 @@ import {
 
 test.use({ serviceWorkers: 'block' })
 
+const SEGMENT_SECONDS = 6
+// Inside a segment, away from its edges.
 const RESUME_SECONDS = 1234
+const SEGMENT_HOLDING_THE_RESUME_POINT = Math.floor(RESUME_SECONDS / SEGMENT_SECONDS)
 // Where a copy that ran short of its playlist's advertised end really ends.
 const REAL_END_SECONDS = 1200
 // Far short of the 30 s within which playback has to start.
@@ -116,6 +119,22 @@ async function seekWhilePaused(page: Page, seconds: number) {
     video.currentTime = to
   }, seconds)
 }
+
+// The server writes no EXT-X-START for a replacement once playback has moved from its start position,
+// so only the player can name the position.
+test('a replacement stream session is first asked for the segment that holds the resume point', async ({
+  page,
+  request,
+}) => {
+  const { segments, publish } = await serveThePlaybackSession(page, request)
+  await page.goto('/play/file-1')
+  await seekWhilePaused(page, RESUME_SECONDS)
+
+  publish(streaming('replacement'))
+
+  await expect.poll(() => segments.replacement.length).toBeGreaterThan(0)
+  expect(segments.replacement[0]).toBe(SEGMENT_HOLDING_THE_RESUME_POINT)
+})
 
 test('a replacement attached past a real end ends playback there once the server publishes it', async ({
   page,
