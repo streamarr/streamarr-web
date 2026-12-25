@@ -1,7 +1,7 @@
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { CSRF_HEADER, readCsrfCookie } from '../auth/csrf'
-import { issueCsrfToken, refuseCsrfToken } from '../test/csrfCookie'
+import { issueCsrfToken, refuseCsrfToken, refuseCsrfTokenLate } from '../test/csrfCookie'
 import { server } from '../test/server'
 import { AuthApiError, request } from './http'
 
@@ -42,6 +42,43 @@ describe('http requests', () => {
       { token: 'stale-token', body },
       { token: readCsrfCookie(), body },
     ])
+  })
+
+  it.each([
+    ['ItReadNoneBefore', null],
+    ['ItReadAnotherOneBefore', 'stale-token'],
+  ])('shouldRetryWithTheNewTokenThatThePageReadsLateWhen%s', async (_case, earlier) => {
+    if (earlier) issueCsrfToken(earlier)
+    const headers: (string | null)[] = []
+    server.use(
+      http.post('/api/test/late-cookie', ({ request: received }) => {
+        headers.push(received.headers.get(CSRF_HEADER))
+        if (headers.length === 1) return refuseCsrfTokenLate('fresh-token')
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+
+    await request('/api/test/late-cookie', { method: 'POST' })
+
+    expect(headers).toEqual([earlier, 'fresh-token'])
+  })
+
+  it('shouldNotResendForAnotherIdentityThatTookOverDuringTheWait', async () => {
+    let attempts = 0
+    server.use(
+      http.post('/api/test/overtaken', () => {
+        attempts += 1
+        return refuseCsrfTokenLate('fresh-token')
+      }),
+    )
+    // The identity changes as the new token becomes readable.
+    const mayResend = () => readCsrfCookie() === null
+
+    await expect(
+      request('/api/test/overtaken', { method: 'POST' }, { mayResend }),
+    ).rejects.toMatchObject({ code: 'CSRF_TOKEN_REQUIRED' })
+
+    expect(attempts).toBe(1)
   })
 
   it('shouldStopAfterOneRetryWhenCsrfRecoveryStillFails', async () => {

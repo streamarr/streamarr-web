@@ -2,7 +2,7 @@ import { gql, type NormalizedCacheObject } from '@apollo/client'
 import { HttpResponse, graphql, http } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { CSRF_HEADER, readCsrfCookie } from '../auth/csrf'
-import { issueCsrfToken, refuseCsrfToken } from '../test/csrfCookie'
+import { issueCsrfToken, refuseCsrfToken, refuseCsrfTokenLate } from '../test/csrfCookie'
 import { server } from '../test/server'
 import { deferred } from '../test/deferred'
 import { beginIdentitySwitch, boundToCurrentIdentity, createApolloClient } from './client'
@@ -73,6 +73,25 @@ describe('apollo client', () => {
       data: { me: ME },
     })
     expect(headers).toEqual(['stale-token', readCsrfCookie()])
+  })
+
+  it.each([
+    ['ItReadNoneBefore', null],
+    ['ItReadAnotherOneBefore', 'stale-token'],
+  ])('shouldRetryWithTheNewTokenThatThePageReadsLateWhen%s', async (_case, earlier) => {
+    if (earlier) issueCsrfToken(earlier)
+    const headers: (string | null)[] = []
+    server.use(
+      http.post('/graphql', ({ request }) => {
+        headers.push(request.headers.get(CSRF_HEADER))
+        if (headers.length === 1) return refuseCsrfTokenLate('fresh-token')
+        return HttpResponse.json({ data: { me: ME } })
+      }),
+    )
+
+    await createApolloClient(vi.fn()).query({ query: MeDocument })
+
+    expect(headers).toEqual([earlier, 'fresh-token'])
   })
 
   it('shouldSendNothingWhileASwitchIsUnderwayWhenTheSwitchBeginsAsAnOperationStarts', async () => {

@@ -10,8 +10,8 @@ import {
 } from '@apollo/client'
 import { ErrorLink } from '@apollo/client/link/error'
 import { Kind, OperationTypeNode } from 'graphql'
-import { map, Observable, type Subscription, throwError } from 'rxjs'
-import { csrfHeaders, isCsrfRejection } from '../auth/csrf'
+import { from, map, mergeMap, Observable, type Subscription, throwError } from 'rxjs'
+import { CSRF_HEADER, csrfHeaders, isCsrfRejection, waitForAnotherCsrfToken } from '../auth/csrf'
 import generatedIntrospection from './generated/possibleTypes.json'
 import type { ShareCodeStatus } from './generated/graphql'
 import { decideAuthRoute, extractAuthContext } from './errorRouting'
@@ -272,7 +272,10 @@ export function createApolloClient(
       operation.getContext()[CSRF_RETRY_ATTEMPTED] !== true
     ) {
       operation.setContext({ [CSRF_RETRY_ATTEMPTED]: true })
-      return forward(operation)
+      const { headers } = operation.getContext() as { headers?: Record<string, string> }
+      return from(waitForAnotherCsrfToken(headers?.[CSRF_HEADER] ?? null)).pipe(
+        mergeMap(() => forward(operation)),
+      )
     }
 
     // The session probe opts out of the navigation only; it still gets the CSRF retry.

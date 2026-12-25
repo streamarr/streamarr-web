@@ -16,6 +16,35 @@ export function issueCsrfToken(token: string) {
  */
 export function refuseCsrfToken() {
   issueCsrfToken(crypto.randomUUID())
+  return csrfRefusal()
+}
+
+/**
+ * The same refusal, but the page can read the token that it sets only from its third look on.
+ * WebKit can show a page a new cookie well after the answer that set it.
+ */
+export function refuseCsrfTokenLate(token: string) {
+  const earlier = document.cookie
+  let looks = 0
+  Object.defineProperty(document, 'cookie', {
+    configurable: true,
+    get: () => {
+      looks += 1
+      if (looks < 3) return earlier
+      showCookies()
+      issueCsrfToken(token)
+      return document.cookie
+    },
+  })
+  onTestFinished(showCookies)
+  return csrfRefusal()
+}
+
+function showCookies() {
+  Reflect.deleteProperty(document, 'cookie')
+}
+
+function csrfRefusal() {
   return HttpResponse.json(
     { code: CSRF_REJECTION_CODE, message: 'The CSRF token is missing or invalid.' },
     { status: 403 },
