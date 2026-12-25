@@ -40,7 +40,7 @@ export function ProfileMenu({
   onServerSettings?: () => void
   /** Opens the selected Profile's settings; offered only while a Profile is selected. */
   onProfileSettings?: () => void
-  /** Opens the Household's settings; offered only to its admins in an account session. */
+  /** Opens the Household's settings; offered only to its admin, while they watch there. */
   onHouseholdSettings?: () => void
   /** Opens the Account's Notifications; offered in any account session. */
   onNotifications?: () => void
@@ -205,7 +205,7 @@ export function ProfileMenu({
           {householdSettings && (
             <MenuEntry
               icon="settings"
-              label="Household settings"
+              label={`${me.household.name} settings`}
               count={{ value: waitingOffers, words: offersWaiting }}
               onChoose={closeThen(householdSettings)}
             />
@@ -267,6 +267,6 @@ function rowLabel(profile: SelectableProfile) {
 
 function roleLabel(me: Me): string | null {
   if (me.serverAdmin) return 'Server admin'
-  if (me.householdRole === 'ADMIN') return 'Household admin'
+  if (canManageHousehold(me)) return `Admin of ${me.household.name}`
   return null
 }

@@ -1,0 +1,17 @@
+/* A Household's name can be any length. */
+.page {
+  overflow-wrap: anywhere;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-18);
+  font-size: var(--font-size-emphasis);
+  line-height: var(--line-height-prose);
+}
+
+.panel p {
+  margin: 0;
+}

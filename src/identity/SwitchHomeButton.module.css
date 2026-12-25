@@ -1,0 +1,15 @@
+/* A Household's name can be longer than the row, so the button grows rather than cut it. */
+.button {
+  height: auto;
+  min-height: var(--button-height);
+  max-width: 100%;
+  padding-block: var(--spacing-8);
+}
+
+.label {
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: var(--line-height-prose);
+  text-align: left;
+}

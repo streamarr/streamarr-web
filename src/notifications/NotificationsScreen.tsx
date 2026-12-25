@@ -36,7 +36,7 @@ export function NotificationsScreen() {
   // A change can take away the row, or the Review, that has focus; focus then goes to the heading.
   const liveList = useFocusFallback(heading)
   return (
-    <div className={`${settingsStyles.settings} ${styles.page}`}>
+    <div className={`${settingsStyles.settings} ${settingsStyles.readingPage}`}>
       <div className={settingsStyles.pageHeading}>
         <h1 ref={heading} tabIndex={-1}>
           Notifications

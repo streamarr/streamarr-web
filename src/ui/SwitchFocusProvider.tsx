@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 
-type Place = 'profile-menu'
+type Place = 'profile-menu' | 'household-settings'
 
 function createSwitchFocus() {
   let due: Place | null = null

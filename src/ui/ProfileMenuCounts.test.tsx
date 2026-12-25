@@ -75,7 +75,7 @@ async function openTheProfileMenu() {
 
 const MARA_LINE = 'The Profile “Mara” is now shared with “Cabin”.'
 const SHARE_OFFERS: SettingsPage = {
-  area: 'Household settings',
+  area: 'Smith Family settings',
   heading: 'Pending share requests',
   section: 'Pending share requests',
 }
@@ -468,7 +468,9 @@ describe('The count of offers waiting in the Profile menu', () => {
     const menu = await openTheProfileMenu()
 
     expect(
-      await menu.findByRole('button', { name: 'Household settings, 99+ pending share requests' }),
+      await menu.findByRole('button', {
+        name: 'Smith Family settings, 99+ pending share requests',
+      }),
     ).toBeVisible()
     expect(offerReads).toBe(0)
   })
@@ -496,17 +498,17 @@ describe('The count of offers waiting in the Profile menu', () => {
     const { socket } = serveHome()
     serveWaitingOffers([offer()])
     const menu = await openTheProfileMenu()
-    await menu.findByRole('button', { name: 'Household settings, 1 pending share request' })
+    await menu.findByRole('button', { name: 'Smith Family settings, 1 pending share request' })
     await followingPendingCount(socket)
 
     socket.publish('PendingOfferCountChanged', pendingCountChanged(120))
-    await menu.findByRole('button', { name: 'Household settings, 99+ pending share requests' })
+    await menu.findByRole('button', { name: 'Smith Family settings, 99+ pending share requests' })
     socket.publish('PendingOfferCountChanged', pendingCountChanged(51))
-    await menu.findByRole('button', { name: 'Household settings, 51 pending share requests' })
+    await menu.findByRole('button', { name: 'Smith Family settings, 51 pending share requests' })
     socket.publish('PendingOfferCountChanged', pendingCountChanged(0))
 
-    expect(await menu.findByRole('button', { name: 'Household settings' })).toHaveTextContent(
-      /^Household settings$/,
+    expect(await menu.findByRole('button', { name: 'Smith Family settings' })).toHaveTextContent(
+      /^Smith Family settings$/,
     )
   })
 
@@ -533,12 +535,12 @@ describe('The count of offers waiting in the Profile menu', () => {
     await comeBackOnlineUntil(reads, 2)
 
     socket.publish('PendingOfferCountChanged', pendingCountChanged(51))
-    await menu.findByRole('button', { name: 'Household settings, 51 pending share requests' })
+    await menu.findByRole('button', { name: 'Smith Family settings, 51 pending share requests' })
     onItsWay.resolve()
     await comeBackOnlineUntil(reads, 3)
 
     expect(
-      menu.getByRole('button', { name: 'Household settings, 51 pending share requests' }),
+      menu.getByRole('button', { name: 'Smith Family settings, 51 pending share requests' }),
     ).toBeVisible()
   })
 
@@ -548,7 +550,7 @@ describe('The count of offers waiting in the Profile menu', () => {
     const reads = readsThatCanBeHeld(() => pendingCountData(1))
     server.use(graphql.query('PendingOfferCount', reads.resolver))
     const menu = await openTheProfileMenu()
-    await menu.findByRole('button', { name: 'Household settings, 1 pending share request' })
+    await menu.findByRole('button', { name: 'Smith Family settings, 1 pending share request' })
     await followingPendingCount(socket)
     const read = reads.holdNext()
     onTestFinished(read.release)
@@ -562,7 +564,7 @@ describe('The count of offers waiting in the Profile menu', () => {
     await read.arrived
 
     expect(
-      menu.getByRole('button', { name: 'Household settings, 1 pending share request' }),
+      menu.getByRole('button', { name: 'Smith Family settings, 1 pending share request' }),
     ).toBeVisible()
   })
 
@@ -573,7 +575,7 @@ describe('The count of offers waiting in the Profile menu', () => {
     const menu = await openTheProfileMenu()
 
     const entry = await menu.findByRole('button', {
-      name: 'Household settings, 2 pending share requests',
+      name: 'Smith Family settings, 2 pending share requests',
     })
     expect(within(entry).getByText('2')).toBeVisible()
   })
@@ -585,7 +587,7 @@ describe('The count of offers waiting in the Profile menu', () => {
     const menu = await openTheProfileMenu()
 
     expect(
-      await menu.findByRole('button', { name: 'Household settings, 1 pending share request' }),
+      await menu.findByRole('button', { name: 'Smith Family settings, 1 pending share request' }),
     ).toBeVisible()
   })
 
@@ -597,8 +599,8 @@ describe('The count of offers waiting in the Profile menu', () => {
 
     // The Notifications count shows that the counts have been read.
     await menu.findByRole('button', { name: 'Notifications, 3 unread' })
-    expect(menu.getByRole('button', { name: 'Household settings' })).toHaveTextContent(
-      /^Household settings$/,
+    expect(menu.getByRole('button', { name: 'Smith Family settings' })).toHaveTextContent(
+      /^Smith Family settings$/,
     )
   })
 
@@ -606,18 +608,18 @@ describe('The count of offers waiting in the Profile menu', () => {
     const { socket } = serveHome()
     const held = serveWaitingOffers([offer()])
     const menu = await openTheProfileMenu()
-    await menu.findByRole('button', { name: 'Household settings, 1 pending share request' })
+    await menu.findByRole('button', { name: 'Smith Family settings, 1 pending share request' })
     await followingPendingCount(socket)
 
     held.offers = [offerOfLeo(), offer()]
     socket.publish('ProfileShareChanged', shareChanged(LEO_OFFER, liveShare(offerOfLeo())))
     socket.publish('PendingOfferCountChanged', pendingCountChanged(held.offers.length))
-    await menu.findByRole('button', { name: 'Household settings, 2 pending share requests' })
+    await menu.findByRole('button', { name: 'Smith Family settings, 2 pending share requests' })
     held.offers = [offerOfLeo()]
     socket.publish('ProfileShareChanged', shareChanged(OFFER_ID, liveShare({ status: 'ACTIVE' })))
     socket.publish('PendingOfferCountChanged', pendingCountChanged(held.offers.length))
 
-    await menu.findByRole('button', { name: 'Household settings, 1 pending share request' })
+    await menu.findByRole('button', { name: 'Smith Family settings, 1 pending share request' })
   })
 
   it('shouldCountAgainWhenTheServerEndsTheChangesOfBothCountsWithAnOverflow', async () => {
@@ -625,7 +627,7 @@ describe('The count of offers waiting in the Profile menu', () => {
     serveWaitingOffers([offer()])
     const menu = await openTheProfileMenu()
     await menu.findByRole('button', { name: 'Notifications, 3 unread' })
-    await menu.findByRole('button', { name: 'Household settings, 1 pending share request' })
+    await menu.findByRole('button', { name: 'Smith Family settings, 1 pending share request' })
     await followingPendingCount(socket)
     await followingNotificationChanges(socket)
     const subscribesTo = (operation: string) =>
@@ -658,7 +660,7 @@ describe('The count of offers waiting in the Profile menu', () => {
       { name: 'Notifications, 4 unread' },
       { timeout: SOCKET_RECONNECT_DEADLINE_MS },
     )
-    await menu.findByRole('button', { name: 'Household settings, 2 pending share requests' })
+    await menu.findByRole('button', { name: 'Smith Family settings, 2 pending share requests' })
   })
 
   it('shouldKeepTheWaitingCountCurrentWhenTheAdminHasLeftShareOffers', async () => {
@@ -667,7 +669,7 @@ describe('The count of offers waiting in the Profile menu', () => {
     const { user } = renderAppAt('/settings/household/offers')
     await screen.findByRole('button', { name: "Accept Alex's Profile" })
     await followingPendingCount(socket)
-    await leaveForHome(user, { area: 'Household settings', heading: 'Pending share requests' })
+    await leaveForHome(user, { area: 'Smith Family settings', heading: 'Pending share requests' })
 
     held.offers = []
     socket.publish('ProfileShareChanged', shareChanged(OFFER_ID, liveShare({ status: 'ACTIVE' })))
@@ -675,8 +677,8 @@ describe('The count of offers waiting in the Profile menu', () => {
     await user.click(screen.getByRole('button', { name: /^Profile menu/ }))
 
     const menu = within(await screen.findByTestId('profile-menu'))
-    expect(await menu.findByRole('button', { name: 'Household settings' })).toHaveTextContent(
-      /^Household settings$/,
+    expect(await menu.findByRole('button', { name: 'Smith Family settings' })).toHaveTextContent(
+      /^Smith Family settings$/,
     )
   })
 
@@ -716,8 +718,8 @@ describe('The count of offers waiting in the Profile menu', () => {
 
     await user.click(screen.getByRole('button', { name: /^Profile menu/ }))
     const menu = within(await screen.findByTestId('profile-menu'))
-    expect(menu.getByRole('button', { name: 'Household settings' })).toHaveTextContent(
-      /^Household settings$/,
+    expect(menu.getByRole('button', { name: 'Smith Family settings' })).toHaveTextContent(
+      /^Smith Family settings$/,
     )
   })
 
@@ -735,13 +737,13 @@ describe('The count of offers waiting in the Profile menu', () => {
     // The next read goes out only once the failed one has settled.
     await comeBackOnlineUntil(reads, 2)
 
-    expect(menu.getByRole('button', { name: 'Household settings' })).toHaveTextContent(
-      /^Household settings$/,
+    expect(menu.getByRole('button', { name: 'Smith Family settings' })).toHaveTextContent(
+      /^Smith Family settings$/,
     )
     expect(within(screen.getByRole('banner')).queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.queryByText('The offers could not be read.')).not.toBeInTheDocument()
     later.release()
-    await menu.findByRole('button', { name: 'Household settings, 1 pending share request' })
+    await menu.findByRole('button', { name: 'Smith Family settings, 1 pending share request' })
   })
 
   it.each([
@@ -755,7 +757,7 @@ describe('The count of offers waiting in the Profile menu', () => {
     // The menu reads the identity it shows, so its reads have gone out by now.
     await menu.findByRole('button', { name: 'Sign out' })
 
-    expect(menu.queryByRole('button', { name: /^Household settings/ })).not.toBeInTheDocument()
+    expect(menu.queryByRole('button', { name: /^Smith Family settings/ })).not.toBeInTheDocument()
     expect(held.reads).toBe(0)
     expect(socket.isLive('PendingOfferCountChanged')).toBe(false)
     expect(socket.isLive('ProfileShareChanged')).toBe(false)

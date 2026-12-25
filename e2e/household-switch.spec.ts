@@ -1,0 +1,45 @@
+import { expect, test } from '@playwright/test'
+import { LONG_NAME, serveHouseholds } from './households'
+import { expectNothingCutOff } from './nothingCutOff'
+
+// The page's GraphQL requests must reach page.route, which a service worker would answer first.
+test.use({ serviceWorkers: 'block' })
+
+const OFFERS = '/settings/household/offers'
+const PHONE = { width: 390, height: 844 }
+const DESKTOP = { width: 1440, height: 900 }
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  for (const { viewport, widestMenu } of [
+    { viewport: PHONE, widestMenu: PHONE.width },
+    { viewport: DESKTOP, widestMenu: 300 },
+  ]) {
+    test(`an old link leads back to the page it was for, in ${colorScheme} at ${viewport.width} pixels wide`, async ({
+      page,
+      request,
+    }) => {
+      await page.emulateMedia({ colorScheme })
+      await page.setViewportSize(viewport)
+      await serveHouseholds(page, request, { visiting: true, homeName: LONG_NAME })
+      await page.goto(OFFERS)
+      const button = page.getByRole('button', { name: `Switch to ${LONG_NAME}` })
+      await expect(
+        page.getByText(`You're watching in Cabin. These settings are for ${LONG_NAME}.`),
+      ).toBeVisible()
+      await expect(page.getByRole('button', { name: "Accept Mara's Profile" })).toHaveCount(0)
+      await expectNothingCutOff(page, button)
+
+      await button.focus()
+      await page.keyboard.press('Enter')
+
+      await expect(page.getByRole('button', { name: "Accept Mara's Profile" })).toBeVisible()
+      await expect(
+        page.getByRole('region', { name: 'Pending share requests' }).first(),
+      ).toBeFocused()
+      await expect(page).toHaveURL(new RegExp(`${OFFERS}$`))
+      const menu = page.getByRole('navigation', { name: `${LONG_NAME} settings` })
+      await expectNothingCutOff(page, menu.getByText(`${LONG_NAME} settings`))
+      expect((await menu.boundingBox())?.width).toBeLessThanOrEqual(widestMenu)
+    })
+  }
+}
