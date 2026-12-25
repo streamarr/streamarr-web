@@ -2,7 +2,8 @@ import type { APIRequestContext, Page } from '@playwright/test'
 import { STUB_URL } from './ports'
 import { THREE_OFFERS } from './sharingPages'
 
-const PIN = '4242'
+export const PIN = '4242'
+const HOUR = 60 * 60 * 1000
 
 /** A Household's name that is too long for one line of any menu or button. */
 export const LONG_NAME = 'The Montgomery-Fitzgerald-Featherstonehaugh Family of Northumberland'
@@ -73,6 +74,14 @@ export async function serveHouseholds(
       householdAdministration: { __typename: 'HouseholdAdministration', pendingOfferCount: 3 },
     }),
     ShareOffers: () => THREE_OFFERS,
+    Notifications: () => offerToReview(),
+    MarkNotificationsRead: () => ({
+      markNotificationsRead: {
+        __typename: 'MarkNotificationsReadPayload',
+        unreadNotificationCount: 0,
+        userErrors: [],
+      },
+    }),
   }
 
   await request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })
@@ -109,4 +118,30 @@ export async function serveHouseholds(
     return route.fulfill({ json: tokens() })
   })
   return session
+}
+
+function offerToReview() {
+  return {
+    notifications: {
+      __typename: 'NotificationConnection',
+      edges: [
+        {
+          __typename: 'NotificationEdge',
+          cursor: 'cursor-001',
+          orderKey: 'key-001',
+          node: {
+            __typename: 'ProfileShareOfferedNotification',
+            id: 'offer-of-mara',
+            message: 'Review the request to share the Profile “Mara” with your Household.',
+            latestEventAt: new Date(Date.now() - HOUR).toISOString(),
+            unread: true,
+            expiresAt: new Date(Date.now() + 72 * HOUR).toISOString(),
+            resolution: null,
+            answer: null,
+          },
+        },
+      ],
+      pageInfo: { __typename: 'PageInfo', hasNextPage: false, endCursor: 'cursor-001' },
+    },
+  }
 }

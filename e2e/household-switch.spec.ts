@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { LONG_NAME, serveHouseholds } from './households'
+import { LONG_NAME, PIN, serveHouseholds } from './households'
 import { expectNothingCutOff } from './nothingCutOff'
 
 // The page's GraphQL requests must reach page.route, which a service worker would answer first.
@@ -42,4 +42,28 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect((await menu.boundingBox())?.width).toBeLessThanOrEqual(widestMenu)
     })
   }
+}
+
+for (const viewport of [PHONE, DESKTOP]) {
+  test(`Review asks for the PIN and then opens the request, at ${viewport.width} pixels wide`, async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize(viewport)
+    await serveHouseholds(page, request, { visiting: true, pin: true, homeName: LONG_NAME })
+    await page.goto('/notifications')
+    const review = page.getByRole('button', { name: `Review in ${LONG_NAME}` })
+    await expect(review).toBeVisible()
+    await expectNothingCutOff(page, review)
+
+    await review.click()
+    await expect(page.getByRole('heading', { name: /Enter Alex.s PIN/ })).toBeVisible()
+    await page.keyboard.type(PIN)
+    await page.keyboard.press('Enter')
+
+    await expect(page).toHaveURL(new RegExp(`${OFFERS}$`))
+    await expect(page.getByRole('button', { name: "Accept Mara's Profile" })).toBeVisible()
+    await page.goBack()
+    await expect(page.getByRole('link', { name: 'Review' })).toBeVisible()
+  })
 }
