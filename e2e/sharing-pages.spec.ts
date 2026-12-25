@@ -242,7 +242,10 @@ test('an issued code and its link are copied on a page that gets no clipboard, a
 })
 
 // A notice also says what failed or is unknown, so it never takes the colour of a success.
-test('a page notice is plain text on a quiet panel', async ({ page, request }) => {
+test('a page notice is white on the brand blue, and so is the ring on its dismiss button', async ({
+  page,
+  request,
+}) => {
   await serveSharingPages(page, request, codeIssueAnswers())
   await page.goto('/settings/household/codes')
   await page.getByRole('button', { name: 'Issue a share code' }).click()
@@ -250,10 +253,15 @@ test('a page notice is plain text on a quiet panel', async ({ page, request }) =
 
   const dismiss = page.getByRole('button', { name: 'Dismiss notification' })
   const notice = page.locator('div', { has: dismiss, hasText: /^Code copied\.$/ })
-  await expect(notice).toHaveCSS('color', await tokenColour(page, '--text-primary'))
-  await expect(notice).toHaveCSS('background-color', await tokenColour(page, '--surface-panel'))
+  const label = await tokenColour(page, '--text-on-selection')
+  await expect(notice).toHaveCSS('background-color', await tokenColour(page, '--selection-active'))
+  await expect(notice).toHaveCSS('color', label)
   await expect(notice).toHaveCSS('border-top-width', '0px')
-  await expect(dismiss).toHaveCSS('color', await tokenColour(page, '--text-secondary'))
+  await expect(dismiss).toHaveCSS('color', label)
+  // The page's own ring is too close to the notice's blue in the light appearance.
+  await page.keyboard.press('Shift+Tab')
+  await expect(dismiss).toBeFocused()
+  await expect(dismiss).toHaveCSS('outline-color', label)
 })
 
 test('an issued code shares its content edges with Live codes below it at phone and desktop width', async ({
