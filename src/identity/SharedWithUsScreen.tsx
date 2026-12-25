@@ -57,6 +57,7 @@ const DAY = new Intl.DateTimeFormat('en', { dateStyle: 'medium' })
  * admins may stop sharing, and the TVs that visitors linked here, which its admins may unlink.
  */
 export function SharedWithUsScreen() {
+  const { data } = useMe()
   const { notice, count, heading, announce, dismiss } = usePageNotice()
   const liveList = useFocusFallback(heading)
 
@@ -64,7 +65,7 @@ export function SharedWithUsScreen() {
     <>
       <div className={settingsStyles.pageHeading}>
         <h1 ref={heading} tabIndex={-1}>
-          Shared with us
+          Shared with {data?.me.household.name ?? 'your Household'}
         </h1>
       </div>
       <PageNotice count={count} onDismiss={dismiss}>
@@ -83,14 +84,14 @@ function SharedWithUsContent({
   const me = useMe()
 
   if (me.loading && !me.data) {
-    return <ListLoading label="Loading what is shared here" />
+    return <ListLoading label="Loading what is shared with your Household" />
   }
   if (me.error || !me.data) {
     return (
       <ListUnavailable
         error={me.error}
         onRetry={me.refetch}
-        fallback="Couldn't load what is shared here."
+        fallback="Couldn't load what is shared with your Household."
       />
     )
   }
@@ -196,7 +197,10 @@ function SharedProfiles({
     return (
       <SharingSection inPanel title={title} failure={null}>
         <FailureRow onRetry={readAgain}>
-          {requestFailureMessage(query.error, "Couldn't load the Profiles shared here.")}
+          {requestFailureMessage(
+            query.error,
+            `Couldn't load the Profiles shared with ${household.name}.`,
+          )}
         </FailureRow>
       </SharingSection>
     )
@@ -310,7 +314,7 @@ function VisitorTvs({
     },
     listed: query.error ? undefined : tvs,
     hasMore: query.data?.householdDevices.pageInfo.hasNextPage ?? false,
-    onGone: (tv) => announce(`${tv.displayName} is no longer linked here.`),
+    onGone: (tv) => announce(`${tv.displayName} is no longer linked to ${household.name}.`),
     heading,
   })
 
@@ -326,7 +330,7 @@ function VisitorTvs({
     return (
       <SharingSection inPanel title={title} failure={null}>
         <FailureRow onRetry={readAgain}>
-          {requestFailureMessage(query.error, "Couldn't load the TVs linked here.")}
+          {requestFailureMessage(query.error, `Couldn't load the TVs linked to ${household.name}.`)}
         </FailureRow>
       </SharingSection>
     )
@@ -335,7 +339,7 @@ function VisitorTvs({
   return (
     <SharingSection inPanel title={title} failure={unlinking.pending ? null : unlinking.refusal}>
       {tvs.length === 0 && !query.data.householdDevices.pageInfo.hasNextPage && (
-        <EmptyState icon="series">No visitor has linked a TV here.</EmptyState>
+        <EmptyState icon="series">No visitor has linked a TV to {household.name}.</EmptyState>
       )}
       <ul ref={liveList} className={styles.rows}>
         {tvs.map((tv) => (
@@ -383,7 +387,7 @@ function VisitorTvs({
         title={unlinking.pending ? `Unlink ${unlinking.pending.displayName}?` : ''}
         body={
           unlinking.pending
-            ? `${unlinking.pending.displayName} is signed out of ${household.name}. It must be linked again before it can be used here.`
+            ? `${unlinking.pending.displayName} is signed out of ${household.name}. It must be linked again before it can be used there.`
             : ''
         }
         confirmLabel="Unlink"
@@ -453,9 +457,9 @@ function MoreRows({
 
 /** What ending the share stops, as the server does it for this Profile. */
 function endConsequence(profile: SharedProfileFieldsFragment, household: string): string {
-  const stops = `${profile.name}'s Profile stops being available in ${household}, and anyone using it here returns to the Profile picker.`
+  const stops = `${profile.name}'s Profile stops being available in ${household}, and anyone using it there returns to the Profile picker.`
   if (!profile.personalProfile) return stops
-  return `${stops} This is someone's Personal Profile, so that person can no longer use ${household}, and the TVs they linked here are unlinked.`
+  return `${stops} This is someone's Personal Profile, so that person can no longer use ${household}, and the TVs they linked there are unlinked.`
 }
 
 function rememberPersonalShares(

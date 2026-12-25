@@ -124,7 +124,7 @@ for (const { path, sentence, section } of [
   },
   {
     path: '/settings/household/visitors',
-    sentence: 'No visitor has linked a TV here.',
+    sentence: 'No visitor has linked a TV to Smith Family.',
     section: 'TVs linked by visitors',
   },
   {

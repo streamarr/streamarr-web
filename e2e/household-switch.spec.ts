@@ -39,6 +39,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page).toHaveURL(new RegExp(`${OFFERS}$`))
       const menu = page.getByRole('navigation', { name: `${LONG_NAME} settings` })
       await expectNothingCutOff(page, menu.getByText(`${LONG_NAME} settings`))
+      await expectNothingCutOff(page, menu.getByText(`Shared with ${LONG_NAME}`))
       expect((await menu.boundingBox())?.width).toBeLessThanOrEqual(widestMenu)
     })
   }
