@@ -13,13 +13,13 @@ interface Landing extends Omit<LandingNotice, 'said'> {
 
 /**
  * The Profile to open when the address names none, or one that the Account doesn't manage: the one
- * that the session watches as. An address of Sharing, as in the link of a share code, leads to the
- * reader's own when the watched one has no Sharing. Undefined while only the list can tell.
+ * that the session watches as. The link of a share code names none and needs Sharing: it leads to
+ * the reader's own when the watched one has none. Undefined while only the list can tell.
  */
-function firstOf(profiles: readonly SettingsProfile[], sharing: boolean) {
+function firstOf(profiles: readonly SettingsProfile[], needsSharing: boolean) {
   const watched = profiles.find((profile) => profile.watched)
   if (!watched) return profiles.at(0)
-  if (!sharing || hasSharing(watched)) return watched
+  if (!needsSharing || hasSharing(watched)) return watched
   if (hasSharing(watched) === null) return undefined
   return profiles.find(({ own }) => own) ?? watched
 }
@@ -36,7 +36,7 @@ export function useAddressedProfile(
   const sharing = useChildMatches({
     select: (pages) => pages.some(({ routeId }) => routeId === SHARING),
   })
-  const first = firstOf(profiles, sharing)
+  const first = firstOf(profiles, sharing && asked === undefined)
   const chosen = asked === undefined ? first : profiles.find(({ id }) => id === asked)
   const [landing, setLanding] = useState<Landing | null>(null)
   // The managed Profile that the page showed last, to tell a right that ended from none at all.

@@ -7,6 +7,7 @@ import {
   ProfileSharePreviewDocument,
   type ProfileSharePreviewQuery,
 } from '../graphql/generated/graphql'
+import { isForbidden } from '../graphql/errorRouting'
 import { requestFailureMessage, serverFailureSentence } from '../graphql/requestErrors'
 import {
   refusalsIn,
@@ -65,6 +66,7 @@ export function ShareForm({
   codeFromLink,
   onCodeFromLinkLeft,
   onRefused,
+  onForbidden,
   onOffered,
   onAnswerLost,
   onCancel,
@@ -78,6 +80,8 @@ export function ShareForm({
   onCodeFromLinkLeft: () => void
   /** Called when the server won't have the Account share the Profile. */
   onRefused: () => unknown
+  /** Called with the server's words when the Account may not share it, which can end this form. */
+  onForbidden: (words: string) => void
   /** Runs once the server took the offer, with the name of the Household it went to. */
   onOffered: (householdName: string) => Promise<void>
   /**
@@ -194,6 +198,10 @@ export function ShareForm({
     const words = serverFailureSentence(error)
     if (words === null) {
       await onAnswerLost()
+      return
+    }
+    if (isForbidden(error)) {
+      onForbidden(words)
       return
     }
     setRefusal(words)

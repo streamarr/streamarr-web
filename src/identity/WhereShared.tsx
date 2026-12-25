@@ -6,6 +6,7 @@ import {
   type MeQuery,
   type ProfileSharesQuery,
 } from '../graphql/generated/graphql'
+import { isForbidden } from '../graphql/errorRouting'
 import { refusalOfFailure, type Refusal } from '../graphql/requestErrors'
 import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import { theProfile, TheProfile, type SettingsProfile } from '../profile/settingsProfile'
@@ -179,6 +180,7 @@ export function WhereShared({
       onTaken()
     } catch (error) {
       onRefusalChange(refusalOfFailure(error, UPDATE_FAILED_MESSAGE))
+      if (isForbidden(error)) onRefused()
     }
   }
 
@@ -228,7 +230,8 @@ export function WhereShared({
       heading={heading}
     >
       {readFailure && <FailureRow onRetry={readAgain}>{readFailure}</FailureRow>}
-      {shares.length === 0 && (
+      {/* To someone who doesn't manage the Profile, the server lists no shares, whatever there is. */}
+      {shares.length === 0 && profile.managed && (
         <EmptyState icon="sharing">{`${TheProfile(profile)} isn't shared with another Household.`}</EmptyState>
       )}
       <ul ref={liveList} className={styles.rows}>
@@ -283,13 +286,17 @@ export function WhereShared({
         })}
       </ul>
       {/* Someone else's unrestricted Personal Profile is shared only by its own Account. */}
-      {(profile.own || !profile.personal || profile.restricted) && (
+      {profile.managed && (profile.own || !profile.personal || profile.restricted) && (
         <ShareWithAnotherHousehold
           profile={profile}
           readAgain={readAgain}
           onSend={() => onRefusalChange(null)}
           onChanged={onChanged}
           onRefused={onRefused}
+          onForbidden={(words) => {
+            onRefusalChange({ words, byServer: true })
+            onRefused()
+          }}
         />
       )}
       {earlier}

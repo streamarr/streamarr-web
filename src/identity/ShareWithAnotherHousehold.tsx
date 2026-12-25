@@ -20,6 +20,7 @@ export function ShareWithAnotherHousehold({
   onSend,
   onChanged,
   onRefused,
+  onForbidden,
 }: Readonly<{
   profile: SettingsProfile
   readAgain: () => Promise<unknown>
@@ -28,6 +29,8 @@ export function ShareWithAnotherHousehold({
   onChanged: (notice: string) => void
   /** Called when the server won't have the Account share the Profile. */
   onRefused: () => unknown
+  /** Called with the server's words when the Account may not share it, which can take this away. */
+  onForbidden: (words: string) => void
 }>) {
   const arriving = useArrivingShareCode()
   const [open, setOpen] = useState(arriving.code !== null)
@@ -62,6 +65,7 @@ export function ShareWithAnotherHousehold({
       codeFromLink={arriving.code}
       onCodeFromLinkLeft={arriving.take}
       onRefused={onRefused}
+      onForbidden={onForbidden}
       onOffered={async (householdName) => {
         arriving.take()
         await readAgain()

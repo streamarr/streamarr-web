@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import { delay, graphql, http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import type { ProfileSharesQueryVariables } from '../graphql/generated/graphql'
-import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
+import { comeBackOnline, networkFailure, refusedWith } from '../test/graphqlResponses'
 import { serveHouseholdSession } from '../test/householdSession'
 import { HOUSEHOLD_ID } from '../test/meFixture'
 import { share, sharesData, type ShareNode } from '../test/profileShareFixtures'
@@ -263,6 +263,97 @@ describe('Sharing without the right to it', () => {
 
     expect(await heading('Sharing your Profile')).toBeVisible()
     expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
+  })
+
+  it.each([
+    ['lost', [ALEX, SAM]],
+    ['unknown', [ALEX]],
+  ])('shouldOpenTheWatchedProfileAndNotThePersonsOwnWhenTheNamedOneIs(%s)', async (_, managed) => {
+    const state = serveSettingsProfiles({ managed, watching: ROBIN })
+    serveShares()
+    const { router } = renderAppAt(sharingOf(SAM))
+    if (managed.includes(SAM)) {
+      await heading("Sharing Sam's Profile")
+      state.managed = [ALEX]
+      comeBackOnline()
+    }
+
+    expect(await heading("Robin's languages")).toBeVisible()
+    await waitFor(() =>
+      expect(router.state.location.href).toBe(`/settings/profile/languages?profile=${ROBIN.id}`),
+    )
+    expect(screen.getByRole('status')).not.toBeEmptyDOMElement()
+  })
+
+  // Any manager could share it while it was restricted, and only its own Account can after that.
+  it('shouldOfferNoShareAnyMoreWhenTheServerRefusesOneForAnUnrestrictedPersonalProfile', async () => {
+    const restricted = { ...SAM, linked: true, restricted: true }
+    const state = serveSettingsProfiles({ managed: [ALEX, restricted] })
+    serveShares()
+    server.use(graphql.mutation('OfferProfileShare', () => refusedWith('Not allowed.')))
+    const { user } = renderAppAt(sharingOf(SAM))
+    await user.click(await screen.findByRole('button', { name: 'Share with another Household' }))
+    await user.type(
+      screen.getByRole('textbox', { name: 'Share code from the other Household' }),
+      `${SHARE_CODE}{Enter}`,
+    )
+    await screen.findByRole('heading', { name: "Share Sam's Profile with Cabin?" })
+    state.managed = [ALEX, { ...restricted, restricted: false }]
+
+    await user.click(screen.getByRole('button', { name: 'Share Profile' }))
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Share Profile' })).not.toBeInTheDocument(),
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Share with another Household' }),
+    ).not.toBeInTheDocument()
+    expect(await screen.findByText('Not allowed.')).toBeVisible()
+  })
+
+  it.each([
+    ['Stop sharing with Smith Family', 'Stop sharing', intoSmithFamily()],
+    [
+      'Cancel request to Cabin',
+      'Cancel request',
+      share({ status: 'PENDING', offeredByReader: true }),
+    ],
+  ])(
+    'shouldGiveWayWhenTheServerRefusesWithAnErrorOfTheRequest(%s)',
+    async (action, confirm, shared) => {
+      const state = serveSettingsProfiles()
+      serveShares([[ROBIN, [shared]]])
+      server.use(
+        graphql.mutation('EndProfileShare', () => refusedWith('Not allowed.')),
+        graphql.mutation('CancelProfileShare', () => refusedWith('Not allowed.')),
+      )
+      const { user } = renderAppAt(sharingOf(ROBIN))
+      await user.click(await screen.findByRole('button', { name: action }))
+      state.managed = [ALEX, SAM]
+
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: confirm }))
+
+      expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
+    },
+  )
+
+  // The Account of a supervised Profile manages none, and the server lists it no shares.
+  it('shouldClaimNothingAndOfferNothingWhenOnlyTheListCouldTellThatThePersonIsSupervised', async () => {
+    serveSettingsProfiles({ managed: [] })
+    const asked = serveShares()
+    server.use(graphql.query('ManagedProfiles', networkFailure, { once: true }))
+    const { user } = renderAppAt(`${SHARING}?code=${SHARE_CODE}`)
+
+    expect(await screen.findByText("Couldn't load the Profiles you manage.")).toBeVisible()
+    await waitFor(() => expect([...asked.reads]).toEqual(['Alex']))
+    expect(
+      await screen.findByRole('region', { name: 'Where your Profile is shared' }),
+    ).toBeVisible()
+    expect(screen.queryByText(/isn't shared with another Household/)).not.toBeInTheDocument()
+    expect(asked.codes.lookUps).toEqual([])
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await heading('Your languages')).toBeVisible()
+    expect(asked.codes.lookUps).toEqual([])
   })
 
   it('shouldWaitForTheListBeforeItSaysWhereAWatchedProfileIsShared', async () => {
