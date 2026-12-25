@@ -51,6 +51,17 @@ describe('The Household in the Profile menu', () => {
     expect(menu.queryByRole('button', { name: 'Switch Household' })).not.toBeInTheDocument()
   })
 
+  // The server keeps a linked device's session in its Household and refuses the switch.
+  it('shouldOfferNoSwitchWhenTheSessionIsBoundToATV', async () => {
+    serveHouseholdSession({ deviceBound: true })
+    const { user } = renderAppAt('/')
+
+    const menu = await openTheMenu(user)
+
+    expect(await menu.findByRole('group', { name: 'Household: Smith Family' })).toBeVisible()
+    expect(menu.queryByRole('button', { name: 'Switch Household' })).not.toBeInTheDocument()
+  })
+
   it('shouldPutTheHouseholdsInThePlaceOfTheProfilesUntilThePersonCancels', async () => {
     serveHouseholdSession()
     const { user } = renderAppAt('/')

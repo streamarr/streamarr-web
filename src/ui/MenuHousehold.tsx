@@ -4,7 +4,7 @@ import { Icon } from './Icon'
 import { MenuChoice } from './MenuChoice'
 import styles from './MenuHousehold.module.css'
 
-type Me = Pick<MeQuery['me'], 'contextHousehold' | 'usableHouseholds'>
+type Me = Pick<MeQuery['me'], 'contextHousehold' | 'usableHouseholds' | 'deviceBound'>
 type UsableHousehold = Me['usableHouseholds']['edges'][number]['node']
 
 /**
@@ -36,7 +36,8 @@ export function MenuHousehold({
 }>) {
   const here = me.contextHousehold
   const households = me.usableHouseholds.edges.map((edge) => edge.node)
-  const hasOthers = households.some(({ household }) => household.id !== here.id)
+  // The server refuses every switch in the session of a linked device.
+  const hasOthers = !me.deviceBound && households.some(({ household }) => household.id !== here.id)
   const listed = choosing && hasOthers
 
   return (
