@@ -185,8 +185,8 @@ test('a viewer adds an audio language from the visible list on the Languages scr
   await page.getByRole('combobox', { name: 'Add an audio language' }).fill('Fren')
   await page.getByRole('option', { name: 'French', exact: true }).click()
 
-  const languages = page.getByRole('list', { name: 'Audio languages' }).getByRole('listitem')
-  await expect(languages).toHaveText([/English/, /French/])
+  const rows = page.getByRole('list', { name: 'Audio languages' }).getByRole('listitem')
+  await expect(rows).toHaveText([/English/, /French/, /^Each file’s own default track$/])
 })
 
 test('the Languages panel fills the width of its settings page, as the server settings panels do', async ({

@@ -356,12 +356,14 @@ function AudioLanguages({
             </li>
           )
         })}
+        {/* What plays when a file holds none of the languages above, so nothing moves or removes it. */}
+        <li className={`${styles.row} ${styles.defaultTrack}`}>
+          <span className={styles.rank}>
+            <Icon name="audio-track" size={16} />
+          </span>
+          <span className={styles.name}>Each file’s own default track</span>
+        </li>
       </ol>
-      {languages.length === 0 && (
-        <p className={styles.description}>
-          No audio languages. Each file plays its own default track.
-        </p>
-      )}
       {languages.length < MAX_AUDIO_LANGUAGES ? (
         <Select
           classNames={GROUP_CLASS_NAMES}
