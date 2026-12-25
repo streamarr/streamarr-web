@@ -519,6 +519,42 @@ describe('AuthProvider identity fence beyond the first send', () => {
     await waitFor(() => expect(client.readQuery({ query: MeDocument })).toBeNull())
   })
 
+  it('shouldReportTheSwitchAsMadeWhenAPageStopsReadingAfterIt', async () => {
+    const answer = deferred()
+    onTestFinished(answer.resolve)
+    let reads = 0
+    server.use(
+      graphql.query('Me', async () => {
+        reads += 1
+        await answer.promise
+        return HttpResponse.json({ data: { me: meFixture({ scope: 'profile' }) } })
+      }),
+      http.post('/api/auth/select-profile', () => HttpResponse.json(TOKENS)),
+    )
+    const { client } = renderSwitchable()
+    const page = client.watchQuery({ query: MeDocument }).subscribe({})
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Select with PIN' }))
+    await waitFor(() => expect(reads).toBe(1))
+    page.unsubscribe()
+
+    expect(await screen.findByText('Switched')).toBeInTheDocument()
+  })
+
+  it('shouldReportTheSwitchAsMadeWhenAPageCannotReadAfterIt', async () => {
+    server.use(
+      graphql.query('Me', () => HttpResponse.error()),
+      http.post('/api/auth/select-profile', () => HttpResponse.json(TOKENS)),
+    )
+    const { client } = renderSwitchable()
+    const page = client.watchQuery({ query: MeDocument }).subscribe({ error: () => undefined })
+    onTestFinished(() => page.unsubscribe())
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Select with PIN' }))
+
+    expect(await screen.findByText('Switched')).toBeInTheDocument()
+  })
+
   it('shouldLetTheNextAccountSendWhenASignOutAndSignInFollowASwitchThatHasNotAnswered', async () => {
     const cookie = { profile: 'profile-1' }
     const sentUnder: string[] = []

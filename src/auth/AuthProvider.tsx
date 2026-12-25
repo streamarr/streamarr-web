@@ -91,7 +91,9 @@ export function AuthProvider({
   // land in the cache the refetch is rebuilding.
   const forgetEarlierIdentity = useCallback(async () => {
     subscriptions.replaceSocket()
-    await apollo.resetStore()
+    // The reset rejects when an open page cannot read again, or closes before its answer. The page
+    // shows its own failure, and the switch has been made either way.
+    await apollo.resetStore().catch(() => undefined)
   }, [apollo, subscriptions])
   const switchIdentity = useCallback(
     async (
@@ -108,7 +110,7 @@ export function AuthProvider({
         }
         // An answer that could not be read may still have installed the new identity's cookie.
         identitySwitch.succeeded()
-        await forgetEarlierIdentity().catch(() => undefined)
+        await forgetEarlierIdentity()
         throw error
       }
       identitySwitch.succeeded()
