@@ -145,19 +145,14 @@ test('the Sharing page of a person without a Profile of their own says so under 
   page,
   request,
 }) => {
-  await serveSharingPages(page, request, NOTHING_SHARED)
-  await page.route('**/graphql', async (route) => {
-    const { operationName } = route.request().postDataJSON() as { operationName?: string }
-    if (operationName !== 'Me') return route.fallback()
-    const me = await (await route.fetch()).text()
-    return route.fulfill({
-      contentType: 'application/json',
-      body: me.replaceAll('"personal":true', '"personal":false'),
-    })
-  })
+  await serveSharingPages(page, request, NOTHING_SHARED, (me) =>
+    me.replaceAll('"personal":true', '"personal":false'),
+  )
   await page.goto('/settings/profile/sharing')
 
-  await expectEmptyState(page.getByText(/^You have no Profile of your own in .* to share\.$/))
+  await expectEmptyState(
+    page.getByText('You have no Profile of your own in Smith Family to share.'),
+  )
 })
 
 test('a pending share request is a blue card led by the name of the Profile', async ({

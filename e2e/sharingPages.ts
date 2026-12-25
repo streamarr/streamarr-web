@@ -289,12 +289,18 @@ export const BOTH_WARNINGS = {
   },
 }
 
-/** Signs in to the stub and answers the sharing pages' questions from `answers`. */
+/**
+ * Signs in to the stub and answers the sharing pages' questions from `answers`. `alterMe` changes
+ * the JSON text of the Account that the pages read.
+ */
 export async function serveSharingPages(
   page: Page,
   request: APIRequestContext,
   answers: Record<string, Answer>,
+  alterMe = (me: string) => me,
 ) {
+  // Asked of the stub once: a page that asks again as its test ends would leave that request open.
+  let me: Promise<object> | undefined
   await request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })
   await request.post(`${STUB_URL}/api/auth/refresh`)
   await page.route('**/graphql', async (route) => {
@@ -302,7 +308,10 @@ export async function serveSharingPages(
       operationName?: string
       variables?: Record<string, unknown>
     }
-    if (operationName === 'Me') return route.fulfill({ json: await smithFamily(route) })
+    if (operationName === 'Me') {
+      me ??= smithFamily(route, alterMe)
+      return route.fulfill({ json: await me })
+    }
     const answer = operationName === undefined ? undefined : answers[operationName]
     if (answer === undefined) return route.fallback()
     const data = typeof answer === 'function' ? answer(variables ?? {}) : answer
@@ -311,11 +320,11 @@ export async function serveSharingPages(
 }
 
 // The stub's Account, renamed: an admin of Smith Family whose own Profile is Alex.
-async function smithFamily(route: Route) {
+async function smithFamily(route: Route, alterMe: (me: string) => string) {
   const answer = (await (await route.fetch()).json()) as { data: { me: Record<string, never> } }
   const text = JSON.stringify(answer)
     .replaceAll('Dev Household', 'Smith Family')
     .replaceAll('Dev Admin', 'Sam')
     .replaceAll('"Dev"', '"Alex"')
-  return JSON.parse(text) as object
+  return JSON.parse(alterMe(text)) as object
 }
