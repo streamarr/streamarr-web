@@ -23,7 +23,13 @@ import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
 import styles from './Sharing.module.css'
 import { SharedProfileText } from './SharedProfileText'
-import { createShareListUpdater, placedShare, placedShareId, type PlacedShare } from './shareLists'
+import {
+  createShareListUpdater,
+  placedShare,
+  placedShareId,
+  type PlacedShare,
+  type ShareChange,
+} from './shareLists'
 import { SharingSection } from './SharingSection'
 import { useConfirmedChange } from './useConfirmedChange'
 import { useMe } from './useMe'
@@ -123,7 +129,8 @@ function SharedProfiles({
   // The shares of Personal Profiles the page has listed. A change that ends one carries no
   // Profile, and a read may already have taken it out of the list, so the page remembers them.
   const personalShares = useRef(new Set<string>())
-  // The end of someone's Personal Profile's share unlinks the TVs that person linked here.
+  // The end of someone's Personal Profile's share unlinks the TVs that person linked here, and a
+  // member who becomes a visitor keeps theirs.
   const readTheTvsAgain = () => void readQueriesAgain(client, [VisitorDevicesDocument])
   useShareChanges((change) => {
     const data = client.cache.readQuery({ query: SharedWithHouseholdDocument, variables })
@@ -132,13 +139,13 @@ function SharedProfiles({
     rememberPersonalShares(personalShares.current, data?.householdShares.edges)
     const placed = placedShare(change, change.visitorsPlacement, variables)
     if (placed) liveShares.receive(placed)
-    const elsewhere =
-      change.share?.__typename === 'ProfileShare' && change.share.householdId !== household.id
-    const left = placed?.__typename === 'RemovedFromList' && !elsewhere
+    if (!placed || !mayHoldTvs(change.share, household.id)) return
+    const left = placed.__typename === 'RemovedFromList'
+    if (!left && prior) return
+    const wasPersonal = left && personalShares.current.delete(change.shareId)
     // An ended share hides its Profile facts, so an unseen one may have unlinked visitor TVs too.
-    if (!left) return
-    const wasPersonal = personalShares.current.delete(change.shareId)
-    if (wasPersonal || prior?.profile?.personalProfile !== false) readTheTvsAgain()
+    const profile = prior?.profile ?? profileOf(change.share)
+    if (wasPersonal || profile?.personalProfile !== false) readTheTvsAgain()
   })
   // Shares start and end elsewhere, so a visit shows only the server's answer.
   const query = useQuery(SharedWithHouseholdDocument, {
@@ -187,7 +194,7 @@ function SharedProfiles({
       title={`Profiles shared with ${household.name}`}
       failure={ending.pending ? null : ending.refusal}
     >
-      {shares.length === 0 && (
+      {shares.length === 0 && !query.data.householdShares.pageInfo.hasNextPage && (
         <p className={styles.note}>
           No Profile from another Household is shared with {household.name}.
         </p>
@@ -306,7 +313,9 @@ function VisitorTvs({
       title="TVs linked by visitors"
       failure={unlinking.pending ? null : unlinking.refusal}
     >
-      {tvs.length === 0 && <p className={styles.note}>No visitor has linked a TV here.</p>}
+      {tvs.length === 0 && !query.data.householdDevices.pageInfo.hasNextPage && (
+        <p className={styles.note}>No visitor has linked a TV here.</p>
+      )}
       <ul ref={liveList} className={styles.rows}>
         {tvs.map((tv) => (
           <li key={tv.id} className={styles.row}>
@@ -435,6 +444,17 @@ function rememberPersonalShares(
   for (const { node } of edges) {
     if (node.profile?.personalProfile) remembered.add(node.id)
   }
+}
+
+/** Whether the share is or was active here: nobody links a TV by a request. Unknown when unread. */
+function mayHoldTvs(share: ShareChange['share'], householdId: string): boolean {
+  if (share?.__typename !== 'ProfileShare') return true
+  const available = share.status === 'ACTIVE' || share.status === 'ENDED'
+  return available && share.householdId === householdId
+}
+
+function profileOf(share: ShareChange['share']) {
+  return share?.__typename === 'ProfileShare' ? share.profile : null
 }
 
 function namesItsProfile(share: ListedShare): share is VisitorShare {

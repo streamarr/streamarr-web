@@ -1303,6 +1303,85 @@ describe('Shared with us as shares change elsewhere', () => {
     expect(reads.count).toBeGreaterThan(readsBeforeTheEnd)
   })
 
+  // The Account's own TV here turns into a visitor's when the Account moves to another Household.
+  it('shouldShowTheTvsOfAMemberWhoBecomesAVisitor', async () => {
+    const tvs: DeviceNode[] = []
+    const { socket } = await openWithAShareOfAlex(tvs)
+    expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
+    tvs.push(device({ displayName: 'Attic TV', authorizingAccountDisplayName: 'Robin' }))
+
+    socket.publish(
+      'ProfileShareChanged',
+      shareChanged(robin.id, {
+        ...robin,
+        profile: sharedProfile({ id: 'robin', name: 'Robin', personalProfile: true }),
+      }),
+    )
+
+    expect(await screen.findByRole('button', { name: 'Unlink Attic TV' })).toBeVisible()
+  })
+
+  it('shouldKeepEveryLoadedTvWhenARequestWaitsForADecision', async () => {
+    const socket = serve([share()])
+    const reads = { first: 0 }
+    server.use(
+      graphql.query('VisitorDevices', ({ variables }) => {
+        if (variables.after) {
+          return HttpResponse.json({
+            data: devicesData([device({ id: 'attic', displayName: 'Attic TV' })]),
+          })
+        }
+        reads.first += 1
+        return HttpResponse.json({ data: devicesData([device()], true) })
+      }),
+    )
+    const { user } = renderAppAt(VISITORS)
+    await followingShareChanges(socket)
+    await waitFor(() => expect(reads.first).toBeGreaterThanOrEqual(2))
+    await user.click(await screen.findByRole('button', { name: 'Load more TVs' }))
+    await screen.findByRole('button', { name: 'Unlink Attic TV' })
+    const readsBefore = reads.first
+
+    socket.publish('ProfileShareChanged', shareChanged(robin.id, { ...robin, status: 'PENDING' }))
+    socket.publish('ProfileShareChanged', shareChanged(robin.id, robin))
+    await screen.findByRole('button', { name: 'End share of Robin' })
+
+    expect(screen.getByRole('button', { name: 'Unlink Attic TV' })).toBeVisible()
+    expect(reads.first).toBe(readsBefore)
+  })
+
+  it('shouldNotSayThatNothingIsHereWhileMoreIsLeftToLoad', async () => {
+    const data = sharesData([share()])
+    data.householdShares.pageInfo.hasNextPage = true
+    const socket = serve()
+    server.use(
+      graphql.query('SharedWithHousehold', answerWith(data)),
+      graphql.query('VisitorDevices', answerWith(devicesData([device()], true))),
+      graphql.mutation('RevokeDeviceRegistration', () =>
+        HttpResponse.json({ data: revokedPayload() }),
+      ),
+    )
+    const { user } = renderAppAt(VISITORS)
+    await screen.findByRole('button', { name: 'End share of Alex' })
+    await followingShareChanges(socket)
+
+    socket.publish(
+      'ProfileShareChanged',
+      shareChanged(SHARE_ID, liveShare({ status: 'ENDED', ...HIDDEN_ONCE_OVER })),
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'End share of Alex' })).not.toBeInTheDocument(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Unlink Living room TV' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Unlink' }))
+    await noticed('Living room TV unlinked.')
+
+    expect(screen.getByRole('button', { name: 'Load more Profiles' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Load more TVs' })).toBeVisible()
+    expect(screen.queryByText(/^No Profile from another Household/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^No visitor has linked a TV/)).not.toBeInTheDocument()
+  })
+
   it('shouldTakeThePersonsTvsOffTheListWhenTheirShareEndsWhileAReadOfTheTvsIsOnItsWay', async () => {
     const tvs = [device()]
     const socket = serve([share({ profile: sharedProfile({ personalProfile: true }) })])
