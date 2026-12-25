@@ -245,7 +245,7 @@ async function clearance(page: Page, element: Locator) {
 
 const EMPTY_LIBRARY_OF_EVERY_LETTER: LibraryPageQuery = {
   library: {
-    __typename: 'Library',
+    ...{ __typename: 'Library' as const },
     id: 'movies',
     name: 'Movies',
     itemCount: 26,
