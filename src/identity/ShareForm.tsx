@@ -15,6 +15,7 @@ import {
   type UserErrorLike,
 } from '../graphql/userErrors'
 import { theProfile, TheProfile, type SettingsProfile } from '../profile/settingsProfile'
+import { DiscardQuestion } from '../ui/DiscardQuestion'
 import { Icon } from '../ui/Icon'
 import { shareCodeIn } from './shareCode'
 import styles from './Sharing.module.css'
@@ -103,6 +104,8 @@ export function ShareForm({
   /** Set once the link's code is on its way, so that no second mount asks about it again. */
   const linkCodeTaken = useRef(false)
   const reviewing = review !== null
+  // A link's code isn't lost: it goes along to the next Profile. A request on its way isn't either.
+  const unsent = text.trim() !== '' && codeFromLink === null && !(reviewing && sending)
 
   // The code step starts in its field, and the review in its question, so a reader hears it.
   useEffect(() => {
@@ -239,42 +242,50 @@ export function ShareForm({
   }
 
   return (
-    <form className={styles.shareForm} noValidate onSubmit={submit} data-testid="share-form">
-      {review ? (
-        <ShareReview profile={profile} review={review} questionRef={question} />
-      ) : (
-        <TextInput
-          ref={field}
-          label="Share code from the other Household"
-          value={text}
-          readOnly={sending}
-          // Announced as it arrives: Enter leaves focus in the field, whose description is not read.
-          error={fieldError && <span key={fieldError.count}>{fieldError.reason}</span>}
-          errorProps={{ role: 'alert' }}
-          autoComplete="off"
-          autoCapitalize="characters"
-          spellCheck={false}
-          onChange={(event) => {
-            setText(event.currentTarget.value)
-            onCodeFromLinkLeft()
-            setFieldError(null)
-          }}
-        />
-      )}
-      {refusal && (
-        <p className={styles.refusal} role="alert">
-          {refusal}
-        </p>
-      )}
-      <div className={styles.actions}>
-        <Button type="submit" loading={sending}>
-          {review ? 'Share Profile' : 'Continue'}
-        </Button>
-        <Button variant="default" disabled={sending} onClick={onCancel}>
-          Cancel
-        </Button>
-      </div>
-    </form>
+    <>
+      <DiscardQuestion
+        unsent={unsent}
+        title="Discard the share code?"
+        body={`Your request to share ${theProfile(profile)} hasn't been sent.`}
+        onKeepEditing={() => (field.current ?? question.current)?.focus()}
+      />
+      <form className={styles.shareForm} noValidate onSubmit={submit} data-testid="share-form">
+        {review ? (
+          <ShareReview profile={profile} review={review} questionRef={question} />
+        ) : (
+          <TextInput
+            ref={field}
+            label="Share code from the other Household"
+            value={text}
+            readOnly={sending}
+            // Announced as it arrives: Enter leaves focus in the field, whose description is not read.
+            error={fieldError && <span key={fieldError.count}>{fieldError.reason}</span>}
+            errorProps={{ role: 'alert' }}
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            onChange={(event) => {
+              setText(event.currentTarget.value)
+              onCodeFromLinkLeft()
+              setFieldError(null)
+            }}
+          />
+        )}
+        {refusal && (
+          <p className={styles.refusal} role="alert">
+            {refusal}
+          </p>
+        )}
+        <div className={styles.actions}>
+          <Button type="submit" loading={sending}>
+            {review ? 'Share Profile' : 'Continue'}
+          </Button>
+          <Button variant="default" disabled={sending} onClick={onCancel}>
+            Cancel
+          </Button>
+        </div>
+      </form>
+    </>
   )
 }
 

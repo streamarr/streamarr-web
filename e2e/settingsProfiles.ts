@@ -13,11 +13,17 @@ export const ALEX: ManagedProfile = { id: 'profile-1', name: 'Alex', household: 
 export const ROBIN: ManagedProfile = { id: 'profile-2', name: 'Robin', household: HOME }
 export const SAM: ManagedProfile = { id: 'profile-3', name: 'Sam', household: 'Cabin' }
 
+const NO_SHARES = {
+  __typename: 'ProfileShareConnection',
+  edges: [] as object[],
+  pageInfo: { __typename: 'PageInfo', hasNextPage: false, endCursor: null },
+}
+
 /** Answers Profile settings as the server answers Alex, who manages `managed`. */
 export async function serveSettingsProfiles(
   page: Page,
   request: APIRequestContext,
-  { managed = [ALEX, ROBIN, SAM], watching = ALEX } = {},
+  { managed = [ALEX, ROBIN, SAM], watching = ALEX, shares = NO_SHARES } = {},
 ) {
   const household = (name: string) => ({
     __typename: 'HouseholdSummary',
@@ -90,6 +96,8 @@ export async function serveSettingsProfiles(
       return route.fulfill({ json: { data: { me: { __typename: 'Me', managedProfiles } } } })
     if (operationName === 'LanguageSettings')
       return route.fulfill({ json: { data: languageSettings(variables?.profileId, watching.id) } })
+    if (operationName === 'ProfileShares')
+      return route.fulfill({ json: { data: { profileShares: shares } } })
     return route.fallback()
   })
 }

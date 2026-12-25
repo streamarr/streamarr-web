@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import { delay, graphql, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import type { ProfileSharesQueryVariables } from '../graphql/generated/graphql'
-import { networkFailure } from '../test/graphqlResponses'
+import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
 import { HOUSEHOLD_ID } from '../test/meFixture'
 import { share, sharesData, type ShareNode } from '../test/profileShareFixtures'
 import { renderAppAt } from '../test/render'
@@ -349,5 +349,98 @@ describe('the share code that a link carries', () => {
       await screen.findByRole('button', { name: 'Share with another Household' }),
     ).toBeVisible()
     expect(screen.queryByTestId('share-form')).not.toBeInTheDocument()
+  })
+})
+
+describe('a share code that the person typed and did not send', () => {
+  const QUESTION = { name: 'Discard the share code?' }
+
+  async function typeACode() {
+    serveSettingsProfiles()
+    const asked = serveShares()
+    const rendered = renderAppAt(sharingOf(ROBIN))
+    await rendered.user.click(
+      await screen.findByRole('button', { name: 'Share with another Household' }),
+    )
+    const field = screen.getByRole('textbox', { name: 'Share code from the other Household' })
+    await rendered.user.type(field, SHARE_CODE)
+    return { ...rendered, asked, field }
+  }
+
+  it('shouldNotBeLostWithoutAQuestionWhenThePersonChoosesAnotherProfile', async () => {
+    const { router, user, field } = await typeACode()
+
+    await choose(user, 'Sam, Belongs to Cabin')
+    const question = await screen.findByRole('dialog', QUESTION)
+    expect(
+      within(question).getByText("Your request to share Robin's Profile hasn't been sent."),
+    ).toBeVisible()
+    await user.click(within(question).getByRole('button', { name: 'Keep editing' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog', QUESTION)).not.toBeInTheDocument())
+    expect(field).toHaveValue(SHARE_CODE)
+    await waitFor(() => expect(field).toHaveFocus())
+    expect(router.state.location.search).toEqual({ profile: ROBIN.id })
+  })
+
+  it('shouldGoWhenThePersonDiscardsIt', async () => {
+    const { user } = await typeACode()
+
+    await choose(user, 'Sam, Belongs to Cabin')
+    await user.click(
+      within(await screen.findByRole('dialog', QUESTION)).getByRole('button', { name: 'Discard' }),
+    )
+
+    expect(await heading("Sharing Sam's Profile")).toBeVisible()
+    expect(
+      await screen.findByRole('button', { name: 'Share with another Household' }),
+    ).toBeVisible()
+    expect(screen.queryByTestId('share-form')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['opens another section', () => screen.getByRole('link', { name: 'Languages' })],
+    ['leaves Profile settings', () => screen.getByRole('link', { name: 'Home' })],
+  ])('shouldBeAskedAboutWhenThePerson(%s)', async (_what, wayOut) => {
+    const { user, field } = await typeACode()
+
+    await user.click(wayOut())
+
+    expect(await screen.findByRole('dialog', QUESTION)).toBeVisible()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', QUESTION)).not.toBeInTheDocument())
+    expect(field).toHaveValue(SHARE_CODE)
+  })
+
+  it('shouldNotBeAskedAboutOnceTheRequestIsSent', async () => {
+    const { user, asked } = await typeACode()
+    await user.keyboard('{Enter}')
+    await screen.findByRole('heading', { name: "Share Robin's Profile with Cabin?" })
+    await user.click(screen.getByRole('button', { name: 'Share Profile' }))
+    await screen.findByText('Request sent to Cabin for an admin to review.')
+
+    await choose(user, 'Sam, Belongs to Cabin')
+
+    expect(await heading("Sharing Sam's Profile")).toBeVisible()
+    expect(screen.queryByRole('dialog', QUESTION)).not.toBeInTheDocument()
+    expect(asked.offers).toHaveLength(1)
+  })
+
+  it('shouldNotHoldThePageWhenTheAccountNoLongerManagesTheProfile', async () => {
+    const state = serveSettingsProfiles()
+    serveShares()
+    const { user } = renderAppAt(sharingOf(ROBIN))
+    await user.click(await screen.findByRole('button', { name: 'Share with another Household' }))
+    await user.type(
+      screen.getByRole('textbox', { name: 'Share code from the other Household' }),
+      'BCDF',
+    )
+    state.managed = [ALEX, SAM]
+
+    comeBackOnline()
+
+    expect(await heading('Sharing your Profile')).toBeVisible()
+    expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
+    expect(screen.queryByRole('dialog', QUESTION)).not.toBeInTheDocument()
   })
 })

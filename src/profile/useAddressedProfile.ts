@@ -47,6 +47,8 @@ export function useAddressedProfile(
       to: sharing && hasSharing(profile) === false ? LANGUAGES : '.',
       search: (search) => ({ ...search, profile: profile.id }),
       replace,
+      // Nothing the person typed about a Profile can be sent once it has no page.
+      ignoreBlocker: replace,
     })
 
   // Only the whole list can tell that the Account doesn't manage a Profile.

@@ -26,7 +26,8 @@ export function useFollowWatchedProfile(watchedId: string | undefined, signedIn:
     const { href } = router.state.location
     const followed = followedTo(href, left, watchedId)
     if (followed === href) return
-    void navigate({ href: followed, replace: true })
+    // The switch has mounted the page anew, so it holds no text to ask about.
+    void navigate({ href: followed, replace: true, ignoreBlocker: true })
   }, [watchedId, signedIn, choosing, router, navigate])
 }
 
