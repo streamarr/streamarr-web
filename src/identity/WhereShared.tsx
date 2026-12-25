@@ -9,6 +9,7 @@ import { refusalOfFailure, type Refusal } from '../graphql/requestErrors'
 import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { DestructiveButton } from '../ui/DestructiveButton'
+import { EmptyState } from '../ui/EmptyState'
 import { FailureRow } from '../ui/Failure'
 import { ShareCard } from './ShareCard'
 import { ShareWithAnotherHousehold } from './ShareWithAnotherHousehold'
@@ -216,7 +217,7 @@ export function WhereShared({
     >
       {readFailure && <FailureRow onRetry={readAgain}>{readFailure}</FailureRow>}
       {shares.length === 0 && (
-        <p className={styles.note}>Your Profile isn't shared with another Household.</p>
+        <EmptyState icon="sharing">Your Profile isn't shared with another Household.</EmptyState>
       )}
       <ul ref={liveList} className={styles.rows}>
         {shares.map((share) => {

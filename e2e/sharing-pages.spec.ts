@@ -1,12 +1,13 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { expectHoverMovesTheFill } from './actionButton'
 import { paintedText, textContrast } from './contrast'
+import { expectEmptyState } from './emptyState'
 import {
   alexsShares,
   BOTH_WARNINGS,
   CODE_FOUND,
   codeIssueAnswers,
-  NO_OFFERS,
+  NOTHING_SHARED,
   serveSharingPages,
   SHARE_CODE,
   SHARED_BY_MEMBERSHIP,
@@ -101,26 +102,62 @@ test('each share offer puts its decisions below the offer at phone width', async
   await expectNoSidewaysScroll(page)
 })
 
-test('the page without a pending request says so in the middle of a panel, under its icon', async ({
+// A page that lists nothing else says so in a panel of its own; a section says so in its place.
+for (const { path, sentence, section } of [
+  { path: '/settings/household/offers', sentence: 'No pending share requests.' },
+  {
+    path: '/settings/household/visitors',
+    sentence: 'No Profile from another Household is shared with Smith Family.',
+    section: 'Profiles shared with Smith Family',
+  },
+  {
+    path: '/settings/household/visitors',
+    sentence: 'No visitor has linked a TV here.',
+    section: 'TVs linked by visitors',
+  },
+  {
+    path: '/settings/household/codes',
+    sentence: /^No live share codes\. To let someone/,
+    section: 'Live codes',
+  },
+  {
+    path: '/settings/profile/sharing',
+    sentence: "Your Profile isn't shared with another Household.",
+    section: 'Where your Profile is shared',
+  },
+]) {
+  test(`${section ?? 'Pending share requests'} without an entry says so under a glyph, in the middle`, async ({
+    page,
+    request,
+  }) => {
+    await serveSharingPages(page, request, NOTHING_SHARED)
+    await page.goto(path)
+
+    await expectEmptyState(
+      page.getByText(sentence),
+      section === undefined ? undefined : page.getByRole('region', { name: section }),
+    )
+    await expectNoSidewaysScroll(page)
+  })
+}
+
+test('the Sharing page of a person without a Profile of their own says so under a glyph', async ({
   page,
   request,
 }) => {
-  await serveSharingPages(page, request, { ShareOffers: NO_OFFERS })
-  await page.goto('/settings/household/offers')
-  const panel = page.getByTestId('no-share-requests')
-  const sentence = panel.getByText('No pending share requests.')
-  await expect(sentence).toBeVisible()
+  await serveSharingPages(page, request, NOTHING_SHARED)
+  await page.route('**/graphql', async (route) => {
+    const { operationName } = route.request().postDataJSON() as { operationName?: string }
+    if (operationName !== 'Me') return route.fallback()
+    const me = await (await route.fetch()).text()
+    return route.fulfill({
+      contentType: 'application/json',
+      body: me.replaceAll('"personal":true', '"personal":false'),
+    })
+  })
+  await page.goto('/settings/profile/sharing')
 
-  const [box, icon, words] = await Promise.all(
-    [panel, panel.locator('svg'), sentence].map((part) => boxOf(part)),
-  )
-  expect(box.height).toBeGreaterThanOrEqual(200)
-  expect(icon.width).toBe(32)
-  expect(icon.y + icon.height).toBeLessThan(words.y)
-  const middle = box.x + box.width / 2
-  expect(icon.x + icon.width / 2).toBeCloseTo(middle, 0)
-  expect(words.x + words.width / 2).toBeCloseTo(middle, 0)
-  await expect(panel).toHaveCSS('background-color', await tokenColour(page, '--surface-wash'))
+  await expectEmptyState(page.getByText(/^You have no Profile of your own in .* to share\.$/))
 })
 
 test('a pending share request is a blue card led by the name of the Profile', async ({

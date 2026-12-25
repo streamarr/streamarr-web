@@ -15,19 +15,6 @@
   line-height: var(--line-height-prose);
 }
 
-/* A page with nothing to show says so once, in the middle of its panel. */
-.empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-14);
-  min-height: 200px;
-  color: var(--text-secondary);
-  font-size: var(--font-size-body);
-  text-align: center;
-}
-
 .rows:empty {
   display: none;
 }

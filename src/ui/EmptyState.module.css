@@ -1,0 +1,22 @@
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-14);
+  min-height: 144px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-prose);
+  text-align: center;
+}
+
+.empty > p {
+  max-width: 52ch;
+  text-wrap: balance;
+}
+
+.page {
+  composes: formPanel from '../styles/settings.module.css';
+  min-height: 200px;
+}

@@ -13,8 +13,8 @@ import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/use
 import settingsStyles from '../styles/settings.module.css'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { DestructiveButton } from '../ui/DestructiveButton'
+import { EmptyState } from '../ui/EmptyState'
 import { FailurePanel } from '../ui/Failure'
-import { Icon } from '../ui/Icon'
 import { PageNotice } from '../ui/PageNotice'
 import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
@@ -246,13 +246,9 @@ function HouseholdOffers({
       )}
       <div ref={liveList}>
         {offers.length === 0 ? (
-          <div
-            className={`${settingsStyles.formPanel} ${styles.empty}`}
-            data-testid="no-share-requests"
-          >
-            <Icon name="share-offers" size={32} />
-            <p>No pending share requests.</p>
-          </div>
+          <EmptyState page icon="share-offers">
+            No pending share requests.
+          </EmptyState>
         ) : (
           <div className={`${settingsStyles.formPanel} ${styles.section}`}>
             <ul className={styles.rows}>

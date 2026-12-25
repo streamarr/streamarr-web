@@ -18,6 +18,7 @@ import { refusalsIn } from '../graphql/userErrors'
 import settingsStyles from '../styles/settings.module.css'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { DestructiveButton } from '../ui/DestructiveButton'
+import { EmptyState } from '../ui/EmptyState'
 import { FailurePanel, FailureRow } from '../ui/Failure'
 import { Icon } from '../ui/Icon'
 import { PageNotice } from '../ui/PageNotice'
@@ -206,9 +207,9 @@ function SharedProfiles({
   return (
     <SharingSection inPanel title={title} failure={ending.pending ? null : ending.refusal}>
       {shares.length === 0 && !query.data.householdShares.pageInfo.hasNextPage && (
-        <p className={styles.note}>
+        <EmptyState icon="visitors">
           No Profile from another Household is shared with {household.name}.
-        </p>
+        </EmptyState>
       )}
       <ul ref={liveList} className={styles.rows}>
         {shares.map((share) => (
@@ -334,7 +335,7 @@ function VisitorTvs({
   return (
     <SharingSection inPanel title={title} failure={unlinking.pending ? null : unlinking.refusal}>
       {tvs.length === 0 && !query.data.householdDevices.pageInfo.hasNextPage && (
-        <p className={styles.note}>No visitor has linked a TV here.</p>
+        <EmptyState icon="series">No visitor has linked a TV here.</EmptyState>
       )}
       <ul ref={liveList} className={styles.rows}>
         {tvs.map((tv) => (

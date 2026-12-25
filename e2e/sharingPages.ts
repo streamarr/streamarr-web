@@ -86,7 +86,7 @@ export const THREE_OFFERS = {
   ]),
 }
 
-export const NO_OFFERS = { householdShares: connection('ProfileShareConnection', []) }
+const NO_OFFERS = { householdShares: connection('ProfileShareConnection', []) }
 
 function shareCode(id: string, issuedBy: string | null, daysLeft: number) {
   return {
@@ -100,7 +100,7 @@ function shareCode(id: string, issuedBy: string | null, daysLeft: number) {
   }
 }
 
-export const NO_CODES = { householdShareCodes: connection('ShareCodeConnection', []) }
+const NO_CODES = { householdShareCodes: connection('ShareCodeConnection', []) }
 
 export const THREE_CODES = {
   householdShareCodes: connection('ShareCodeConnection', [
@@ -253,6 +253,15 @@ export const TWO_ACTIVE_SHARES = {
     profileShare({ id: 'cabin', household: 'Cabin', status: 'ACTIVE' }),
     profileShare({ id: 'lake-house', household: 'Lake House', status: 'ACTIVE' }),
   ]),
+}
+
+/** A Household and a Profile that share nothing and wait for nothing. */
+export const NOTHING_SHARED = {
+  ShareOffers: NO_OFFERS,
+  SharedWithHousehold: NO_OFFERS,
+  VisitorDevices: { householdDevices: connection('DeviceRegistrationConnection', []) },
+  HouseholdShareCodes: NO_CODES,
+  ProfileShares: { profileShares: connection('ProfileShareConnection', []) },
 }
 
 export const CODE_FOUND = {
