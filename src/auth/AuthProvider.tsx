@@ -13,9 +13,10 @@ import {
   type LoginInput,
   type SetupInput,
 } from './api'
-import { beginIdentitySwitch } from '../graphql/client'
+import { beginIdentitySwitch, holdOperations } from '../graphql/client'
 import type { SubscriptionTransport } from '../graphql/subscriptionTransport'
 import { postCsrfTokenToServiceWorker } from './csrf'
+import { isSessionRefusal } from './refusals'
 import type { RenewalBridge } from './renewalBridge'
 import type { SessionStore } from './session'
 
@@ -24,12 +25,34 @@ export interface Session {
   accessTokenExpiresAt: string
 }
 
+export interface HouseholdSwitchOptions {
+  /** The Profile to select in the Household, as part of the same switch. */
+  profileId?: string
+  /**
+   * Opens the page that the person sees next. No page reads until it settles, so a page that needs
+   * a Profile can leave where the Household has none selected yet.
+   */
+  openNext?: (arrival: { profileSelected: boolean }) => Promise<void> | undefined
+}
+
+/** The parts of a switch that its requests decide on: see `switchIdentity`. */
+interface SwitchUnderway {
+  /** False once a sign-in, a sign-out or another switch has taken this one's place. */
+  isCurrent: () => boolean
+  /** Called when a request has switched the session, so a later refusal cannot undo it. */
+  switched: () => void
+}
+
 interface AuthContextValue {
   session: Session | null
   login: (input: LoginInput) => Promise<AuthTokens>
   setup: (input: SetupInput) => Promise<AuthTokens>
   acceptInvitation: (input: AcceptInvitationInput) => Promise<AuthTokens>
-  selectHousehold: (householdId: string) => Promise<AuthTokens>
+  /**
+   * Rejects only when the server refuses the Household or the session has ended. A Profile that is
+   * refused there leaves the switch made, and `openNext` learns that none is selected.
+   */
+  selectHousehold: (householdId: string, options?: HouseholdSwitchOptions) => Promise<AuthTokens>
   selectProfile: (profileId: string, pin?: string) => Promise<AuthTokens>
   logout: () => Promise<void>
 }
@@ -89,22 +112,43 @@ export function AuthProvider({
   // A different Household or Profile is a different identity: nothing cached survives the switch.
   // The socket keeps the authority it opened with, so it goes first; otherwise its next frame could
   // land in the cache the refetch is rebuilding.
-  const forgetEarlierIdentity = useCallback(async () => {
-    subscriptions.replaceSocket()
-    // The reset rejects when an open page cannot read again, or closes before its answer. The page
-    // shows its own failure, and the switch has been made either way.
-    await apollo.resetStore().catch(() => undefined)
-  }, [apollo, subscriptions])
+  const forgetEarlierIdentity = useCallback(
+    async (openNext?: () => Promise<void> | undefined) => {
+      subscriptions.replaceSocket()
+      // Reset callbacks run once the store is empty, and the open pages read after they settle.
+      const stopListening = apollo.onResetStore(async () => {
+        stopListening()
+        const opening = openNext?.()
+        if (!opening) return
+        // The reset mounts the open page anew. Its reads would fail in front of the person before
+        // the next page takes its place, so they wait until it has.
+        const sendHeld = holdOperations(apollo)
+        await opening
+        sendHeld()
+      })
+      // The reset rejects when an open page cannot read again, or closes before its answer. The
+      // page shows its own failure, and the switch has been made either way.
+      await apollo.resetStore().catch(() => undefined)
+    },
+    [apollo, subscriptions],
+  )
   const switchIdentity = useCallback(
     async (
-      request: (options: { mayResend: () => boolean }) => Promise<AuthTokens>,
+      request: (underway: SwitchUnderway) => Promise<AuthTokens>,
+      openNext?: () => Promise<void> | undefined,
     ): Promise<AuthTokens> => {
       const identitySwitch = beginIdentitySwitch(apollo)
+      let switched = false
       let tokens: AuthTokens
       try {
-        tokens = await request({ mayResend: identitySwitch.isCurrent })
+        tokens = await request({
+          isCurrent: identitySwitch.isCurrent,
+          switched: () => {
+            switched = true
+          },
+        })
       } catch (error) {
-        if (error instanceof AuthApiError) {
+        if (error instanceof AuthApiError && !switched) {
           identitySwitch.failed()
           throw error
         }
@@ -117,18 +161,38 @@ export function AuthProvider({
       try {
         adopt(tokens)
       } finally {
-        await forgetEarlierIdentity()
+        await forgetEarlierIdentity(openNext)
       }
       return tokens
     },
     [adopt, apollo, forgetEarlierIdentity],
   )
+  // Between the two requests the session has no Profile. As one switch, no page reads in between.
   const selectHousehold = useCallback(
-    (id: string) => switchIdentity((options) => apiSelectHousehold(id, options)),
+    (householdId: string, { profileId, openNext }: HouseholdSwitchOptions = {}) => {
+      let profileSelected = false
+      return switchIdentity(
+        async ({ isCurrent, switched }) => {
+          const withoutProfile = await apiSelectHousehold(householdId, { mayResend: isCurrent })
+          switched()
+          if (!profileId || !isCurrent()) return withoutProfile
+          try {
+            const tokens = await apiSelectProfile(profileId, undefined, { mayResend: isCurrent })
+            profileSelected = true
+            return tokens
+          } catch (error) {
+            if (isSessionRefusal(error)) throw error
+            return withoutProfile
+          }
+        },
+        () => openNext?.({ profileSelected }),
+      )
+    },
     [switchIdentity],
   )
   const selectProfile = useCallback(
-    (id: string, pin?: string) => switchIdentity((options) => apiSelectProfile(id, pin, options)),
+    (id: string, pin?: string) =>
+      switchIdentity(({ isCurrent }) => apiSelectProfile(id, pin, { mayResend: isCurrent })),
     [switchIdentity],
   )
   const logout = useCallback(async () => {

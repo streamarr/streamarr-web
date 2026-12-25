@@ -223,6 +223,14 @@ export function beginIdentitySwitch(client: ApolloClient): IdentitySwitch {
 }
 
 /**
+ * Holds the operations of a client from createApolloClient until the returned function sends them.
+ * One that nobody waits for any more by then, as when its page has closed, is never sent.
+ */
+export function holdOperations(client: ApolloClient): () => void {
+  return gateOf(client).begin().failed
+}
+
+/**
  * The context for an operation on a client from createApolloClient that may act only as the
  * identity current now. Sent after a sign-in, a sign-out or a successful switch, the operation is
  * refused, so that work queued under one identity never goes out as the next.
