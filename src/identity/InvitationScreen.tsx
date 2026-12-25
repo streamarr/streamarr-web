@@ -171,7 +171,7 @@ function InvitationReview({
     <form onSubmit={accept}>
       <Stack maw={480}>
         <AuthTitle>Create your account</AuthTitle>
-        <AuthLede>You were invited to {preview.householdName}.</AuthLede>
+        <AuthLede>You were invited to the “{preview.householdName}” Household.</AuthLede>
         <section className={styles.panel} aria-labelledby={profileTitleId}>
           <h2 id={profileTitleId} className={styles.panelTitle}>
             {preview.profileName}

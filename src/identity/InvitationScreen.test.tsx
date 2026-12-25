@@ -46,7 +46,9 @@ describe('InvitationScreen', () => {
     await user.type(screen.getByLabelText(/^invitation code/i), CODE)
     await user.click(screen.getByRole('button', { name: 'Look up invitation' }))
 
-    expect(await screen.findByText(/You were invited to Smith Family/)).toBeInTheDocument()
+    expect(
+      await screen.findByText('You were invited to the “Smith Family” Household.'),
+    ).toBeInTheDocument()
     expect(screen.getByText('Kai')).toBeInTheDocument()
     expect(screen.getByText(/kai@example.com/)).toBeInTheDocument()
 
