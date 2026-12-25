@@ -14,6 +14,7 @@ import settingsStyles from '../styles/settings.module.css'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { DestructiveButton } from '../ui/DestructiveButton'
 import { FailurePanel } from '../ui/Failure'
+import { Icon } from '../ui/Icon'
 import { PageNotice } from '../ui/PageNotice'
 import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
@@ -241,7 +242,13 @@ function HouseholdOffers({
       )}
       <div ref={liveList}>
         {offers.length === 0 ? (
-          <p className={styles.note}>No pending share requests.</p>
+          <div
+            className={`${settingsStyles.formPanel} ${styles.empty}`}
+            data-testid="no-share-requests"
+          >
+            <Icon name="share-offers" size={32} />
+            <p>No pending share requests.</p>
+          </div>
         ) : (
           <div className={`${settingsStyles.formPanel} ${styles.section}`}>
             <ul className={styles.rows}>

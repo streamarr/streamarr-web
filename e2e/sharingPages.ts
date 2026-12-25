@@ -86,6 +86,8 @@ export const THREE_OFFERS = {
   ]),
 }
 
+export const NO_OFFERS = { householdShares: connection('ProfileShareConnection', []) }
+
 function shareCode(id: string, issuedBy: string | null, daysLeft: number) {
   return {
     __typename: 'ShareCode',

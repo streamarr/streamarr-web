@@ -6,6 +6,7 @@ import {
   BOTH_WARNINGS,
   CODE_FOUND,
   codeIssueAnswers,
+  NO_OFFERS,
   serveSharingPages,
   SHARE_CODE,
   SHARED_WITH_US,
@@ -97,6 +98,28 @@ test('each share offer puts its decisions below the offer at phone width', async
 
   await expectEachActionBelowItsText(page.getByRole('listitem'))
   await expectNoSidewaysScroll(page)
+})
+
+test('the page without a pending request says so in the middle of a panel, under its icon', async ({
+  page,
+  request,
+}) => {
+  await serveSharingPages(page, request, { ShareOffers: NO_OFFERS })
+  await page.goto('/settings/household/offers')
+  const panel = page.getByTestId('no-share-requests')
+  const sentence = panel.getByText('No pending share requests.')
+  await expect(sentence).toBeVisible()
+
+  const [box, icon, words] = await Promise.all(
+    [panel, panel.locator('svg'), sentence].map((part) => boxOf(part)),
+  )
+  expect(box.height).toBeGreaterThanOrEqual(200)
+  expect(icon.width).toBe(32)
+  expect(icon.y + icon.height).toBeLessThan(words.y)
+  const middle = box.x + box.width / 2
+  expect(icon.x + icon.width / 2).toBeCloseTo(middle, 0)
+  expect(words.x + words.width / 2).toBeCloseTo(middle, 0)
+  await expect(panel).toHaveCSS('background-color', await tokenColour(page, '--surface-wash'))
 })
 
 test('a pending share request is a blue card led by the name of the Profile', async ({
