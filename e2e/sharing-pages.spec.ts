@@ -216,6 +216,21 @@ test('each live code puts Withdraw below the code at phone width', async ({ page
   await expectNoSidewaysScroll(page)
 })
 
+// Issue a share code names no variant, and Withdraw does: the look must not depend on that.
+test('a main button that names no variant has the size of every button and the weight of a main one', async ({
+  page,
+  request,
+}) => {
+  await serveSharingPages(page, request, { HouseholdShareCodes: THREE_CODES })
+  await page.goto('/settings/household/codes')
+  const withdraw = page.getByRole('button', { name: 'Withdraw' }).first()
+  const size = await withdraw.evaluate((button) => getComputedStyle(button).fontSize)
+  const issue = page.getByRole('button', { name: 'Issue a share code' })
+
+  await expect(issue).toHaveCSS('font-size', size)
+  await expect(issue).toHaveCSS('font-weight', '600')
+})
+
 test('each Profile and TV shared with us puts its action below it at phone width', async ({
   page,
   request,
