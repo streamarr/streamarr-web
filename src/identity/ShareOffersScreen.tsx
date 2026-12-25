@@ -18,7 +18,6 @@ import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
 import styles from './Sharing.module.css'
 import { SharedProfileText } from './SharedProfileText'
-import { SharingSection } from './SharingSection'
 import { expiryLabel, UPDATE_FAILED_MESSAGE } from './shareText'
 import { readMeAgain, useMe } from './useMe'
 import { useWaitingOffers, type PendingOffer } from './useWaitingOffers'
@@ -29,7 +28,7 @@ type Decision = 'accept' | 'decline'
 /** An offer whose decision waits for the admin's confirmation. */
 type Confirmation = Readonly<{ offer: PendingOffer; decision: Decision }>
 
-const NO_LONGER_WAITING = 'That offer is no longer waiting.'
+const NO_LONGER_WAITING = 'That request is no longer pending.'
 
 /** The offers of Profiles to the Account's Household, which its admins accept or decline. */
 export function ShareOffersScreen() {
@@ -40,7 +39,7 @@ export function ShareOffersScreen() {
     <>
       <div className={settingsStyles.pageHeading}>
         <h1 ref={heading} tabIndex={-1}>
-          Share invitations
+          Pending share requests
         </h1>
       </div>
       <PageNotice count={count} onDismiss={dismiss}>
@@ -152,8 +151,8 @@ function HouseholdOffers({
       }
       onDecided(
         decision === 'accept'
-          ? `${offeredProfile(offer)} accepted into ${household.name}.`
-          : `Share invitation for ${offeredProfile(offer)} declined.`,
+          ? `${offeredProfile(offer)} is now shared with ${household.name}.`
+          : `You declined the request to share ${offeredProfile(offer)}.`,
       )
       return true
     } catch (error) {
@@ -227,16 +226,16 @@ function HouseholdOffers({
       )}
       <div ref={liveList}>
         {offers.length === 0 ? (
-          <p className={styles.note}>No share invitations are waiting for {household.name}.</p>
+          <p className={styles.note}>No pending share requests.</p>
         ) : (
-          <SharingSection title={`Share invitations for ${household.name}`} failure={null}>
+          <div className={`${settingsStyles.formPanel} ${styles.section}`}>
             <ul className={styles.rows}>
               {offers.map((offer) => (
                 <li key={offer.id} className={styles.row}>
                   <SharedProfileText
                     profile={offer.profile}
                     byline={
-                      offer.offeredByDisplayName && `Offered by ${offer.offeredByDisplayName}`
+                      offer.offeredByDisplayName && `Requested by ${offer.offeredByDisplayName}`
                     }
                   >
                     {offer.expiresAt && (
@@ -266,7 +265,7 @@ function HouseholdOffers({
                 </li>
               ))}
             </ul>
-          </SharingSection>
+          </div>
         )}
       </div>
       <ConfirmDialog
@@ -300,7 +299,7 @@ function HouseholdOffers({
 }
 
 function offeredProfile(offer: PendingOffer): string {
-  return offer.profile.name
+  return `${offer.profile.name}'s Profile`
 }
 
 function question(offer: PendingOffer, decision: Decision, household: string): string {
@@ -312,7 +311,7 @@ function question(offer: PendingOffer, decision: Decision, household: string): s
 // Household.
 function consequence(offer: PendingOffer, decision: Decision, household: string): string {
   if (decision === 'decline') {
-    return `Whoever offered ${offeredProfile(offer)} needs a new share code from ${household} to offer again.`
+    return `Whoever asked needs a new share code from ${household} to ask again.`
   }
   return acceptance(offer.profile, household)
 }
@@ -321,7 +320,7 @@ function consequence(offer: PendingOffer, decision: Decision, household: string)
 function acceptance(profile: OfferedProfile, household: string): string {
   const arrives = profile.personalProfile
     ? `This is someone's Personal Profile. Accepting admits that person to ${household}: they can select any Profile available here, browse its libraries and link a TV to it.`
-    : `${profile.name} becomes available in ${household}.`
+    : `${profile.name}'s Profile becomes available in ${household}.`
   if (!profile.restricted) return arrives
   return `${arrives} It is restricted, so admins of ${household} supervise it here.`
 }
@@ -329,7 +328,7 @@ function acceptance(profile: OfferedProfile, household: string): string {
 function ShareOffersLoading() {
   return (
     <Center h={200}>
-      <Loader role="status" aria-label="Loading share invitations" />
+      <Loader role="status" aria-label="Loading pending share requests" />
     </Center>
   )
 }
@@ -340,7 +339,7 @@ function ShareOffersUnavailable({
 }: Readonly<{ error: unknown; onRetry: () => unknown }>) {
   return (
     <FailurePanel onRetry={onRetry}>
-      {requestFailureMessage(error, "Couldn't load share invitations.")}
+      {requestFailureMessage(error, "Couldn't load pending share requests.")}
     </FailurePanel>
   )
 }

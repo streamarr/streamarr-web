@@ -242,7 +242,7 @@ describe('Share codes', () => {
   it.each([
     [
       'SPENT',
-      'Someone used this share code to offer a Profile. Check Share invitations for any offers waiting for your answer.',
+      'Someone used this code to request sharing a Profile with your Household. Accept or decline it in Pending share requests.',
     ],
     ['WITHDRAWN', 'This share code was withdrawn. To share again, issue a new share code.'],
     ['EXPIRED', 'This share code expired. To share again, issue a new share code.'],
@@ -291,7 +291,7 @@ describe('Share codes', () => {
     const sections = within(menu)
       .getAllByRole('link')
       .map((link) => link.textContent)
-    expect(sections[sections.indexOf('Share invitations') + 1]).toBe('Share codes')
+    expect(sections).toEqual(['Pending share requests', 'Share codes', 'Shared with us'])
     expect(within(menu).getByRole('link', { name: 'Share codes' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -309,7 +309,7 @@ describe('Share codes', () => {
     const live = await screen.findByRole('region', { name: 'Live codes' })
     expect(
       within(live).getByText(
-        /^No live share codes\. Give one to someone in another Household so they can offer a Profile to Smith Family\.$/,
+        /^No live share codes\. To let someone in another Household request sharing a Profile with Smith Family, issue a share code and give it to them\.$/,
       ),
     ).toBeVisible()
     expect(within(live).queryByRole('listitem')).not.toBeInTheDocument()
@@ -320,7 +320,7 @@ describe('Share codes', () => {
     renderAppAt(CODES)
 
     await screen.findByRole('listitem')
-    expect(screen.queryByText(/so they can offer a Profile/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/To let someone in another Household/)).not.toBeInTheDocument()
   })
 
   it('shouldListEachLiveCodeWithWhenAndByWhomItWasIssuedThenTheTimeItHasLeftWhenCodesAreLive', async () => {
@@ -502,7 +502,7 @@ describe('Share codes', () => {
   it('shouldLeaveFocusWhereTheAdminMovedItWhenTheReadAfterTheIssueArrivesAfterDone', async () => {
     const { user, release } = await issueAndHoldTheReadAfterTheIssue()
     await user.click(screen.getByRole('button', { name: 'Done' }))
-    const shareOffers = screen.getByRole('link', { name: 'Share invitations' })
+    const shareOffers = screen.getByRole('link', { name: 'Pending share requests' })
     act(() => shareOffers.focus())
 
     release()
@@ -975,7 +975,7 @@ describe('Share codes', () => {
 
     status.release()
 
-    expect(await screen.findByText(/Someone used this share code/)).toBeVisible()
+    expect(await screen.findByText(/Someone used this code/)).toBeVisible()
     expect(screen.queryByText(SHARE_CODE)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Copy link' })).toBeDisabled()
   })
@@ -999,7 +999,7 @@ describe('Share codes', () => {
 
       comeBackOnline()
 
-      const explanation = await screen.findByText(/Someone used this share code/)
+      const explanation = await screen.findByText(/Someone used this code/)
       expect(where === 'inside' ? explanation : document.body).toHaveFocus()
     },
   )
@@ -1018,7 +1018,7 @@ describe('Share codes', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Retry' }))
 
-    expect(await screen.findByText(/Someone used this share code/)).toBeVisible()
+    expect(await screen.findByText(/Someone used this code/)).toBeVisible()
     expect(await screen.findByText(/^No live share codes\./)).toBeVisible()
     expect(screen.queryByRole('button', { name: /^Withdraw/ })).not.toBeInTheDocument()
   })
@@ -1041,7 +1041,7 @@ describe('Share codes', () => {
 
     comeBackOnline()
 
-    await waitFor(() => expect(shown).toHaveTextContent(/^Someone used this share code/))
+    await waitFor(() => expect(shown).toHaveTextContent(/^Someone used this code/))
   })
 
   it('shouldFocusTheExplanationWhenTheCodeEndsWhileACopyActionHasFocus', async () => {
@@ -1060,7 +1060,7 @@ describe('Share codes', () => {
 
     comeBackOnline()
 
-    expect(await screen.findByText(/Someone used this share code/)).toHaveFocus()
+    expect(await screen.findByText(/Someone used this code/)).toHaveFocus()
   })
 
   it('shouldLeaveTheFocusOnDoneWhenTheCodeEnds', async () => {
@@ -1079,7 +1079,7 @@ describe('Share codes', () => {
 
     comeBackOnline()
 
-    expect(await screen.findByText(/Someone used this share code/)).toBeVisible()
+    expect(await screen.findByText(/Someone used this code/)).toBeVisible()
     expect(screen.getByRole('button', { name: 'Done' })).toHaveFocus()
   })
 
@@ -1099,7 +1099,7 @@ describe('Share codes', () => {
     const { user } = renderAppAt(CODES)
     await issue(user)
     await user.click(await screen.findByRole('button', { name: 'Retry' }))
-    await screen.findByText(/Someone used this share code/)
+    await screen.findByText(/Someone used this code/)
 
     before.release()
 
@@ -1143,7 +1143,7 @@ describe('Share codes', () => {
 
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
-    expect(await screen.findByText(/Someone used this share code/)).toBeVisible()
+    expect(await screen.findByText(/Someone used this code/)).toBeVisible()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Copy code' })).toBeDisabled()
   })
@@ -1174,7 +1174,7 @@ describe('Share codes', () => {
       vi.useRealTimers()
     }
 
-    expect(await screen.findByText(/Someone used this share code/)).toBeVisible()
+    expect(await screen.findByText(/Someone used this code/)).toBeVisible()
     expect(screen.getByRole('button', { name: 'Copy code' })).toBeDisabled()
     expect(screen.queryByText(/This share code expired/)).not.toBeInTheDocument()
   })
@@ -1208,7 +1208,7 @@ describe('Share codes', () => {
 
     comeBackOnline()
 
-    expect(await screen.findByText(/Someone used this share code/)).toBeVisible()
+    expect(await screen.findByText(/Someone used this code/)).toBeVisible()
     expect(screen.queryByText(SHARE_CODE)).not.toBeInTheDocument()
   })
 
@@ -1283,7 +1283,7 @@ describe('Share codes', () => {
         expect(status.calls).toBe(1)
         return
       }
-      expect(await screen.findByText(/Someone used this share code/)).toBeVisible()
+      expect(await screen.findByText(/Someone used this code/)).toBeVisible()
       expect(status.calls).toBe(2)
       expect(screen.getByRole('button', { name: 'Copy code' })).toBeDisabled()
     },

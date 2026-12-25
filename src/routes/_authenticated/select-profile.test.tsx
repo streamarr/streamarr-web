@@ -157,7 +157,7 @@ describe('/select-profile', () => {
 
     await user.click(await screen.findByRole('button', { name: /toni \(pin protected\)/i }))
     expect(await screen.findByRole('heading', { name: /enter toni/i })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Switch profile' }))
+    await user.click(screen.getByRole('button', { name: 'Switch Profile' }))
     expect(await screen.findByRole('heading', { name: /who's watching\?/i })).toBeInTheDocument()
 
     router.history.back()

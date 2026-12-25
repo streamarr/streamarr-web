@@ -62,7 +62,7 @@ const DAY = 24 * 60 * 60 * 1000
 const ENDED_AUG_20 = new Date(2026, 7, 20, 12).toISOString()
 const ENDED_NOV_10 = new Date(2026, 10, 10, 12).toISOString()
 const ANSWER_LOST =
-  "We couldn't tell whether your share invitation was sent. The list below shows every share."
+  "We couldn't tell whether your request was sent. If it was, it is in the list below."
 // Not the page's own sentence for a refused code, so the field can show only the server's words.
 const REWORDED_CODE_REFUSAL = 'This share code has expired. Ask the Household for a new one.'
 
@@ -279,9 +279,9 @@ describe('Sharing', () => {
     serve([membershipShare()])
     renderWithProviders(<SharingScreen />)
 
-    const shared = await screen.findByRole('region', { name: "Where Alex's Profile is shared" })
+    const shared = await screen.findByRole('region', { name: 'Where your Profile is shared' })
     expect(
-      within(shared).getByText("Alex's Profile isn't shared with another Household."),
+      within(shared).getByText("Your Profile isn't shared with another Household."),
     ).toBeVisible()
     expect(within(shared).queryByRole('listitem')).not.toBeInTheDocument()
     expect(within(shared).queryByText('Smith Family')).not.toBeInTheDocument()
@@ -289,7 +289,7 @@ describe('Sharing', () => {
       within(shared).getByRole('button', { name: 'Share with another Household' }),
     ).toBeEnabled()
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: /invitations/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: /requests/i })).not.toBeInTheDocument()
   })
 
   it('shouldNameTheHouseholdByTheNameTheShareCarriesWhenTheAccountMayUseOnlyItsOwnHousehold', async () => {
@@ -299,7 +299,7 @@ describe('Sharing', () => {
 
     const row = await screen.findByRole('listitem')
     expect(row).toHaveTextContent('Cabin')
-    expect(within(row).getByRole('button', { name: 'End share with Cabin' })).toBeEnabled()
+    expect(within(row).getByRole('button', { name: 'Stop sharing with Cabin' })).toBeEnabled()
     expect(screen.getAllByRole('listitem')).toHaveLength(1)
   })
 
@@ -309,10 +309,12 @@ describe('Sharing', () => {
 
     const row = await screen.findByRole('listitem')
     expect(row).toHaveTextContent('another Household')
-    await user.click(within(row).getByRole('button', { name: 'End share with another Household' }))
+    await user.click(
+      within(row).getByRole('button', { name: 'Stop sharing with another Household' }),
+    )
 
     expect(
-      screen.getByRole('dialog', { name: 'End sharing with another Household?' }),
+      screen.getByRole('dialog', { name: 'Stop sharing your Profile with another Household?' }),
     ).toBeVisible()
   })
 
@@ -323,9 +325,9 @@ describe('Sharing', () => {
 
     const row = await screen.findByRole('listitem')
     expect(row).toHaveTextContent('Cabin')
-    expect(within(row).getByText('Waiting for an admin there')).toBeVisible()
+    expect(within(row).getByText('Waiting for an admin of Cabin to accept')).toBeVisible()
     expect(within(row).getByText('Expires in 6 days')).toBeVisible()
-    expect(within(row).getByRole('button', { name: 'Cancel invitation to Cabin' })).toBeEnabled()
+    expect(within(row).getByRole('button', { name: 'Cancel request to Cabin' })).toBeEnabled()
   })
 
   it('shouldMoveAnOfferToEarlierOffersWhenItsTimeRunsOutWithThePageOpen', async () => {
@@ -333,17 +335,17 @@ describe('Sharing', () => {
     onTestFinished(() => void vi.useRealTimers())
     serve([share({ expiresAt: new Date(Date.now() + DAY / 24).toISOString() })])
     const { user } = renderWithProviders(<SharingScreen />)
-    await screen.findByRole('button', { name: 'Cancel invitation to Cabin' })
+    await screen.findByRole('button', { name: 'Cancel request to Cabin' })
 
     await act(() => vi.advanceTimersByTimeAsync(DAY / 24))
 
     expect(
-      await screen.findByText("Alex's Profile isn't shared with another Household."),
+      await screen.findByText("Your Profile isn't shared with another Household."),
     ).toBeVisible()
     expect(
-      screen.queryByRole('button', { name: 'Cancel invitation to Cabin' }),
+      screen.queryByRole('button', { name: 'Cancel request to Cabin' }),
     ).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Earlier invitations and shares' }))
+    await user.click(screen.getByRole('button', { name: 'Earlier share requests' }))
     expect(screen.getByRole('listitem')).toHaveTextContent('CabinExpired')
   })
 
@@ -357,10 +359,10 @@ describe('Sharing', () => {
     ])
     const { user } = renderWithProviders(<SharingScreen />)
 
-    const earlier = await screen.findByRole('button', { name: 'Earlier invitations and shares' })
+    const earlier = await screen.findByRole('button', { name: 'Earlier share requests' })
     expect(earlier).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
-    expect(screen.getByText("Alex's Profile isn't shared with another Household.")).toBeVisible()
+    expect(screen.getByText("Your Profile isn't shared with another Household.")).toBeVisible()
 
     await user.click(earlier)
 
@@ -369,10 +371,10 @@ describe('Sharing', () => {
       'CabinDeclined',
       'CabinExpired',
       'CabinCanceled',
-      'CabinEnded Aug 20, 2026',
-      'CabinWithdrawn: Its offerer left.',
+      'CabinShared until Aug 20, 2026',
+      'CabinNo longer valid: Its offerer left.',
     ])
-    expect(screen.queryByRole('button', { name: /^End share|^Cancel invitation/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Stop sharing|^Cancel request/ })).toBeNull()
   })
 
   it('shouldListALiveShareWhenAPageOfEarlierSharesIsNewer', async () => {
@@ -382,7 +384,7 @@ describe('Sharing', () => {
     serve([...earlier, share({ status: 'ACTIVE' })])
     renderWithProviders(<SharingScreen />)
 
-    expect(await screen.findByRole('button', { name: 'End share with Cabin' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: 'Stop sharing with Cabin' })).toBeEnabled()
   })
 
   it('shouldReadEarlierOffersAndSharesOnlyWhenThePersonOpensThem', async () => {
@@ -399,10 +401,10 @@ describe('Sharing', () => {
       ),
     )
     const { user } = renderWithProviders(<SharingScreen />)
-    await screen.findByRole('button', { name: 'End share with Cabin' })
+    await screen.findByRole('button', { name: 'Stop sharing with Cabin' })
     expect(asked.map(({ statuses }) => statuses)).toEqual([LIVE])
 
-    await user.click(screen.getByRole('button', { name: 'Earlier invitations and shares' }))
+    await user.click(screen.getByRole('button', { name: 'Earlier share requests' }))
 
     expect(await screen.findByText('Declined')).toBeVisible()
     expect(asked.map(({ statuses }) => statuses)).toEqual([LIVE, OVER])
@@ -412,9 +414,9 @@ describe('Sharing', () => {
     serve([share({ status: 'ACTIVE' })])
     const { user } = renderWithProviders(<SharingScreen />)
 
-    await user.click(await screen.findByRole('button', { name: 'Earlier invitations and shares' }))
+    await user.click(await screen.findByRole('button', { name: 'Earlier share requests' }))
 
-    expect(await screen.findByText('No earlier offers or shares.')).toBeVisible()
+    expect(await screen.findByText('No earlier share requests.')).toBeVisible()
   })
 
   it('shouldRetryEarlierOffersAndSharesInTheirPlaceWhenTheyFailToLoad', async () => {
@@ -427,12 +429,12 @@ describe('Sharing', () => {
       ),
     )
     const { user } = renderWithProviders(<SharingScreen />)
-    await user.click(await screen.findByRole('button', { name: 'Earlier invitations and shares' }))
+    await user.click(await screen.findByRole('button', { name: 'Earlier share requests' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      "Couldn't load earlier offers and shares.",
+      "Couldn't load earlier share requests.",
     )
-    expect(screen.getByRole('button', { name: 'End share with Cabin' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Stop sharing with Cabin' })).toBeEnabled()
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
     expect(await screen.findByText('Declined')).toBeVisible()
@@ -452,10 +454,10 @@ describe('Sharing', () => {
       ),
     )
     const { user } = renderWithProviders(<SharingScreen />)
-    await user.click(await screen.findByRole('button', { name: 'Earlier invitations and shares' }))
+    await user.click(await screen.findByRole('button', { name: 'Earlier share requests' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      "Couldn't load earlier offers and shares.",
+      "Couldn't load earlier share requests.",
     )
     expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual(['CabinExpired'])
     await user.click(screen.getByRole('button', { name: 'Retry' }))
@@ -485,17 +487,17 @@ describe('Sharing', () => {
       }),
     )
     const { user } = renderWithProviders(<SharingScreen />)
-    await user.click(await screen.findByRole('button', { name: 'Earlier invitations and shares' }))
+    await user.click(await screen.findByRole('button', { name: 'Earlier share requests' }))
     await screen.findByText('Declined')
 
-    await user.click(screen.getByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(screen.getByRole('button', { name: 'Cancel request to Cabin' }))
     await user.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel invitation' }),
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel request' }),
     )
 
-    await noticed('Invitation to Cabin canceled.')
+    await noticed('Request to Cabin canceled.')
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      "Couldn't load earlier offers and shares.",
+      "Couldn't load earlier share requests.",
     )
     expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual(['CabinDeclined'])
     await user.click(screen.getByRole('button', { name: 'Retry' }))
@@ -518,43 +520,43 @@ describe('Sharing', () => {
     )
     const { user } = renderWithProviders(<SharingScreen />)
 
-    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
 
-    const dialog = screen.getByRole('dialog', { name: 'Cancel the offer to Cabin?' })
+    const dialog = screen.getByRole('dialog', { name: 'Cancel your request to Cabin?' })
     expect(dialog).toHaveTextContent(
-      /^Cancel the offer to Cabin\?To offer Alex again you need a new share code from Cabin\./,
+      /^Cancel your request to Cabin\?To share your Profile there again, you need a new share code from Cabin\./,
     )
     expect(canceled).toBe(false)
 
-    await user.click(within(dialog).getByRole('button', { name: 'Keep offer' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Go back' }))
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(canceled).toBe(false)
   })
 
-  // Cancel beside Cancel invitation would read as two ways to cancel.
-  it('shouldOfferKeepOfferInPlaceOfCancelWhenThePersonConfirmsCancelingAnInvitation', async () => {
+  // Cancel beside Cancel request would read as two ways to cancel.
+  it('shouldOfferGoBackInPlaceOfCancelWhenThePersonConfirmsCancelingARequest', async () => {
     serveInTurn([share()])
     const { user } = renderWithProviders(<SharingScreen />)
 
-    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
 
-    const dialog = screen.getByRole('dialog', { name: 'Cancel the offer to Cabin?' })
-    const keep = within(dialog).getByRole('button', { name: 'Keep offer' })
-    await waitFor(() => expect(keep).toHaveFocus())
+    const dialog = screen.getByRole('dialog', { name: 'Cancel your request to Cabin?' })
+    const goBack = within(dialog).getByRole('button', { name: 'Go back' })
+    await waitFor(() => expect(goBack).toHaveFocus())
     expect(
       within(dialog)
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Keep offer', 'Cancel invitation'])
+    ).toEqual(['Go back', 'Cancel request'])
   })
 
-  it.each<WayOut>(['Keep offer', 'Escape'])(
-    'shouldReturnFocusToCancelInvitationWhenThePersonLeavesItsConfirmation(%s)',
+  it.each<WayOut>(['Go back', 'Escape'])(
+    'shouldReturnFocusToCancelRequestWhenThePersonLeavesItsConfirmation(%s)',
     async (way) => {
       serveInTurn([share()])
       const { user } = renderWithProviders(<SharingScreen />)
-      const cancel = await screen.findByRole('button', { name: 'Cancel invitation to Cabin' })
+      const cancel = await screen.findByRole('button', { name: 'Cancel request to Cabin' })
       const heading = focusesOf(screen.getByRole('heading', { level: 1, name: 'Sharing' }))
 
       await user.click(cancel)
@@ -575,12 +577,12 @@ describe('Sharing', () => {
     )
     const { user } = renderWithProviders(<SharingScreen />)
 
-    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
     await user.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel invitation' }),
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel request' }),
     )
 
-    await noticed('Invitation to Cabin canceled.')
+    await noticed('Request to Cabin canceled.')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await waitFor(() => expect(shares.calls).toBe(2))
   })
@@ -589,14 +591,14 @@ describe('Sharing', () => {
     agreeToCancel()
     const { user } = renderWithProviders(<SharingScreen />)
 
-    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
     await user.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel invitation' }),
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel request' }),
     )
 
-    await noticed('Invitation to Cabin canceled.')
+    await noticed('Request to Cabin canceled.')
     expect(
-      screen.queryByRole('button', { name: 'Cancel invitation to Cabin' }),
+      screen.queryByRole('button', { name: 'Cancel request to Cabin' }),
     ).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1, name: 'Sharing' })).toHaveFocus()
   })
@@ -605,11 +607,11 @@ describe('Sharing', () => {
     serveInTurn([share()], [])
     agreeToCancel()
     const { user } = renderWithProviders(<SharingScreen />)
-    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
     await user.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel invitation' }),
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel request' }),
     )
-    await noticed('Invitation to Cabin canceled.')
+    await noticed('Request to Cabin canceled.')
 
     await user.click(screen.getByRole('button', { name: 'Dismiss notification' }))
 
@@ -621,11 +623,11 @@ describe('Sharing', () => {
     serveInTurn([share()], [])
     agreeToCancel()
     const { user } = renderWithProviders(<SharingScreen />)
-    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
     await user.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel invitation' }),
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel request' }),
     )
-    await noticed('Invitation to Cabin canceled.')
+    await noticed('Request to Cabin canceled.')
     await user.tab()
     expect(screen.getByRole('button', { name: 'Dismiss notification' })).toHaveFocus()
 
@@ -639,7 +641,7 @@ describe('Sharing', () => {
     serve([share()])
     renderWithProviders(<SharingScreen />)
 
-    expect(await screen.findByRole('button', { name: /^Cancel invitation to/ })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: /^Cancel request to/ })).toBeEnabled()
     expect(document.body).toHaveFocus()
   })
 
@@ -652,15 +654,15 @@ describe('Sharing', () => {
       }),
     )
     const { user } = renderWithProviders(<SharingScreen />)
-    await user.click(await screen.findByRole('button', { name: 'Earlier invitations and shares' }))
-    await screen.findByText('No earlier offers or shares.')
+    await user.click(await screen.findByRole('button', { name: 'Earlier share requests' }))
+    await screen.findByText('No earlier share requests.')
 
-    await user.click(screen.getByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(screen.getByRole('button', { name: 'Cancel request to Cabin' }))
     await user.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel invitation' }),
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel request' }),
     )
 
-    await noticed('Invitation to Cabin canceled.')
+    await noticed('Request to Cabin canceled.')
     expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual(['CabinCanceled'])
   })
 
@@ -682,21 +684,21 @@ describe('Sharing', () => {
       }),
     )
     const { user } = renderWithProviders(<SharingScreen />)
-    await screen.findByRole('button', { name: 'Cancel invitation to Cabin' })
+    await screen.findByRole('button', { name: 'Cancel request to Cabin' })
     const earlierRead = earlierReads.holdNext()
-    await user.click(screen.getByRole('button', { name: 'Earlier invitations and shares' }))
+    await user.click(screen.getByRole('button', { name: 'Earlier share requests' }))
     await earlierRead.arrived
     const liveReadsBeforeTheCancel = liveReads.count
 
-    await user.click(screen.getByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(screen.getByRole('button', { name: 'Cancel request to Cabin' }))
     await user.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel invitation' }),
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel request' }),
     )
     // The page reads the live shares and the earlier ones again together after the cancel.
     await waitFor(() => expect(liveReads.count).toBeGreaterThan(liveReadsBeforeTheCancel))
     earlierRead.release()
 
-    await noticed('Invitation to Cabin canceled.')
+    await noticed('Request to Cabin canceled.')
     expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual(['CabinCanceled'])
   })
 
@@ -705,13 +707,13 @@ describe('Sharing', () => {
     refuseToCancel()
     const { user } = renderWithProviders(<SharingScreen />)
 
-    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
     const dialog = screen.getByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel invitation' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel request' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
     await waitFor(() => expect(shares.calls).toBe(2))
-    expect(within(dialog).getByRole('button', { name: 'Cancel invitation' })).toBeEnabled()
+    expect(within(dialog).getByRole('button', { name: 'Cancel request' })).toBeEnabled()
   })
 
   it('shouldCloseTheCancelConfirmationAndSaySoWhenTheSharesAreStillBeingReadAgain', async () => {
@@ -726,25 +728,25 @@ describe('Sharing', () => {
       }),
     )
     const { user } = renderWithProviders(<SharingScreen />)
-    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
     const reread = reads.holdNext()
 
     await user.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel invitation' }),
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel request' }),
     )
     await reread.arrived
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await noticed('Invitation to Cabin canceled.')
+    await noticed('Request to Cabin canceled.')
     expect(
-      screen.queryByRole('button', { name: 'Cancel invitation to Cabin' }),
+      screen.queryByRole('button', { name: 'Cancel request to Cabin' }),
     ).not.toBeInTheDocument()
     reread.release()
   })
 
   it.each<[ShareChange, ShareChange]>([
-    ['Cancel invitation', 'End share'],
-    ['End share', 'Cancel invitation'],
+    ['Cancel request', 'Stop sharing'],
+    ['Stop sharing', 'Cancel request'],
   ])(
     'shouldHoldBackConfirmingAnotherChangeWhenTheSharesAreStillBeingReadAgain(%s, then %s)',
     async (first, then) => {
@@ -782,8 +784,8 @@ describe('Sharing', () => {
     },
   )
 
-  it.each<WayOut>(['Keep offer', 'Escape'])(
-    'shouldReturnFocusToCancelInvitationWhenThePersonLeavesARefusedConfirmationWhileTheSharesAreReadAgain(%s)',
+  it.each<WayOut>(['Go back', 'Escape'])(
+    'shouldReturnFocusToCancelRequestWhenThePersonLeavesARefusedConfirmationWhileTheSharesAreReadAgain(%s)',
     async (way) => {
       serve([], me([SMITH_FAMILY, CABIN]))
       const reads = readsThatCanBeHeld(() => sharesData([share()]))
@@ -792,11 +794,11 @@ describe('Sharing', () => {
         graphql.mutation('CancelProfileShare', serverBusy),
       )
       const { user } = renderWithProviders(<SharingScreen />)
-      const cancel = await screen.findByRole('button', { name: 'Cancel invitation to Cabin' })
+      const cancel = await screen.findByRole('button', { name: 'Cancel request to Cabin' })
       await user.click(cancel)
       const dialog = screen.getByRole('dialog')
       const reread = reads.holdNext()
-      await user.click(within(dialog).getByRole('button', { name: 'Cancel invitation' }))
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel request' }))
       await reread.arrived
       expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
 
@@ -812,13 +814,13 @@ describe('Sharing', () => {
     refuseToCancel()
     const { user } = renderWithProviders(<SharingScreen />)
 
-    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
     const dialog = screen.getByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel invitation' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel request' }))
 
     await within(dialog).findByRole('alert')
     await waitFor(() =>
-      expect(within(dialog).getByRole('button', { name: 'Cancel invitation' })).toBeEnabled(),
+      expect(within(dialog).getByRole('button', { name: 'Cancel request' })).toBeEnabled(),
     )
     // The confirmation has a status of its own; the page's notice is the one outside it.
     const notice = screen.getAllByRole('status').find((status) => !dialog.contains(status))
@@ -834,16 +836,16 @@ describe('Sharing', () => {
     )
     const { user } = renderWithProviders(<SharingScreen />)
 
-    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
     await user.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel invitation' }),
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel request' }),
     )
 
-    await noticed('Invitation to Cabin canceled.')
+    await noticed('Request to Cabin canceled.')
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load sharing.")
     expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
     expect(
-      screen.queryByRole('button', { name: 'Cancel invitation to Cabin' }),
+      screen.queryByRole('button', { name: 'Cancel request to Cabin' }),
     ).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1, name: 'Sharing' })).toHaveFocus()
   })
@@ -853,17 +855,17 @@ describe('Sharing', () => {
     refuseToCancel()
     const { user } = renderWithProviders(<SharingScreen />)
 
-    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
     await user.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel invitation' }),
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel request' }),
     )
     expect(await screen.findByText("Couldn't load sharing.")).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
-    const dialog = await screen.findByRole('dialog', { name: 'Cancel the offer to Cabin?' })
+    const dialog = await screen.findByRole('dialog', { name: 'Cancel your request to Cabin?' })
     await waitFor(() =>
-      expect(within(dialog).getByRole('button', { name: 'Cancel invitation' })).toBeEnabled(),
+      expect(within(dialog).getByRole('button', { name: 'Cancel request' })).toBeEnabled(),
     )
     expect(screen.getByRole('alert')).toHaveTextContent(SERVER_BUSY)
   })
@@ -872,12 +874,12 @@ describe('Sharing', () => {
     serveInTurn([share()], [share()], [])
     refuseToCancel()
     const { user } = renderWithProviders(<SharingScreen />)
-    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
     const dialog = screen.getByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel invitation' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel request' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
     await waitFor(() =>
-      expect(within(dialog).getByRole('button', { name: 'Cancel invitation' })).toBeEnabled(),
+      expect(within(dialog).getByRole('button', { name: 'Cancel request' })).toBeEnabled(),
     )
 
     server.use(
@@ -885,9 +887,9 @@ describe('Sharing', () => {
         HttpResponse.json({ data: { cancelProfileShare: canceledPayload() } }),
       ),
     )
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel invitation' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel request' }))
 
-    await noticed('Invitation to Cabin canceled.')
+    await noticed('Request to Cabin canceled.')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
@@ -896,18 +898,20 @@ describe('Sharing', () => {
     serveInTurn([share(), elsewhere])
     refuseToCancel()
     const { user } = renderWithProviders(<SharingScreen />)
-    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
     const dialog = screen.getByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel invitation' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel request' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
-    await user.click(within(dialog).getByRole('button', { name: 'Keep offer' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Go back' }))
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'End share with Lake House' })).toBeEnabled(),
+      expect(screen.getByRole('button', { name: 'Stop sharing with Lake House' })).toBeEnabled(),
     )
 
-    await user.click(screen.getByRole('button', { name: 'End share with Lake House' }))
+    await user.click(screen.getByRole('button', { name: 'Stop sharing with Lake House' }))
 
-    expect(screen.getByRole('dialog', { name: 'End sharing with Lake House?' })).toBeVisible()
+    expect(
+      screen.getByRole('dialog', { name: 'Stop sharing your Profile with Lake House?' }),
+    ).toBeVisible()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
@@ -922,11 +926,11 @@ describe('Sharing', () => {
     )
     const { user } = renderWithProviders(<SharingScreen />)
 
-    await user.click(await screen.findByRole('button', { name: 'End share with Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Stop sharing with Cabin' }))
 
-    const dialog = screen.getByRole('dialog', { name: 'End sharing with Cabin?' })
+    const dialog = screen.getByRole('dialog', { name: 'Stop sharing your Profile with Cabin?' })
     expect(dialog).toHaveTextContent(
-      "Alex's Profile stops being available in Cabin. The TVs you linked there are unlinked, and your sessions there return to Smith Family. To share Alex's Profile with Cabin again, send a new invitation. An admin there must accept it.",
+      'Your Profile stops being available in Cabin. The TVs you linked there are unlinked, and your sessions there return to Smith Family. To share your Profile with Cabin again, get a new share code from Cabin and send a new request. An admin of Cabin must accept it.',
     )
     expect(ended).toBe(false)
 
@@ -941,7 +945,7 @@ describe('Sharing', () => {
     async (way) => {
       serveInTurn([share({ status: 'ACTIVE' })])
       const { user } = renderWithProviders(<SharingScreen />)
-      const end = await screen.findByRole('button', { name: 'End share with Cabin' })
+      const end = await screen.findByRole('button', { name: 'Stop sharing with Cabin' })
       const heading = focusesOf(screen.getByRole('heading', { level: 1, name: 'Sharing' }))
 
       await user.click(end)
@@ -962,10 +966,12 @@ describe('Sharing', () => {
     )
     const { user } = renderWithProviders(<SharingScreen />)
 
-    await user.click(await screen.findByRole('button', { name: 'End share with Cabin' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
+    await user.click(await screen.findByRole('button', { name: 'Stop sharing with Cabin' }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
+    )
 
-    await noticed('Sharing with Cabin ended.')
+    await noticed('You stopped sharing your Profile with Cabin.')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(shares.calls).toBe(2)
     expect(screen.getByRole('heading', { level: 1, name: 'Sharing' })).toHaveFocus()
@@ -980,10 +986,12 @@ describe('Sharing', () => {
     )
     const { user } = renderWithProviders(<SharingScreen />)
 
-    await user.click(await screen.findByRole('button', { name: 'End share with Cabin' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
+    await user.click(await screen.findByRole('button', { name: 'Stop sharing with Cabin' }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
+    )
 
-    await noticed('Sharing with Cabin ended.')
+    await noticed('You stopped sharing your Profile with Cabin.')
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load sharing.")
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
@@ -997,15 +1005,17 @@ describe('Sharing', () => {
       }),
     )
     const { user } = renderWithProviders(<SharingScreen />)
-    await user.click(await screen.findByRole('button', { name: 'Earlier invitations and shares' }))
-    await screen.findByText('No earlier offers or shares.')
+    await user.click(await screen.findByRole('button', { name: 'Earlier share requests' }))
+    await screen.findByText('No earlier share requests.')
 
-    await user.click(screen.getByRole('button', { name: 'End share with Cabin' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
+    await user.click(screen.getByRole('button', { name: 'Stop sharing with Cabin' }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
+    )
 
-    await noticed('Sharing with Cabin ended.')
+    await noticed('You stopped sharing your Profile with Cabin.')
     expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
-      'CabinEnded Nov 10, 2026',
+      'CabinShared until Nov 10, 2026',
     ])
   })
 
@@ -1020,12 +1030,12 @@ describe('Sharing', () => {
     )
     const { user } = renderWithProviders(<SharingScreen />)
 
-    await user.click(await screen.findByRole('button', { name: 'End share with Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Stop sharing with Cabin' }))
     const dialog = screen.getByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'End share' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Stop sharing' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(/^forbidden$/)
-    expect(within(dialog).getByRole('button', { name: 'End share' })).toBeEnabled()
+    expect(within(dialog).getByRole('button', { name: 'Stop sharing' })).toBeEnabled()
   })
 
   it('shouldNotSayTheInvitationWasCanceledWhenTheAnswerSaysNothingOfTheCancel', async () => {
@@ -1037,14 +1047,14 @@ describe('Sharing', () => {
     )
     const { user } = renderWithProviders(<SharingScreen />)
 
-    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
     const dialog = screen.getByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel invitation' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel request' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       /^Couldn't update sharing\.$/,
     )
-    expect(screen.queryByText('Invitation to Cabin canceled.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Request to Cabin canceled.')).not.toBeInTheDocument()
   })
 
   it.each([
@@ -1052,17 +1062,17 @@ describe('Sharing', () => {
       change: 'end of a share',
       status: 'ACTIVE',
       mutation: 'EndProfileShare',
-      action: 'End share with Cabin',
-      confirm: 'End share',
-      notice: 'Sharing with Cabin has already ended.',
+      action: 'Stop sharing with Cabin',
+      confirm: 'Stop sharing',
+      notice: 'Your Profile is no longer shared with Cabin.',
     },
     {
-      change: 'cancel of an offer',
+      change: 'cancel of a request',
       status: 'PENDING',
       mutation: 'CancelProfileShare',
-      action: 'Cancel invitation to Cabin',
-      confirm: 'Cancel invitation',
-      notice: 'The offer to Cabin is no longer waiting.',
+      action: 'Cancel request to Cabin',
+      confirm: 'Cancel request',
+      notice: 'The request to Cabin is no longer pending.',
     },
   ] as const)(
     'shouldSayHowTheShareStandsWhenTheServerTookThe($change)ButItsAnswerIsLost',
@@ -1083,7 +1093,7 @@ describe('Sharing', () => {
       expect(await screen.findByText(notice)).toBeVisible()
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-      expect(screen.getByText("Alex's Profile isn't shared with another Household.")).toBeVisible()
+      expect(screen.getByText("Your Profile isn't shared with another Household.")).toBeVisible()
       expect(screen.getByRole('heading', { level: 1, name: 'Sharing' })).toHaveFocus()
     },
   )
@@ -1097,14 +1107,16 @@ describe('Sharing', () => {
     )
     const { user } = renderWithProviders(<SharingScreen />)
 
-    await user.click(await screen.findByRole('button', { name: 'End share with Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Stop sharing with Cabin' }))
     const dialog = screen.getByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'End share' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Stop sharing' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       /^Couldn't update sharing\.$/,
     )
-    expect(screen.queryByText('Sharing with Cabin ended.')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('You stopped sharing your Profile with Cabin.'),
+    ).not.toBeInTheDocument()
   })
 
   it('shouldReopenTheConfirmationWithTheServersWordsWhenRetryBringsTheSharesBackAfterARefusedEnd', async () => {
@@ -1112,31 +1124,39 @@ describe('Sharing', () => {
     refuseToEnd()
     const { user } = renderWithProviders(<SharingScreen />)
 
-    await user.click(await screen.findByRole('button', { name: 'End share with Cabin' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
+    await user.click(await screen.findByRole('button', { name: 'Stop sharing with Cabin' }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
+    )
     expect(await screen.findByText("Couldn't load sharing.")).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
-    const dialog = await screen.findByRole('dialog', { name: 'End sharing with Cabin?' })
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Stop sharing your Profile with Cabin?',
+    })
     expect(within(dialog).getByRole('alert')).toHaveTextContent(SERVER_BUSY)
-    expect(within(dialog).getByRole('button', { name: 'End share' })).toBeEnabled()
+    expect(within(dialog).getByRole('button', { name: 'Stop sharing' })).toBeEnabled()
   })
 
   it('shouldReturnFocusToTheShareWhenThePersonClosesAConfirmationThatRetryBroughtBack', async () => {
     serveSecondReadFailing([share({ status: 'ACTIVE' })])
     refuseToEnd()
     const { user } = renderWithProviders(<SharingScreen />)
-    await user.click(await screen.findByRole('button', { name: 'End share with Cabin' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
+    await user.click(await screen.findByRole('button', { name: 'Stop sharing with Cabin' }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
+    )
     expect(await screen.findByText("Couldn't load sharing.")).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Retry' }))
-    const dialog = await screen.findByRole('dialog', { name: 'End sharing with Cabin?' })
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Stop sharing your Profile with Cabin?',
+    })
 
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'End share with Cabin' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Stop sharing with Cabin' })).toHaveFocus()
   })
 
   it('shouldMoveFocusToTheSharesHeadingWhenThePersonClosesAConfirmationThatRetryBroughtBackAfterTheShareEnded', async () => {
@@ -1145,17 +1165,21 @@ describe('Sharing', () => {
     })
     refuseToEnd()
     const { user } = renderWithProviders(<SharingScreen />)
-    await user.click(await screen.findByRole('button', { name: 'End share with Cabin' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
+    await user.click(await screen.findByRole('button', { name: 'Stop sharing with Cabin' }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
+    )
     expect(await screen.findByText("Couldn't load sharing.")).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Retry' }))
-    const dialog = await screen.findByRole('dialog', { name: 'End sharing with Cabin?' })
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Stop sharing your Profile with Cabin?',
+    })
 
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { level: 2, name: "Where Alex's Profile is shared" }),
+      screen.getByRole('heading', { level: 2, name: 'Where your Profile is shared' }),
     ).toHaveFocus()
   })
 
@@ -1166,9 +1190,9 @@ describe('Sharing', () => {
     )
     refuseToEnd()
     const { user } = renderWithProviders(<SharingScreen />)
-    await user.click(await screen.findByRole('button', { name: 'End share with Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Stop sharing with Cabin' }))
     const dialog = screen.getByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'End share' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Stop sharing' }))
     await waitFor(() =>
       expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled(),
     )
@@ -1177,7 +1201,7 @@ describe('Sharing', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { level: 2, name: "Where Alex's Profile is shared" }),
+      screen.getByRole('heading', { level: 2, name: 'Where your Profile is shared' }),
     ).toHaveFocus()
   })
 
@@ -1185,9 +1209,9 @@ describe('Sharing', () => {
     serveInTurn([share({ status: 'ACTIVE' })])
     refuseToEnd()
     const { user } = renderWithProviders(<SharingScreen />)
-    await user.click(await screen.findByRole('button', { name: 'End share with Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Stop sharing with Cabin' }))
     const dialog = screen.getByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'End share' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Stop sharing' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
     await waitFor(() =>
       expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled(),
@@ -1208,16 +1232,18 @@ describe('Sharing', () => {
     )
     const { user } = renderWithProviders(<SharingScreen />)
 
-    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
     await user.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel invitation' }),
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel request' }),
     )
 
-    await noticed('Invitation to Cabin canceled.')
-    const sharing = screen.getByRole('region', { name: "Where Alex's Profile is shared" })
+    await noticed('Request to Cabin canceled.')
+    const sharing = screen.getByRole('region', { name: 'Where your Profile is shared' })
     expect(within(sharing).getByRole('alert')).toHaveTextContent(/^Couldn't load sharing\.$/)
     expect(within(sharing).getByRole('button', { name: 'Retry' })).toBeEnabled()
-    expect(within(sharing).getByRole('button', { name: 'End share with Lake House' })).toBeVisible()
+    expect(
+      within(sharing).getByRole('button', { name: 'Stop sharing with Lake House' }),
+    ).toBeVisible()
   })
 
   it('shouldKeepTheListAndSaySharingCouldNotLoadWhenTheSharesCannotBeReadAfterAShareEnds', async () => {
@@ -1229,15 +1255,17 @@ describe('Sharing', () => {
     )
     const { user } = renderWithProviders(<SharingScreen />)
 
-    await user.click(await screen.findByRole('button', { name: 'End share with Cabin' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
+    await user.click(await screen.findByRole('button', { name: 'Stop sharing with Cabin' }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
+    )
 
-    await noticed('Sharing with Cabin ended.')
-    const sharing = screen.getByRole('region', { name: "Where Alex's Profile is shared" })
+    await noticed('You stopped sharing your Profile with Cabin.')
+    const sharing = screen.getByRole('region', { name: 'Where your Profile is shared' })
     expect(within(sharing).getByRole('alert')).toHaveTextContent(/^Couldn't load sharing\.$/)
     expect(within(sharing).getByRole('button', { name: 'Retry' })).toBeEnabled()
     expect(
-      within(sharing).getByRole('button', { name: 'Cancel invitation to Lake House' }),
+      within(sharing).getByRole('button', { name: 'Cancel request to Lake House' }),
     ).toBeVisible()
   })
 
@@ -1250,14 +1278,14 @@ describe('Sharing', () => {
     )
     const { user } = renderWithProviders(<SharingScreen />)
 
-    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
     await user.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel invitation' }),
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel request' }),
     )
 
-    await noticed('Invitation to Cabin canceled.')
+    await noticed('Request to Cabin canceled.')
     expect(
-      within(screen.getByRole('region', { name: "Where Alex's Profile is shared" })).getByRole(
+      within(screen.getByRole('region', { name: 'Where your Profile is shared' })).getByRole(
         'alert',
       ),
     ).toHaveTextContent(/^Authorization is temporarily unavailable\.$/)
@@ -1271,17 +1299,17 @@ describe('Sharing', () => {
       ),
     )
     const { user } = renderWithProviders(<SharingScreen />)
-    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
     await user.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel invitation' }),
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel request' }),
     )
-    await noticed('Invitation to Cabin canceled.')
-    const sharing = screen.getByRole('region', { name: "Where Alex's Profile is shared" })
+    await noticed('Request to Cabin canceled.')
+    const sharing = screen.getByRole('region', { name: 'Where your Profile is shared' })
 
     await user.click(within(sharing).getByRole('button', { name: 'Retry' }))
 
     expect(
-      await within(sharing).findByText("Alex's Profile isn't shared with another Household."),
+      await within(sharing).findByText("Your Profile isn't shared with another Household."),
     ).toBeVisible()
     expect(within(sharing).queryByRole('alert')).not.toBeInTheDocument()
     expect(within(sharing).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
@@ -1333,10 +1361,10 @@ describe('Sharing', () => {
     await user.type(await openShareForm(user), ' bcdf ghjk ')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
 
-    const question = await screen.findByRole('heading', { name: 'Offer Alex to Cabin?' })
+    const question = await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' })
     await waitFor(() => expect(question).toHaveFocus())
     expect(screen.getByText('An admin of Cabin must accept it. The code works once.')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Send invitation' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Share Profile' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
@@ -1356,7 +1384,9 @@ describe('Sharing', () => {
     expect(await screen.findByRole('alert')).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Continue' }))
 
-    expect(await screen.findByRole('heading', { name: 'Offer Alex to Cabin?' })).toBeVisible()
+    expect(
+      await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' }),
+    ).toBeVisible()
     expect(asked.lookUps).toHaveLength(1)
     expect(preview.calls).toBe(2)
   })
@@ -1375,7 +1405,9 @@ describe('Sharing', () => {
     await user.type(field, 'BCDF-GHJL')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
 
-    expect(await screen.findByRole('heading', { name: 'Offer Alex to Cabin?' })).toBeVisible()
+    expect(
+      await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' }),
+    ).toBeVisible()
     expect(asked.lookUps).toEqual([
       { input: { code: SENT_SHARE_CODE } },
       { input: { code: 'BCDFGHJL' } },
@@ -1394,7 +1426,7 @@ describe('Sharing', () => {
     )
     const { user } = renderWithProviders(<SharingScreen />)
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
-    await user.click(await screen.findByRole('button', { name: 'Send invitation' }))
+    await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
     const field = await screen.findByRole('textbox', {
       name: 'Share code from the other Household',
     })
@@ -1415,7 +1447,9 @@ describe('Sharing', () => {
 
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
 
-    expect(await screen.findByRole('heading', { name: 'Offer Alex to Cabin?' })).toBeVisible()
+    expect(
+      await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' }),
+    ).toBeVisible()
   })
 
   it('shouldAnnounceTheFieldsErrorWhenEnterIsPressedInTheField', async () => {
@@ -1455,7 +1489,7 @@ describe('Sharing', () => {
 
     await user.type(field, `${SHARE_CODE}{Enter}`)
 
-    const question = await screen.findByRole('heading', { name: 'Offer Alex to Cabin?' })
+    const question = await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' })
     await waitFor(() => expect(question).toHaveFocus())
     expect(heading.count).toBe(0)
   })
@@ -1469,7 +1503,9 @@ describe('Sharing', () => {
     await user.paste(`https://streamarr.example/settings/profile/sharing?code=${SHARE_CODE}`)
     await user.click(screen.getByRole('button', { name: 'Continue' }))
 
-    expect(await screen.findByRole('heading', { name: 'Offer Alex to Cabin?' })).toBeVisible()
+    expect(
+      await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' }),
+    ).toBeVisible()
     expect(asked.lookUps).toEqual([{ input: { code: SENT_SHARE_CODE } }])
   })
 
@@ -1479,11 +1515,13 @@ describe('Sharing', () => {
     const { user } = renderWithProviders(<SharingScreen />)
 
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
-    await user.click(await screen.findByRole('button', { name: 'Send invitation' }))
+    await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
 
-    await noticed('Invitation sent to Cabin. An admin there must accept it.')
+    await noticed('Request sent to Cabin for an admin to review.')
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load sharing.")
-    expect(screen.queryByRole('heading', { name: 'Offer Alex to Cabin?' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Share your Profile with Cabin?' }),
+    ).not.toBeInTheDocument()
   })
 
   it('shouldMoveFocusToTheHeadingAgainWhenASecondOfferBringsTheSameNotice', async () => {
@@ -1491,17 +1529,17 @@ describe('Sharing', () => {
     server.use(graphql.mutation('OfferProfileShare', () => HttpResponse.json({ data: offered() })))
     const { user } = renderWithProviders(<SharingScreen />)
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
-    await user.click(await screen.findByRole('button', { name: 'Send invitation' }))
-    await noticed('Invitation sent to Cabin. An admin there must accept it.')
+    await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
+    await noticed('Request sent to Cabin for an admin to review.')
     const field = await openShareForm(user)
     expect(field).toHaveFocus()
 
     await user.type(field, `${SHARE_CODE}{Enter}`)
-    await user.click(await screen.findByRole('button', { name: 'Send invitation' }))
+    await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
 
     await waitFor(() =>
       expect(
-        screen.queryByRole('heading', { name: 'Offer Alex to Cabin?' }),
+        screen.queryByRole('heading', { name: 'Share your Profile with Cabin?' }),
       ).not.toBeInTheDocument(),
     )
     expect(screen.getByRole('heading', { level: 1, name: 'Sharing' })).toHaveFocus()
@@ -1512,21 +1550,19 @@ describe('Sharing', () => {
     server.use(graphql.mutation('OfferProfileShare', () => HttpResponse.json({ data: offered() })))
     const { user } = renderWithProviders(<SharingScreen />)
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
-    await user.click(await screen.findByRole('button', { name: 'Send invitation' }))
-    await noticed('Invitation sent to Cabin. An admin there must accept it.')
+    await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
+    await noticed('Request sent to Cabin for an admin to review.')
     const status = screen.getByRole('status')
-    const first = within(status).getByText(
-      'Invitation sent to Cabin. An admin there must accept it.',
-    )
+    const first = within(status).getByText('Request sent to Cabin for an admin to review.')
 
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
-    await user.click(await screen.findByRole('button', { name: 'Send invitation' }))
+    await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
 
     // The same words, written anew, so a screen reader reads them again.
     await waitFor(() =>
-      expect(
-        within(status).getByText('Invitation sent to Cabin. An admin there must accept it.'),
-      ).not.toBe(first),
+      expect(within(status).getByText('Request sent to Cabin for an admin to review.')).not.toBe(
+        first,
+      ),
     )
   })
 
@@ -1639,14 +1675,14 @@ describe('Sharing', () => {
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
 
     expect(
-      await screen.findByText("Alex's Profile would be locked there until it has a PIN."),
+      await screen.findByText('Your Profile would be locked there until it has a PIN.'),
     ).toBeVisible()
     expect(
       screen.getByText(
-        'Another Profile there is already named Alex. An admin there cannot accept the share invitation until one of them is renamed.',
+        'Another Profile there is already named Alex. An admin there cannot accept the request until one of them is renamed.',
       ),
     ).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Send invitation' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Share Profile' })).toBeEnabled()
   })
 
   it('shouldReturnToTheCodeWithItsTextAndFocusWhenThePersonGoesBack', async () => {
@@ -1661,7 +1697,9 @@ describe('Sharing', () => {
     expect(field).toHaveValue(SHARE_CODE)
     expect(field).toHaveFocus()
     expect(field).toBeValid()
-    expect(screen.queryByRole('heading', { name: 'Offer Alex to Cabin?' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Share your Profile with Cabin?' }),
+    ).not.toBeInTheDocument()
     expect(asked.lookUps).toHaveLength(1)
   })
 
@@ -1674,11 +1712,9 @@ describe('Sharing', () => {
 
     await user.click(screen.getByRole('button', { name: 'Continue' }))
 
-    const question = await screen.findByRole('heading', { name: 'Offer Alex to Cabin?' })
+    const question = await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' })
     await waitFor(() => expect(question).toHaveFocus())
-    expect(
-      screen.getByText("Alex's Profile would be locked there until it has a PIN."),
-    ).toBeVisible()
+    expect(screen.getByText('Your Profile would be locked there until it has a PIN.')).toBeVisible()
     expect(asked.lookUps).toHaveLength(1)
     expect(asked.previews).toHaveLength(1)
   })
@@ -1690,7 +1726,9 @@ describe('Sharing', () => {
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
     await user.click(await screen.findByRole('button', { name: 'Cancel' }))
 
-    expect(screen.queryByRole('heading', { name: 'Offer Alex to Cabin?' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Share your Profile with Cabin?' }),
+    ).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Share with another Household' })).toHaveFocus()
   })
 
@@ -1706,11 +1744,13 @@ describe('Sharing', () => {
     const { user } = renderWithProviders(<SharingScreen />)
 
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
-    await user.click(await screen.findByRole('button', { name: 'Send invitation' }))
+    await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
 
-    await noticed('Invitation sent to Cabin. An admin there must accept it.')
-    expect(screen.queryByRole('heading', { name: 'Offer Alex to Cabin?' })).not.toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' })).toBeVisible()
+    await noticed('Request sent to Cabin for an admin to review.')
+    expect(
+      screen.queryByRole('heading', { name: 'Share your Profile with Cabin?' }),
+    ).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Cancel request to Cabin' })).toBeVisible()
     expect(shares.calls).toBe(2)
     expect(asked.lookUps).toHaveLength(1)
     expect(screen.getByRole('heading', { level: 1, name: 'Sharing' })).toHaveFocus()
@@ -1727,15 +1767,19 @@ describe('Sharing', () => {
     await user.type(field, `${SHARE_CODE}{Enter}`)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      /^This offer cannot be made\. The code may have stopped working, or you may not be able to share Alex\.$/,
+      /^Your Profile can't be shared with this code\. The code may have stopped working, or you may not be allowed to share your Profile\.$/,
     )
     expect(field).toHaveValue(SHARE_CODE)
     expect(field).toBeValid()
-    expect(screen.queryByRole('heading', { name: 'Offer Alex to Cabin?' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Share your Profile with Cabin?' }),
+    ).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Continue' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/^This offer cannot be made\./)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^Your Profile can't be shared with this code\./,
+    )
     expect(asked.lookUps).toHaveLength(1)
     expect(asked.previews).toHaveLength(1)
   })
@@ -1752,7 +1796,7 @@ describe('Sharing', () => {
     const { user } = renderWithProviders(<SharingScreen />)
 
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
-    await user.click(await screen.findByRole('button', { name: 'Send invitation' }))
+    await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
 
     const field = await screen.findByRole('textbox', {
       name: 'Share code from the other Household',
@@ -1781,29 +1825,31 @@ describe('Sharing', () => {
       }),
     )
     const { user } = renderWithProviders(<SharingScreen />)
-    await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
 
     await user.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel invitation' }),
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel request' }),
     )
 
-    expect(await screen.findByText('The offer to Cabin is no longer waiting.')).toBeVisible()
-    expect(screen.queryByText('Invitation to Cabin canceled.')).not.toBeInTheDocument()
+    expect(await screen.findByText('The request to Cabin is no longer pending.')).toBeVisible()
+    expect(screen.queryByText('Request to Cabin canceled.')).not.toBeInTheDocument()
   })
 
   it('shouldKeepTheConfirmationWhenTheListHasMoreThanItShows', async () => {
     serve([share({ status: 'ACTIVE' })])
     const { user } = renderAppAt(SHARING)
-    await user.click(await screen.findByRole('button', { name: 'End share with Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Stop sharing with Cabin' }))
     const newer = sharesData([shareIntoAnotherHousehold({ status: 'ACTIVE' })])
     newer.profileShares.pageInfo.hasNextPage = true
     server.use(graphql.query('ProfileShares', answerWith(newer)))
 
     comeBackOnline()
 
-    await screen.findByRole('button', { name: 'End share with Lake House', hidden: true })
-    expect(screen.getByRole('dialog', { name: 'End sharing with Cabin?' })).toBeVisible()
-    expect(screen.queryByText(/Sharing with Cabin has already ended/)).not.toBeInTheDocument()
+    await screen.findByRole('button', { name: 'Stop sharing with Lake House', hidden: true })
+    expect(
+      screen.getByRole('dialog', { name: 'Stop sharing your Profile with Cabin?' }),
+    ).toBeVisible()
+    expect(screen.queryByText(/is no longer shared with Cabin/)).not.toBeInTheDocument()
   })
 
   it('shouldShowTheServersWordsAndKeepTheReviewWhenTheOfferIsRefused', async () => {
@@ -1821,13 +1867,13 @@ describe('Sharing', () => {
     const { user } = renderWithProviders(<SharingScreen />)
 
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
-    await user.click(await screen.findByRole('button', { name: 'Send invitation' }))
+    await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /^That Profile already has a live share into that Household\.$/,
     )
-    expect(screen.getByRole('heading', { name: 'Offer Alex to Cabin?' })).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Send invitation' })).toBeEnabled()
+    expect(screen.getByRole('heading', { name: 'Share your Profile with Cabin?' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Share Profile' })).toBeEnabled()
   })
 
   it('shouldReportAnOfferTheServerRejectsInsteadOfSwallowingIt', async () => {
@@ -1842,10 +1888,10 @@ describe('Sharing', () => {
     const { user } = renderWithProviders(<SharingScreen />)
 
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
-    await user.click(await screen.findByRole('button', { name: 'Send invitation' }))
+    await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/^forbidden$/)
-    expect(screen.getByRole('heading', { name: 'Offer Alex to Cabin?' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Share your Profile with Cabin?' })).toBeVisible()
   })
 
   it('shouldSayItCannotTellWhetherTheShareInvitationWasSentWhenItsAnswerIsLostAfterTheServerMadeIt', async () => {
@@ -1853,12 +1899,12 @@ describe('Sharing', () => {
     const { user } = renderWithProviders(<SharingScreen />)
 
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
-    await user.click(await screen.findByRole('button', { name: 'Send invitation' }))
+    await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
 
     await noticed(ANSWER_LOST)
-    expect(screen.getByRole('button', { name: 'Cancel invitation to Cabin' })).toBeVisible()
-    expect(screen.getByRole('heading', { name: 'Offer Alex to Cabin?' })).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Send invitation' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Cancel request to Cabin' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Share your Profile with Cabin?' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Share Profile' })).toBeEnabled()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(onServer.reads).toBe(2)
   })
@@ -1868,11 +1914,11 @@ describe('Sharing', () => {
     const { user } = renderWithProviders(<SharingScreen />)
 
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
-    await user.click(await screen.findByRole('button', { name: 'Send invitation' }))
+    await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
 
     await noticed(ANSWER_LOST)
-    expect(screen.getByText("Alex's Profile isn't shared with another Household.")).toBeVisible()
-    expect(screen.getByRole('heading', { name: 'Offer Alex to Cabin?' })).toBeVisible()
+    expect(screen.getByText("Your Profile isn't shared with another Household.")).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Share your Profile with Cabin?' })).toBeVisible()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(onServer.reads).toBe(2)
   })
@@ -1887,11 +1933,11 @@ describe('Sharing', () => {
     const { user } = renderWithProviders(<SharingScreen />)
 
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
-    await user.click(await screen.findByRole('button', { name: 'Send invitation' }))
+    await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
 
     await noticed(ANSWER_LOST)
-    expect(screen.getByRole('heading', { name: 'Offer Alex to Cabin?' })).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Send invitation' })).toBeEnabled()
+    expect(screen.getByRole('heading', { name: 'Share your Profile with Cabin?' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Share Profile' })).toBeEnabled()
   })
 
   it('shouldNotNameTheLaterHouseholdWhenAnEarlierReviewLostItsAnswerAndTheLaterOneLosesItsAnswerToo', async () => {
@@ -1908,24 +1954,24 @@ describe('Sharing', () => {
     )
     const { user } = renderWithProviders(<SharingScreen />)
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
-    await user.click(await screen.findByRole('button', { name: 'Send invitation' }))
+    await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
     await noticed(ANSWER_LOST)
     await user.click(screen.getByRole('button', { name: 'Back' }))
     const field = screen.getByRole('textbox', { name: 'Share code from the other Household' })
     await user.clear(field)
     await user.type(field, 'BCDF-GHJL{Enter}')
-    await screen.findByRole('heading', { name: 'Offer Alex to Lake House?' })
+    await screen.findByRole('heading', { name: 'Share your Profile with Lake House?' })
 
-    await user.click(screen.getByRole('button', { name: 'Send invitation' }))
+    await user.click(screen.getByRole('button', { name: 'Share Profile' }))
 
     await waitFor(() => expect(onServer.reads).toBe(3))
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Send invitation' })).toBeEnabled(),
-    )
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Share Profile' })).toBeEnabled())
     expect(screen.getByRole('status')).toHaveTextContent(ANSWER_LOST)
-    expect(screen.queryByText(/Invitation sent/)).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Offer Alex to Lake House?' })).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Cancel invitation to Cabin' })).toBeVisible()
+    expect(screen.queryByText(/Request sent/)).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Share your Profile with Lake House?' }),
+    ).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Cancel request to Cabin' })).toBeVisible()
   })
 
   it('shouldKeepSayingItCannotTellWhetherTheShareInvitationWasSentWhenTheSharesCannotBeReadAgain', async () => {
@@ -1934,7 +1980,7 @@ describe('Sharing', () => {
     const { user } = renderWithProviders(<SharingScreen />)
 
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
-    await user.click(await screen.findByRole('button', { name: 'Send invitation' }))
+    await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
 
     await noticed(ANSWER_LOST)
     expect(shares.calls).toBe(2)
@@ -1946,14 +1992,14 @@ describe('Sharing', () => {
     const { user } = renderWithProviders(<SharingScreen />)
 
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
-    await user.click(await screen.findByRole('button', { name: 'Send invitation' }))
+    await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
 
     await noticed(ANSWER_LOST)
-    const sharing = screen.getByRole('region', { name: "Where Alex's Profile is shared" })
+    const sharing = screen.getByRole('region', { name: 'Where your Profile is shared' })
     expect(within(sharing).getByRole('alert')).toHaveTextContent(/^Couldn't load sharing\.$/)
     expect(within(sharing).getByRole('button', { name: 'Retry' })).toBeEnabled()
-    expect(screen.getByRole('heading', { name: 'Offer Alex to Cabin?' })).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Send invitation' })).toBeEnabled()
+    expect(screen.getByRole('heading', { name: 'Share your Profile with Cabin?' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Share Profile' })).toBeEnabled()
   })
 
   it('shouldKeepTheReviewWhenRetryReadsTheSharesAfterTheAnswerIsLost', async () => {
@@ -1961,15 +2007,15 @@ describe('Sharing', () => {
     server.use(graphql.mutation('OfferProfileShare', networkFailure))
     const { user } = renderWithProviders(<SharingScreen />)
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
-    await user.click(await screen.findByRole('button', { name: 'Send invitation' }))
+    await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
     await noticed(ANSWER_LOST)
 
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
-    expect(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' })).toBeVisible()
+    expect(await screen.findByRole('button', { name: 'Cancel request to Cabin' })).toBeVisible()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Offer Alex to Cabin?' })).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Send invitation' })).toBeEnabled()
+    expect(screen.getByRole('heading', { name: 'Share your Profile with Cabin?' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Share Profile' })).toBeEnabled()
     expect(shares.calls).toBe(3)
   })
 
@@ -1978,11 +2024,11 @@ describe('Sharing', () => {
     const asked = serveShareCodeQuestions()
     const { user } = renderAppAt(SHARING)
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
-    await screen.findByRole('heading', { name: 'Offer Alex to Cabin?' })
+    await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' })
 
     await comeBackOnlineUntil(shares, 2)
 
-    expect(screen.getByRole('heading', { name: 'Offer Alex to Cabin?' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Share your Profile with Cabin?' })).toBeVisible()
     expect(asked.lookUps).toHaveLength(1)
     expect(asked.previews).toHaveLength(1)
   })
@@ -2005,7 +2051,7 @@ describe('Sharing', () => {
     account.release()
     shares.release()
 
-    expect(await screen.findByRole('button', { name: /^Cancel invitation/ })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /^Cancel request/ })).toBeInTheDocument()
     expect(target).toBeInTheDocument()
     expect(target).toHaveValue('abc')
   })
@@ -2027,7 +2073,7 @@ describe('Sharing', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     fresh.release()
 
-    expect(await screen.findByRole('button', { name: /^Cancel invitation/ })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /^Cancel request/ })).toBeInTheDocument()
     expect(target).toBeInTheDocument()
     expect(target).toHaveValue('abc')
   })
@@ -2035,21 +2081,21 @@ describe('Sharing', () => {
   it('shouldShowAnOfferAcceptedWhileThePersonWasAwayAsAShareWhenTheyReturn', async () => {
     serveReturnVisits([share()])
     const { user } = renderAppAt(SHARING)
-    await screen.findByRole('button', { name: 'Cancel invitation to Cabin' })
+    await screen.findByRole('button', { name: 'Cancel request to Cabin' })
 
     await leaveForHome(user, SHARING_PAGE)
     const accepted = sharesData([share({ status: 'ACTIVE' })])
     server.use(graphql.query('ProfileShares', answerWith(accepted)))
     await returnThroughTheProfileMenu(user, SHARING_PAGE)
 
-    expect(await screen.findByRole('button', { name: 'End share with Cabin' })).toBeEnabled()
-    expect(screen.queryByText('Waiting for an admin there')).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Stop sharing with Cabin' })).toBeEnabled()
+    expect(screen.queryByText('Waiting for an admin of Cabin to accept')).not.toBeInTheDocument()
   })
 
   it('shouldShowSharingAsLoadingUntilTheServerAnswersWhenThePersonReturns', async () => {
     serveReturnVisits([share()])
     const { user } = renderAppAt(SHARING)
-    await screen.findByRole('button', { name: 'Cancel invitation to Cabin' })
+    await screen.findByRole('button', { name: 'Cancel request to Cabin' })
 
     await leaveForHome(user, SHARING_PAGE)
     server.use(graphql.query('ProfileShares', () => delay('infinite')))
@@ -2057,14 +2103,14 @@ describe('Sharing', () => {
 
     expect(await screen.findByRole('status', { name: 'Loading sharing' })).toBeInTheDocument()
     expect(
-      screen.queryByRole('button', { name: 'Cancel invitation to Cabin' }),
+      screen.queryByRole('button', { name: 'Cancel request to Cabin' }),
     ).not.toBeInTheDocument()
   })
 
   it('shouldSaySharingCouldNotLoadWhenReadingItFailsAsThePersonReturns', async () => {
     serveReturnVisits([share()])
     const { user } = renderAppAt(SHARING)
-    await screen.findByRole('button', { name: 'Cancel invitation to Cabin' })
+    await screen.findByRole('button', { name: 'Cancel request to Cabin' })
 
     await leaveForHome(user, SHARING_PAGE)
     server.use(graphql.query('ProfileShares', serverFailure))
@@ -2073,7 +2119,7 @@ describe('Sharing', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load sharing.")
     expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
     expect(
-      screen.queryByRole('button', { name: 'Cancel invitation to Cabin' }),
+      screen.queryByRole('button', { name: 'Cancel request to Cabin' }),
     ).not.toBeInTheDocument()
   })
 
@@ -2095,7 +2141,7 @@ describe('Sharing', () => {
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
     expect(
-      await screen.findByRole('region', { name: "Where Alex's Profile is shared" }),
+      await screen.findByRole('region', { name: 'Where your Profile is shared' }),
     ).toBeVisible()
   })
 
@@ -2119,7 +2165,7 @@ describe('Sharing', () => {
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
     expect(
-      await screen.findByRole('region', { name: "Where Alex's Profile is shared" }),
+      await screen.findByRole('region', { name: 'Where your Profile is shared' }),
     ).toBeVisible()
     expect(shares.calls).toBe(2)
   })
@@ -2157,19 +2203,19 @@ describe('Sharing', () => {
 
 // The two changes that Where Alex's Profile is shared confirms, by the confirm button's label.
 const SHARE_CHANGES = {
-  'Cancel invitation': {
+  'Cancel request': {
     status: 'PENDING',
-    button: (household: string) => `Cancel invitation to ${household}`,
+    button: (household: string) => `Cancel request to ${household}`,
     mutation: 'CancelProfileShare',
     answer: () => ({ cancelProfileShare: canceledPayload() }),
-    notice: 'Invitation to Cabin canceled.',
+    notice: 'Request to Cabin canceled.',
   },
-  'End share': {
+  'Stop sharing': {
     status: 'ACTIVE',
-    button: (household: string) => `End share with ${household}`,
+    button: (household: string) => `Stop sharing with ${household}`,
     mutation: 'EndProfileShare',
     answer: () => ({ endProfileShare: endedPayload() }),
-    notice: 'Sharing with Cabin ended.',
+    notice: 'You stopped sharing your Profile with Cabin.',
   },
 } as const
 type ShareChange = keyof typeof SHARE_CHANGES
@@ -2269,7 +2315,7 @@ describe('Sharing as shares change elsewhere', () => {
     const socket = serve([membershipShare(), ...shares], me([SMITH_FAMILY, CABIN]))
     // The whole app, whose reads after a missed change belong to its signed-in pages.
     const rendered = renderAppAt(SHARING)
-    await screen.findByRole('region', { name: "Where Alex's Profile is shared" })
+    await screen.findByRole('region', { name: 'Where your Profile is shared' })
     await followingShareChanges(socket)
     return { socket, ...rendered }
   }
@@ -2279,35 +2325,37 @@ describe('Sharing as shares change elsewhere', () => {
 
     socket.publish('ProfileShareChanged', shareChanged(SHARE_ID, changedShare()))
 
-    expect(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: 'Cancel request to Cabin' })).toBeEnabled()
     expect(
-      screen.queryByText("Alex's Profile isn't shared with another Household."),
+      screen.queryByText("Your Profile isn't shared with another Household."),
     ).not.toBeInTheDocument()
   })
 
   it('shouldShowAnOfferAsSharedWhenItIsAcceptedElsewhere', async () => {
     const { socket } = await openWith([share()])
-    expect(screen.getByText('Waiting for an admin there')).toBeVisible()
+    expect(screen.getByText('Waiting for an admin of Cabin to accept')).toBeVisible()
 
     socket.publish(
       'ProfileShareChanged',
       shareChanged(SHARE_ID, changedShare({ status: 'ACTIVE' })),
     )
 
-    expect(await screen.findByRole('button', { name: 'End share with Cabin' })).toBeEnabled()
-    expect(screen.queryByText('Waiting for an admin there')).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Stop sharing with Cabin' })).toBeEnabled()
+    expect(screen.queryByText('Waiting for an admin of Cabin to accept')).not.toBeInTheDocument()
   })
 
   it('shouldTakeOutAShareThatNoLongerExistsWhenItsHouseholdIsDeleted', async () => {
     const { socket } = await openWith([share({ status: 'ACTIVE' })])
-    await screen.findByRole('button', { name: 'End share with Cabin' })
+    await screen.findByRole('button', { name: 'Stop sharing with Cabin' })
 
     socket.publish('ProfileShareChanged', shareChanged(SHARE_ID, null))
 
     expect(
-      await screen.findByText("Alex's Profile isn't shared with another Household."),
+      await screen.findByText("Your Profile isn't shared with another Household."),
     ).toBeVisible()
-    expect(screen.queryByRole('button', { name: 'End share with Cabin' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Stop sharing with Cabin' }),
+    ).not.toBeInTheDocument()
   })
 
   it.each([
@@ -2326,8 +2374,8 @@ describe('Sharing as shares change elsewhere', () => {
     })
     socket.publish('ProfileShareChanged', shareChanged('lake-house', lakeHouse()))
 
-    await screen.findByRole('button', { name: 'Cancel invitation to Lake House' })
-    expect(screen.getByRole('button', { name: 'End share with Cabin' })).toBeEnabled()
+    await screen.findByRole('button', { name: 'Cancel request to Lake House' })
+    expect(screen.getByRole('button', { name: 'Stop sharing with Cabin' })).toBeEnabled()
   })
 
   it('shouldKeepAShareAsListedWhenAFieldOfItsChangeArrivesWithAnError', async () => {
@@ -2341,8 +2389,8 @@ describe('Sharing as shares change elsewhere', () => {
     })
     socket.publish('ProfileShareChanged', shareChanged('lake-house', lakeHouse()))
 
-    await screen.findByRole('button', { name: 'Cancel invitation to Lake House' })
-    expect(screen.getByRole('button', { name: 'End share with Cabin' })).toBeEnabled()
+    await screen.findByRole('button', { name: 'Cancel request to Lake House' })
+    expect(screen.getByRole('button', { name: 'Stop sharing with Cabin' })).toBeEnabled()
   })
 
   it('shouldTakeOutAShareThatLeftTheListWhenTheShareItselfArrivesUnread', async () => {
@@ -2356,7 +2404,7 @@ describe('Sharing as shares change elsewhere', () => {
     })
 
     expect(
-      await screen.findByText("Alex's Profile isn't shared with another Household."),
+      await screen.findByText("Your Profile isn't shared with another Household."),
     ).toBeVisible()
   })
 
@@ -2369,8 +2417,10 @@ describe('Sharing as shares change elsewhere', () => {
     )
     socket.publish('ProfileShareChanged', shareChanged(SHARE_ID, changedShare()))
 
-    await screen.findByRole('button', { name: 'Cancel invitation to Cabin' })
-    expect(screen.queryByRole('button', { name: 'End share with Cabin' })).not.toBeInTheDocument()
+    await screen.findByRole('button', { name: 'Cancel request to Cabin' })
+    expect(
+      screen.queryByRole('button', { name: 'Stop sharing with Cabin' }),
+    ).not.toBeInTheDocument()
   })
 
   it('shouldKeepTheShareFormAsTypedWhenAShareChangesElsewhere', async () => {
@@ -2383,7 +2433,7 @@ describe('Sharing as shares change elsewhere', () => {
       shareChanged(SHARE_ID, changedShare({ status: 'ACTIVE' })),
     )
 
-    await screen.findByRole('button', { name: 'End share with Cabin' })
+    await screen.findByRole('button', { name: 'Stop sharing with Cabin' })
     expect(
       screen.getByRole('textbox', { name: 'Share code from the other Household' }),
     ).toHaveValue('BCDF')
@@ -2394,18 +2444,18 @@ describe('Sharing as shares change elsewhere', () => {
 
   it('shouldCloseTheConfirmationAndSaySoWhenTheShareEndsElsewhereMeanwhile', async () => {
     const { socket, user } = await openWith([share({ status: 'ACTIVE' })])
-    await user.click(screen.getByRole('button', { name: 'End share with Cabin' }))
+    await user.click(screen.getByRole('button', { name: 'Stop sharing with Cabin' }))
 
     socket.publish('ProfileShareChanged', shareChanged(SHARE_ID, changedShare({ status: 'ENDED' })))
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await noticed('Sharing with Cabin has already ended.')
+    await noticed('Your Profile is no longer shared with Cabin.')
     expect(screen.getByRole('heading', { level: 1, name: 'Sharing' })).toHaveFocus()
   })
 
   it('shouldCloseTheCancelConfirmationAndSaySoWhenTheOfferIsAcceptedElsewhereMeanwhile', async () => {
     const { socket, user } = await openWith([share()])
-    await user.click(screen.getByRole('button', { name: 'Cancel invitation to Cabin' }))
+    await user.click(screen.getByRole('button', { name: 'Cancel request to Cabin' }))
 
     socket.publish(
       'ProfileShareChanged',
@@ -2413,8 +2463,8 @@ describe('Sharing as shares change elsewhere', () => {
     )
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await noticed('The offer to Cabin is no longer waiting.')
-    expect(screen.getByRole('button', { name: 'End share with Cabin' })).toBeEnabled()
+    await noticed('The request to Cabin is no longer pending.')
+    expect(screen.getByRole('button', { name: 'Stop sharing with Cabin' })).toBeEnabled()
   })
 
   it('shouldMoveAShareToEarlierOffersAndSharesWhenItEndsElsewhere', async () => {
@@ -2422,7 +2472,7 @@ describe('Sharing as shares change elsewhere', () => {
       share({ status: 'ACTIVE' }),
       share({ id: 'declined', status: 'REJECTED' }),
     ])
-    await user.click(screen.getByRole('button', { name: 'Earlier invitations and shares' }))
+    await user.click(screen.getByRole('button', { name: 'Earlier share requests' }))
     await screen.findByText('Declined')
 
     socket.publish(
@@ -2430,20 +2480,20 @@ describe('Sharing as shares change elsewhere', () => {
       shareChanged(SHARE_ID, changedShare({ status: 'ENDED', endedAt: ENDED_NOV_10 })),
     )
 
-    await screen.findByText("Alex's Profile isn't shared with another Household.")
+    await screen.findByText("Your Profile isn't shared with another Household.")
     expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
-      'CabinEnded Nov 10, 2026',
+      'CabinShared until Nov 10, 2026',
       'CabinDeclined',
     ])
   })
 
   it('shouldMoveFocusToTheHeadingWhenTheShareThePersonIsOnEndsElsewhere', async () => {
     const { socket } = await openWith([share({ status: 'ACTIVE' })])
-    act(() => screen.getByRole('button', { name: 'End share with Cabin' }).focus())
+    act(() => screen.getByRole('button', { name: 'Stop sharing with Cabin' }).focus())
 
     socket.publish('ProfileShareChanged', shareChanged(SHARE_ID, changedShare({ status: 'ENDED' })))
 
-    await screen.findByText("Alex's Profile isn't shared with another Household.")
+    await screen.findByText("Your Profile isn't shared with another Household.")
     await waitFor(() =>
       expect(screen.getByRole('heading', { level: 1, name: 'Sharing' })).toHaveFocus(),
     )
@@ -2465,7 +2515,7 @@ describe('Sharing as shares change elsewhere', () => {
       const reads = readsThatCanBeHeld(() => sharesData(held.shares))
       server.use(graphql.query('ProfileShares', reads.resolver))
       renderAppAt(SHARING)
-      await screen.findByRole('region', { name: "Where Alex's Profile is shared" })
+      await screen.findByRole('region', { name: 'Where your Profile is shared' })
       await followingShareChanges(socket)
       // The share with Lake House shows that the held read has answered.
       held.shares = [lakeHouse, ...held.shares]
@@ -2480,11 +2530,11 @@ describe('Sharing as shares change elsewhere', () => {
 
       held.shares = [share(), ...held.shares]
       socket.publish('ProfileShareChanged', shareChanged(SHARE_ID, changedShare()))
-      await screen.findByRole('button', { name: 'Cancel invitation to Cabin' })
+      await screen.findByRole('button', { name: 'Cancel request to Cabin' })
       release()
 
-      await screen.findByRole('button', { name: 'End share with Lake House' })
-      expect(screen.getByRole('button', { name: 'Cancel invitation to Cabin' })).toBeEnabled()
+      await screen.findByRole('button', { name: 'Stop sharing with Lake House' })
+      expect(screen.getByRole('button', { name: 'Cancel request to Cabin' })).toBeEnabled()
     })
 
     it('shouldShowAnOfferAsSharedWhenAReadSentBeforeItsAcceptanceAnswers', async () => {
@@ -2497,12 +2547,12 @@ describe('Sharing as shares change elsewhere', () => {
         'ProfileShareChanged',
         shareChanged(SHARE_ID, changedShare({ status: 'ACTIVE' })),
       )
-      await screen.findByRole('button', { name: 'End share with Cabin' })
+      await screen.findByRole('button', { name: 'Stop sharing with Cabin' })
       release()
 
-      await screen.findByRole('button', { name: 'End share with Lake House' })
-      expect(screen.getByRole('button', { name: 'End share with Cabin' })).toBeEnabled()
-      expect(screen.queryByRole('button', { name: 'Cancel invitation to Cabin' })).toBeNull()
+      await screen.findByRole('button', { name: 'Stop sharing with Lake House' })
+      expect(screen.getByRole('button', { name: 'Stop sharing with Cabin' })).toBeEnabled()
+      expect(screen.queryByRole('button', { name: 'Cancel request to Cabin' })).toBeNull()
     })
   })
 })

@@ -48,9 +48,10 @@ const SHARE_CODE_LIFETIME: SettingWords = {
 }
 
 const INVITATION_LIFETIME: SettingWords = {
-  label: 'An invitation or an offer waits',
-  subject: 'how long an invitation or an offer waits',
-  saved: (hours) => `Saved. An invitation or an offer waits ${amountOf(hours, HOURS_OR_DAYS)}.`,
+  label: 'An invitation or a share request waits',
+  subject: 'how long an invitation or a share request waits',
+  saved: (hours) =>
+    `Saved. An invitation or a share request waits ${amountOf(hours, HOURS_OR_DAYS)}.`,
 }
 
 /** The server-wide rules for share codes, invitations and offers, which a ServerAdmin sets. */

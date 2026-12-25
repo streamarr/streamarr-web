@@ -22,7 +22,7 @@ const SESSION_EVICTION_CODES = new Set([
   'EXPIRED_TOKEN',
   'INVALID_TOKEN',
 ])
-const SWITCH_FAILED_MESSAGE = "Couldn't switch profiles."
+const SWITCH_FAILED_MESSAGE = "Couldn't switch Profiles."
 
 export function ProfileMenu({
   me,
@@ -255,7 +255,7 @@ function MenuEntry({
 }
 
 function offersWaiting(text: string): string {
-  return text === '1' ? '1 offer waiting' : `${text} offers waiting`
+  return text === '1' ? '1 pending share request' : `${text} pending share requests`
 }
 
 function isSessionEviction(error: unknown): boolean {

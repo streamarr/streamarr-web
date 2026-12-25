@@ -48,7 +48,7 @@ function endingOf(resolution: RequestResolution, answer: ProfileShareAnswer | nu
     case 'DECIDED':
       return decisionOf(answer)
     case 'WITHDRAWN':
-      return 'Withdrawn'
+      return 'Canceled'
     case 'EXPIRED':
       return 'Expired'
     default:

@@ -429,8 +429,8 @@ function LiveShareCodes({
     <SharingSection title="Live codes" failure={refusal}>
       {codes.length === 0 && (
         <p className={sharingStyles.note}>
-          No live share codes. Give one to someone in another Household so they can offer a Profile
-          to {householdName}.
+          No live share codes. To let someone in another Household request sharing a Profile with{' '}
+          {householdName}, issue a share code and give it to them.
         </p>
       )}
       <ul className={sharingStyles.rows}>

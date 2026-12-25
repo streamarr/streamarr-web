@@ -141,7 +141,7 @@ export function IssuedShareCode({
 function endedCodeMessage(status: ShareCodeStatus | null): string {
   switch (status) {
     case 'SPENT':
-      return 'Someone used this share code to offer a Profile. Check Share invitations for any offers waiting for your answer.'
+      return 'Someone used this code to request sharing a Profile with your Household. Accept or decline it in Pending share requests.'
     case 'WITHDRAWN':
       return 'This share code was withdrawn. To share again, issue a new share code.'
     case 'EXPIRED':

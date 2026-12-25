@@ -11,8 +11,8 @@ const SECTIONS = [
   {
     to: '/settings/household/offers',
     icon: 'share-offers',
-    label: 'Share invitations',
-    region: 'Share invitations',
+    label: 'Pending share requests',
+    region: 'Pending share requests',
   },
   {
     to: '/settings/household/codes',

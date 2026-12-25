@@ -169,7 +169,7 @@ describe('InvitationScreen', () => {
     expect(screen.getByText('Your existing Profile')).toBeInTheDocument()
     expect(screen.getByText('· Nina')).toBeInTheDocument()
     expect(screen.getByText('· Lake House')).toBeInTheDocument()
-    expect(screen.getByText('These Households get a new share invitation')).toBeInTheDocument()
+    expect(screen.getByText('These Households get a new share request')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Create my account' })).toBeInTheDocument()
   })
 
@@ -181,7 +181,7 @@ describe('InvitationScreen', () => {
     )
     renderWithProviders(<InvitationScreen initialCode={CODE} onAccepted={vi.fn()} />)
 
-    expect(await screen.findByText('No Household gets a new share invitation.')).toBeVisible()
+    expect(await screen.findByText('No Household gets a new share request.')).toBeVisible()
   })
 
   it('shouldDeclineWithoutCreatingAnything', async () => {

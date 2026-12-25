@@ -35,7 +35,7 @@ async function expectNoSidewaysScroll(page: Page) {
 }
 
 // A button squeezed narrower than its label clips it; a whole one overflows nowhere that shows.
-// A button that was busy, as Continue is before it becomes Offer share, overflows by a pixel while
+// A button that was busy, as Continue is before it becomes Share Profile, overflows by a pixel while
 // its spinner fades, so the check waits for the button to settle.
 async function expectWhole(action: Locator) {
   await expect
@@ -120,13 +120,13 @@ async function openTheReview(page: Page, request: APIRequestContext) {
   await page.getByRole('button', { name: 'Share with another Household' }).click()
   await page.getByRole('textbox', { name: 'Share code from the other Household' }).fill(SHARE_CODE)
   await page.getByRole('button', { name: 'Continue' }).click()
-  await expect(page.getByRole('heading', { name: 'Offer Alex to Cabin?' })).toBeVisible()
-  return ['Send invitation', 'Back', 'Cancel'].map((name) =>
+  await expect(page.getByRole('heading', { name: 'Share your Profile with Cabin?' })).toBeVisible()
+  return ['Share Profile', 'Back', 'Cancel'].map((name) =>
     page.getByRole('button', { name, exact: true }),
   )
 }
 
-test('the review of an offer puts Send invitation on a line of its own, then Back and Cancel together, each whole, at phone width', async ({
+test('the review of an offer puts Share Profile on a line of its own, then Back and Cancel together, each whole, at phone width', async ({
   page,
   request,
 }) => {
@@ -263,7 +263,7 @@ test('a confirmation in the settings titles itself at 17px semibold', async ({ p
   await serveSharingPages(page, request, { ProfileShares: alexsShares })
   await page.goto('/settings/profile/sharing')
 
-  await page.getByRole('button', { name: 'Cancel invitation to Lake House' }).click()
+  await page.getByRole('button', { name: 'Cancel request to Lake House' }).click()
 
   const title = page.getByRole('dialog').getByRole('heading')
   await expect(title).toHaveCSS('font-size', '17px')
