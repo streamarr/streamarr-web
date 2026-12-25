@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { expectHoverMovesTheFill } from './actionButton'
 import { paintedText, textContrast } from './contrast'
 import {
   alexsShares,
@@ -229,6 +230,29 @@ test('a main button that names no variant has the size of every button and the w
 
   await expect(issue).toHaveCSS('font-size', size)
   await expect(issue).toHaveCSS('font-weight', '600')
+})
+
+test('a hover moves the fill of a main button, on the page and on the blue card, and not of a disabled one', async ({
+  page,
+  request,
+}) => {
+  await serveSharingPages(page, request, {
+    HouseholdShareCodes: THREE_CODES,
+    ShareOffers: THREE_OFFERS,
+  })
+  await page.goto('/settings/household/codes')
+  const issue = page.getByRole('button', { name: 'Issue a share code' })
+  await expectHoverMovesTheFill(issue, 'toward its words')
+  await page.goto('/settings/household/offers')
+  const accept = page.getByRole('button', { name: "Accept Mara's Profile" })
+  await expectHoverMovesTheFill(accept, 'toward its words')
+
+  await page.goto('/invite')
+  const disabled = page.getByRole('button', { name: 'Look up invitation' })
+  await expect(disabled).toBeDisabled()
+  const atRest = await paintOf(disabled)
+  await disabled.hover()
+  expect(await paintOf(disabled)).toEqual(atRest)
 })
 
 test('each Profile and TV shared with us puts its action below it at phone width', async ({

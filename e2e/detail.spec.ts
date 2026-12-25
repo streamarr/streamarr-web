@@ -1,7 +1,12 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { selectedProfileState } from '../src/test/selectedProfileStateFixture'
 import type { SeasonDetailQuery } from '../src/graphql/generated/graphql'
-import { actionButtonRadius, cornerRadii } from './actionButton'
+import {
+  actionButtonRadius,
+  BARELY_READABLE,
+  cornerRadii,
+  expectHoverMovesTheFill,
+} from './actionButton'
 import { movie, openMovie } from './movieDetail'
 import { STUB_URL } from './ports'
 
@@ -29,6 +34,13 @@ const AMBER_BACKDROP = {
     },
   },
   variants: [],
+}
+
+/** The amber backdrop, with another accent and other words on it. */
+function backdropOf(colors: { accent: string; onAccent: string }) {
+  const { ambientColors } = AMBER_BACKDROP
+  const theme = { ...ambientColors.theme, ...colors }
+  return { ...AMBER_BACKDROP, ambientColors: { ...ambientColors, theme } }
 }
 
 test('the detail page is ambient edge to edge with the signed-in chrome on it', async ({
@@ -267,18 +279,66 @@ const watchedSeason: SeasonDetailQuery = {
   },
 }
 
-test('the watched count stays on the progress bar when the whole season is watched', async ({
-  page,
-  request,
-}) => {
+async function openWatchedSeason(
+  page: Page,
+  request: APIRequestContext,
+  backdropImages: object[] = [],
+) {
   await request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })
   await request.post(`${STUB_URL}/api/auth/refresh`)
   await page.route('**/graphql', async (route) => {
     const { operationName } = route.request().postDataJSON() as { operationName?: string }
     if (operationName !== 'SeasonDetail') return route.continue()
-    return route.fulfill({ json: { data: watchedSeason } })
+    const season = { ...watchedSeason.season, backdropImages }
+    return route.fulfill({ json: { data: { season } } })
   })
   await page.goto('/season/s1')
+}
+
+test("a hover moves a detail page's main action and its confirmation toward their words", async ({
+  page,
+  request,
+}) => {
+  await openMovie(page, request)
+  await expectHoverMovesTheFill(
+    page.getByRole('link', { name: 'Play', exact: true }),
+    'toward its words',
+  )
+
+  await openWatchedSeason(page, request)
+  await page.getByRole('button', { name: 'Mark season unwatched' }).click()
+  await expectHoverMovesTheFill(
+    page.getByRole('dialog').getByRole('button', { name: 'Mark unwatched' }),
+    'toward its words',
+  )
+})
+
+for (const colors of BARELY_READABLE) {
+  test(`a hover moves the title's own color ${colors.accent} away from the words on it`, async ({
+    page,
+    request,
+  }) => {
+    const backdropImages = [backdropOf(colors)]
+    await openMovie(page, request, { backdropImages })
+    await expectHoverMovesTheFill(
+      page.getByRole('link', { name: 'Play', exact: true }),
+      'away from its words',
+    )
+
+    await openWatchedSeason(page, request, backdropImages)
+    await page.getByRole('button', { name: 'Mark season unwatched' }).click()
+    await expectHoverMovesTheFill(
+      page.getByRole('dialog').getByRole('button', { name: 'Mark unwatched' }),
+      'away from its words',
+    )
+  })
+}
+
+test('the watched count stays on the progress bar when the whole season is watched', async ({
+  page,
+  request,
+}) => {
+  await openWatchedSeason(page, request)
 
   const bar = page.getByRole('progressbar', { name: '22 of 22 watched' })
   const count = bar.getByText('22 of 22 watched', { exact: true })

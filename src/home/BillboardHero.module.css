@@ -72,6 +72,7 @@
 }
 
 .cta {
+  composes: titleAction from '../styles/button.module.css';
   align-self: flex-start;
   margin-top: var(--spacing-8);
   padding: 12px 28px;

@@ -10,6 +10,19 @@
   border: none;
   font-weight: var(--font-weight-semibold);
 }
+/* The hover of every main button: the fill moves 14% toward its words. */
+.button[data-variant='filled']:hover:not(:disabled, [data-disabled]) {
+  background: color-mix(in srgb, var(--selection-active) 86%, var(--text-on-selection));
+}
+/* For the main buttons outside Mantine, which take a title's color where there is one. That fill
+   moves away from its words instead, as accentVariables explains. */
+.titleAction:hover:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--ambient-accent, var(--selection-active)) 86%,
+    var(--ambient-accent-hover-toward, var(--text-on-selection))
+  );
+}
 .button[data-variant='default'] {
   border: none;
   background: var(--surface-panel-strong);
