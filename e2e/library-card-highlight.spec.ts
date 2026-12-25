@@ -182,10 +182,7 @@ test('a card focused by a press of the pointer shows only the hover state', asyn
 })
 
 test.describe('on a touch screen', () => {
-  test.skip(
-    ({ browserName }) => browserName === 'firefox',
-    'Playwright emulates no phone in Firefox',
-  )
+  test.skip(({ browserName }) => browserName === 'firefox', 'Firefox cannot emulate a phone') // NOSONAR: Playwright refuses isMobile in Firefox
   test.use({ hasTouch: true, isMobile: true })
 
   test('a tap leaves no highlight behind on the card', async ({ page }) => {
