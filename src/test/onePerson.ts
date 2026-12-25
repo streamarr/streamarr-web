@@ -1,21 +1,38 @@
 import { graphql, http, HttpResponse } from 'msw'
 import { watchingConnection } from './continueWatchingFixtures'
-import { meFixture, profileFixture } from './meFixture'
+import { HOUSEHOLD_ID, meFixture, profileFixture, type MeFixtureProfile } from './meFixture'
 import { menuCountReads, server } from './server'
 
 /**
  * A server that knows one person, and answers for their sign-in as a test sets it. Without a
  * selected Profile their pages open no live connection.
  */
-export function serveOnePerson({ profileSelected = false } = {}) {
+export function serveOnePerson({
+  profileSelected = false,
+  otherProfiles = [],
+  otherHousehold,
+}: {
+  profileSelected?: boolean
+  otherProfiles?: MeFixtureProfile[]
+  /** The name of a second Household that they may watch in. */
+  otherHousehold?: string
+} = {}) {
   const signedIn = {
     as: 'Sam',
     state: 'valid' as 'valid' | 'expired' | 'ended' | 'unreachable',
     /** How often a page asked who is signed in. */
     calls: 0,
+    /** The operations refused because the session had ended, in turn. */
+    refused: [] as string[],
   }
+  const usableHouseholds = [{ id: HOUSEHOLD_ID, name: 'Smith Family', membership: true }]
+  if (otherHousehold)
+    usableHouseholds.push({ id: 'household-2', name: otherHousehold, membership: false })
   const me = () => ({
-    ...meFixture({ profiles: [profileFixture({ selected: profileSelected })] }),
+    ...meFixture({
+      usableHouseholds,
+      profiles: [profileFixture({ selected: profileSelected }), ...otherProfiles],
+    }),
     displayName: signedIn.as,
   })
   server.use(
@@ -25,8 +42,10 @@ export function serveOnePerson({ profileSelected = false } = {}) {
       if (signedIn.state === 'unreachable') return HttpResponse.error()
       if (signedIn.state === 'expired')
         return HttpResponse.json({ code: 'EXPIRED_TOKEN' }, { status: 401 })
-      if (signedIn.state === 'ended')
-        return HttpResponse.json({ code: 'AUTHENTICATION_REQUIRED' }, { status: 401 })
+      if (signedIn.state === 'ended') {
+        signedIn.refused.push(operationName)
+        return sessionEnded()
+      }
       return undefined
     }),
     http.post('/api/auth/login', () => {
@@ -64,4 +83,9 @@ export function serveOnePerson({ profileSelected = false } = {}) {
     ...menuCountReads,
   )
   return signedIn
+}
+
+/** The server's refusal of a request whose session has ended. */
+export function sessionEnded() {
+  return HttpResponse.json({ code: 'AUTHENTICATION_REQUIRED' }, { status: 401 })
 }

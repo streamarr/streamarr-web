@@ -26,8 +26,8 @@ interface RouterContext {
   session: SessionStore
   subscriptions: SubscriptionTransport
   decodingAnswers?: DecodingAnswers
-  /** Ends the session here and opens sign-in, which leads back to the page the person is on. */
-  signInAgain: () => void
+  /** Ends the session here and opens sign-in, which leads back to `returnTo`, or else to this page. */
+  signInAgain: (returnTo?: string) => void
 }
 
 export const Route = createRootRouteWithContext<RouterContext>()({
@@ -96,7 +96,7 @@ function ExpiredSignIn() {
   const signedIn = useSignedInPageIsOpen()
   const player = usePlayerIsOpen()
   const shown = expired && signedIn && !player
-  return <ExpiredSignInToast shown={shown} onSignInAgain={signInAgain} />
+  return <ExpiredSignInToast shown={shown} onSignInAgain={() => signInAgain()} />
 }
 
 // 'success', not just present: the match exists (with a 'pending' status) the instant the path
