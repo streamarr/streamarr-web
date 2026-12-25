@@ -159,6 +159,8 @@ function HouseholdShareCodes({
   // and that answer can predate a change. So no change starts while another change, or the first
   // read of the codes, is on its way.
   const waiting = change !== null || (query.loading && !query.data)
+  // Past its time the code can't work, whatever the last answer about it said.
+  const shownCode = atDeadline && statusRead.error ? null : (shown?.code ?? null)
   const issueAction = useRef<HTMLButtonElement>(null)
   /**
    * Set when the admin closes the issued panel, or when the panel closes while it holds focus, so
@@ -232,6 +234,8 @@ function HouseholdShareCodes({
       const errors = data?.issueShareCode?.userErrors ?? []
       if (errors.length > 0) {
         setRefusal(errors.map(userErrorMessage).join(' '))
+        // Others may have issued codes since, and the server asks to withdraw one of them.
+        await readAfterChange([HouseholdShareCodesDocument])
         return
       }
       const answer = data?.issueShareCode?.issued
@@ -297,10 +301,10 @@ function HouseholdShareCodes({
         <IssuedShareCode
           ref={holdsFocusAsItCloses}
           key={shown.shareCode.id}
-          code={shown.code}
+          code={shownCode}
           expiresAt={shown.shareCode.expiresAt}
           status={
-            shown.code === null && shown.shareCode.status === 'LIVE' ? null : shown.shareCode.status
+            shownCode === null && shown.shareCode.status === 'LIVE' ? null : shown.shareCode.status
           }
           statusError={statusRead.error}
           onStatusRetry={() => statusRead.refetch().catch(() => undefined)}
@@ -390,7 +394,12 @@ function LiveShareCodes({
     )
   }
 
-  const codes = listedCodes.filter((code) => Date.parse(code.expiresAt) > now.getTime())
+  // The panel's own read can say first that a listed code has ended. A code being withdrawn stays
+  // until the list is read again, because a read from before could bring it back for a moment.
+  const works = (code: ShareCode) => code.status === 'LIVE' || code.id === withdrawing
+  const codes = listedCodes.filter(
+    (code) => works(code) && Date.parse(code.expiresAt) > now.getTime(),
+  )
 
   return (
     <SharingSection title="Live codes" failure={refusal}>

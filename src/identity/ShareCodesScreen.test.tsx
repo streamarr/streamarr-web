@@ -545,6 +545,27 @@ describe('Share codes', () => {
     expect(issue).toHaveAccessibleDescription('Withdraw a code before issuing another.')
   })
 
+  it('shouldListTheCodesToWithdrawWhenOthersHaveTakenTheHouseholdToItsLimit', async () => {
+    serveInTurn([], [liveCode({ issuedByDisplayName: 'Mara' })])
+    server.use(
+      graphql.mutation('IssueShareCode', () =>
+        HttpResponse.json({
+          data: issueRefused({
+            __typename: 'ShareCodeLimitReachedError',
+            message: 'Withdraw a code before issuing another.',
+          }),
+        }),
+      ),
+    )
+    const { user } = renderAppAt(CODES)
+
+    await pressIssue(user)
+
+    const live = await screen.findByRole('region', { name: 'Live codes' })
+    expect(await within(live).findByText(/Mara/)).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveTextContent('Withdraw a code before issuing another.')
+  })
+
   it('shouldShowTheServersWordsWhenTheServerRejectsTheIssue', async () => {
     serve()
     server.use(
@@ -924,6 +945,44 @@ describe('Share codes', () => {
     },
   )
 
+  it('shouldTakeAUsedCodeOutOfTheListWhenOnlyItsStatusHasBeenReadAgain', async () => {
+    serveInTurn([], [liveCode()])
+    serveIssue()
+    const status = answersInTurn(
+      networkFailure,
+      answerWith({ shareCode: liveCode({ status: 'SPENT' }) }),
+    )
+    server.use(graphql.query('IssuedShareCodeStatus', status.resolver))
+    const { user } = renderAppAt(CODES)
+    await issue(user)
+    await waitForTheReadAfterTheIssueToListTheCode()
+
+    await user.click(await screen.findByRole('button', { name: 'Retry' }))
+
+    expect(await screen.findByText(/Someone used this share code/)).toBeVisible()
+    expect(await screen.findByText(/^No live share codes\./)).toBeVisible()
+    expect(screen.queryByRole('button', { name: /^Withdraw/ })).not.toBeInTheDocument()
+  })
+
+  it('shouldFocusTheExplanationWhenTheCodeEndsWhileACopyActionHasFocus', async () => {
+    serve()
+    serveIssue()
+    let status: ShareCodeNode['status'] = 'LIVE'
+    server.use(
+      graphql.query('IssuedShareCodeStatus', () =>
+        HttpResponse.json({ data: { shareCode: liveCode({ status }) } }),
+      ),
+    )
+    const { user } = renderAppAt(CODES)
+    await issue(user)
+    act(() => screen.getByRole('button', { name: 'Copy link' }).focus())
+    status = 'SPENT'
+
+    comeBackOnline()
+
+    expect(await screen.findByText(/Someone used this share code/)).toHaveFocus()
+  })
+
   it('shouldKeepThePanelWithoutTheCodeWhenItsStatusIsNoLongerVisible', async () => {
     const status = heldAnswer({ shareCode: null })
     serve()
@@ -990,6 +1049,33 @@ describe('Share codes', () => {
     expect(await screen.findByText(/Someone used this share code/)).toBeVisible()
     expect(screen.getByRole('button', { name: 'Copy code' })).toBeDisabled()
     expect(screen.queryByText(/This share code expired/)).not.toBeInTheDocument()
+  })
+
+  it('shouldLetNobodyCopyACodeWhoseTimeRanOutWhenItsStatusCannotBeRead', async () => {
+    const expiresAt = new Date(Date.now() + HOUR).toISOString()
+    serve()
+    serveIssue({ shareCode: liveCode({ expiresAt }) })
+    const status = answersInTurn(answerWith({ shareCode: liveCode({ expiresAt }) }), networkFailure)
+    server.use(graphql.query('IssuedShareCodeStatus', status.resolver))
+    renderAppAt(CODES)
+    await screen.findByRole('region', { name: 'Live codes' })
+    vi.useFakeTimers()
+    try {
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Issue a share code' }))
+        await vi.advanceTimersByTimeAsync(100)
+      })
+      expect(screen.getByText(SHARE_CODE)).toBeVisible()
+
+      await act(async () => vi.advanceTimersByTimeAsync(HOUR))
+    } finally {
+      vi.useRealTimers()
+    }
+
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeEnabled()
+    expect(screen.queryByText(SHARE_CODE)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy code' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeDisabled()
   })
 
   it.each(['open', 'closed'] as const)(
