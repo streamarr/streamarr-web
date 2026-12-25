@@ -756,6 +756,38 @@ describe('subscription transport', () => {
     expect(completed).not.toHaveBeenCalled()
   })
 
+  it('shouldDeliverTheRestOfAChangeWhenAuthorizationIsUnavailableForOneOfItsFields', async () => {
+    const { client, framesAtEachReport } = setup()
+    const received: unknown[] = []
+    // As the app follows changes: a field that failed takes nothing else from the change.
+    const socket = await connectAndSubscribe(() =>
+      client
+        .subscribe({ query: STATUS_CHANGED, errorPolicy: 'all' })
+        .subscribe(({ data }) => received.push(data)),
+    )
+    const [first] = socket.subscriptionIds()
+    const libraryStatusChanged = { __typename: 'Library', id: 'movies', status: null }
+
+    socket.deliver({
+      type: 'next',
+      id: first,
+      payload: {
+        data: { libraryStatusChanged },
+        errors: [
+          {
+            ...errorCodes('AUTHORIZATION_UNAVAILABLE')[0],
+            path: ['libraryStatusChanged', 'status'],
+          },
+        ],
+      },
+    })
+    await settle()
+
+    expect(received).toEqual([{ libraryStatusChanged }])
+    expect(framesAtEachReport).toEqual([1, 1])
+    expect(socket.subscriptionIds()).toHaveLength(1)
+  })
+
   it('shouldEndTheOperationWithoutSubscribingAgainWhenForbidden', async () => {
     const { subscribe, results, completed, framesAtEachReport } = setup()
     const socket = await connectAndSubscribe(subscribe)

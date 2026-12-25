@@ -231,10 +231,9 @@ export function createSubscriptionTransport({
         let resubscribeOnComplete = false
         subscription = connection.link.request(operation).subscribe({
           next: (result) => {
-            if (hasErrorCode(result.errors, RESUBSCRIBE_CODES)) {
-              resubscribeOnComplete = true
-              return
-            }
+            resubscribeOnComplete = hasErrorCode(result.errors, RESUBSCRIBE_CODES)
+            // The error can also be of one field only, and then the rest of the change still applies.
+            if (resubscribeOnComplete && result.data == null) return
             resubscribeAttempts = 0
             observer.next(result)
             // A field error delivers its change without the data, and the operation keeps running.
