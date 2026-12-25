@@ -61,8 +61,9 @@ const CANNOT_OFFER: Answer = { kind: 'cannot-offer' }
 export function ShareForm({
   profile,
   onSend,
-  codeFromLink = null,
-  onCodeFromLinkTaken = () => {},
+  codeFromLink,
+  onCodeFromLinkLeft,
+  onRefused,
   onOffered,
   onAnswerLost,
   onCancel,
@@ -71,8 +72,11 @@ export function ShareForm({
   /** Called when the person sends the share, before the server answers. */
   onSend: () => void
   /** A code that the page's link carried: the form opens with it and continues at once. */
-  codeFromLink?: string | null
-  onCodeFromLinkTaken?: () => void
+  codeFromLink: string | null
+  /** Called once that code is refused or changed, so that no later form opens with it. */
+  onCodeFromLinkLeft: () => void
+  /** Called when the server won't have the Account share the Profile. */
+  onRefused: () => unknown
   /** Runs once the server took the offer, with the name of the Household it went to. */
   onOffered: (householdName: string) => Promise<void>
   /**
@@ -108,7 +112,6 @@ export function ShareForm({
   useEffect(() => {
     if (codeFromLink === null || linkCodeTaken.current) return
     linkCodeTaken.current = true
-    onCodeFromLinkTaken()
     void continueWith(codeFromLink)
   })
 
@@ -202,8 +205,10 @@ export function ShareForm({
         return
       case 'failed':
         setRefusal(answer.message)
+        onRefused()
         return
       case 'cannot-offer':
+        onRefused()
         setRefusal(
           `${TheProfile(profile)} can't be shared with this code. The code may have stopped working, or you may not be allowed to share ${theProfile(profile)}.`,
         )
@@ -217,6 +222,7 @@ export function ShareForm({
   /** Back to the code step, the text kept, with the reason it cannot go on. */
   function refuseText(reason: string) {
     setReview(null)
+    onCodeFromLinkLeft()
     refusals.current += 1
     setFieldError({ reason, count: refusals.current })
     field.current?.focus()
@@ -250,6 +256,7 @@ export function ShareForm({
           spellCheck={false}
           onChange={(event) => {
             setText(event.currentTarget.value)
+            onCodeFromLinkLeft()
             setFieldError(null)
           }}
         />

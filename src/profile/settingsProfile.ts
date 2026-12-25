@@ -16,6 +16,11 @@ export interface SettingsProfile {
    * Only its managers may know.
    */
   belongsTo: string | null
+  /** The Household that it belongs to, while the client knows. */
+  householdId: string | null
+  /** Whether it is the Personal Profile of an Account, the reader's own or someone else's. */
+  personal: boolean
+  restricted: boolean
 }
 
 type Named = Pick<SettingsProfile, 'name' | 'own'>
@@ -65,6 +70,9 @@ export function settingsProfiles(
         watched: id === watched?.id,
         managed: managed && administered !== undefined,
         belongsTo: household && household.id !== me.household.id ? household.name : null,
+        householdId: household?.id ?? null,
+        personal: id === own?.id || (administered?.linked ?? false),
+        restricted: administered?.restricted ?? false,
       }
     })
     .sort(ownFirstThenByName)
@@ -77,4 +85,10 @@ function ownFirstThenByName(a: SettingsProfile, b: SettingsProfile): number {
     a.name.localeCompare(b.name) ||
     (a.belongsTo ?? '').localeCompare(b.belongsTo ?? '')
   )
+}
+
+/** Whether the Account may do anything about where a Profile is shared; null until that is known. */
+export function hasSharing({ managed, own }: SettingsProfile): boolean | null {
+  // The list only confirms that the Account manages its own Profile, unless that is supervised.
+  return managed ?? (own ? true : null)
 }

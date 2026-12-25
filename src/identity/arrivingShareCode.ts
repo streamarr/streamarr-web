@@ -1,9 +1,9 @@
 import { createContext, useContext } from 'react'
 
-/** The share code that the Sharing page's link carried, until the share form takes it. */
+/** The share code that the Sharing page's link carried, until the person has used it or left it. */
 export interface ArrivingShareCode {
   code: string | null
-  /** The form has the code: no later form opens with it, so it is looked up once. */
+  /** The person has used the code or left it, so no later form opens with it. */
   take: () => void
 }
 

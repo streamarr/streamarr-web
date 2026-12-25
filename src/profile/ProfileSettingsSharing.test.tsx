@@ -1,0 +1,353 @@
+import { act, screen, waitFor, within } from '@testing-library/react'
+import { delay, graphql, HttpResponse } from 'msw'
+import { describe, expect, it } from 'vitest'
+import type { ProfileSharesQueryVariables } from '../graphql/generated/graphql'
+import { networkFailure } from '../test/graphqlResponses'
+import { HOUSEHOLD_ID } from '../test/meFixture'
+import { share, sharesData, type ShareNode } from '../test/profileShareFixtures'
+import { renderAppAt } from '../test/render'
+import { server } from '../test/server'
+import { ALEX, ROBIN, SAM, serveSettingsProfiles, type TestProfile } from '../test/settingsProfiles'
+import { serveShareCodeQuestions, SHARE_CODE } from '../test/shareCodeFixtures'
+
+const SHARING = '/settings/profile/sharing'
+const sharingOf = ({ id }: TestProfile) => `${SHARING}?profile=${id}`
+const heading = (name: string) => screen.findByRole('heading', { level: 1, name })
+const control = () => screen.findByRole('button', { name: /, choose another Profile$/ })
+
+const intoSmithFamily = (overrides: Partial<ShareNode> = {}) =>
+  share({
+    id: 'share-into-smith-family',
+    householdId: HOUSEHOLD_ID,
+    status: 'ACTIVE',
+    household: { __typename: 'HouseholdSummary', id: HOUSEHOLD_ID, name: 'Smith Family' },
+    ...overrides,
+  })
+
+/** Serves each Profile's shares, and records which Profile every request is for. */
+function serveShares(shares: [TestProfile, ShareNode[]][] = []) {
+  const asked = { reads: new Set<string>(), offers: [] as unknown[], ends: [] as unknown[] }
+  const names = new Map([ALEX, ROBIN, SAM].map(({ id, name }) => [id, name]))
+  const codes = serveShareCodeQuestions()
+  server.use(
+    graphql.query<object, ProfileSharesQueryVariables>('ProfileShares', ({ variables }) => {
+      const profileId = String(variables.profileId)
+      asked.reads.add(names.get(profileId) ?? profileId)
+      const live = shares.find(([{ id }]) => id === profileId)?.[1] ?? []
+      return HttpResponse.json({ data: sharesData(live) })
+    }),
+    graphql.mutation('OfferProfileShare', ({ variables }) => {
+      asked.offers.push(variables)
+      return HttpResponse.json({
+        data: {
+          offerProfileShare: {
+            __typename: 'OfferProfileSharePayload',
+            share: { __typename: 'ProfileShare', id: 'offered', status: 'PENDING' },
+            userErrors: [],
+          },
+        },
+      })
+    }),
+  )
+  return { ...asked, codes }
+}
+
+async function choose(user: ReturnType<typeof renderAppAt>['user'], name: string) {
+  await user.click(await control())
+  await user.click(screen.getByRole('button', { name }))
+}
+
+describe('Sharing the chosen Profile', () => {
+  it('shouldSayWhichProfileItIsAndReadThatOnesShares', async () => {
+    serveSettingsProfiles()
+    const asked = serveShares()
+    renderAppAt(sharingOf(ROBIN))
+
+    expect(await heading("Sharing Robin's Profile")).toBeVisible()
+    expect(
+      await screen.findByRole('region', { name: "Where Robin's Profile is shared" }),
+    ).toHaveTextContent("Robin's Profile isn't shared with another Household.")
+    expect([...asked.reads]).toEqual(['Robin'])
+  })
+
+  it('shouldShareTheWatchedProfileAndNotThePersonsOwn', async () => {
+    serveSettingsProfiles({ watching: ROBIN })
+    const asked = serveShares()
+    const { user } = renderAppAt(SHARING)
+
+    await user.click(await screen.findByRole('button', { name: 'Share with another Household' }))
+    await user.type(
+      screen.getByRole('textbox', { name: 'Share code from the other Household' }),
+      `${SHARE_CODE}{Enter}`,
+    )
+    await screen.findByRole('heading', { name: "Share Robin's Profile with Cabin?" })
+    await user.click(screen.getByRole('button', { name: 'Share Profile' }))
+
+    await waitFor(() =>
+      expect(asked.offers).toEqual([
+        { input: { profileId: ROBIN.id, shareCode: SHARE_CODE.replace('-', '') } },
+      ]),
+    )
+    expect([...asked.reads]).toEqual(['Robin'])
+  })
+
+  it('shouldStayOnSharingWhenThePersonChoosesAnotherProfile', async () => {
+    serveSettingsProfiles()
+    const asked = serveShares()
+    const { router, user } = renderAppAt(SHARING)
+    expect(await heading('Sharing your Profile')).toBeVisible()
+
+    await choose(user, 'Sam, Belongs to Cabin')
+
+    expect(await heading("Sharing Sam's Profile")).toBeVisible()
+    expect(router.state.location.href).toBe(sharingOf(SAM))
+    expect([...asked.reads]).toEqual(['Alex', 'Sam'])
+  })
+
+  // A manager ends only shares into the Household that they are a member of (ADR 0024).
+  it('shouldOfferToStopSharingOnlyWithThePersonsOwnHouseholdWhenTheProfileIsNotTheirOwn', async () => {
+    serveSettingsProfiles()
+    serveShares([[ROBIN, [share({ status: 'ACTIVE' }), intoSmithFamily()]]])
+    const { user } = renderAppAt(sharingOf(ROBIN))
+
+    await user.click(await screen.findByRole('button', { name: 'Stop sharing with Smith Family' }))
+
+    expect(
+      screen.queryByRole('button', { name: 'Stop sharing with Cabin' }),
+    ).not.toBeInTheDocument()
+    const dialog = screen.getByRole('dialog', {
+      name: "Stop sharing Robin's Profile with Smith Family?",
+    })
+    expect(
+      within(dialog).getByText(
+        "Robin's Profile stops being available in Smith Family, and anyone using it there returns to the Profile picker. You still manage it. To share Robin's Profile with Smith Family again, get a new share code from Smith Family and send a new request. An admin of Smith Family must accept it.",
+      ),
+    ).toBeVisible()
+  })
+
+  it('shouldSayWhatStoppingTakesFromThePersonWhosePersonalProfileItIs', async () => {
+    serveSettingsProfiles({ managed: [ALEX, { ...SAM, linked: true, restricted: true }] })
+    serveShares([[SAM, [intoSmithFamily()]]])
+    const { user } = renderAppAt(sharingOf(SAM))
+
+    await user.click(await screen.findByRole('button', { name: 'Stop sharing with Smith Family' }))
+
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(
+      expect.stringContaining(
+        "This is someone's Personal Profile, so that person can no longer use Smith Family, and the TVs they linked there are unlinked.",
+      ),
+    )
+  })
+
+  it('shouldSayWhichOfTheHouseholdsTheProfileBelongsTo', async () => {
+    serveSettingsProfiles()
+    serveShares([[ROBIN, [share({ status: 'ACTIVE' }), intoSmithFamily()]]])
+    renderAppAt(sharingOf(ROBIN))
+
+    const [cabin, smithFamily] = await screen.findAllByRole('listitem')
+    expect(smithFamily).toHaveTextContent("Robin's Profile belongs to Smith Family")
+    expect(cabin).not.toHaveTextContent('belongs to')
+  })
+
+  it('shouldOfferToCancelOnlyTheRequestsThatThePersonMade', async () => {
+    serveSettingsProfiles()
+    serveShares([
+      [
+        ROBIN,
+        [
+          share({ offeredByReader: true }),
+          share({
+            id: 'share-into-lake-house',
+            householdId: 'lake-house',
+            household: { __typename: 'HouseholdSummary', id: 'lake-house', name: 'Lake House' },
+          }),
+        ],
+      ],
+    ])
+    renderAppAt(sharingOf(ROBIN))
+
+    expect(await screen.findByRole('button', { name: 'Cancel request to Cabin' })).toBeEnabled()
+    expect(screen.getByText('Waiting for an admin of Lake House to accept')).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: 'Cancel request to Lake House' }),
+    ).not.toBeInTheDocument()
+  })
+
+  // Only the Account whose unrestricted Personal Profile it is may offer it (ADR 0024).
+  it('shouldNotOfferToShareSomeoneElsesUnrestrictedPersonalProfile', async () => {
+    serveSettingsProfiles({ managed: [ALEX, { ...SAM, linked: true }] })
+    serveShares()
+    renderAppAt(sharingOf(SAM))
+
+    await screen.findByText("Sam's Profile isn't shared with another Household.")
+    expect(
+      screen.queryByRole('button', { name: 'Share with another Household' }),
+    ).not.toBeInTheDocument()
+  })
+})
+
+describe('Sharing without the right to it', () => {
+  it('shouldBeAbsentWhenTheAccountDoesNotManageTheWatchedProfile', async () => {
+    serveSettingsProfiles({ managed: [ALEX], watching: ROBIN })
+    const { router } = renderAppAt(sharingOf(ROBIN))
+
+    expect(await heading("Robin's languages")).toBeVisible()
+    expect(router.state.location.pathname).toBe('/settings/profile/languages')
+    const menu = screen.getByRole('navigation', { name: 'Profile settings' })
+    expect(within(menu).queryByRole('link', { name: 'Sharing' })).not.toBeInTheDocument()
+  })
+
+  it('shouldOpenLanguagesWhenThePersonChoosesAProfileWithoutSharing', async () => {
+    serveSettingsProfiles({ managed: [ALEX], watching: ROBIN })
+    serveShares()
+    const { router, user } = renderAppAt(sharingOf(ALEX))
+    await heading('Sharing your Profile')
+
+    await choose(user, 'Robin, Watching now')
+
+    expect(await heading("Robin's languages")).toBeVisible()
+    act(() => router.history.back())
+    expect(await heading('Sharing your Profile')).toBeVisible()
+  })
+
+  it('shouldOpenThePersonsOwnWhenTheAddressNamesNoneAndTheWatchedOneHasNoSharing', async () => {
+    serveSettingsProfiles({ managed: [ALEX], watching: ROBIN })
+    const asked = serveShares()
+    const { router } = renderAppAt(SHARING)
+
+    expect(await heading('Sharing your Profile')).toBeVisible()
+    await waitFor(() => expect(router.state.location.search).toEqual({ profile: ALEX.id }))
+    expect([...asked.reads]).toEqual(['Alex'])
+  })
+
+  it('shouldGiveWayToLanguagesAndSaySoWhenTheAccountStopsManagingTheWatchedProfile', async () => {
+    const state = serveSettingsProfiles({ watching: ROBIN })
+    serveShares([[ROBIN, [intoSmithFamily()]]])
+    server.use(
+      graphql.mutation('EndProfileShare', () =>
+        HttpResponse.json({
+          data: {
+            endProfileShare: {
+              __typename: 'EndProfileSharePayload',
+              share: null,
+              userErrors: [{ __typename: 'ShareNotFoundError', message: 'Share not found.' }],
+            },
+          },
+        }),
+      ),
+    )
+    const { user } = renderAppAt(SHARING)
+    await user.click(await screen.findByRole('button', { name: 'Stop sharing with Smith Family' }))
+    state.managed = [ALEX, SAM]
+
+    await user.click(screen.getByRole('button', { name: 'Stop sharing' }))
+
+    expect(await heading("Robin's languages")).toBeVisible()
+    expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
+    expect(screen.queryByRole('link', { name: 'Sharing' })).not.toBeInTheDocument()
+  })
+
+  it('shouldGiveWayWhenTheServerRefusesToOfferAProfileThatTheAccountNoLongerManages', async () => {
+    const state = serveSettingsProfiles()
+    serveShares()
+    serveShareCodeQuestions({ preview: { profileSharePreview: null } })
+    const { user } = renderAppAt(sharingOf(ROBIN))
+    await user.click(await screen.findByRole('button', { name: 'Share with another Household' }))
+    state.managed = [ALEX, SAM]
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Share code from the other Household' }),
+      `${SHARE_CODE}{Enter}`,
+    )
+
+    expect(await heading('Sharing your Profile')).toBeVisible()
+    expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
+  })
+
+  it('shouldWaitForTheListBeforeItSaysWhereAWatchedProfileIsShared', async () => {
+    serveSettingsProfiles({ watching: ROBIN })
+    const asked = serveShares()
+    server.use(graphql.query('ManagedProfiles', () => delay('infinite')))
+    renderAppAt(SHARING)
+
+    expect(await screen.findByRole('status', { name: 'Loading Profile settings' })).toBeVisible()
+    expect([...asked.reads]).toEqual([])
+  })
+
+  it('shouldShowThePersonsOwnSharesWhenTheListCannotBeRead', async () => {
+    serveSettingsProfiles()
+    serveShares([[ALEX, [share({ status: 'ACTIVE' })]]])
+    server.use(graphql.query('ManagedProfiles', networkFailure))
+    renderAppAt(SHARING)
+
+    expect(await screen.findByRole('button', { name: 'Stop sharing with Cabin' })).toBeEnabled()
+    expect(await screen.findByText("Couldn't load the Profiles you manage.")).toBeVisible()
+  })
+
+  it('shouldOfferRetryWhenOnlyTheListCouldTellWhetherTheWatchedProfileHasSharing', async () => {
+    serveSettingsProfiles({ watching: ROBIN })
+    serveShares()
+    server.use(graphql.query('ManagedProfiles', networkFailure, { once: true }))
+    const { user } = renderAppAt(SHARING)
+
+    expect(await screen.findByText("Couldn't load the Profiles you manage.")).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+
+    expect(await heading("Sharing Robin's Profile")).toBeVisible()
+  })
+})
+
+describe('the share code that a link carries', () => {
+  const LINK = `${SHARING}?code=${SHARE_CODE}`
+
+  it('shouldBeForTheWatchedProfileWhenTheAccountManagesIt', async () => {
+    serveSettingsProfiles({ watching: ROBIN })
+    serveShares()
+    const { router } = renderAppAt(LINK)
+
+    expect(
+      await screen.findByRole('heading', { name: "Share Robin's Profile with Cabin?" }),
+    ).toBeVisible()
+    await waitFor(() => expect(router.state.location.search).toEqual({ profile: ROBIN.id }))
+  })
+
+  // The link can't say whom it is for, so the person may have to choose first.
+  it('shouldGoWithThePersonWhoChoosesAnotherProfileToShare', async () => {
+    serveSettingsProfiles()
+    const { codes } = serveShares()
+    const { user } = renderAppAt(LINK)
+    await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' })
+
+    await choose(user, 'Robin')
+
+    expect(
+      await screen.findByRole('heading', { name: "Share Robin's Profile with Cabin?" }),
+    ).toBeVisible()
+    expect(codes.previews).toEqual(
+      [ALEX, ROBIN].map(({ id }) => ({
+        profileId: id,
+        shareCode: SHARE_CODE.replace('-', ''),
+      })),
+    )
+  })
+
+  it.each([
+    ['sent', 'Share Profile'],
+    ['left', 'Cancel'],
+  ])('shouldBeOverForEveryProfileOnceTheRequestIs(%s)', async (_done, button) => {
+    serveSettingsProfiles()
+    serveShares()
+    const { user } = renderAppAt(LINK)
+    await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' })
+    await user.click(screen.getByRole('button', { name: button }))
+    await screen.findByRole('button', { name: 'Share with another Household' })
+
+    await choose(user, 'Robin')
+
+    await heading("Sharing Robin's Profile")
+    expect(
+      await screen.findByRole('button', { name: 'Share with another Household' }),
+    ).toBeVisible()
+    expect(screen.queryByTestId('share-form')).not.toBeInTheDocument()
+  })
+})

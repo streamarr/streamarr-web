@@ -156,6 +156,7 @@ fragment ProfileShareFields on ProfileShare {
   expiresAt
   endedAt
   invalidationReason
+  offeredByReader
   household {
     id
     name

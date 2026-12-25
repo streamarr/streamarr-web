@@ -19,12 +19,15 @@ export function ShareWithAnotherHousehold({
   readAgain,
   onSend,
   onChanged,
+  onRefused,
 }: Readonly<{
   profile: SettingsProfile
   readAgain: () => Promise<unknown>
   /** Called when the person sends the share, before the server answers. */
   onSend: () => void
   onChanged: (notice: string) => void
+  /** Called when the server won't have the Account share the Profile. */
+  onRefused: () => unknown
 }>) {
   const arriving = useArrivingShareCode()
   const [open, setOpen] = useState(arriving.code !== null)
@@ -57,8 +60,10 @@ export function ShareWithAnotherHousehold({
       profile={profile}
       onSend={onSend}
       codeFromLink={arriving.code}
-      onCodeFromLinkTaken={arriving.take}
+      onCodeFromLinkLeft={arriving.take}
+      onRefused={onRefused}
       onOffered={async (householdName) => {
+        arriving.take()
         await readAgain()
         setOpen(false)
         onChanged(`Request sent to ${householdName} for an admin to review.`)
@@ -68,6 +73,7 @@ export function ShareWithAnotherHousehold({
         onChanged(ANSWER_LOST)
       }}
       onCancel={() => {
+        arriving.take()
         returnFocus.current = true
         setOpen(false)
       }}

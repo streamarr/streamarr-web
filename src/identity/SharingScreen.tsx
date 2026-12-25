@@ -1,7 +1,6 @@
 import { Center, Loader } from '@mantine/core'
 import { useQuery } from '@apollo/client/react'
 import { useState, type Ref } from 'react'
-import settingsStyles from '../styles/settings.module.css'
 import {
   ProfileSharesDocument,
   type ProfileShareStatus,
@@ -11,13 +10,12 @@ import { useLiveList } from '../graphql/liveList'
 import { refetchAfterReadsInFlight } from '../graphql/readAgain'
 import { requestFailureMessage, type Refusal } from '../graphql/requestErrors'
 import { useLandingNotice } from '../profile/landingNotice'
-import type { SettingsProfile } from '../profile/settingsProfile'
-import { EmptyState } from '../ui/EmptyState'
+import { ProfileHeading } from '../profile/ProfileHeading'
+import { theProfile, type SettingsProfile } from '../profile/settingsProfile'
 import { FailurePanel } from '../ui/Failure'
 import { PageNotice } from '../ui/PageNotice'
 import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
-import { ArrivingShareCodeContext } from './arrivingShareCode'
 import { EarlierShares } from './EarlierShares'
 import {
   createShareListUpdater,
@@ -27,10 +25,9 @@ import {
   type PlacedShare,
   type ShareChange,
 } from './shareLists'
-import { useMe } from './useMe'
 import { useNow } from './useNow'
 import { useShareChanges } from './useShareChanges'
-import { WhereShared, type ProfileShareRow } from './WhereShared'
+import { WhereShared, type Household, type ProfileShareRow } from './WhereShared'
 
 /** Where the Profile is offered or shared now. */
 const LIVE_STATUSES: readonly ProfileShareStatus[] = ['PENDING', 'ACTIVE']
@@ -43,85 +40,52 @@ const OVER_STATUSES: readonly ProfileShareStatus[] = [
   'ENDED',
 ]
 
-/**
- * Where the Account's Personal Profile is shared, and the way to share it with another Household.
- * A share code that the page's link carried opens the share form with it, once.
- */
-export function SharingScreen({ arrivingCode = null }: Readonly<{ arrivingCode?: string | null }>) {
+/** Where a Profile is shared, and the way to share it with another Household. */
+export function SharingScreen({
+  profile,
+  ownHousehold,
+  onRefused,
+}: Readonly<{
+  profile: SettingsProfile
+  /** The Household that the Account is a member of. */
+  ownHousehold: Household
+  /** Called when the server refuses a change, as it does once the Account manages the Profile no more. */
+  onRefused: () => unknown
+}>) {
   const { notice, count, heading, announce, dismiss } = usePageNotice()
   useLandingNotice(announce)
   const liveList = useFocusFallback(heading)
-  const [code, setCode] = useState(arrivingCode)
 
   return (
     <>
-      <div className={settingsStyles.pageHeading}>
-        <h1 ref={heading} tabIndex={-1}>
-          Sharing
-        </h1>
-      </div>
+      <ProfileHeading profile={profile} headingRef={heading}>
+        Sharing {theProfile(profile)}
+      </ProfileHeading>
       <PageNotice count={count} onDismiss={dismiss}>
         {notice}
       </PageNotice>
-      <ArrivingShareCodeContext value={{ code, take: () => setCode(null) }}>
-        <SharingContent onChanged={announce} liveList={liveList} />
-      </ArrivingShareCodeContext>
+      <ProfileSharing
+        profile={profile}
+        ownHousehold={ownHousehold}
+        onChanged={announce}
+        onRefused={onRefused}
+        liveList={liveList}
+      />
     </>
-  )
-}
-
-function SharingContent({
-  onChanged,
-  liveList,
-}: Readonly<{ onChanged: (notice: string) => void; liveList: Ref<HTMLUListElement> }>) {
-  const { data: meData, loading: meLoading, error: meError, refetch: refetchMe } = useMe()
-
-  if (meLoading && !meData) {
-    return <SharingLoading />
-  }
-
-  if (meError || !meData) {
-    return <SharingUnavailable error={meError} onRetry={refetchMe} />
-  }
-
-  const me = meData.me
-  const personal = me.selectableProfiles.edges
-    .map((edge) => edge.node)
-    .find((profile) => profile.personal)
-  if (!personal) {
-    return (
-      <EmptyState page icon="sharing">
-        You have no Profile of your own in {me.contextHousehold.name} to share.
-      </EmptyState>
-    )
-  }
-
-  return (
-    <ProfileSharing
-      profile={{
-        id: personal.id,
-        name: personal.name,
-        own: true,
-        watched: personal.selected,
-        managed: true,
-        belongsTo: null,
-      }}
-      ownHouseholdName={me.household.name}
-      onChanged={onChanged}
-      liveList={liveList}
-    />
   )
 }
 
 function ProfileSharing({
   profile,
-  ownHouseholdName,
+  ownHousehold,
   onChanged,
+  onRefused,
   liveList,
 }: Readonly<{
   profile: SettingsProfile
-  ownHouseholdName: string
+  ownHousehold: Household
   onChanged: (notice: string) => void
+  onRefused: () => unknown
   liveList: Ref<HTMLUListElement>
 }>) {
   const [earlierAsked, setEarlierAsked] = useState(false)
@@ -178,10 +142,11 @@ function ProfileSharing({
       shares={current.filter(isLive)}
       hasMore={data.profileShares.pageInfo.hasNextPage}
       householdName={householdName}
-      ownHouseholdName={ownHouseholdName}
+      ownHousehold={ownHousehold}
       readFailure={query.error ? sharingFailureMessage(query.error) : null}
       readAgain={readAgain}
       onChanged={onChanged}
+      onRefused={onRefused}
       changing={changing}
       onChangingChange={setChanging}
       rereading={rereading}

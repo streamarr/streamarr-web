@@ -1,7 +1,10 @@
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useChildMatches, useNavigate, useSearch } from '@tanstack/react-router'
 import { useEffect, useEffectEvent, useState } from 'react'
 import type { LandingNotice } from './landingNotice'
-import type { SettingsProfile } from './settingsProfile'
+import { hasSharing, type SettingsProfile } from './settingsProfile'
+
+const LANGUAGES = '/settings/profile/languages'
+const SHARING = '/_authenticated/settings/profile/sharing'
 
 /** What the page of the Profile that opens has to say about why it does. */
 interface Landing extends Omit<LandingNotice, 'said'> {
@@ -9,9 +12,19 @@ interface Landing extends Omit<LandingNotice, 'said'> {
 }
 
 /**
- * The Profile whose settings the address names, which is one of `profiles`. An address that names
- * none, or one that the Account doesn't manage, leads to the one that the session watches as.
+ * The Profile to open when the address names none, or one that the Account doesn't manage: the one
+ * that the session watches as. An address of Sharing, as in the link of a share code, leads to the
+ * reader's own when the watched one has no Sharing. Undefined while only the list can tell.
  */
+function firstOf(profiles: readonly SettingsProfile[], sharing: boolean) {
+  const watched = profiles.find((profile) => profile.watched)
+  if (!watched) return profiles.at(0)
+  if (!sharing || hasSharing(watched)) return watched
+  if (hasSharing(watched) === null) return undefined
+  return profiles.find(({ own }) => own) ?? watched
+}
+
+/** The Profile whose settings the address names, which is one of `profiles`. */
 export function useAddressedProfile(
   profiles: readonly SettingsProfile[],
   /** Whether `profiles` holds every Profile that the Account manages. */
@@ -19,7 +32,11 @@ export function useAddressedProfile(
 ) {
   const { profile: asked } = useSearch({ from: '/_authenticated/settings/profile' })
   const navigate = useNavigate()
-  const first = profiles.find(({ watched }) => watched) ?? profiles.at(0)
+  // From the pages that have opened, as the search is, so that the two never tell of two addresses.
+  const sharing = useChildMatches({
+    select: (pages) => pages.some(({ routeId }) => routeId === SHARING),
+  })
+  const first = firstOf(profiles, sharing)
   const chosen = asked === undefined ? first : profiles.find(({ id }) => id === asked)
   const [landing, setLanding] = useState<Landing | null>(null)
   // The managed Profile that the page showed last, to tell a right that ended from none at all.
@@ -27,7 +44,7 @@ export function useAddressedProfile(
 
   const open = (profile: SettingsProfile, { replace = false }: { replace?: boolean } = {}) =>
     void navigate({
-      to: '.',
+      to: sharing && hasSharing(profile) === false ? LANGUAGES : '.',
       search: (search) => ({ ...search, profile: profile.id }),
       replace,
     })
@@ -52,19 +69,22 @@ export function useAddressedProfile(
     })
   }
 
-  const unsettled = asked !== next?.id && (asked === undefined || unknown)
+  const withoutPage = sharing && chosen !== undefined && hasSharing(chosen) === false
+  const unsettled = asked === undefined || unknown || withoutPage
   const settle = useEffectEvent(() => {
     if (next) open(next, { replace: true })
   })
   useEffect(() => {
-    if (unsettled) settle()
-  }, [unsettled])
+    if (unsettled && next) settle()
+  }, [unsettled, next])
 
   return {
     chosen,
+    /** Whether the open section has a page about the chosen Profile, as far as the client knows. */
+    ready: chosen !== undefined && (!sharing || hasSharing(chosen) === true),
     open: (profile: SettingsProfile) => open(profile),
     landing:
-      landing !== null && landing.profileId === chosen?.id
+      landing !== null && !withoutPage && landing.profileId === chosen?.id
         ? { text: landing.text, inPlace: landing.inPlace, said: () => setLanding(null) }
         : null,
   }

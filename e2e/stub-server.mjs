@@ -104,6 +104,8 @@ const managedProfiles = {
               __typename: 'ProfileAdministration',
               id: profile.id,
               name: profile.name,
+              linked: true,
+              restricted: false,
               household,
             },
           },

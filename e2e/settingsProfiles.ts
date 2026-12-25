@@ -66,7 +66,14 @@ export async function serveSettingsProfiles(
     edges: managed.map(({ id, name, household: belongsTo }) => ({
       node: {
         __typename: 'ManagedProfile',
-        profile: { __typename: 'ProfileAdministration', id, name, household: household(belongsTo) },
+        profile: {
+          __typename: 'ProfileAdministration',
+          id,
+          name,
+          linked: id === ALEX.id,
+          restricted: false,
+          household: household(belongsTo),
+        },
       },
     })),
     pageInfo: { __typename: 'PageInfo', hasNextPage: false, endCursor: null },

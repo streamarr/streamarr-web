@@ -22,6 +22,9 @@ export interface TestProfile {
   id: string
   name: string
   household: { id: string; name: string }
+  /** Whether it is the Personal Profile of an Account. */
+  linked?: boolean
+  restricted?: boolean
 }
 
 /** The person's own Profile. */

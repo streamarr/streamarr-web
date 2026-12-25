@@ -153,20 +153,6 @@ for (const { path, sentence, section } of [
   })
 }
 
-test('the Sharing page of a person without a Profile of their own says so under a glyph', async ({
-  page,
-  request,
-}) => {
-  await serveSharingPages(page, request, NOTHING_SHARED, (me) =>
-    me.replaceAll('"personal":true', '"personal":false'),
-  )
-  await page.goto('/settings/profile/sharing')
-
-  await expectEmptyState(
-    page.getByText('You have no Profile of your own in Smith Family to share.'),
-  )
-})
-
 test('a pending share request is a blue card led by the name of the Profile', async ({
   page,
   request,
