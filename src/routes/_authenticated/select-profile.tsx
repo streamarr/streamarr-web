@@ -1,6 +1,7 @@
 import { AuthShell } from '../../ui/AuthShell'
 import { createFileRoute, useLocation, useNavigate, useRouter } from '@tanstack/react-router'
 import { type ResumeSearch, sanitizeResumeTarget } from '../../auth/resume'
+import { useSignInAgain } from '../../auth/useSignInAgain'
 import { Picker } from '../../identity/Picker'
 
 interface PickerSearch extends ResumeSearch {
@@ -20,7 +21,7 @@ function SelectProfile() {
   const router = useRouter()
   const navigate = useNavigate()
   const { profile, redirect } = Route.useSearch()
-  const { session } = Route.useRouteContext()
+  const signInAgain = useSignInAgain()
   const { href } = useLocation()
 
   // The page that the choice is for takes the picker's place, as it takes the sign-in page's.
@@ -43,11 +44,7 @@ function SelectProfile() {
           navigate({ to: '/select-profile', search: { redirect }, replace: true })
         }
         onProfileSelected={openChosen}
-        onUnauthenticated={() => {
-          // Record the eviction first, or /login's cached-session gate would bounce straight back.
-          session.markAnonymous()
-          return navigate({ to: '/login', search: { redirect: href } })
-        }}
+        onUnauthenticated={() => signInAgain(href)}
       />
     </AuthShell>
   )
