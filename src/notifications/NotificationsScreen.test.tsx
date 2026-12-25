@@ -751,10 +751,7 @@ describe('Older Notifications', () => {
       id: 'answer-for-sam',
       message: '“Lake House” accepted the Profile “Sam”.',
     })
-    socket.publish(
-      'NotificationsChanged',
-      notificationsChanged([notificationChange(sentinel.id, notificationEdge(sentinel, 0))]),
-    )
+    socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(sentinel, 0)]))
     await screen.findByText('“Lake House” accepted the Profile “Sam”.')
 
     expect(lines()).toEqual([
