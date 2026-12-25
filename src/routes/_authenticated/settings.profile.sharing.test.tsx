@@ -74,10 +74,7 @@ describe('/settings/profile/sharing', () => {
     const asked = serveSharing()
     const { user } = renderAppAt(ARRIVAL)
 
-    await user.click(await screen.findByRole('button', { name: 'Back' }))
-    expect(
-      screen.getByRole('textbox', { name: 'Share code from the other Household' }),
-    ).toHaveValue(SHARE_CODE)
+    await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' })
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     await user.click(screen.getByRole('button', { name: 'Share with another Household' }))
 

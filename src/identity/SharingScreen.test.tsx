@@ -377,6 +377,21 @@ describe('Sharing', () => {
     expect(screen.queryByRole('button', { name: /^Stop sharing|^Cancel request/ })).toBeNull()
   })
 
+  it('shouldSayOnlyHowAShareEndedWhenTheServerGivesNoTimeOrReason', async () => {
+    serve([
+      share({ id: 'a', status: 'ENDED', endedAt: null }),
+      share({ id: 'b', status: 'INVALIDATED', invalidationReason: null }),
+    ])
+    const { user } = renderWithProviders(<SharingScreen />)
+
+    await user.click(await screen.findByRole('button', { name: 'Earlier share requests' }))
+
+    expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+      'CabinNo longer shared',
+      'CabinNo longer valid',
+    ])
+  })
+
   it('shouldListALiveShareWhenAPageOfEarlierSharesIsNewer', async () => {
     const earlier = Array.from({ length: PAGE }, (_, at) =>
       share({ id: `ended-${at}`, status: 'ENDED', endedAt: ENDED_AUG_20 }),
