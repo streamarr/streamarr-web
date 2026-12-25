@@ -17,8 +17,8 @@ import { PageNotice } from '../ui/PageNotice'
 import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
 import styles from './Sharing.module.css'
-import { SharedProfileText } from './SharedProfileText'
-import { expiryLabel, UPDATE_FAILED_MESSAGE } from './shareText'
+import { ShareRequest } from './ShareRequest'
+import { UPDATE_FAILED_MESSAGE } from './shareText'
 import { readMeAgain, useMe } from './useMe'
 import { useWaitingOffers, type PendingOffer } from './useWaitingOffers'
 
@@ -231,19 +231,12 @@ function HouseholdOffers({
           <div className={`${settingsStyles.formPanel} ${styles.section}`}>
             <ul className={styles.rows}>
               {offers.map((offer) => (
-                <li key={offer.id} className={styles.row}>
-                  <SharedProfileText
-                    profile={offer.profile}
-                    byline={
-                      offer.offeredByDisplayName && `Requested by ${offer.offeredByDisplayName}`
-                    }
-                  >
-                    {offer.expiresAt && (
-                      <span className={styles.status}>
-                        {expiryLabel(offer.expiresAt, new Date())}
-                      </span>
-                    )}
-                  </SharedProfileText>
+                <ShareRequest
+                  key={offer.id}
+                  name={offer.profile.name}
+                  facts={factsOf(offer)}
+                  expiresAt={offer.expiresAt}
+                >
                   <span className={styles.actions}>
                     <Button
                       variant="filled"
@@ -262,7 +255,7 @@ function HouseholdOffers({
                       Decline
                     </Button>
                   </span>
-                </li>
+                </ShareRequest>
               ))}
             </ul>
           </div>
@@ -296,6 +289,14 @@ function HouseholdOffers({
       />
     </>
   )
+}
+
+function factsOf({ offeredByDisplayName, profile }: PendingOffer): string[] {
+  return [
+    ...(offeredByDisplayName ? [`Requested by ${offeredByDisplayName}`] : []),
+    ...(profile.personalProfile ? ['Personal Profile'] : []),
+    ...(profile.restricted ? ['Restricted'] : []),
+  ]
 }
 
 function offeredProfile(offer: PendingOffer): string {

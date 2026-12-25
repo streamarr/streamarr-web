@@ -10,9 +10,10 @@ import { refusalOfFailure, type Refusal } from '../graphql/requestErrors'
 import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { FailureRow } from '../ui/Failure'
+import { ShareRequest } from './ShareRequest'
 import { ShareWithAnotherHousehold } from './ShareWithAnotherHousehold'
 import { SharingSection } from './SharingSection'
-import { expiryLabel, UPDATE_FAILED_MESSAGE } from './shareText'
+import { UPDATE_FAILED_MESSAGE } from './shareText'
 import styles from './Sharing.module.css'
 
 export type ProfileShareRow = ProfileSharesQuery['profileShares']['edges'][number]['node']
@@ -218,21 +219,14 @@ export function WhereShared({
       <ul ref={liveList} className={styles.rows}>
         {shares.map((share) => {
           const household = householdName(share.householdId)
-          const pending = share.status === 'PENDING'
-          return (
-            <li key={share.id} className={styles.row}>
-              <span className={styles.rowText}>
-                {household}
-                {pending && (
-                  <span className={styles.status}>
-                    Waiting for an admin of {household} to accept
-                  </span>
-                )}
-                {pending && share.expiresAt && (
-                  <span className={styles.status}>{expiryLabel(share.expiresAt, new Date())}</span>
-                )}
-              </span>
-              {pending ? (
+          if (share.status === 'PENDING')
+            return (
+              <ShareRequest
+                key={share.id}
+                name={household}
+                facts={[`Waiting for an admin of ${household} to accept`]}
+                expiresAt={share.expiresAt}
+              >
                 <Button
                   ref={rowAction(share.id)}
                   variant="default"
@@ -242,17 +236,20 @@ export function WhereShared({
                 >
                   Cancel request
                 </Button>
-              ) : (
-                <Button
-                  ref={rowAction(share.id)}
-                  variant="default"
-                  aria-label={`Stop sharing with ${household}`}
-                  disabled={changing !== null}
-                  onClick={() => ask(share, onEndingChange)}
-                >
-                  Stop sharing
-                </Button>
-              )}
+              </ShareRequest>
+            )
+          return (
+            <li key={share.id} className={styles.row}>
+              <span className={styles.rowText}>{household}</span>
+              <Button
+                ref={rowAction(share.id)}
+                variant="default"
+                aria-label={`Stop sharing with ${household}`}
+                disabled={changing !== null}
+                onClick={() => ask(share, onEndingChange)}
+              >
+                Stop sharing
+              </Button>
             </li>
           )
         })}

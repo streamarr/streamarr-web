@@ -233,6 +233,14 @@ export function alexsShares(variables: Record<string, unknown>) {
   return { profileShares: connection('ProfileShareConnection', shares) }
 }
 
+/** Alex's Profile shared with two Households, with no request pending. */
+export const TWO_ACTIVE_SHARES = {
+  profileShares: connection('ProfileShareConnection', [
+    profileShare({ id: 'cabin', household: 'Cabin', status: 'ACTIVE' }),
+    profileShare({ id: 'lake-house', household: 'Lake House', status: 'ACTIVE' }),
+  ]),
+}
+
 export const CODE_FOUND = {
   lookUpShareCode: { __typename: 'LookUpShareCodePayload', householdName: 'Cabin', userErrors: [] },
 }

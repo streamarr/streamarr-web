@@ -9,6 +9,7 @@ import {
   SHARED_WITH_US,
   THREE_CODES,
   THREE_OFFERS,
+  TWO_ACTIVE_SHARES,
   VISITOR_TVS,
 } from './sharingPages'
 import { tokenColour } from './tokenColour'
@@ -88,6 +89,54 @@ test('each share offer puts its decisions below the offer at phone width', async
 
   await expectEachActionBelowItsText(page.getByRole('listitem'))
   await expectNoSidewaysScroll(page)
+})
+
+test('a pending share request is a blue card led by the name of the Profile', async ({
+  page,
+  request,
+}) => {
+  await serveSharingPages(page, request, { ShareOffers: THREE_OFFERS })
+  await page.goto('/settings/household/offers')
+  const card = page.getByRole('listitem').first()
+  const name = card.getByText('Mara', { exact: true })
+  const mark = card.getByText('MA', { exact: true })
+  const accept = card.getByRole('button', { name: "Accept Mara's Profile" })
+  const [blue, white] = await Promise.all([
+    tokenColour(page, '--selection-active'),
+    tokenColour(page, '--text-on-selection'),
+  ])
+
+  await expect(card).toHaveCSS('background-color', blue)
+  await expect(name).toHaveCSS('color', white)
+  await expect(name).toHaveCSS('font-size', '20px')
+  await expect(accept).toHaveCSS('background-color', white)
+  await expect(accept).toHaveCSS('color', blue)
+  await accept.focus()
+  await page.keyboard.press('Tab')
+  const decline = card.getByRole('button', { name: "Decline Mara's Profile" })
+  await expect(decline).toBeFocused()
+  await expect(decline).toHaveCSS('outline-color', white)
+
+  // At phone width too, the Profile's mark stays beside its name.
+  const [markBox, nameBox] = await Promise.all([boxOf(mark), boxOf(name)])
+  expect(nameBox.x).toBeGreaterThan(markBox.x + markBox.width)
+  expect(nameBox.y).toBeLessThan(markBox.y + markBox.height)
+})
+
+test("a Profile's own pending request is the same blue card, apart from the shares in the list", async ({
+  page,
+  request,
+}) => {
+  await serveSharingPages(page, request, { ProfileShares: alexsShares })
+  await page.goto('/settings/profile/sharing')
+  const card = page.getByRole('listitem').filter({ hasText: 'Lake House' })
+  const share = page.getByRole('listitem').filter({ hasText: 'Cabin' })
+
+  await expect(card).toHaveCSS('background-color', await tokenColour(page, '--selection-active'))
+  await expect(card.getByText('Lake House', { exact: true })).toHaveCSS('font-size', '20px')
+  await expect(share).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  const [shareBox, cardBox] = await Promise.all([boxOf(share), boxOf(card)])
+  expect(cardBox.y - (shareBox.y + shareBox.height)).toBeCloseTo(14, 0)
 })
 
 test('each live code puts Withdraw below the code at phone width', async ({ page, request }) => {
@@ -177,7 +226,7 @@ test('the share form sits under the list a full-width hairline apart, as each ro
   request,
 }) => {
   await page.setViewportSize(DESKTOP)
-  await serveSharingPages(page, request, { ProfileShares: alexsShares })
+  await serveSharingPages(page, request, { ProfileShares: TWO_ACTIVE_SHARES })
   await page.goto('/settings/profile/sharing')
   await page.getByRole('button', { name: 'Share with another Household' }).click()
 
