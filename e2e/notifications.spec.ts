@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { routeGraphqlSocket } from './graphqlSocket'
 import { serveSharingPages } from './sharingPages'
+import { tokenColour } from './tokenColour'
 
 // The page's GraphQL requests must reach page.route, which a service worker would answer first.
 test.use({ serviceWorkers: 'block' })
@@ -23,18 +24,6 @@ function news(id: string, message: string, at: number) {
       unread: true,
     },
   }
-}
-
-/** The colour a design token resolves to in the page, as computed styles report it. */
-function tokenColour(page: Page, token: string) {
-  return page.evaluate((name) => {
-    const probe = document.createElement('span')
-    probe.style.color = `var(${name})`
-    document.body.append(probe)
-    const colour = getComputedStyle(probe).color
-    probe.remove()
-    return colour
-  }, token)
 }
 
 const UNREAD = [
@@ -140,24 +129,49 @@ test('the avatar dot and each unread row mark take the indicator colour', async 
   await expect(rows.first().getByTestId('unread-mark')).toHaveCSS('background-color', indicator)
 })
 
-// A count is text, so it takes text.primary, which reaches 4.5:1 against the menu, and it draws
-// no badge around itself.
-test('a count after a menu entry is a plain number in the primary text colour', async ({
+// One circle for every count: it never stretches into a pill, so "99+" is set smaller to fit.
+test('each count in the Profile menu is a number in a circle of one size', async ({
   page,
   request,
 }) => {
   await serveSharingPages(page, request, {
-    UnreadNotificationCount: { unreadNotificationCount: 3 },
+    UnreadNotificationCount: { unreadNotificationCount: 120 },
+    PendingOfferCount: {
+      householdAdministration: {
+        __typename: 'HouseholdAdministration',
+        householdId: 'household-1',
+        pendingOfferCount: 1,
+      },
+    },
   })
   await page.goto('/')
-  const primary = await tokenColour(page, '--text-primary')
+  const [fill, label] = await Promise.all([
+    tokenColour(page, '--selection-active'),
+    tokenColour(page, '--text-on-selection'),
+  ])
 
   await page.getByRole('button', { name: 'Profile menu (Alex), has notifications' }).click()
-  const count = page.getByRole('button', { name: 'Notifications, 3 unread' }).getByText('3')
 
-  await expect(count).toHaveCSS('color', primary)
-  await expect(count).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  await expect(count).toHaveCSS('border-radius', '0px')
+  for (const [entry, number] of [
+    ['Household settings, 1 pending share request', '1'],
+    ['Notifications, 99+ unread', '99+'],
+  ]) {
+    const count = page.getByRole('button', { name: entry }).getByText(number)
+    await expect(count).toHaveCSS('background-color', fill)
+    await expect(count).toHaveCSS('color', label)
+    await expect(count).toHaveCSS('border-radius', '50%')
+    const { circle, text } = await count.evaluate((element) => {
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      const size = ({ width, height }: DOMRect) => ({ width, height })
+      return {
+        circle: size(element.getBoundingClientRect()),
+        text: size(range.getBoundingClientRect()),
+      }
+    })
+    expect(circle).toEqual({ width: 24, height: 24 })
+    expect(text.width, `"${number}" inside its circle`).toBeLessThanOrEqual(21)
+  }
 })
 
 /** A Request of an offer, waiting or carrying the server's recorded answer. */
