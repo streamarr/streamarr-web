@@ -20,7 +20,7 @@ import styles from './Sharing.module.css'
 import { SharedProfileText } from './SharedProfileText'
 import { SharingSection } from './SharingSection'
 import { expiryLabel, UPDATE_FAILED_MESSAGE } from './shareText'
-import { useMe } from './useMe'
+import { readMeAgain, useMe } from './useMe'
 import { useWaitingOffers, type PendingOffer } from './useWaitingOffers'
 
 type OfferedProfile = PendingOffer['profile']
@@ -125,6 +125,7 @@ function HouseholdOffers({
     try {
       const answered = await sendAndSettle(offer, decision)
       setDeciding(null)
+      if (decision === 'accept') readMeAgain(client)
       // A refused offer may have been decided or withdrawn elsewhere, so the list is read again. The
       // server may also have taken a decision whose answer was lost. In an outage, a failed read would
       // take the offers off the page, so that read keeps them.

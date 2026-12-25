@@ -14,7 +14,7 @@ import {
   serverFailure,
 } from '../test/graphqlResponses'
 import { serveGraphqlSocket, SOCKET_RECONNECT_DEADLINE_MS } from '../test/graphqlSocket'
-import { HOUSEHOLD_ID, meFixture } from '../test/meFixture'
+import { HOUSEHOLD_ID, meFixture, profileFixture } from '../test/meFixture'
 import { deferred } from '../test/deferred'
 import { renderAppAt } from '../test/render'
 import {
@@ -555,6 +555,30 @@ describe('Share invitations', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { level: 1, name: 'Share invitations' })).toHaveFocus(),
     )
+  })
+
+  it('shouldOfferAnAcceptedProfileInTheProfileMenuWithoutAReload', async () => {
+    const held = serveOffers([offer()])
+    const own = profileFixture({ id: 'own', name: 'Sam', selected: true })
+    const watching = { me: meFixture({ scope: 'profile', profiles: [own] }) }
+    server.use(
+      graphql.query('Me', () => HttpResponse.json({ data: watching })),
+      graphql.mutation('AcceptProfileShare', () => {
+        held.offers = []
+        const alex = profileFixture({ id: 'alex', name: 'Alex', personal: false })
+        watching.me = meFixture({ scope: 'profile', profiles: [own, alex] })
+        return HttpResponse.json({ data: { acceptProfileShare: acceptedPayload() } })
+      }),
+    )
+    const { user } = renderAppAt(OFFERS)
+    await user.click(await screen.findByRole('button', { name: 'Accept Alex' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Accept' }))
+    await screen.findByText(DECISIONS.Accept.notice)
+
+    await user.click(screen.getByRole('button', { name: /^Profile menu/ }))
+
+    const menu = within(await screen.findByTestId('profile-menu'))
+    expect(await menu.findByRole('button', { name: 'Alex' })).toBeVisible()
   })
 
   // The server counts the time when it stores the answer, a moment after the admin confirmed.

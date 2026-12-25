@@ -21,7 +21,7 @@ import {
   serverFailure,
 } from '../test/graphqlResponses'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
-import { HOUSEHOLD_ID, meFixture, PROFILE_ID } from '../test/meFixture'
+import { HOUSEHOLD_ID, meFixture, PROFILE_ID, profileFixture } from '../test/meFixture'
 import { renderAppAt, renderWithProviders } from '../test/render'
 import {
   leaveForHome,
@@ -449,6 +449,32 @@ describe('Shared with us', () => {
       await screen.findByText('No Profile from another Household is shared with Smith Family.'),
     ).toBeVisible()
     expect(screen.getByRole('heading', { level: 1, name: 'Shared with us' })).toHaveFocus()
+  })
+
+  it('shouldTakeTheProfileOutOfTheProfileMenuWhenItsShareEnds', async () => {
+    const shares = [share()]
+    serve(shares)
+    const own = profileFixture({ id: 'own', name: 'Sam', selected: true })
+    const alex = profileFixture({ id: PROFILE_ID, name: 'Alex', personal: false })
+    const watching = { me: meFixture({ scope: 'profile', profiles: [own, alex] }) }
+    server.use(
+      graphql.query('Me', () => HttpResponse.json({ data: watching })),
+      graphql.mutation('EndProfileShare', () => {
+        shares.splice(0)
+        watching.me = meFixture({ scope: 'profile', profiles: [own] })
+        return HttpResponse.json({ data: { endProfileShare: endedPayload() } })
+      }),
+    )
+    const { user } = renderAppAt(VISITORS)
+    await user.click(await screen.findByRole('button', { name: 'End share of Alex' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
+    await noticed('Sharing of Alex ended.')
+
+    await user.click(screen.getByRole('button', { name: /^Profile menu/ }))
+
+    const menu = within(await screen.findByTestId('profile-menu'))
+    await waitFor(() => expect(menu.queryByRole('button', { name: 'Alex' })).toBeNull())
+    expect(menu.getByRole('button', { name: 'Sam' })).toBeVisible()
   })
 
   it('shouldTakeThePersonsTvsOffTheListWhenTheShareOfTheirPersonalProfileEnds', async () => {

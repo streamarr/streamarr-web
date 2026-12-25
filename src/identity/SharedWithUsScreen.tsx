@@ -32,7 +32,7 @@ import {
 } from './shareLists'
 import { SharingSection } from './SharingSection'
 import { useConfirmedChange } from './useConfirmedChange'
-import { useMe } from './useMe'
+import { readMeAgain, useMe } from './useMe'
 import { useShareChanges } from './useShareChanges'
 
 type ListedShare = SharedWithHouseholdQuery['householdShares']['edges'][number]['node']
@@ -159,10 +159,14 @@ function SharedProfiles({
   // A share leaves the list with the answer that ends it, as the query would leave it out.
   const active = listed?.map((edge) => edge.node).filter((share) => share.status === 'ACTIVE')
   const ending = useConfirmedChange<VisitorShare>({
-    send: async (share) =>
-      refusalsIn(
-        (await end({ variables: { input: { shareId: share.id } } })).data?.endProfileShare,
-      ),
+    send: async (share) => {
+      try {
+        const { data } = await end({ variables: { input: { shareId: share.id } } })
+        return refusalsIn(data?.endProfileShare)
+      } finally {
+        readMeAgain(client)
+      }
+    },
     // Ending the share of someone's Personal Profile also unlinks the TVs that person linked here.
     listsToReadAgain: [SharedWithHouseholdDocument, VisitorDevicesDocument],
     onDone: (share) => announce(`Sharing of ${share.profile.name} ended.`),
