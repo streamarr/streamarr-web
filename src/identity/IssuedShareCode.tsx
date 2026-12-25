@@ -8,6 +8,9 @@ import sharingStyles from './Sharing.module.css'
 
 const UNTIL = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' })
 
+/** What the page says once a copy worked, or that it failed and what the person can do instead. */
+type CopyWords = Readonly<{ notice: string; failed: string; instead: string }>
+
 /** The browser's clipboard, or null where it gives none, as on a page served over plain http. */
 export type CodeClipboard = Pick<Clipboard, 'writeText'> | null
 
@@ -59,14 +62,14 @@ export function IssuedShareCode({
     if (focused?.matches(':disabled')) shown.current?.focus()
   }, [live])
 
-  async function copy(text: string, notice: string, failed: string) {
+  async function copy(text: string, { notice, failed, instead }: CopyWords) {
     setFailure(null)
-    if (await copied(clipboard, text)) {
+    const refusal = await copyRefusal(clipboard, text)
+    if (refusal === null) {
       onCopied(notice)
       return
     }
-    setFailure(failed)
-    // Selected, so the person can copy the code themselves.
+    setFailure(`${failed} ${refusal} ${instead}`)
     if (shown.current) document.getSelection()?.selectAllChildren(shown.current)
   }
 
@@ -107,11 +110,11 @@ export function IssuedShareCode({
           disabled={!live}
           onClick={() =>
             code !== null &&
-            void copy(
-              code,
-              'Code copied.',
-              "Couldn't copy the code. Select it and copy it yourself.",
-            )
+            void copy(code, {
+              notice: 'Code copied.',
+              failed: "Couldn't copy the code.",
+              instead: 'The code is selected, so you can copy it yourself.',
+            })
           }
         >
           Copy code
@@ -121,11 +124,11 @@ export function IssuedShareCode({
           disabled={!live}
           onClick={() =>
             code !== null &&
-            void copy(
-              shareCodeLink(code, origin),
-              'Link copied.',
-              "Couldn't copy the link. Select the code and give it instead.",
-            )
+            void copy(shareCodeLink(code, origin), {
+              notice: 'Link copied.',
+              failed: "Couldn't copy the link.",
+              instead: 'The code is selected, so you can copy it and give that instead.',
+            })
           }
         >
           Copy link
@@ -153,12 +156,19 @@ function endedCodeMessage(status: ShareCodeStatus | null): string {
   }
 }
 
-async function copied(clipboard: CodeClipboard, text: string): Promise<boolean> {
-  if (!clipboard) return false
+/** Copies the text, and answers null once it is copied, or why the browser did not copy it. */
+async function copyRefusal(clipboard: CodeClipboard, text: string): Promise<string | null> {
+  if (!clipboard) return 'This page uses HTTP, and browsers let a page copy only over HTTPS.'
   try {
     await clipboard.writeText(text)
-    return true
-  } catch {
-    return false
+    return null
+  } catch (error) {
+    return isBlocked(error)
+      ? 'Your browser blocked this site from using the clipboard.'
+      : 'Your browser could not reach the clipboard.'
   }
+}
+
+function isBlocked(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'NotAllowedError'
 }

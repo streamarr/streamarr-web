@@ -222,8 +222,8 @@ async function waitForTheReadAfterTheIssueToListTheCode() {
   await waitFor(() => expect(withdraw).toBeEnabled())
 }
 
-function failingClipboard() {
-  return { writeText: () => Promise.reject(new Error('NotAllowedError')) }
+function failingClipboard(cause: Error) {
+  return { writeText: () => Promise.reject(cause) }
 }
 
 describe('Share codes', () => {
@@ -435,35 +435,47 @@ describe('Share codes', () => {
   })
 
   it.each([
-    ['copy code', 'Copy code', "Couldn't copy the code. Select it and copy it yourself."],
-    ['copy link', 'Copy link', "Couldn't copy the link. Select the code and give it instead."],
-  ])('shouldSaySoAndSelectTheCodeWhenTheBrowserWillNotCopy(%s)', async (_, button, failure) => {
-    serveHouseholdHolding([])
-    const { user } = renderWithProviders(
-      <ShareCodesScreen clipboard={failingClipboard()} origin="https://streamarr.test" />,
-    )
-    await issue(user)
+    {
+      because: 'the page has no HTTPS',
+      clipboard: null,
+      reason: 'This page uses HTTP, and browsers let a page copy only over HTTPS.',
+    },
+    {
+      because: 'the browser blocks it',
+      clipboard: failingClipboard(new DOMException('Write permission denied.', 'NotAllowedError')),
+      reason: 'Your browser blocked this site from using the clipboard.',
+    },
+    {
+      because: 'the clipboard fails',
+      clipboard: failingClipboard(new DOMException('The clipboard is busy.', 'DataError')),
+      reason: 'Your browser could not reach the clipboard.',
+    },
+  ])(
+    'shouldSayWhyAndSelectTheCodeWhenTheCodeOrItsLinkCannotBeCopied($because)',
+    async ({ clipboard, reason }) => {
+      serveHouseholdHolding([])
+      const { user } = renderWithProviders(
+        <ShareCodesScreen clipboard={clipboard} origin="https://streamarr.test" />,
+      )
+      await issue(user)
 
-    await user.click(screen.getByRole('button', { name: button }))
+      await user.click(screen.getByRole('button', { name: 'Copy code' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        `Couldn't copy the code. ${reason} The code is selected, so you can copy it yourself.`,
+      )
+      expect(document.getSelection()?.toString()).toBe(SHARE_CODE)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(failure)
-    expect(document.getSelection()?.toString()).toBe(SHARE_CODE)
-    expect(screen.getByRole('status')).toBeEmptyDOMElement()
-  })
-
-  it('shouldSayTheCodeCannotBeCopiedWhenTheBrowserHasNoClipboard', async () => {
-    serveHouseholdHolding([])
-    const { user } = renderWithProviders(
-      <ShareCodesScreen clipboard={null} origin="https://streamarr.test" />,
-    )
-    await issue(user)
-
-    await user.click(screen.getByRole('button', { name: 'Copy code' }))
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      "Couldn't copy the code. Select it and copy it yourself.",
-    )
-  })
+      document.getSelection()?.removeAllRanges()
+      await user.click(screen.getByRole('button', { name: 'Copy link' }))
+      await waitFor(() =>
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          `Couldn't copy the link. ${reason} The code is selected, so you can copy it and give that instead.`,
+        ),
+      )
+      expect(document.getSelection()?.toString()).toBe(SHARE_CODE)
+      expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    },
+  )
 
   it('shouldTakeTheCodeAwayAndReturnToTheIssueButtonWhenTheAdminIsDone', async () => {
     serveHouseholdHolding([])
