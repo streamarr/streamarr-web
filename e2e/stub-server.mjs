@@ -9,6 +9,9 @@ const port = Number(process.env.STUB_PORT ?? 5198)
 
 let mode = 'renewable'
 let accessValid = false
+// Set by a spec about an expired sign-in: other specs open sockets without signing in.
+let signInExpired = false
+let away = false
 let destroyedPlaybackSessions = []
 let publicLoginLimitUsedUp = false
 let received = []
@@ -235,6 +238,11 @@ function acceptGraphqlSocket(request, socket, head) {
     return
   }
   record(request, '/graphql')
+  const refusal = handshakeRefusal()
+  if (refusal) {
+    socket.end(`HTTP/1.1 ${refusal}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
+    return
+  }
   upgrades.push({
     host: request.headers.host ?? null,
     origin: request.headers.origin ?? null,
@@ -248,6 +256,24 @@ function acceptGraphqlSocket(request, socket, head) {
       }
     })
   })
+}
+
+function handshakeRefusal() {
+  if (away) return '503 Service Unavailable'
+  return signInExpired && !accessValid ? '401 Unauthorized' : null
+}
+
+// Like the server, closes each socket when the access token that opened it expires.
+function expireSignIn() {
+  signInExpired = true
+  accessValid = false
+  for (const client of graphqlSockets.clients) client.close(4100, 'Access token expired')
+}
+
+// Drops the sockets without a closing handshake, as a server that stops does.
+function goAway() {
+  away = true
+  for (const client of graphqlSockets.clients) client.terminate()
 }
 
 function answerFrame(client, frame) {
@@ -406,9 +432,23 @@ function route(request, response, raw) {
     }
     mode = next
     accessValid = false
+    signInExpired = false
+    away = false
     publicLoginLimitUsedUp = false
     received = []
     return json(response, 200, { mode })
+  }
+  if (request.method === 'POST' && pathname === '/__test/expire-sign-in') {
+    expireSignIn()
+    return json(response, 200, {})
+  }
+  if (request.method === 'POST' && pathname === '/__test/go-away') {
+    goAway()
+    return json(response, 200, {})
+  }
+  if (request.method === 'POST' && pathname === '/__test/come-back') {
+    away = false
+    return json(response, 200, {})
   }
   if (request.method === 'POST' && pathname === '/__test/use-up-public-login-limit') {
     publicLoginLimitUsedUp = true
@@ -434,6 +474,10 @@ function route(request, response, raw) {
     return json(response, 200, { destroyedPlaybackSessions })
   }
   record(request, pathname)
+  if (away) {
+    response.writeHead(503).end()
+    return
+  }
   if (request.method === 'POST' && pathname in passwordRoutes) {
     return answerPasswordRoute(request, response, { pathname, raw })
   }

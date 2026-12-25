@@ -1,0 +1,44 @@
+.toast {
+  --edge: var(--spacing-24);
+  position: fixed;
+  /* Above a dialog, because the action that the dialog confirms can't work either. */
+  z-index: var(--mantine-z-index-popover);
+  right: var(--edge);
+  bottom: var(--edge);
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--spacing-12) var(--spacing-16);
+  width: min(480px, calc(100vw - 2 * var(--edge)));
+  padding: var(--spacing-16) var(--spacing-16) var(--spacing-16) var(--spacing-20);
+  border: var(--border-width-hairline) solid
+    color-mix(in srgb, var(--semantic-error) 45%, transparent);
+  border-radius: var(--radius-xl);
+  background: color-mix(in srgb, var(--semantic-error) 14%, var(--surface-raised));
+  color: var(--text-primary);
+  box-shadow: 0 12px 32px
+    light-dark(var(--color-ink-14), color-mix(in srgb, var(--color-ground) 70%, transparent));
+}
+
+.lock {
+  color: var(--semantic-error-text);
+}
+
+.sentence {
+  margin: 0;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-prose);
+}
+
+/* A phone has no room for the button beside the sentence, so it goes under it. */
+@media (max-width: 480px) {
+  .toast {
+    --edge: var(--spacing-16);
+    align-items: start;
+  }
+
+  .action {
+    grid-column: 2;
+    justify-self: start;
+  }
+}

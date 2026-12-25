@@ -1,0 +1,61 @@
+import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import { STUB_URL } from './ports'
+
+type Answer = Record<string, unknown> | ((variables: Record<string, unknown>) => object)
+
+export const EXPIRED = 'Your sign-in expired, so this page has stopped updating.'
+
+/**
+ * Signs in to the stub. It answers each operation in `answers` with that data for as long as the
+ * stub accepts the sign-in, and passes the stub's refusal on once it does not.
+ */
+export async function serveWhileSignedIn(
+  page: Page,
+  request: APIRequestContext,
+  answers: Record<string, Answer> = {},
+) {
+  await request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })
+  await request.post(`${STUB_URL}/api/auth/refresh`)
+  await page.route('**/graphql', async (route) => {
+    const { operationName, variables } = route.request().postDataJSON() as {
+      operationName: string
+      variables: Record<string, unknown>
+    }
+    const answer = answers[operationName]
+    if (!answer) return route.fallback()
+    const response = await route.fetch()
+    if (!response.ok()) return route.fulfill({ response })
+    const data = typeof answer === 'function' ? answer(variables) : answer
+    return route.fulfill({ json: { data } })
+  })
+}
+
+/** Lets the sign-in expire: the stub closes each socket and refuses requests and handshakes. */
+export async function expireSignIn(request: APIRequestContext) {
+  await request.post(`${STUB_URL}/__test/expire-sign-in`)
+}
+
+/** Reads the page again, as a browser that comes back online does. */
+export async function comeBackOnline(page: Page) {
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+}
+
+/** The operations that the page is subscribed to over its socket. */
+export async function liveOperations(request: APIRequestContext): Promise<string[]> {
+  const report = await request.get(`${STUB_URL}/__test/socket`)
+  return ((await report.json()) as { live: string[] }).live
+}
+
+/** The requests that the stub has received since the sign-in, as "POST /graphql". */
+export async function receivedRequests(request: APIRequestContext): Promise<string[]> {
+  const report = await request.get(`${STUB_URL}/__test/received`)
+  const { received } = (await report.json()) as { received: { request: string }[] }
+  return received.map((entry) => entry.request)
+}
+
+export async function signInAsDev(page: Page) {
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await page.getByLabel('Email').fill('dev@streamarr.test')
+  await page.getByLabel(/^password/i).fill('correct horse battery staple')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+}

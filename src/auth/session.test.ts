@@ -70,6 +70,100 @@ describe('session store', () => {
   })
 })
 
+describe('expired sign-in', () => {
+  function storeWithListener() {
+    const store = createSessionStore(vi.fn())
+    store.markAuthenticated()
+    const changed = vi.fn()
+    const stopListening = store.onExpiryChange(changed)
+    return { store, changed, stopListening }
+  }
+
+  it('shouldReportAnExpiryOnceAndKeepIt', () => {
+    const { store, changed } = storeWithListener()
+    expect(store.isExpired()).toBe(false)
+
+    store.followRequest().markExpired()
+    store.followRequest().markExpired()
+
+    expect(store.isExpired()).toBe(true)
+    expect(changed).toHaveBeenCalledOnce()
+  })
+
+  it.each(['markAuthenticated', 'markAnonymous'] as const)(
+    'shouldForgetTheExpiryWhenAuthFlowsCall %s',
+    (replaceSession) => {
+      const { store, changed } = storeWithListener()
+      store.followRequest().markExpired()
+
+      store[replaceSession]()
+
+      expect(store.isExpired()).toBe(false)
+      expect(changed).toHaveBeenCalledTimes(2)
+    },
+  )
+
+  it('shouldForgetTheExpiryOnceALaterRequestIsAccepted', () => {
+    const { store } = storeWithListener()
+    store.followRequest().markExpired()
+
+    store.followRequest().markAccepted()
+
+    expect(store.isExpired()).toBe(false)
+  })
+
+  it('shouldKeepTheExpiryWhenARequestSentBeforeItIsAccepted', () => {
+    const { store } = storeWithListener()
+    const sentBefore = store.followRequest()
+    store.followRequest().markExpired()
+
+    sentBefore.markAccepted()
+
+    expect(sentBefore.isCurrent()).toBe(false)
+    expect(store.isExpired()).toBe(true)
+  })
+
+  it('shouldNotCallTheNextSignInExpiredForARequestOfTheEarlierOne', () => {
+    const { store } = storeWithListener()
+    const ofEarlierSignIn = store.followRequest()
+    store.markAuthenticated()
+
+    ofEarlierSignIn.markExpired()
+
+    expect(store.isExpired()).toBe(false)
+  })
+
+  it('shouldNotCallASignInExpiredForARequestSentBeforeItWorkedAgain', () => {
+    const { store } = storeWithListener()
+    store.followRequest().markExpired()
+    const sentWhileExpired = store.followRequest()
+    store.followRequest().markAccepted()
+
+    sentWhileExpired.markExpired()
+
+    expect(store.isExpired()).toBe(false)
+  })
+
+  it('shouldNotCallASignInExpiredForARequestSentAfterItEnded', () => {
+    const { store, changed } = storeWithListener()
+    store.markAnonymous()
+
+    store.followRequest().markExpired()
+
+    expect(store.isExpired()).toBe(false)
+    expect(changed).not.toHaveBeenCalled()
+  })
+
+  it('shouldStopReportingToAListenerThatLeft', () => {
+    const { store, changed, stopListening } = storeWithListener()
+
+    stopListening()
+    store.followRequest().markExpired()
+
+    expect(changed).not.toHaveBeenCalled()
+  })
+})
+
 describe('probeSession', () => {
   it('shouldAnswerAuthenticatedWhenTheServerAnswersMe', async () => {
     server.use(graphql.query('Me', () => HttpResponse.json({ data: { me: ME } })))

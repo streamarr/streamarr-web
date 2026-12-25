@@ -4,6 +4,7 @@ import { inactiveRenewalBridge, type RenewalBridge } from './auth/renewalBridge'
 import { backTo } from './auth/resume'
 import { createSessionStore, probeSession } from './auth/session'
 import { AFTER_SESSION_CHANGE } from './auth/sessionChange'
+import { createSignInWatch } from './auth/signInWatch'
 import { type AuthRoute, createApolloClient } from './graphql/client'
 import { createSubscriptionTransport } from './graphql/subscriptionTransport'
 import { routeTree } from './routeTree.gen'
@@ -41,7 +42,12 @@ export function createAppRouter({
   const router = createRouter({
     routeTree,
     history,
-    context: { session, subscriptions, decodingAnswers },
+    context: {
+      session,
+      subscriptions,
+      decodingAnswers,
+      signInAgain: () => routeAuth('/login'),
+    },
     scrollRestoration: true,
   })
   const routeAuth = (route: AuthRoute): void => {
@@ -67,7 +73,8 @@ export function createAppRouter({
     const search = { redirect: router.state.location.href }
     void router.navigate({ to: route, search, ...AFTER_SESSION_CHANGE })
   }
-  apolloClient = createApolloClient(routeAuth, subscriptions.link)
+  const signInWatch = createSignInWatch({ session, renewal })
+  apolloClient = createApolloClient(routeAuth, subscriptions.link, signInWatch)
   return { router, apolloClient, session, subscriptions }
 }
 

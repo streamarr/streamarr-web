@@ -14,6 +14,21 @@ export interface SessionStore {
   peek(): SessionAnswer | null
   markAuthenticated(): void
   markAnonymous(): void
+  /** Whether the sign-in has expired for good: this browser can't renew it, so the person must. */
+  isExpired: () => boolean
+  /** Calls the listener each time `isExpired` changes, until the returned function runs. */
+  onExpiryChange: (listener: () => void) => () => void
+  /** Call as a request goes out, to report what its answer says about the sign-in. */
+  followRequest(): FollowedRequest
+}
+
+/** A request whose answer counts only while the store has learned nothing newer since it was sent. */
+export interface FollowedRequest {
+  isCurrent(): boolean
+  /** The server accepted the sign-in. */
+  markAccepted(): void
+  /** The server refused the sign-in as expired, and this browser can't renew it. */
+  markExpired(): void
 }
 
 /** The server could not say whether a session exists; the rejected probe is the `cause`. */
@@ -27,6 +42,16 @@ export class SessionUnconfirmedError extends Error {
 export function createSessionStore(probe: () => Promise<SessionAnswer>): SessionStore {
   let known: SessionAnswer | null = null
   let inFlight: Promise<SessionAnswer> | null = null
+  let expired = false
+  let generation = 0
+  const expiryListeners = new Set<() => void>()
+
+  const learn = (nowExpired: boolean): void => {
+    generation += 1
+    if (nowExpired === expired) return
+    expired = nowExpired
+    for (const listener of expiryListeners) listener()
+  }
 
   return {
     ensure() {
@@ -46,9 +71,32 @@ export function createSessionStore(probe: () => Promise<SessionAnswer>): Session
     },
     markAuthenticated() {
       known = 'authenticated'
+      learn(false)
     },
     markAnonymous() {
       known = 'anonymous'
+      learn(false)
+    },
+    isExpired() {
+      return expired
+    },
+    onExpiryChange(listener) {
+      expiryListeners.add(listener)
+      return () => expiryListeners.delete(listener)
+    },
+    followRequest() {
+      const sentIn = generation
+      const isCurrent = () => sentIn === generation
+      return {
+        isCurrent,
+        markAccepted() {
+          if (expired && isCurrent()) learn(false)
+        },
+        markExpired() {
+          // A page that the person is leaving can still send a request after its session ended.
+          if (known === 'authenticated' && isCurrent()) learn(true)
+        },
+      }
     },
   }
 }

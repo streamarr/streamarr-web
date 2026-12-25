@@ -1,0 +1,235 @@
+import { act, screen, waitFor } from '@testing-library/react'
+import { graphql, http, HttpResponse } from 'msw'
+import { describe, expect, it } from 'vitest'
+import { MeDocument } from '../graphql/generated/graphql'
+import { watchingConnection } from '../test/continueWatchingFixtures'
+import { comeBackOnline, comeBackOnlineUntil } from '../test/graphqlResponses'
+import { meFixture, profileFixture } from '../test/meFixture'
+import { renderAppAt } from '../test/render'
+import { menuCountReads, server } from '../test/server'
+import { signIn } from '../test/signIn'
+import { inactiveRenewalBridge, type PageRenewalResult, type RenewalBridge } from './renewalBridge'
+
+const SHARING = '/settings/profile/sharing'
+const EXPIRED = 'Your sign-in expired, so this page has stopped updating.'
+const SHARE_CODE = 'Share code from the other Household'
+
+/**
+ * A server that knows one person, and answers for their sign-in as a test sets it. Without a
+ * selected Profile their pages open no live connection.
+ */
+function serveOnePerson({ profileSelected = false } = {}) {
+  const signedIn = {
+    as: 'Sam',
+    state: 'valid' as 'valid' | 'expired' | 'unreachable',
+    /** How often a page asked who is signed in. */
+    calls: 0,
+  }
+  const me = () => ({
+    ...meFixture({ profiles: [profileFixture({ selected: profileSelected })] }),
+    displayName: signedIn.as,
+  })
+  server.use(
+    http.post('/graphql', async ({ request }) => {
+      const { operationName } = (await request.clone().json()) as { operationName: string }
+      if (operationName === 'Me') signedIn.calls += 1
+      if (signedIn.state === 'unreachable') return HttpResponse.error()
+      if (signedIn.state === 'expired')
+        return HttpResponse.json({ code: 'EXPIRED_TOKEN' }, { status: 401 })
+      return undefined
+    }),
+    http.post('/api/auth/login', () => {
+      signedIn.state = 'valid'
+      return HttpResponse.json({ accessTokenExpiresAt: '2030-01-01T00:00:00Z', scope: 'account' })
+    }),
+    graphql.query('Me', () => HttpResponse.json({ data: { me: me() } })),
+    graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
+    graphql.query('Home', () =>
+      HttpResponse.json({ data: { continueWatching: watchingConnection([]), libraries: [] } }),
+    ),
+    graphql.query('ProfileShares', () =>
+      HttpResponse.json({
+        data: {
+          profileShares: {
+            __typename: 'ProfileShareConnection',
+            edges: [],
+            pageInfo: { endCursor: null, hasNextPage: false },
+          },
+        },
+      }),
+    ),
+    graphql.mutation('CreatePlaybackSession', () =>
+      HttpResponse.json({
+        data: {
+          createPlaybackSession: {
+            playbackSession: null,
+            userErrors: [
+              { __typename: 'TranscodeCapacityUnavailableError', message: 'Every slot is busy.' },
+            ],
+          },
+        },
+      }),
+    ),
+    ...menuCountReads,
+  )
+  return signedIn
+}
+
+function browserThatAnswers(result: PageRenewalResult): RenewalBridge {
+  return { ...inactiveRenewalBridge, refreshNow: () => Promise.resolve(result) }
+}
+
+/** Opens the app in a browser that can't renew a sign-in, unless the test names another one. */
+function openApp(path: string, renewal: RenewalBridge = inactiveRenewalBridge) {
+  return renderAppAt(path, { renewal })
+}
+
+async function typeAShareCode(user: ReturnType<typeof openApp>['user'], text: string) {
+  await user.click(await screen.findByRole('button', { name: 'Share with another Household' }))
+  const field = screen.getByRole('textbox', { name: SHARE_CODE })
+  await user.type(field, text)
+  return field
+}
+
+/** Lets the page read again twice, so that it has taken in the first answer, whatever it was. */
+async function readAgain(signedIn: { calls: number }) {
+  await comeBackOnlineUntil(signedIn, signedIn.calls + 2)
+}
+
+describe('an expired sign-in', () => {
+  it('shouldSaySoOverThePageAndKeepWhatThePersonTypedAndTheirFocus', async () => {
+    const signedIn = serveOnePerson()
+    const { user } = openApp(SHARING)
+    const field = await typeAShareCode(user, 'BCD')
+
+    signedIn.state = 'expired'
+    comeBackOnline()
+
+    expect(await screen.findByText(EXPIRED)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Sign in again' })).toBeEnabled()
+    expect(field).toHaveValue('BCD')
+    expect(field).toHaveFocus()
+  })
+
+  it('shouldAnnounceItInAPartOfThePageThatWasThereBefore', async () => {
+    const signedIn = serveOnePerson()
+    openApp(SHARING)
+    await screen.findByRole('button', { name: 'Share with another Household' })
+    const announcers = document.querySelectorAll('[aria-live="polite"]')
+
+    signedIn.state = 'expired'
+    comeBackOnline()
+
+    const sentence = await screen.findByText(EXPIRED)
+    expect([...announcers].filter((announcer) => announcer.contains(sentence))).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Sign in again' }).closest('[aria-live]')).toBeNull()
+  })
+
+  it.each([
+    { cause: 'the server is away', state: 'unreachable', renewal: inactiveRenewalBridge },
+    {
+      cause: 'the browser renews it',
+      state: 'expired',
+      renewal: browserThatAnswers({ kind: 'renewed', expiresAt: '2030-01-01T00:00:00Z' }),
+    },
+    {
+      cause: 'the browser cannot reach the server to renew it',
+      state: 'expired',
+      renewal: browserThatAnswers({ kind: 'unavailable' }),
+    },
+  ] as const)('shouldSayNothingWhen $cause', async ({ state, renewal }) => {
+    const signedIn = serveOnePerson()
+    openApp(SHARING, renewal)
+    await screen.findByRole('button', { name: 'Share with another Household' })
+
+    signedIn.state = state
+    await readAgain(signedIn)
+
+    expect(screen.queryByText(EXPIRED)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign in again' })).not.toBeInTheDocument()
+  })
+
+  it('shouldStopSayingSoOnceTheServerAcceptsThePageAgain', async () => {
+    const signedIn = serveOnePerson()
+    openApp(SHARING)
+    await screen.findByRole('button', { name: 'Share with another Household' })
+    signedIn.state = 'expired'
+    comeBackOnline()
+    await screen.findByText(EXPIRED)
+
+    // As after a sign-in in another tab, which shares its cookies.
+    signedIn.state = 'valid'
+    await readAgain(signedIn)
+
+    await waitFor(() => expect(screen.queryByText(EXPIRED)).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: 'Sign in again' })).not.toBeInTheDocument()
+  })
+
+  it('shouldReturnToTheSamePageOnceThePersonSignsInAgain', async () => {
+    const signedIn = serveOnePerson()
+    const { user, router } = openApp(`${SHARING}?from=menu`)
+    await screen.findByRole('button', { name: 'Share with another Household' })
+    signedIn.state = 'expired'
+    comeBackOnline()
+
+    await user.click(await screen.findByRole('button', { name: 'Sign in again' }))
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible()
+    expect(router.state.location.search).toEqual({ redirect: `${SHARING}?from=menu` })
+    expect(screen.queryByText(EXPIRED)).not.toBeInTheDocument()
+
+    await signIn(user)
+
+    expect(
+      await screen.findByRole('button', { name: 'Share with another Household' }),
+    ).toBeVisible()
+    expect(router.state.location.pathname).toBe(SHARING)
+    expect(screen.queryByText(EXPIRED)).not.toBeInTheDocument()
+  })
+
+  it('shouldSayNothingOnTheSignInPageWhenThePageBeforeItSendsOneMoreRequest', async () => {
+    const signedIn = serveOnePerson()
+    const { user, apolloClient } = openApp(SHARING)
+    await screen.findByRole('button', { name: 'Share with another Household' })
+    signedIn.state = 'expired'
+    comeBackOnline()
+    await user.click(await screen.findByRole('button', { name: 'Sign in again' }))
+    await screen.findByRole('heading', { name: 'Sign in' })
+
+    await act(() =>
+      expect(
+        apolloClient.query({ query: MeDocument, fetchPolicy: 'network-only' }),
+      ).rejects.toThrow(),
+    )
+
+    expect(screen.queryByText(EXPIRED)).not.toBeInTheDocument()
+  })
+
+  it('shouldShowNothingOfTheEarlierPersonWhenAnotherOneSignsIn', async () => {
+    const signedIn = serveOnePerson()
+    const { user } = openApp('/')
+    await screen.findByRole('button', { name: /^Profile menu \(Sam\)/ })
+    signedIn.state = 'expired'
+    comeBackOnline()
+    await user.click(await screen.findByRole('button', { name: 'Sign in again' }))
+
+    signedIn.as = 'Mara'
+    await signIn(user)
+
+    expect(await screen.findByRole('button', { name: /^Profile menu \(Mara\)/ })).toBeVisible()
+    expect(screen.queryByRole('button', { name: /^Profile menu \(Sam\)/ })).not.toBeInTheDocument()
+  })
+
+  it('shouldLeaveThePlayerClearAndSaySoOnThePageAfterIt', async () => {
+    const signedIn = serveOnePerson()
+    const { router } = openApp('/play/file-1')
+    await screen.findByRole('alert')
+
+    signedIn.state = 'expired'
+    await readAgain(signedIn)
+    expect(screen.queryByText(EXPIRED)).not.toBeInTheDocument()
+
+    await act(() => router.navigate({ to: SHARING }))
+    expect(await screen.findByText(EXPIRED)).toBeVisible()
+  })
+})

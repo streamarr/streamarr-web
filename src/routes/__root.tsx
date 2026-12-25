@@ -8,7 +8,7 @@ import {
   useLocation,
   useRouterState,
 } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import type { SessionStore } from '../auth/session'
 import type { SubscriptionTransport } from '../graphql/subscriptionTransport'
 import type { FileRouteTypes } from '../routeTree.gen'
@@ -16,6 +16,7 @@ import { useFollowWatchedProfile } from '../profile/useFollowWatchedProfile'
 import { AmbientScope } from '../media/AmbientScope'
 import { AmbientThemeProvider, useAmbientTheme } from '../media/ambientThemeContext'
 import type { DecodingAnswers } from '../streaming/decodingAnswers'
+import { ExpiredSignInToast } from '../ui/ExpiredSignInToast'
 import { HomeShell } from '../ui/HomeShell'
 import { MenuCountsProvider } from '../ui/MenuCountsProvider'
 import { SwitchFocusProvider } from '../ui/SwitchFocusProvider'
@@ -25,6 +26,8 @@ interface RouterContext {
   session: SessionStore
   subscriptions: SubscriptionTransport
   decodingAnswers?: DecodingAnswers
+  /** Ends the session here and opens sign-in, which leads back to the page the person is on. */
+  signInAgain: () => void
 }
 
 export const Route = createRootRouteWithContext<RouterContext>()({
@@ -87,8 +90,16 @@ function RootLayout() {
           </LibraryContentsProvider>
         </MenuCountsProvider>
       </SwitchFocusProvider>
+      <ExpiredSignIn />
     </AmbientThemeProvider>
   )
+}
+
+function ExpiredSignIn() {
+  const { session, signInAgain } = Route.useRouteContext()
+  const expired = useSyncExternalStore(session.onExpiryChange, session.isExpired)
+  const player = usePlayerIsOpen()
+  return <ExpiredSignInToast shown={expired && !player} onSignInAgain={signInAgain} />
 }
 
 function usePlayerIsOpen() {
