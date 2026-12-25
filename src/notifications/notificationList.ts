@@ -1,21 +1,30 @@
 import type { FieldPolicy, Reference } from '@apollo/client'
 import type {
   NotificationEdgeFieldsFragment,
+  NotificationsChangedSubscription,
   NotificationsQuery,
 } from '../graphql/generated/graphql'
 import { definedEdges, placeOrderedEdge, withoutNode } from '../media/edges'
 
 type NotificationList = NotificationsQuery['notifications']
 
-/** An edge whose Notification resolved, as the list shows it. */
-type ShownEdge = NotificationEdgeFieldsFragment & {
-  node: NonNullable<NotificationEdgeFieldsFragment['node']>
-}
+/** Where a change places one Notification in the list, or that it left the list. */
+export type Placement = NonNullable<
+  NonNullable<
+    NonNullable<NotificationsChangedSubscription['notificationsChanged']>['notifications']
+  >[number]
+>
 
-/** One Notification that a change touched: its edge in the list, or null once it left the list. */
-export interface NotificationEntry {
-  notificationId: string
-  edge: ShownEdge | null
+/** What a change does to the list: a Notification that resolved at its place there, or a removal. */
+export type PlacedNotification =
+  | (Extract<Placement, { __typename: 'NotificationEdge' }> & {
+      node: NonNullable<NotificationEdgeFieldsFragment['node']>
+    })
+  | Extract<Placement, { __typename: 'RemovedFromList' }>
+
+/** The key a placement applies by: a Notification's later place replaces its earlier one. */
+export function placedNotificationId(placed: PlacedNotification): string {
+  return placed.__typename === 'RemovedFromList' ? placed.nodeId : placed.node.id
 }
 
 /** The pages of the Account's list of Notifications that one visit loads, as changes reach them. */
@@ -35,20 +44,18 @@ export function createLoadedPages() {
 
   return {
     /**
-     * The list once one Notification's change applies: its edge takes its place by order key, and a
-     * null edge takes it out. While older pages are still to load, an edge that sorts below the
-     * loaded ones is left out, and the older page that it belongs to brings it.
+     * The list once one Notification's change applies: its edge takes its place by order key, or it
+     * leaves the list. While older pages are still to load, an edge that sorts below the loaded
+     * ones is left out, and the older page that it belongs to brings it.
      */
-    withChange(
-      list: NotificationList,
-      { notificationId, edge }: NotificationEntry,
-    ): NotificationList {
+    withChange(list: NotificationList, placed: PlacedNotification): NotificationList {
       const edges = definedEdges(list.edges)
       const end = endOf(list)
-      const below =
-        edge !== null && list.pageInfo.hasNextPage && end !== undefined && edge.orderKey > end
-      if (edge === null || below) return { ...list, edges: withoutNode(edges, notificationId) }
-      return { ...list, edges: placeOrderedEdge(edges, edge) }
+      const removed =
+        placed.__typename === 'RemovedFromList' ||
+        (list.pageInfo.hasNextPage && end !== undefined && placed.orderKey > end)
+      if (removed) return { ...list, edges: withoutNode(edges, placedNotificationId(placed)) }
+      return { ...list, edges: placeOrderedEdge(edges, placed) }
     },
   }
 }

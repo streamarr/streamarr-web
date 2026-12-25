@@ -1,18 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { definedEdges } from '../media/edges'
 import {
   answerNotification,
   notificationEdge,
   notificationsPage,
-  type NotificationFixture,
 } from '../test/notificationFixtures'
-import { createLoadedPages, type NotificationEntry } from './notificationList'
-
-/** The entry of a change that places `node` at position `at` of the list. */
-function placedAt(node: NotificationFixture, at: number): NotificationEntry {
-  const [edge] = definedEdges([notificationEdge(node, at)])
-  return { notificationId: node.id, edge }
-}
+import { createLoadedPages } from './notificationList'
 
 describe('createLoadedPages', () => {
   it('shouldPlaceAChangeAboveTheEndCursorWhenTheLoadedRowAtTheEndCursorMoved', () => {
@@ -25,8 +17,8 @@ describe('createLoadedPages', () => {
     }
     const pages = createLoadedPages()
 
-    const samMoved = pages.withChange(loaded, placedAt(sam, 0))
-    const maraArrived = pages.withChange(samMoved, placedAt(mara, 2))
+    const samMoved = pages.withChange(loaded, { ...notificationEdge(sam, 0), node: sam })
+    const maraArrived = pages.withChange(samMoved, { ...notificationEdge(mara, 2), node: mara })
 
     expect(maraArrived.edges.map((edge) => edge?.node?.id)).toEqual(['sam', 'alex', 'mara'])
   })

@@ -49,9 +49,12 @@ mutation MarkNotificationsRead($input: MarkNotificationsReadInput!) {
 subscription NotificationsChanged {
   notificationsChanged {
     notifications {
-      notificationId
-      edge {
+      __typename
+      ... on NotificationEdge {
         ...NotificationEdgeFields
+      }
+      ... on RemovedFromList {
+        nodeId
       }
     }
     unreadNotificationCount

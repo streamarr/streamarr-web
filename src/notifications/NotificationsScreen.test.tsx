@@ -17,12 +17,12 @@ import { meFixture } from '../test/meFixture'
 import {
   answerNotification,
   hoursAgo,
-  notificationChange,
   notificationEdge,
   notificationsChanged,
   notificationsPage,
   offerNotification,
 } from '../test/notificationFixtures'
+import { removedFromList } from '../test/removedFromList'
 import { renderAppAt } from '../test/render'
 import { leaveForHome, returnThroughTheProfileMenu, type SettingsPage } from '../test/returnVisits'
 import { server } from '../test/server'
@@ -664,8 +664,8 @@ describe('Older Notifications', () => {
     socket.publish(
       'NotificationsChanged',
       notificationsChanged([
-        notificationChange(answerAbout('Alex').id, null),
-        notificationChange(answerAbout('Sam').id, null),
+        removedFromList(answerAbout('Alex').id),
+        removedFromList(answerAbout('Sam').id),
       ]),
     )
     // With every loaded row gone, the page shows no empty list, and it does not say there are none.
@@ -691,8 +691,8 @@ describe('Older Notifications', () => {
     socket.publish(
       'NotificationsChanged',
       notificationsChanged([
-        notificationChange(answerAbout('Alex').id, null),
-        notificationChange(answerAbout('Sam').id, null),
+        removedFromList(answerAbout('Alex').id),
+        removedFromList(answerAbout('Sam').id),
       ]),
     )
     await waitFor(() =>
@@ -702,15 +702,9 @@ describe('Older Notifications', () => {
     // Another device marks Leo's news read, on the page after the loaded one. Nora's news arrives
     // next, so its row shows that the page has taken Leo's change.
     const leo = answerAbout('Leo')
-    socket.publish(
-      'NotificationsChanged',
-      notificationsChanged([notificationChange(leo.id, notificationEdge(leo, 4))]),
-    )
+    socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(leo, 4)]))
     const nora = { ...answerAbout('Nora'), unread: true }
-    socket.publish(
-      'NotificationsChanged',
-      notificationsChanged([notificationChange(nora.id, notificationEdge(nora, 0))]),
-    )
+    socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(nora, 0)]))
     await screen.findByText('“Cabin” accepted the Profile “Nora”.')
     await reachTheEndOfTheList()
 
@@ -737,10 +731,7 @@ describe('Notifications as they change elsewhere', () => {
   it('shouldListANotificationFirstWhenItArrivesWhileThePageIsOpen', async () => {
     const { socket } = await openWithAnOffer()
 
-    socket.publish(
-      'NotificationsChanged',
-      notificationsChanged([notificationChange(leo.id, notificationEdge(leo, 0))], 2),
-    )
+    socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(leo, 0)], 2))
 
     await waitFor(() => expect(lines()).toEqual([ANSWER_LINE, OFFER_LINE]))
     expect(within(rows()[0]).getByText('Unread')).toBeInTheDocument()
@@ -751,10 +742,7 @@ describe('Notifications as they change elsewhere', () => {
     const review = screen.getByRole('link', { name: 'Review' })
     act(() => review.focus())
 
-    socket.publish(
-      'NotificationsChanged',
-      notificationsChanged([notificationChange(leo.id, notificationEdge(leo, 0))]),
-    )
+    socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(leo, 0)]))
 
     await screen.findByText(ANSWER_LINE)
     expect(review).toHaveFocus()
@@ -768,10 +756,7 @@ describe('Notifications as they change elsewhere', () => {
       answer: 'ACCEPTED',
     })
 
-    socket.publish(
-      'NotificationsChanged',
-      notificationsChanged([notificationChange(accepted.id, notificationEdge(accepted, 1))]),
-    )
+    socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(accepted, 1)]))
 
     expect(await within(rows()[0]).findByText('Accepted')).toBeVisible()
     expect(screen.queryByRole('link', { name: 'Review' })).not.toBeInTheDocument()
@@ -785,34 +770,48 @@ describe('Notifications as they change elsewhere', () => {
 
     socket.publish(
       'NotificationsChanged',
-      notificationsChanged([notificationChange(offerNotification().id, null)]),
+      notificationsChanged([removedFromList(offerNotification().id)]),
     )
 
     await waitFor(() => expect(lines()).toEqual([ANSWER_LINE]))
   })
 
-  it('shouldKeepANotificationWhoseChangeCameWithAnError', async () => {
+  // The change's error reads the list again; held, that answer cannot hide what the change did.
+  async function openWithTheNextReadHeld(page: NotificationsQuery) {
     const { socket } = serve()
-    const reads = readsThatCanBeHeld(() => notificationsPage([offerNotification()]))
+    const reads = readsThatCanBeHeld(() => page)
     server.use(graphql.query('Notifications', reads.resolver))
     renderAppAt(NOTIFICATIONS)
     await screen.findByText(OFFER_LINE)
     await followingNotificationChanges(socket)
-    // The change's error reads the list again; held, its answer cannot put back a row taken out.
-    const readAfterTheError = reads.holdNext()
-    onTestFinished(readAfterTheError.release)
+    onTestFinished(reads.holdNext().release)
+    return socket
+  }
+
+  function unread(...path: (string | number)[]) {
+    return [{ message: 'Could not be read.', path: ['notificationsChanged', ...path] }]
+  }
+
+  it('shouldKeepTheListWhenAChangeArrivesWithNoPlacesRead', async () => {
+    const socket = await openWithTheNextReadHeld(notificationsPage([offerNotification()]))
 
     socket.publish('NotificationsChanged', {
-      ...notificationsChanged([
-        notificationChange(offerNotification().id, null),
-        notificationChange(leo.id, notificationEdge(leo, 0)),
-      ]),
-      errors: [
-        {
-          message: 'The Notification could not be read.',
-          path: ['notificationsChanged', 'notifications', 0, 'edge'],
-        },
-      ],
+      ...notificationsChanged(null, 1),
+      errors: unread('notifications'),
+    })
+    socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(leo, 0)]))
+
+    await screen.findByText(ANSWER_LINE)
+    expect(lines()).toEqual([ANSWER_LINE, OFFER_LINE])
+  })
+
+  it('shouldKeepANotificationAndApplyTheRestWhenItsPlaceArrivesUnread', async () => {
+    const mara = answerAbout('Mara')
+    const socket = await openWithTheNextReadHeld(notificationsPage([offerNotification(), mara]))
+
+    socket.publish('NotificationsChanged', {
+      ...notificationsChanged([null, removedFromList(mara.id), notificationEdge(leo, 0)]),
+      errors: unread('notifications', 0),
     })
 
     await screen.findByText(ANSWER_LINE)
@@ -830,10 +829,7 @@ describe('Notifications as they change elsewhere', () => {
     )
 
     socket.publish('NotificationsChanged', {
-      ...notificationsChanged([
-        notificationChange('of-a-new-kind', notificationEdge(null, 0)),
-        notificationChange(leo.id, notificationEdge(leo, 0)),
-      ]),
+      ...notificationsChanged([notificationEdge(null, 0), notificationEdge(leo, 0)]),
       errors: [
         {
           message: 'No type.',
@@ -856,10 +852,7 @@ describe('Notifications as they change elsewhere', () => {
 
     socket.publish(
       'NotificationsChanged',
-      notificationsChanged([
-        notificationChange(older.id, notificationEdge(older, 5)),
-        notificationChange(leo.id, notificationEdge(leo, 0)),
-      ]),
+      notificationsChanged([notificationEdge(older, 5), notificationEdge(leo, 0)]),
     )
 
     await waitFor(() => expect(lines()).toEqual([ANSWER_LINE, OFFER_LINE]))
@@ -880,17 +873,11 @@ describe('Notifications as they change elsewhere', () => {
     await followingNotificationChanges(socket)
     // Sam's news is updated in place, so it moves to the top. The next page still starts after
     // where it was.
-    socket.publish(
-      'NotificationsChanged',
-      notificationsChanged([notificationChange(sam.id, notificationEdge(sam, 0))]),
-    )
+    socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(sam, 0)]))
     await waitFor(() => expect(lines()).toEqual([sam.message, alex.message]))
 
     // Mara's news commits after the list was read, with a time between Alex's and Sam's old one.
-    socket.publish(
-      'NotificationsChanged',
-      notificationsChanged([notificationChange(mara.id, notificationEdge(mara, 2))]),
-    )
+    socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(mara, 2)]))
 
     await waitFor(() => expect(lines()).toEqual([sam.message, alex.message, mara.message]))
   })
@@ -935,10 +922,7 @@ describe('Notifications as they change elsewhere', () => {
     await waitFor(() => expect(lines()).toEqual([ANSWER_LINE, OFFER_LINE]), {
       timeout: SOCKET_RECONNECT_DEADLINE_MS,
     })
-    socket.publish(
-      'NotificationsChanged',
-      notificationsChanged([notificationChange(mara.id, notificationEdge(mara, 0))]),
-    )
+    socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(mara, 0)]))
     await waitFor(() => expect(lines()).toEqual([mara.message, ANSWER_LINE, OFFER_LINE]))
   })
 
@@ -965,15 +949,12 @@ describe('Notifications as they change elsewhere', () => {
     it('shouldKeepTheChangesThatArrivedWhenAReadSentBeforeThemAnswers', async () => {
       const { socket, release } = await openWithAReadOnItsWay()
 
-      socket.publish(
-        'NotificationsChanged',
-        notificationsChanged([notificationChange(leo.id, notificationEdge(leo, 8))]),
-      )
+      socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(leo, 8)]))
       await screen.findByText(ANSWER_LINE)
       const withdrawn = offerNotification({ resolution: 'WITHDRAWN', unread: false })
       socket.publish(
         'NotificationsChanged',
-        notificationsChanged([notificationChange(withdrawn.id, notificationEdge(withdrawn, 10))]),
+        notificationsChanged([notificationEdge(withdrawn, 10)]),
       )
       await screen.findByText('Withdrawn')
       release()

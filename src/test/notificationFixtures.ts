@@ -42,7 +42,7 @@ export function answerNotification(overrides: Partial<NewsNode> = {}): NewsNode 
   }
 }
 
-type Edge = NotificationsQuery['notifications']['edges'][number]
+type Edge = NotificationEdgeFieldsFragment & { __typename: 'NotificationEdge' }
 
 /**
  * The edge of `node` at position `at` of the list: its cursor and order key follow the position,
@@ -55,7 +55,7 @@ export function notificationEdge(node: NotificationFixture | null, at: number): 
     cursor: `cursor-${position}`,
     orderKey: `key-${position}`,
     node,
-  } as Edge
+  }
 }
 
 /** A page of the list: `nodes` from position `from`, newest first. */
@@ -77,29 +77,20 @@ export function notificationsPage(
   } as NotificationsQuery
 }
 
-type Entry = NotificationsChangedSubscription['notificationsChanged'] extends infer Change
-  ? Change extends { notifications: (infer E)[] }
-    ? E
-    : never
-  : never
+type Change = NonNullable<NotificationsChangedSubscription['notificationsChanged']>
 
-/** A change that touched each of `entries`, with the Account's unread count after it. */
+/** A change that touched the Notification at each placement, with the unread count after it. */
 export function notificationsChanged(
-  entries: Entry[],
+  notifications: Change['notifications'],
   unreadNotificationCount: number | null = null,
 ) {
   return {
     data: {
       notificationsChanged: {
         __typename: 'NotificationsChange',
-        notifications: entries,
+        notifications,
         unreadNotificationCount,
       },
     },
   }
-}
-
-/** The entry of a change for the Notification at `edge`, or for one that left the list. */
-export function notificationChange(notificationId: string, edge: Edge | null): Entry {
-  return { __typename: 'NotificationChange', notificationId, edge } as Entry
 }

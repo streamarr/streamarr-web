@@ -14,7 +14,11 @@ import settingsStyles from '../styles/settings.module.css'
 import { FailurePanel, FailureRow } from '../ui/Failure'
 import { useIntersectionObserver } from '../media/useIntersectionObserver'
 import styles from './Notifications.module.css'
-import { createLoadedPages, type NotificationEntry } from './notificationList'
+import {
+  createLoadedPages,
+  placedNotificationId,
+  type PlacedNotification,
+} from './notificationList'
 import { fullTime, whenLabel } from './notificationTime'
 import { expiryOfWaiting, isOfferRequest, offerRequestState } from './requestState'
 import { useMarkShownRead } from './useMarkShownRead'
@@ -39,14 +43,14 @@ function NotificationsList() {
   const live = useLiveList({
     query: NotificationsDocument,
     variables: {},
-    keyOf: (entry: NotificationEntry) => entry.notificationId,
-    apply: (data, entry: NotificationEntry) => ({
+    keyOf: placedNotificationId,
+    apply: (data, placed: PlacedNotification) => ({
       ...data,
-      notifications: loadedPages.withChange(data.notifications, entry),
+      notifications: loadedPages.withChange(data.notifications, placed),
     }),
   })
   // One change can touch many Notifications, such as marking them read; the list shows it once.
-  useNotificationChanges((entries) => cache.batch({ update: () => entries.forEach(live.receive) }))
+  useNotificationChanges((placed) => cache.batch({ update: () => placed.forEach(live.receive) }))
   // Notifications arrive and resolve elsewhere, so a visit shows only the server's answer.
   const query = useQuery(NotificationsDocument, {
     fetchPolicy: 'network-only',
