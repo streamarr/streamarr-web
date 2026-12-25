@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { AuthApiError } from '../auth/api'
 import { useAuth } from '../auth/AuthProvider'
+import { isSessionRefusal, refusalMessage } from '../auth/refusals'
 import { useSignOut } from '../auth/useSignOut'
 import type { MeQuery } from '../graphql/generated/graphql'
 import { initials, tileColor } from './ProfileTile'
@@ -17,11 +17,6 @@ import styles from './ProfileMenu.module.css'
 type Me = MeQuery['me']
 type SelectableProfile = Me['selectableProfiles']['edges'][number]['node']
 
-const SESSION_EVICTION_CODES = new Set([
-  'AUTHENTICATION_REQUIRED',
-  'EXPIRED_TOKEN',
-  'INVALID_TOKEN',
-])
 const SWITCH_FAILED_MESSAGE = "Couldn't switch Profiles."
 
 export function ProfileMenu({
@@ -120,12 +115,12 @@ export function ProfileMenu({
 
   // REST errors bypass the Apollo error link, so a session-level 401 is routed from here.
   function reportSwitchFailure(error: unknown) {
-    if (isSessionEviction(error)) {
+    if (isSessionRefusal(error)) {
       close()
       onUnauthenticated()
       return
     }
-    setFailure(switchFailureMessage(error))
+    setFailure(refusalMessage(error, SWITCH_FAILED_MESSAGE))
   }
 
   function toggle() {
@@ -256,22 +251,6 @@ function MenuEntry({
 
 function offersWaiting(text: string): string {
   return text === '1' ? '1 pending share request' : `${text} pending share requests`
-}
-
-function isSessionEviction(error: unknown): boolean {
-  return (
-    error instanceof AuthApiError &&
-    error.status === 401 &&
-    error.code !== null &&
-    SESSION_EVICTION_CODES.has(error.code)
-  )
-}
-
-function switchFailureMessage(error: unknown): string {
-  if (error instanceof AuthApiError && error.serverMessage) {
-    return error.serverMessage
-  }
-  return SWITCH_FAILED_MESSAGE
 }
 
 function rowLabel(profile: SelectableProfile) {
