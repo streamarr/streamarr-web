@@ -17,6 +17,7 @@ import { requestFailureMessage } from '../graphql/requestErrors'
 import { refusalsIn } from '../graphql/userErrors'
 import settingsStyles from '../styles/settings.module.css'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { DestructiveButton } from '../ui/DestructiveButton'
 import { FailurePanel, FailureRow } from '../ui/Failure'
 import { PageNotice } from '../ui/PageNotice'
 import { useFocusFallback } from '../ui/useFocusFallback'
@@ -213,14 +214,13 @@ function SharedProfiles({
             />
             {/* Account membership keeps this share, and the server refuses to end it. */}
             {!share.requiredByAccountMembership && (
-              <Button
-                variant="default"
+              <DestructiveButton
                 aria-label={`Stop sharing ${share.profile.name}'s Profile`}
                 disabled={ending.sending}
                 onClick={() => ending.ask(share)}
               >
                 Stop sharing
-              </Button>
+              </DestructiveButton>
             )}
           </li>
         ))}
@@ -337,14 +337,13 @@ function VisitorTvs({
               </span>
               <span className={styles.status}>{DAY.format(new Date(tv.pairedAt))}</span>
             </span>
-            <Button
-              variant="default"
+            <DestructiveButton
               aria-label={`Unlink ${tv.displayName}`}
               disabled={unlinking.sending}
               onClick={() => unlinking.ask(tv)}
             >
               Unlink
-            </Button>
+            </DestructiveButton>
           </li>
         ))}
       </ul>

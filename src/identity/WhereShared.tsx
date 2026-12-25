@@ -9,6 +9,7 @@ import {
 import { refusalOfFailure, type Refusal } from '../graphql/requestErrors'
 import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { DestructiveButton } from '../ui/DestructiveButton'
 import { FailureRow } from '../ui/Failure'
 import { ShareRequest } from './ShareRequest'
 import { ShareWithAnotherHousehold } from './ShareWithAnotherHousehold'
@@ -241,15 +242,14 @@ export function WhereShared({
           return (
             <li key={share.id} className={styles.row}>
               <span className={styles.rowText}>{household}</span>
-              <Button
+              <DestructiveButton
                 ref={rowAction(share.id)}
-                variant="default"
                 aria-label={`Stop sharing with ${household}`}
                 disabled={changing !== null}
                 onClick={() => ask(share, onEndingChange)}
               >
                 Stop sharing
-              </Button>
+              </DestructiveButton>
             </li>
           )
         })}

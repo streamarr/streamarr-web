@@ -174,6 +174,42 @@ test('each share of the Profile puts its action below the Household at phone wid
   await expectNoSidewaysScroll(page)
 })
 
+// Each of the red ones opens a confirmation of something that is not simply undone.
+test('Stop sharing and Unlink are red on the page, and Withdraw is not', async ({
+  page,
+  request,
+}) => {
+  await serveSharingPages(page, request, {
+    ProfileShares: TWO_ACTIVE_SHARES,
+    SharedWithHousehold: SHARED_WITH_US,
+    VisitorDevices: VISITOR_TVS,
+    HouseholdShareCodes: THREE_CODES,
+  })
+
+  for (const { path, name, colour } of [
+    {
+      path: '/settings/profile/sharing',
+      name: 'Stop sharing with Cabin',
+      colour: '--semantic-error-text',
+    },
+    {
+      path: '/settings/household/visitors',
+      name: "Stop sharing Mara's Profile",
+      colour: '--semantic-error-text',
+    },
+    {
+      path: '/settings/household/visitors',
+      name: 'Unlink Living room TV',
+      colour: '--semantic-error-text',
+    },
+    { path: '/settings/household/codes', name: 'Withdraw', colour: '--text-primary' },
+  ]) {
+    await page.goto(path)
+    const action = page.getByRole('button', { name }).first()
+    await expect(action, name).toHaveCSS('color', await tokenColour(page, colour))
+  }
+})
+
 /** Opens the review of an offer of Alex to Cabin, with both warnings, and returns its actions. */
 async function openTheReview(page: Page, request: APIRequestContext) {
   await serveSharingPages(page, request, {
