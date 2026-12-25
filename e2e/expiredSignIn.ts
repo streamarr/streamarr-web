@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
 import type { ManagedLibrary } from '../src/admin/libraries/libraryModel'
 import { STUB_URL } from './ports'
 
@@ -8,7 +8,7 @@ export const EXPIRED = 'Your sign-in expired, so this page has stopped updating.
 
 /**
  * Signs in to the stub. It answers each operation in `answers` with that data for as long as the
- * stub accepts the sign-in, and passes the stub's refusal on once it does not.
+ * stub accepts the sign-in and its Profile, and passes the stub's refusal on once it does not.
  */
 export async function serveWhileSignedIn(
   page: Page,
@@ -25,10 +25,22 @@ export async function serveWhileSignedIn(
     const answer = answers[operationName]
     if (!answer) return route.fallback()
     const response = await route.fetch()
-    if (!response.ok()) return route.fulfill({ response })
+    if (!response.ok() || (await asksForProfile(response))) return route.fulfill({ response })
     const data = typeof answer === 'function' ? answer(variables) : answer
     return route.fulfill({ json: { data } })
   })
+}
+
+async function asksForProfile(response: APIResponse) {
+  const { errors = [] } = (await response.json()) as {
+    errors?: { extensions?: { code: string } }[]
+  }
+  return errors.some((error) => error.extensions?.code === 'PROFILE_REQUIRED')
+}
+
+/** From now on, the person chooses a Profile after each sign-in, as on the server. */
+export async function leaveTheProfileToChoose(request: APIRequestContext) {
+  await request.post(`${STUB_URL}/__test/leave-the-profile-to-choose`)
 }
 
 /** Lets the sign-in expire: the stub closes each socket and refuses requests and handshakes. */

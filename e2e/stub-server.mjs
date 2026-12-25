@@ -12,6 +12,9 @@ let accessValid = false
 // Set by a spec about an expired sign-in: other specs open sockets without signing in.
 let signInExpired = false
 let away = false
+// Set by a spec: as on the server, a sign-in then leaves the Profile to choose.
+let signInLeavesProfileToChoose = false
+let profileSelected = true
 let destroyedPlaybackSessions = []
 let publicLoginLimitUsedUp = false
 let received = []
@@ -342,6 +345,7 @@ function logIn(request, response, raw) {
   }
   if (!cookieMode) return json(response, 200, { accessToken: 'native', knownClientToken: 'native' })
   mode = 'renewable'
+  profileSelected = !signInLeavesProfileToChoose
   rememberKnownClient(response)
   return answerWithSession(response)
 }
@@ -369,8 +373,22 @@ function answerWithSession(response) {
   accessValid = true
   return json(response, 200, {
     accessTokenExpiresAt: new Date(Date.now() + 600_000).toISOString(),
-    scope: 'profile',
+    scope: sessionScope(),
   })
+}
+
+const sessionScope = () => (profileSelected ? 'profile' : 'account')
+
+function currentMe() {
+  const edges = [
+    { __typename: 'SelectableProfileEdge', node: { ...profile, selected: profileSelected } },
+  ]
+  return {
+    ...me,
+    scope: sessionScope(),
+    selectableProfiles: { ...me.selectableProfiles, edges },
+    selectedProfile: profileSelected ? profile : null,
+  }
 }
 
 function endSession() {
@@ -434,12 +452,18 @@ function route(request, response, raw) {
     accessValid = false
     signInExpired = false
     away = false
+    signInLeavesProfileToChoose = false
+    profileSelected = true
     publicLoginLimitUsedUp = false
     received = []
     return json(response, 200, { mode })
   }
   if (request.method === 'POST' && pathname === '/__test/expire-sign-in') {
     expireSignIn()
+    return json(response, 200, {})
+  }
+  if (request.method === 'POST' && pathname === '/__test/leave-the-profile-to-choose') {
+    signInLeavesProfileToChoose = true
     return json(response, 200, {})
   }
   if (request.method === 'POST' && pathname === '/__test/go-away') {
@@ -494,12 +518,22 @@ function route(request, response, raw) {
     }
     return answerWithSession(response)
   }
+  if (request.method === 'POST' && pathname === '/api/auth/select-profile') {
+    profileSelected = true
+    return answerWithSession(response)
+  }
   if (request.method === 'POST' && pathname === '/graphql') {
     if (!accessValid) {
       return json(response, 401, { code: 'EXPIRED_TOKEN', message: 'Authentication is required.' })
     }
     const { operationName, variables } = JSON.parse(raw)
-    if (operationName === 'Me') return json(response, 200, { data: { me } })
+    if (operationName === 'Me') return json(response, 200, { data: { me: currentMe() } })
+    if (!profileSelected) {
+      const extensions = { code: 'PROFILE_REQUIRED' }
+      return json(response, 200, {
+        errors: [{ message: 'A profile must be selected.', extensions }],
+      })
+    }
     if (operationName === 'DestroyPlaybackSession') {
       const { playbackSessionId } = variables.input
       destroyedPlaybackSessions.push(playbackSessionId)

@@ -8,6 +8,7 @@ import {
   expectScanToShowLive,
   expireSignIn,
   goAway,
+  leaveTheProfileToChoose,
   MOVIES,
   receivedRequests,
   serveWhileSignedIn,
@@ -129,6 +130,25 @@ test('signing in from the toast leads back to the same page, which is live again
   await signInAsDev(page)
   await expect(page).toHaveURL(`${LIBRARIES}?from=menu`)
   await expect(page.getByText(EXPIRED)).toBeHidden()
+  await expectScanToShowLive(page, request)
+})
+
+test('signing in from the toast leads back to the same page once the person has picked a Profile', async ({
+  page,
+  request,
+}) => {
+  await serveWhileSignedIn(page, request, { AdminLibraries: { libraries: [MOVIES] } })
+  await page.goto(`${LIBRARIES}?from=menu`)
+  await expectLive(request)
+  await leaveTheProfileToChoose(request)
+  await expireSignIn(request)
+
+  await signInAgain(page).click()
+  await signInAsDev(page)
+  await expect(page.getByRole('heading', { name: "Who's watching?" })).toBeVisible()
+  await page.getByRole('button', { name: 'Dev' }).click()
+
+  await expect(page).toHaveURL(`${LIBRARIES}?from=menu`)
   await expectScanToShowLive(page, request)
 })
 
