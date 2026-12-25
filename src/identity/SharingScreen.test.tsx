@@ -1590,14 +1590,14 @@ describe('Sharing', () => {
     expect(field).toBeValid()
   })
 
-  it('shouldShowTheServersWordsWhenTheServerWillNotLookTheCodeUp', async () => {
+  it('shouldSayHowLongToWaitWhenTheServerWillNotLookTheCodeUp', async () => {
     serve()
     server.use(
       graphql.mutation('LookUpShareCode', () =>
         HttpResponse.json({
           errors: [
             {
-              message: 'Too many attempts. Try again in 15 minutes.',
+              message: 'Too many failed credential attempts. Try again later.',
               extensions: { code: 'TOO_MANY_CREDENTIAL_ATTEMPTS', retryAfterSeconds: 900 },
             },
           ],

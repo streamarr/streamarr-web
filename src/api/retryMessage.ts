@@ -5,7 +5,11 @@ const DAY_IN_MINUTES = 24 * 60
 /** Says how long a throttled person must wait, or null when the answer names no wait. */
 export function retryMessage({ status, retryAfterSeconds }: AuthApiError): string | null {
   if (status !== 429 || !retryAfterSeconds) return null
-  return `Too many attempts. Try again in ${waitText(retryAfterSeconds)}.`
+  return waitSentence(retryAfterSeconds)
+}
+
+export function waitSentence(seconds: number): string {
+  return `Too many attempts. Try again in ${waitText(seconds)}.`
 }
 
 // Every unit rounds up, so that nobody tries again too early.

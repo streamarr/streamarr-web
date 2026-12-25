@@ -1,5 +1,6 @@
 import { CombinedGraphQLErrors } from '@apollo/client/errors'
 import type { GraphQLFormattedError } from 'graphql'
+import { waitSentence } from '../api/retryMessage'
 
 // ADR 0026: a coded data-fetcher error carries a sanitized sentence meant for people. INTERNAL is
 // the server's placeholder for a failure it will not describe, and uncoded errors come from
@@ -37,6 +38,9 @@ export function serverSentence(error: GraphQLFormattedError): string | null {
   if (typeof code !== 'string' || code === UNDESCRIBED_CODE) {
     return null
   }
+  // A throttled request's own sentence says only "later".
+  const wait = error.extensions?.retryAfterSeconds
+  if (typeof wait === 'number' && wait > 0) return waitSentence(wait)
   return error.message.trim() || null
 }
 
