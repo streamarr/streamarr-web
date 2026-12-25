@@ -82,13 +82,26 @@ describe('textContrast', () => {
     expect(() => textContrast(painted)).toThrow('opacity 0.6')
   })
 
-  it('shouldRefuseToAnswerWhenAColorIsNotInRgbNotation', () => {
+  it('shouldReadAMixedColorWhenTheBrowserReportsItsChannelsFromZeroToOne', () => {
+    const ratio = textContrast({
+      color: 'color(srgb 1 1 1 / 0.32)',
+      layers: [
+        { background: 'color(srgb 1 1 1 / 0)', opacity: OPAQUE },
+        { background: 'color(srgb 0.0705882 0.333333 0.478431)', opacity: OPAQUE },
+      ],
+    })
+
+    // White at 32% over #12557a, as in the first test.
+    expect(ratio).toBeCloseTo(contrast([93.84, 139.4, 164.56], [18, 85, 122]), 4)
+  })
+
+  it('shouldRefuseToAnswerWhenAColorIsInAnotherColorSpace', () => {
     const painted = {
-      color: 'color(srgb 1 1 1)',
+      color: 'color(display-p3 1 1 1)',
       layers: [{ background: SELECTION_BLUE, opacity: OPAQUE }],
     }
 
-    expect(() => textContrast(painted)).toThrow('color(srgb 1 1 1)')
+    expect(() => textContrast(painted)).toThrow('color(display-p3 1 1 1)')
   })
 })
 
