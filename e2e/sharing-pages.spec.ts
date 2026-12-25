@@ -749,5 +749,7 @@ test('a confirmation in the settings titles itself at 17px semibold', async ({ p
 
   const title = page.getByRole('dialog').getByRole('heading')
   await expect(title).toHaveCSS('font-size', '17px')
+  // A long question takes two lines.
+  await expect(title).toHaveCSS('line-height', '21.25px')
   await expect(title).toHaveCSS('font-weight', '600')
 })

@@ -28,6 +28,7 @@
    class, so the title names the content it sits in. */
 .content .title {
   font-size: 17px;
+  line-height: 1.25;
   font-weight: var(--font-weight-semibold);
 }
 
