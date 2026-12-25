@@ -270,17 +270,19 @@ export function WhereShared({
                   : []
               }
             >
-              {/* A manager ends only a share into the Household that they are a member of. */}
-              {(profile.own || share.householdId === ownHousehold.id) && (
-                <DestructiveButton
-                  ref={rowAction(share.id)}
-                  aria-label={`Stop sharing with ${household}`}
-                  disabled={changing !== null}
-                  onClick={() => ask(share, onEndingChange)}
-                >
-                  Stop sharing
-                </DestructiveButton>
-              )}
+              {/* A manager ends only a share into the Household that they are a member of, and
+                  nobody one that an Account's membership of the Household requires. */}
+              {!share.requiredByAccountMembership &&
+                (profile.own || share.householdId === ownHousehold.id) && (
+                  <DestructiveButton
+                    ref={rowAction(share.id)}
+                    aria-label={`Stop sharing with ${household}`}
+                    disabled={changing !== null}
+                    onClick={() => ask(share, onEndingChange)}
+                  >
+                    Stop sharing
+                  </DestructiveButton>
+                )}
             </ShareCard>
           )
         })}

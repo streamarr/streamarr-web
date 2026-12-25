@@ -150,6 +150,19 @@ describe('Sharing the chosen Profile', () => {
     expect(cabin).not.toHaveTextContent('belongs to')
   })
 
+  // The Personal Profile of someone else's Account stays shared with that Account's Household.
+  it('shouldListTheHouseholdThatAManagedPersonalProfileBelongsToWithoutAWayToStop', async () => {
+    serveSettingsProfiles({ managed: [ALEX, { ...ROBIN, linked: true, restricted: true }] })
+    serveShares([[ROBIN, [intoSmithFamily({ requiredByAccountMembership: true })]]])
+    renderAppAt(sharingOf(ROBIN))
+
+    expect(await screen.findByRole('listitem')).toHaveTextContent(
+      "Robin's Profile belongs to Smith Family",
+    )
+    expect(screen.queryByRole('button', { name: /^Stop sharing/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/isn't shared with another Household/)).not.toBeInTheDocument()
+  })
+
   it('shouldOfferToCancelOnlyTheRequestsThatThePersonMade', async () => {
     serveSettingsProfiles()
     serveShares([
@@ -441,6 +454,38 @@ describe('the share code that a link carries', () => {
       await screen.findByRole('button', { name: 'Share with another Household' }),
     ).toBeVisible()
     expect(screen.queryByTestId('share-form')).not.toBeInTheDocument()
+  })
+})
+
+describe('a share code whose request was sent and never answered', () => {
+  // The request may have been made and the code spent, so it is nobody else's to use, and nothing
+  // can say that the request hasn't been sent.
+  it.each([
+    ['a link', `${sharingOf(ALEX)}&code=${SHARE_CODE}`],
+    ['the person', sharingOf(ALEX)],
+  ])('shouldGoToNoOtherProfileAndAskNothingWhenItCameFrom(%s)', async (_, address) => {
+    serveSettingsProfiles()
+    const { codes } = serveShares()
+    server.use(graphql.mutation('OfferProfileShare', networkFailure))
+    const { user } = renderAppAt(address)
+    if (address === sharingOf(ALEX)) {
+      await user.click(await screen.findByRole('button', { name: 'Share with another Household' }))
+      await user.type(
+        screen.getByRole('textbox', { name: 'Share code from the other Household' }),
+        `${SHARE_CODE}{Enter}`,
+      )
+    }
+    await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
+    await screen.findByText(/^We couldn't tell whether your request was sent\./)
+
+    await choose(user, 'Robin')
+
+    expect(await heading("Sharing Robin's Profile")).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: 'Share with another Household' }),
+    ).toBeVisible()
+    expect(codes.lookUps).toHaveLength(1)
   })
 })
 

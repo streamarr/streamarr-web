@@ -127,7 +127,7 @@ function ProfileSharing({
     return <SharingUnavailable error={query.error} onRetry={readAgain} />
   }
 
-  const current = listedShares(data, now)
+  const current = listedShares(data, profile, now)
   const expired = current.filter((share) => !isLive(share))
   const earlier = [
     ...expired,
@@ -180,11 +180,16 @@ function ProfileSharing({
   )
 }
 
-// Every Personal Profile is shared with its Account's own Household, and that share cannot end,
-// so it is no news here. An offer whose time runs out is over at `now`, as the query would count it.
-function listedShares(data: ProfileSharesQuery, now: Date): ProfileShareRow[] {
+// A Personal Profile is always shared with its Account's own Household. That is no news to the
+// person themselves, and tells a manager where the Profile belongs. An offer whose time runs out is
+// over at `now`, as the query would count it.
+function listedShares(
+  data: ProfileSharesQuery,
+  profile: SettingsProfile,
+  now: Date,
+): ProfileShareRow[] {
   return nodesOf(data)
-    .filter((share) => !share.requiredByAccountMembership)
+    .filter((share) => !(profile.own && share.requiredByAccountMembership))
     .map((share) => ({ ...share, status: statusAt(share, now) }))
 }
 

@@ -108,8 +108,10 @@ export function ShareForm({
   /** Set once the link's code is on its way, so that no second mount asks about it again. */
   const linkCodeTaken = useRef(false)
   const reviewing = review !== null
-  // A link's code isn't lost: it goes along to the next Profile. A request on its way isn't either.
-  const unsent = text.trim() !== '' && codeFromLink === null && !(reviewing && sending)
+  // Whether the request went out and the server hasn't said that it made none.
+  const [sent, setSent] = useState(false)
+  // A link's code isn't lost: it goes along to the next Profile.
+  const unsent = text.trim() !== '' && codeFromLink === null && !sent
 
   // The code step starts in its field, and the review in its question, so a reader hears it.
   useEffect(() => {
@@ -175,6 +177,7 @@ export function ShareForm({
   async function send(offered: Review) {
     setRefusal(null)
     onSend()
+    setSent(true)
     setSending(true)
     try {
       const { data } = await offer({
@@ -182,6 +185,7 @@ export function ShareForm({
       })
       const errors = refusalsIn(data?.offerProfileShare)
       if (errors.length > 0) {
+        setSent(false)
         show(refusalOf(errors))
         return
       }
@@ -200,6 +204,7 @@ export function ShareForm({
       await onAnswerLost()
       return
     }
+    setSent(false)
     if (isForbidden(error)) {
       onForbidden(words)
       return

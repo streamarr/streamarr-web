@@ -61,13 +61,16 @@ export function ShareWithAnotherHousehold({
   return (
     <ShareForm
       profile={profile}
-      onSend={onSend}
+      onSend={() => {
+        // The request can spend the code, so from now on it is for no other Profile.
+        arriving.take()
+        onSend()
+      }}
       codeFromLink={arriving.code}
       onCodeFromLinkLeft={arriving.take}
       onRefused={onRefused}
       onForbidden={onForbidden}
       onOffered={async (householdName) => {
-        arriving.take()
         await readAgain()
         setOpen(false)
         onChanged(`Request sent to ${householdName} for an admin to review.`)
