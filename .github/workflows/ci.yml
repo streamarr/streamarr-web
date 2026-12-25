@@ -171,7 +171,7 @@ jobs:
           sha256: ${{ env.FFMPEG_SHA256 }}
       - name: Install PulseAudio
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends pulseaudio
-      # WebKit stalled Opus streams under PulseAudio in a local container, so it runs before it starts.
+      # The recorded 7.1 results for WebKit come from runs without an audio server.
       - run: npm run test:e2e -- --project=webkit --project=chrome
       - name: Check the production Content Security Policy in WebKit
         if: ${{ !cancelled() }}

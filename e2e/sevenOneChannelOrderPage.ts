@@ -58,6 +58,22 @@ const finished = new Promise<'ended' | 'stopped'>((resolve) => {
     }
   })
 })
+// The graph joins before the stream attaches: WebKit on Linux can stop decoding for good when the
+// graph joins a media pipeline that already runs.
+const context = new AudioContext()
+const splitter = context.createChannelSplitter(OUTPUTS)
+context.createMediaElementSource(video).connect(splitter)
+// Only nodes that lead to the destination are sure to be processed; the gain keeps them silent.
+const muted = context.createGain()
+muted.gain.value = 0
+muted.connect(context.destination)
+const analysers = Array.from({ length: OUTPUTS }, (_, output) => {
+  const analyser = context.createAnalyser()
+  analyser.fftSize = ANALYSER_SAMPLES
+  splitter.connect(analyser, output)
+  analyser.connect(muted)
+  return analyser
+})
 hls.attachMedia(video)
 hls.loadSource(parameters.get('stream') ?? '')
 
@@ -70,20 +86,6 @@ start.addEventListener(
 )
 
 async function measure(): Promise<ChannelOrderMeasurement> {
-  const context = new AudioContext()
-  const splitter = context.createChannelSplitter(OUTPUTS)
-  context.createMediaElementSource(video).connect(splitter)
-  // Only nodes that lead to the destination are sure to be processed; the gain keeps them silent.
-  const muted = context.createGain()
-  muted.gain.value = 0
-  muted.connect(context.destination)
-  const analysers = Array.from({ length: OUTPUTS }, (_, output) => {
-    const analyser = context.createAnalyser()
-    analyser.fftSize = ANALYSER_SAMPLES
-    splitter.connect(analyser, output)
-    analyser.connect(muted)
-    return analyser
-  })
   const readings: LevelReading[] = []
   const samples = new Float32Array(ANALYSER_SAMPLES)
   const reading = setInterval(() => {
@@ -96,7 +98,8 @@ async function measure(): Promise<ChannelOrderMeasurement> {
   let deadline: ReturnType<typeof setTimeout> | undefined
   try {
     // Firefox on Linux without an audio server never resumes; its outputs then read silence.
-    void context.resume()
+    // Closing the context rejects a resume that still waits.
+    void context.resume().catch(() => undefined)
     const outcome = await Promise.race([
       finished,
       video.play().then(

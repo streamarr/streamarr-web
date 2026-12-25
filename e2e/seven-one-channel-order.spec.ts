@@ -107,11 +107,14 @@ for (const codec of CODECS) {
 test('a stream that hls.js cannot play is judged as not played', async ({ page }) => {
   // hls.js stops with a fatal error on a playlist no browser decodes, while play() still waits.
   await serveStream(page, 'AAC', 'ac-4.02.01.01')
+  const uncaught: string[] = []
+  page.on('pageerror', (error) => uncaught.push(error.message))
 
   const verdict = judgeChannelOrder(await measure(page))
 
   expect(verdict.result).toBe('did not play')
   expect(verdict.findings.join(' ')).toContain('manifestIncompatibleCodecsError')
+  expect(uncaught).toEqual([])
 })
 
 test('a stream that stops arriving is judged as not played once the deadline passes', async ({

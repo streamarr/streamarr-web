@@ -4,8 +4,8 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 
 // The spec's synthetic 7.1 stream: after a second of silence, each channel in FFmpeg's 7.1 order
-// carries a one-second tone, and two seconds of silence end it. WebKit on Linux drops about the
-// first second and runs its graph up to a second behind the element; the silence absorbs both.
+// carries a one-second tone, and two seconds of silence end it. WebKit on Linux runs its graph up
+// to a second behind the element; the silence absorbs that.
 
 export const SEVEN_ONE_CHANNELS = [
   'front left',

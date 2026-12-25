@@ -40,8 +40,7 @@ which `node e2e/record-safari-seven-one-channel-order.ts` drives through `safari
 with the same page and judge; that script prints the rows and exits 1 when a result differs from
 the last `safari` row. The Linux rows come from the CI runner. There,
 Firefox runs its audio graph only when an audio server runs, so CI starts PulseAudio with a null sink
-for Firefox. WebKit runs without it, because in a local Linux container WebKit stalled Opus streams
-while PulseAudio ran.
+for Firefox. WebKit runs before that, without an audio server.
 
 | Browser | Version | Platform | Codec | Result | Note |
 | --- | --- | --- | --- | --- | --- |
