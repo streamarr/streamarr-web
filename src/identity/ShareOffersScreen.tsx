@@ -1,12 +1,14 @@
 import { Button, Center, Loader } from '@mantine/core'
-import { useMutation } from '@apollo/client/react'
+import { useApolloClient, useMutation } from '@apollo/client/react'
 import { useEffect, useEffectEvent, useState, type Ref } from 'react'
 import {
   AcceptProfileShareDocument,
   RejectProfileShareDocument,
+  ShareOffersDocument,
   type MeQuery,
 } from '../graphql/generated/graphql'
-import { requestFailureMessage } from '../graphql/requestErrors'
+import { readQueriesAgain } from '../graphql/readAgain'
+import { refusalOfFailure, requestFailureMessage, type Refusal } from '../graphql/requestErrors'
 import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import settingsStyles from '../styles/settings.module.css'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
@@ -81,6 +83,7 @@ function HouseholdOffers({
     { householdId: household.id },
     { fetchPolicy: 'network-only' },
   )
+  const client = useApolloClient()
   const [accept] = useMutation(AcceptProfileShareDocument)
   const [decline] = useMutation(RejectProfileShareDocument)
   // The offer whose acceptance or decline waits for the admin's confirmation. The confirmation shows
@@ -92,7 +95,7 @@ function HouseholdOffers({
   // confirms until that read answers: a read sent before one decision could otherwise answer after a
   // second decision and bring back the second offer.
   const [changing, setChanging] = useState(false)
-  const [refusal, setRefusal] = useState<string | null>(null)
+  const [refusal, setRefusal] = useState<(Refusal & { offerId: string }) | null>(null)
 
   // The query keeps a failed read, and the page shows it in place of the list. Rejecting here
   // would report the decision that the read follows as failed.
@@ -109,8 +112,10 @@ function HouseholdOffers({
     try {
       const answered = await sendAndSettle(offer, decision)
       setDeciding(null)
-      // A refused offer may have been decided or withdrawn elsewhere, so the list is read again.
-      if (answered) await readAgain()
+      // A refused offer may have been decided or withdrawn elsewhere, so the list is read again. The
+      // server may also have taken a decision whose answer was lost. In an outage, a failed read would
+      // take the offers off the page, so that read keeps them.
+      await (answered ? readAgain() : readQueriesAgain(client, [ShareOffersDocument]))
     } finally {
       setChanging(false)
     }
@@ -121,7 +126,8 @@ function HouseholdOffers({
     try {
       const errors = await send(offer, decision)
       if (errors.length > 0) {
-        setRefusal(errors.map(userErrorMessage).join(' '))
+        const words = errors.map(userErrorMessage).join(' ')
+        setRefusal({ offerId: offer.id, words, byServer: true })
         return true
       }
       setConfirmation(null)
@@ -132,7 +138,7 @@ function HouseholdOffers({
       )
       return true
     } catch (error) {
-      setRefusal(requestFailureMessage(error, UPDATE_FAILED_MESSAGE))
+      setRefusal({ offerId: offer.id, ...refusalOfFailure(error, UPDATE_FAILED_MESSAGE) })
       return false
     }
   }
@@ -151,27 +157,29 @@ function HouseholdOffers({
   }
 
   const confirming = offers.find((offer) => offer.id === confirmation?.offerId) ?? null
-  // An offer that leaves the list while its confirmation is open was decided or withdrawn
-  // elsewhere, so the page says so. An offer that leaves while the admin's own decision is on its
-  // way, or after the server refused it, is that decision's to report.
-  const goneElsewhere =
-    confirmation !== null &&
-    confirming === null &&
+  // An offer that leaves the list while its confirmation is open, or after the answer to a decision
+  // was lost, is no longer the admin's to decide, so the page says so. An offer that leaves while
+  // their own decision is on its way, or after the server refused it, is that decision's to report.
+  const open = confirmation?.offerId ?? refusal?.offerId ?? null
+  const gone =
+    open !== null &&
     deciding === null &&
-    refusal === null &&
+    !refusal?.byServer &&
     query.data !== undefined &&
-    !query.error
-  // The last offer whose confirmation closed because it left the list, until the page says so.
-  const [gone, setGone] = useState<{ offerId: string } | null>(null)
-  if (goneElsewhere) {
-    setGone({ offerId: confirmation.offerId })
+    !query.error &&
+    !offers.some((offer) => offer.id === open)
+  // The last offer that left the list so, until the page says it.
+  const [left, setLeft] = useState<{ offerId: string } | null>(null)
+  if (gone) {
+    setLeft({ offerId: open })
     setConfirmation(null)
+    setRefusal(null)
   }
   const sayGone = useEffectEvent(() => onDecided(NO_LONGER_WAITING))
 
   useEffect(() => {
-    if (gone) sayGone()
-  }, [gone])
+    if (left) sayGone()
+  }, [left])
 
   if (query.loading && !query.data) {
     return <ShareOffersLoading />
@@ -184,7 +192,7 @@ function HouseholdOffers({
     <>
       {refusal && !confirming && (
         <p className={styles.refusal} role="alert">
-          {refusal}
+          {refusal.words}
         </p>
       )}
       <div ref={liveList}>
@@ -248,7 +256,7 @@ function HouseholdOffers({
         icon={null}
         pending={confirming !== null && deciding === confirming.id}
         disabled={changing}
-        error={refusal}
+        error={refusal?.words}
         onClose={() => {
           setConfirmation(null)
           setRefusal(null)

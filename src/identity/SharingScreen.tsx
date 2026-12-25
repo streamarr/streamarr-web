@@ -9,7 +9,7 @@ import {
 } from '../graphql/generated/graphql'
 import { useLiveList } from '../graphql/liveList'
 import { refetchAfterReadsInFlight } from '../graphql/readAgain'
-import { requestFailureMessage } from '../graphql/requestErrors'
+import { requestFailureMessage, type Refusal } from '../graphql/requestErrors'
 import { FailurePanel } from '../ui/Failure'
 import { PageNotice } from '../ui/PageNotice'
 import { useFocusFallback } from '../ui/useFocusFallback'
@@ -143,7 +143,7 @@ function ProfileSharing({
   const [rereading, setRereading] = useState(false)
   const [ending, setEnding] = useState<ProfileShareRow | null>(null)
   const [canceling, setCanceling] = useState<ProfileShareRow | null>(null)
-  const [refusal, setRefusal] = useState<string | null>(null)
+  const [refusal, setRefusal] = useState<Refusal | null>(null)
   // An offer whose time runs out is over, as the queries would count it.
   const now = useNow(nodesOf(data).map((share) => share.expiresAt))
 

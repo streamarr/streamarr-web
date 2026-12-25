@@ -8,6 +8,7 @@ import {
   comeBackOnline,
   comeBackOnlineUntil,
   heldAnswer,
+  networkFailure,
   readsThatCanBeHeld,
   refusedWith,
   serverFailure,
@@ -625,6 +626,58 @@ describe('Share invitations', () => {
       /^Couldn't update sharing\.$/,
     )
   })
+
+  it.each(['Accept', 'Decline'] as const)(
+    'shouldSayTheOfferIsNoLongerWaitingWhenTheServerTookThe(%s)ButItsAnswerIsLost',
+    async (decision) => {
+      const held = serveOffers([offer()])
+      server.use(
+        graphql.mutation(DECISIONS[decision].mutation, () => {
+          held.offers = []
+          return networkFailure()
+        }),
+      )
+      const { user } = renderAppAt(OFFERS)
+
+      await user.click(await screen.findByRole('button', { name: `${decision} Alex` }))
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: decision }))
+
+      expect(await screen.findByText('That offer is no longer waiting.')).toBeVisible()
+      expect(screen.getByText('No share invitations are waiting for Smith Family.')).toBeVisible()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      await waitFor(() =>
+        expect(screen.getByRole('heading', { level: 1, name: 'Share invitations' })).toHaveFocus(),
+      )
+    },
+  )
+
+  it.each(['Accept', 'Decline'] as const)(
+    'shouldKeepTheOfferAndSayTheDecisionFailedWhenAnOutageTakesTheAnswerTo(%s)',
+    async (decision) => {
+      const held = serveOffers([offer()])
+      let readsBefore = Infinity
+      server.use(
+        graphql.mutation(DECISIONS[decision].mutation, () => {
+          held.failing = true
+          readsBefore = held.reads
+          return networkFailure()
+        }),
+      )
+      const { user } = renderAppAt(OFFERS)
+      await user.click(await screen.findByRole('button', { name: `${decision} Alex` }))
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: decision }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/^Couldn't update sharing\.$/)
+      await waitFor(() => expect(held.reads).toBeGreaterThan(readsBefore))
+      await waitFor(() =>
+        expect(
+          within(screen.getByRole('dialog')).getByRole('button', { name: decision }),
+        ).toBeEnabled(),
+      )
+      expect(screen.getByRole('alert')).toHaveTextContent(/^Couldn't update sharing\.$/)
+    },
+  )
 
   it('shouldNotSayTheOfferWasAcceptedWhenTheAnswerSaysNothingOfTheAcceptance', async () => {
     serve([offer()])

@@ -12,6 +12,18 @@ export function requestFailureMessage(error: unknown, fallback: string): string 
   return serverFailureSentence(error) ?? fallback
 }
 
+/** Why a change was not made, or may not have been: only the server's own words say that it wasn't. */
+export interface Refusal {
+  words: string
+  byServer: boolean
+}
+
+/** The refusal that a request which failed stands for, in the screen's words when the server sent none. */
+export function refusalOfFailure(error: unknown, fallback: string): Refusal {
+  const words = serverFailureSentence(error)
+  return { words: words ?? fallback, byServer: words !== null }
+}
+
 /** The server's sentence for a failed request, or null when it sent none. */
 export function serverFailureSentence(error: unknown): string | null {
   if (!CombinedGraphQLErrors.is(error)) {

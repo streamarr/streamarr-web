@@ -2,7 +2,7 @@ import type { ApolloClient, DocumentNode } from '@apollo/client'
 import { useApolloClient } from '@apollo/client/react'
 import { useEffect, useEffectEvent, useState, type RefObject } from 'react'
 import { readQueriesAgain, refetchAfterReadsInFlight } from '../graphql/readAgain'
-import { serverFailureSentence } from '../graphql/requestErrors'
+import { refusalOfFailure, type Refusal } from '../graphql/requestErrors'
 import { userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import { UPDATE_FAILED_MESSAGE } from './shareText'
 
@@ -36,7 +36,7 @@ export function useConfirmedChange<Row extends { id: string }>({
   const [pending, setPending] = useState<Row | null>(null)
   const [sending, setSending] = useState(false)
   const [changing, setChanging] = useState(false)
-  const [refusal, setRefusal] = useState<{ words: string; byServer: boolean } | null>(null)
+  const [refusal, setRefusal] = useState<Refusal | null>(null)
   // The last row whose confirmation closed because the row left, until the page says so.
   const [left, setLeft] = useState<{ row: Row } | null>(null)
   if (
@@ -79,8 +79,7 @@ export function useConfirmedChange<Row extends { id: string }>({
         return false
       }
     } catch (error) {
-      const words = serverFailureSentence(error)
-      setRefusal({ words: words ?? UPDATE_FAILED_MESSAGE, byServer: words !== null })
+      setRefusal(refusalOfFailure(error, UPDATE_FAILED_MESSAGE))
       return false
     }
     setPending(null)

@@ -1051,6 +1051,47 @@ describe('Sharing', () => {
     expect(screen.queryByText('Invitation to Cabin canceled.')).not.toBeInTheDocument()
   })
 
+  it.each([
+    {
+      change: 'end of a share',
+      status: 'ACTIVE',
+      mutation: 'EndProfileShare',
+      action: 'End share with Cabin',
+      confirm: 'End share',
+      notice: 'Sharing with Cabin has already ended.',
+    },
+    {
+      change: 'cancel of an offer',
+      status: 'PENDING',
+      mutation: 'CancelProfileShare',
+      action: 'Cancel invitation to Cabin',
+      confirm: 'Cancel invitation',
+      notice: 'The offer to Cabin is no longer waiting.',
+    },
+  ] as const)(
+    'shouldSayHowTheShareStandsWhenTheServerTookThe($change)ButItsAnswerIsLost',
+    async ({ status, mutation, action, confirm, notice }) => {
+      const shares = [share({ status })]
+      serve(shares)
+      server.use(
+        graphql.mutation(mutation, () => {
+          shares.splice(0)
+          return networkFailure()
+        }),
+      )
+      const { user } = renderWithProviders(<SharingScreen />)
+
+      await user.click(await screen.findByRole('button', { name: action }))
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: confirm }))
+
+      expect(await screen.findByText(notice)).toBeVisible()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.getByText("Alex's Profile isn't shared with another Household.")).toBeVisible()
+      expect(screen.getByRole('heading', { level: 1, name: 'Sharing' })).toHaveFocus()
+    },
+  )
+
   it('shouldNotSayTheShareEndedWhenTheAnswerSaysNothingOfTheEnd', async () => {
     serve([share({ status: 'ACTIVE' })])
     server.use(
