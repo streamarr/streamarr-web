@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { deferred } from '../test/deferred'
 import { server } from '../test/server'
 import { createApolloClient } from './client'
-import { isReading, refetchAfterReadsInFlight } from './readAgain'
+import { isReading, laterReadOfThoseReading, refetchAfterReadsInFlight } from './readAgain'
 
 const LIBRARIES = gql`
   query Libraries {
@@ -135,6 +135,40 @@ describe('refetchAfterReadsInFlight', () => {
       expect(namesKept(server.client)).toEqual(['mara', 'alex'])
     } finally {
       watching.unsubscribe()
+    }
+  })
+})
+
+describe('laterReadOfThoseReading', () => {
+  it('shouldReadAgainOnlyTheActiveQueriesThatWereReadingWhenItWasCalled', async () => {
+    const reads: string[] = []
+    const held = deferred()
+    server.use(
+      graphql.query('Libraries', () => {
+        reads.push('Libraries')
+        return HttpResponse.json({ data: { libraries: [] } })
+      }),
+      graphql.query('Names', async () => {
+        reads.push('Names')
+        await held.promise
+        return HttpResponse.json({ data: { names: [] } })
+      }),
+    )
+    const client = createApolloClient(vi.fn())
+    const answered = client.watchQuery({ query: LIBRARIES })
+    const reading = client.watchQuery({ query: NAMES })
+    const watching = [answered.subscribe({}), reading.subscribe({})]
+    try {
+      await vi.waitFor(() => expect(isReading(answered)).toBe(false))
+
+      const readAgain = laterReadOfThoseReading(client)
+      held.resolve()
+      await vi.waitFor(() => expect(isReading(reading)).toBe(false))
+      await readAgain()
+
+      expect(reads.toSorted()).toEqual(['Libraries', 'Names', 'Names'])
+    } finally {
+      watching.forEach((subscription) => subscription.unsubscribe())
     }
   })
 })

@@ -899,7 +899,7 @@ describe('a Recently added shelf that subscribes after its first read', () => {
 
   it('shouldNotReadInALoopWhenTheServerHasNoRoomForEveryShelf', async () => {
     const home = serveHome({ films: [march] })
-    addLibraries(home, 15)
+    addLibraries(home, 14)
     const { router } = await openHome(home)
     await waitFor(() => expect(home.socket.liveOperations()).toHaveLength(31))
 
@@ -908,20 +908,20 @@ describe('a Recently added shelf that subscribes after its first read', () => {
     await waitFor(() => expect(shelf('Films')).toEqual(['May', 'March']))
     expect(home.reads).toBe(2)
     expect(home.socket.state.refused).toHaveLength(2)
-    expect(isLive(home, home.libraries[14].id)).toBe(false)
+    expect(isLive(home, home.libraries[13].id)).toBe(false)
 
     // The shelf without a subscription is current again with every visit.
-    home.shelves.set(home.libraries[14].id, [film({ id: 'June', day: 22 })])
+    home.shelves.set(home.libraries[13].id, [film({ id: 'June', day: 22 })])
     await goTo(router, '/movie/March')
     await screen.findByRole('heading', { level: 1, name: 'March' })
     await goBack(router)
-    await waitFor(() => expect(shelf(home.libraries[14].name)).toEqual(['June']))
+    await waitFor(() => expect(shelf(home.libraries[13].name)).toEqual(['June']))
     expect(home.reads).toBe(3)
   })
 
   it('shouldLeaveRoomForTheOperationsOfAnotherPage', async () => {
     const home = serveHome({ films: [march] })
-    addLibraries(home, 15)
+    addLibraries(home, 14)
     const { router } = await openHome(home)
     await waitFor(() => expect(home.socket.state.refused).toHaveLength(2))
 
@@ -939,7 +939,7 @@ describe('a Recently added shelf that subscribes after its first read', () => {
   it('shouldFollowEveryShelfWhenAServerAdminReturnsFromActiveStreams', async () => {
     const home = serveHome({ films: [march] })
     home.serverAdmin = true
-    addLibraries(home, 14)
+    addLibraries(home, 13)
     server.use(
       graphql.query('ActiveStreams', () => HttpResponse.json({ data: { activeStreams: [] } })),
     )
@@ -959,10 +959,10 @@ describe('a Recently added shelf that subscribes after its first read', () => {
 
   it('shouldFollowTheWaitingShelfOnceALibraryLeavesRoomForIt', async () => {
     const home = serveHome({ films: [march] })
-    addLibraries(home, 15)
+    addLibraries(home, 14)
     await openHome(home)
     await waitFor(() => expect(home.socket.liveOperations()).toHaveLength(31))
-    const last = home.libraries[14]
+    const last = home.libraries[13]
     home.libraries = home.libraries.filter(({ id }) => id !== SHOWS.id)
 
     act(() => {

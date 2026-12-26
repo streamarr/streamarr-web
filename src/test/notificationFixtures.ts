@@ -1,12 +1,15 @@
+import { waitFor } from '@testing-library/react'
+import { expect } from 'vitest'
 import type {
   NotificationEdgeFieldsFragment,
   NotificationsChangedSubscription,
   NotificationsQuery,
 } from '../graphql/generated/graphql'
+import type { serveGraphqlSocket } from './graphqlSocket'
 
 export type NotificationFixture = NonNullable<NotificationEdgeFieldsFragment['node']>
 type OfferNode = Extract<NotificationFixture, { __typename: 'ProfileShareOfferedNotification' }>
-type NewsNode = Exclude<NotificationFixture, OfferNode>
+type NewsNode = Extract<NotificationFixture, { __typename: 'ProfileShareAnsweredNotification' }>
 
 const HOUR = 60 * 60 * 1000
 
@@ -93,4 +96,12 @@ export function notificationsChanged(
       },
     },
   }
+}
+
+/**
+ * Waits until the session follows changes to the Account's Notifications, as the Profile menu's
+ * count does on every page of an account session, so that a change published next reaches it.
+ */
+export async function followingNotificationChanges(socket: ReturnType<typeof serveGraphqlSocket>) {
+  await waitFor(() => expect(socket.isLive('NotificationsChanged')).toBe(true))
 }

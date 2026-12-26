@@ -21,15 +21,22 @@ function fakeDocument(visibilityState: DocumentVisibilityState = 'visible') {
 function setup({
   visibilityState,
   reading = false,
-}: { visibilityState?: DocumentVisibilityState; reading?: boolean } = {}) {
+  notesReading = false,
+}: {
+  visibilityState?: DocumentVisibilityState
+  reading?: boolean
+  notesReading?: boolean
+} = {}) {
   const window = new EventTarget()
   const page = fakeDocument(visibilityState)
   const missedChangeListeners = new Set<() => void>()
   let pending = deferred()
   const refetchActive = vi.fn(() => pending.promise)
+  const refetchWhatWasReading = vi.fn(() => pending.promise)
   const uninstall = installRevalidation({
     refetchActive,
     isReading: () => reading,
+    laterReadOfThoseReading: notesReading ? () => refetchWhatWasReading : undefined,
     onMissedChanges: (listener) => {
       missedChangeListeners.add(listener)
       return () => missedChangeListeners.delete(listener)
@@ -40,6 +47,7 @@ function setup({
   return {
     ...page,
     refetchActive,
+    refetchWhatWasReading,
     uninstall,
     recover: () => missedChangeListeners.forEach((listener) => listener()),
     goOnline: () => window.dispatchEvent(new Event('online')),
@@ -112,6 +120,31 @@ describe('revalidation', () => {
     page.finishRefetch()
     await settled()
     expect(page.refetchActive).toHaveBeenCalledTimes(2)
+  })
+
+  it('shouldRefetchOnlyWhatWasReadingWhenASocketSubscribesDuringThatRead', async () => {
+    const page = setup({ reading: true, notesReading: true })
+
+    page.recover()
+    expect(page.refetchActive).toHaveBeenCalledOnce()
+    page.finishRefetch()
+
+    await vi.waitFor(() => expect(page.refetchWhatWasReading).toHaveBeenCalledOnce())
+    page.finishRefetch()
+    await settled()
+    expect(page.refetchActive).toHaveBeenCalledOnce()
+  })
+
+  it('shouldRefetchEverythingWhenThePageComesOnlineWhileOnlySomeQueriesReadAgain', async () => {
+    const page = setup({ reading: true, notesReading: true })
+    page.recover()
+    page.finishRefetch()
+    await vi.waitFor(() => expect(page.refetchWhatWasReading).toHaveBeenCalledOnce())
+
+    page.goOnline()
+    page.finishRefetch()
+
+    await vi.waitFor(() => expect(page.refetchActive).toHaveBeenCalledTimes(2))
   })
 
   it('shouldRefetchAgainAfterTheEarlierRefetchSettles', async () => {
