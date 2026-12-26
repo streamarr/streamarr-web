@@ -15,6 +15,7 @@ import type {
 import { languageSettingsFixture, profileLanguagesFixture } from './languageFixtures'
 import { HOUSEHOLD_ID, meFixture, PROFILE_ID, profileFixture } from './meFixture'
 import { profileDetailsHandlers } from './profileDetailsFixtures'
+import { profileManagerHandlers, type ServedManagers } from './profileManagersFixtures'
 import { managedProfilesFixture, server } from './server'
 
 const SMITH_FAMILY = { id: HOUSEHOLD_ID, name: 'Smith Family' }
@@ -82,6 +83,8 @@ export function serveSettingsProfiles({
     watching,
     detailChanges: [] as string[][],
     pinNeeded: null as string | null,
+    managers: new Map() as ServedManagers['managers'],
+    invitations: [] as ServedManagers['invitations'],
     pagesAsked: [] as (string | null)[],
     sent: [] as [string, Language[]][],
     languages: new Map(languages.map(([{ id }, language]) => [id, [language]])),
@@ -185,6 +188,7 @@ export function serveSettingsProfiles({
         }),
     ),
     ...profileDetailsHandlers(state),
+    ...profileManagerHandlers(state),
   )
   return state
 }

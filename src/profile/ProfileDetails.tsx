@@ -15,6 +15,7 @@ import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
 import { useLandingNotice } from './landingNotice'
 import { ProfileHeading } from './ProfileHeading'
+import { ProfileManagersSetting } from './ProfileManagersSetting'
 import { ProfileNameSetting } from './ProfileNameSetting'
 import { PinState, ProfilePinSetting } from './ProfilePinSetting'
 import { ProfileSetting } from './ProfileSetting'
@@ -134,6 +135,7 @@ function Settings({
           onChanged={onChanged}
         />
       )}
+      {details?.readerAuthority === 'MANAGES' && <ProfileManagersSetting profile={profile} />}
       {details && !editable && (
         <ProfileSetting label="PIN">
           <PinState profile={profile} configured={details.pinConfigured} />

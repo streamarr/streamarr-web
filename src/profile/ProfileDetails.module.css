@@ -48,6 +48,11 @@
   font-weight: var(--font-weight-medium);
 }
 
+.below {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+
 /* No larger than the name of the setting that it is about. */
 .form .question {
   font-size: var(--font-size-emphasis);
