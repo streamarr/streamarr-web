@@ -1,13 +1,23 @@
-import type { ApolloCache } from '@apollo/client'
+import {
+  ApolloLink,
+  CombinedGraphQLErrors,
+  type ApolloCache,
+  type ApolloClient,
+} from '@apollo/client'
 import { useApolloClient } from '@apollo/client/react'
 import { isForbidden } from '../graphql/errorRouting'
+import { firstValueFrom } from 'rxjs'
 import {
   MeDocument,
   ProfileDetailsDocument,
   ProfileDetailsFieldsFragmentDoc,
+  RemoveProfilePinDocument,
   RenameProfileDocument,
+  SetProfilePinDocument,
   type ProfileDetailsFieldsFragment,
   type ProfileManagersOnlyReason,
+  type SetProfilePinInput,
+  type SetProfilePinMutation,
 } from '../graphql/generated/graphql'
 import { readQueriesAgain } from '../graphql/readAgain'
 import { isAnswerLost, requestFailureMessage } from '../graphql/requestErrors'
@@ -31,8 +41,19 @@ const ENDS_THE_RIGHT = new Set<string | undefined>([
 ])
 
 /**
- * Changes a Profile's name. A change resolves to null once the server made it, and otherwise to the
- * words that say why it isn't made.
+ * Sends a new PIN beside Apollo's client. The client would hold the PIN after the form is gone: in
+ * its cache for a moment and, in development, in its history of mutations.
+ */
+async function sendPin(client: ApolloClient, input: SetProfilePinInput) {
+  const request = { query: SetProfilePinDocument, variables: { input } }
+  const result = await firstValueFrom(ApolloLink.execute(client.link, request, { client }))
+  if (result.errors?.length) throw new CombinedGraphQLErrors(result)
+  return (result.data as SetProfilePinMutation | null | undefined)?.setProfilePin
+}
+
+/**
+ * Changes a Profile's name and PIN. Each change resolves to null once the server made it, and
+ * otherwise to the words that say why it isn't made.
  */
 export function useProfileChanges(
   profile: SettingsProfile,
@@ -85,6 +106,26 @@ export function useProfileChanges(
             ? `Another Profile in a Household where ${theProfile(profile)} is available already has the name "${name}".`
             : userErrorMessage(refusal),
       ),
+    setPin: (pin: string) =>
+      change(
+        () => sendPin(client, { profileId: profile.id, pin }),
+        "Couldn't confirm that the PIN was saved. Save it again.",
+      ),
+    removePin: () =>
+      change(
+        async () => {
+          const { data } = await client.mutate({
+            mutation: RemoveProfilePinDocument,
+            variables: { input: { profileId: profile.id } },
+          })
+          return data?.removeProfilePin
+        },
+        "Couldn't confirm that the PIN was removed. Try again.",
+        (refusal) =>
+          refusal.__typename === 'ProfilePinRequiredError'
+            ? `The PIN is still set. ${userErrorMessage(refusal)}`
+            : userErrorMessage(refusal),
+      ),
   }
 }
 
@@ -97,7 +138,12 @@ function keep(cache: ApolloCache, saved: ProfileDetailsFieldsFragment) {
   })
   cache.modify({
     id: cache.identify({ __typename: 'SelectableProfile', id: saved.id }),
-    fields: { name: () => saved.name },
+    fields: {
+      name: () => saved.name,
+      pinConfigured: () => saved.pinConfigured,
+      // Only the want of a PIN locks a Profile.
+      locked: (locked: boolean) => locked && !saved.pinConfigured,
+    },
   })
 }
 

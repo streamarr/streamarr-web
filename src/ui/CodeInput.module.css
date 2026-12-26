@@ -39,6 +39,13 @@
   border-color: var(--indicator-active-track);
 }
 
+/* With no box awaiting a digit, no caret shows where focus is. */
+.codeInput:has(.codeInputField:focus-visible):not(:has(.codeInputCellActive)) {
+  outline: 2px solid var(--indicator-active-track);
+  outline-offset: 4px;
+  border-radius: var(--radius-lg);
+}
+
 .codeInputCaret {
   position: absolute;
   width: 2px;
