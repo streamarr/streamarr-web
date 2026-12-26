@@ -40,8 +40,7 @@ interface ReasonFacts {
 type AudioReasonFacts = ReasonFacts & { audio: AudioDelivery }
 
 type Reason =
-  | { place: 'stream'; text: string }
-  | { place: 'video'; text: (facts: ReasonFacts) => string }
+  | { place: 'stream' | 'video'; text: (facts: ReasonFacts) => string }
   | { place: 'audio'; text: (facts: AudioReasonFacts) => string }
 
 export const UNKNOWN = 'Unknown'
@@ -290,8 +289,8 @@ function audio(text: (facts: AudioReasonFacts) => string): Reason {
   return { place: 'audio', text }
 }
 
-function stream(text: string): Reason {
-  return { place: 'stream', text }
+function stream(text: string | ((facts: ReasonFacts) => string)): Reason {
+  return { place: 'stream', text: typeof text === 'string' ? () => text : text }
 }
 
 function isKnown<Value extends string, Entry>(
@@ -328,12 +327,13 @@ export function placedReasons({
     const explanation = EXPLAINED_BY[name]
     if (explanation && named.has(explanation)) continue
     const reason: Reason = isKnown(REASONS, name) ? REASONS[name] : stream(UNKNOWN_REASON)
+    const facts = { video: decision.video, choice: requestedChoice }
     if (reason.place === 'stream') {
+      const sentence = reason.text(facts)
       // Several reasons that this app does not know share one sentence.
-      if (!placed.stream.includes(reason.text)) placed.stream.push(reason.text)
+      if (!placed.stream.includes(sentence)) placed.stream.push(sentence)
       continue
     }
-    const facts = { video: decision.video, choice: requestedChoice }
     if (reason.place === 'video') {
       placed.video.push(reason.text(facts))
       continue
