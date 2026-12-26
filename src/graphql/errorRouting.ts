@@ -4,8 +4,8 @@ export interface AuthErrorContext {
   graphqlCodes?: string[]
 }
 
-// EXPIRED_TOKEN is deliberately absent: only the renewal worker acts on it. INVALID_TOKEN stays a
-// login fallback for when it escapes that worker.
+// EXPIRED_TOKEN is deliberately absent: the renewal worker acts on it, and a page without one says so
+// and stays as it is. INVALID_TOKEN stays a login fallback for when it escapes that worker.
 const LOGIN_CODES = new Set(['AUTHENTICATION_REQUIRED', 'INVALID_TOKEN'])
 const SELECT_CODES = new Set(['PROFILE_REQUIRED', 'HOUSEHOLD_REQUIRED'])
 
@@ -20,6 +20,12 @@ export function decideAuthRoute(ctx: AuthErrorContext): '/login' | '/select-prof
     return '/login'
   }
   return null
+}
+
+/** Whether the server refused the request because its access token expired. */
+export function isExpiredToken(error: unknown): boolean {
+  const { networkStatus, networkCode } = extractAuthContext(error)
+  return networkStatus === 401 && networkCode === 'EXPIRED_TOKEN'
 }
 
 /** Whether the server refused the request because the identity may not make it. */

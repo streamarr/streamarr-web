@@ -11,5 +11,6 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 14px clamp(24px, 3.3vw, 50px) 40px;
+  padding: 14px clamp(24px, 3.3vw, 50px) max(40px, var(--toast-room, 0px));
+  scroll-padding-bottom: var(--toast-room, 0px);
 }

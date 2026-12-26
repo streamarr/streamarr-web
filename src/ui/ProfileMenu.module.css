@@ -72,7 +72,7 @@
 
 .profileMenu {
   width: min(272px, calc(100vw - 48px));
-  max-height: calc(100dvh - 88px);
+  max-height: calc(100dvh - 88px - var(--toast-room, 0px));
   overflow-y: auto;
   overscroll-behavior: contain;
   border: var(--profile-menu-border) solid var(--border-strong);

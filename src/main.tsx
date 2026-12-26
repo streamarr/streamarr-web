@@ -10,11 +10,10 @@ import { createRoot } from 'react-dom/client'
 import { AuthProvider } from './auth/AuthProvider'
 import { postCsrfTokenToServiceWorker } from './auth/csrf'
 import { inactiveRenewalBridge } from './auth/renewalBridge'
-import { createBrowserRenewalBridge } from './auth/renewalBrowser'
+import { createBrowserRenewalBridge, registerSessionServiceWorker } from './auth/renewalBrowser'
 import { createAppRouter } from './router'
 import { browserDecodingAnswers } from './streaming/decodingAnswers'
 import { askVideoQuestionsAfterLoad } from './streaming/videoQuestionsAfterLoad'
-import { decideRegistration } from './sw/registration'
 import { AppTheme } from './AppTheme'
 
 const renewal = 'serviceWorker' in navigator ? createBrowserRenewalBridge() : inactiveRenewalBridge
@@ -46,9 +45,8 @@ void askVideoQuestionsAfterLoad({
 
 // Registered after rendering starts, so the page never waits on the worker.
 if ('serviceWorker' in navigator) {
-  const { scriptUrl, options } = decideRegistration(import.meta.env.DEV)
   try {
-    await navigator.serviceWorker.register(scriptUrl, options)
+    await registerSessionServiceWorker()
     postCsrfTokenToServiceWorker()
   } catch {
     // Best-effort: the app works without the worker.

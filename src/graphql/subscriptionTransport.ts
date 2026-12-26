@@ -29,6 +29,8 @@ export interface SubscriptionTransport {
    * operation on a new socket. Frames that the closed socket still delivers are dropped.
    */
   replaceSocket(): void
+  /** Tries a closed socket again at once, without the rest of its wait. An open socket stays. */
+  reconnectNow(): void
   /**
    * Calls the listener, which reads again, each time live operations may have missed changes: once
    * a socket has sent their subscribe frames, since earlier changes reached no operation, and when
@@ -99,6 +101,10 @@ export function createSubscriptionTransport({
       pendingWakes.add(wake)
     })
 
+  const endWaits = (): void => {
+    for (const wake of pendingWakes) wake()
+  }
+
   const notifyMissedChanges = (): void => {
     for (const listener of missedChangeListeners) listener()
   }
@@ -106,6 +112,8 @@ export function createSubscriptionTransport({
   const renewBeforeReconnecting = async (connection: Connection): Promise<void> => {
     if (connection !== current || !connection.renewBeforeReconnect) return
     connection.renewBeforeReconnect = false
+    // Without an operation left, graphql-ws doesn't reconnect.
+    if (operations.size === 0) return
     const result = await renewal.refreshNow()
     if (result.kind === 'rejected' && connection === current) {
       stop()
@@ -199,7 +207,7 @@ export function createSubscriptionTransport({
     resubscribeTimer = undefined
     // Detaching fences the retired socket: a frame it still delivers reaches no operation.
     for (const live of operations) live.detach()
-    for (const wake of pendingWakes) wake()
+    endWaits()
     if (retired) {
       void Promise.resolve(retired.client.dispose()).catch(() => {})
     }
@@ -295,6 +303,7 @@ export function createSubscriptionTransport({
       retireConnection()
       for (const live of operations) live.start()
     },
+    reconnectNow: endWaits,
     onMissedChanges(listener) {
       missedChangeListeners.add(listener)
       return () => missedChangeListeners.delete(listener)
