@@ -48,11 +48,14 @@ export function serveSettingsProfiles({
   watching = ALEX,
   selectable = [ALEX, ROBIN],
   pageSize = 100,
+  authority = {},
 }: {
   managed?: TestProfile[]
   watching?: TestProfile | null
   selectable?: TestProfile[]
   pageSize?: number
+  /** What Alex may do beside managing Profiles: an admin of their Household unless it says else. */
+  authority?: Pick<NonNullable<Parameters<typeof meFixture>[0]>, 'serverAdmin' | 'householdRole'>
 } = {}) {
   const languages: [TestProfile, Language][] = [
     [ALEX, 'EN'],
@@ -80,6 +83,7 @@ export function serveSettingsProfiles({
       HttpResponse.json({
         data: {
           me: meFixture({
+            ...authority,
             scope: state.watching ? 'profile' : 'account',
             profiles: selectable.map(({ id, name }) =>
               profileFixture({

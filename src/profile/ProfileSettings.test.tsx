@@ -476,9 +476,8 @@ describe('a Profile that the Account no longer manages', () => {
     expect(state.sent).toEqual([])
   })
 
-  // The server answers a ServerAdmin who doesn't manage the Profile so.
-  it('shouldGiveWayWhenTheServerRefusesAChangeWithAnErrorOfTheRequest', async () => {
-    const state = serveSettingsProfiles()
+  it('shouldGiveWayWhenTheServerForbidsAServerAdminTheChangeOfAProfileTheyNoLongerManage', async () => {
+    const state = serveSettingsProfiles({ authority: { serverAdmin: true } })
     server.use(graphql.mutation('SetProfileLanguagePreferences', () => refusedWith('Not allowed.')))
     const { user } = renderAppAt(languagesOf(ROBIN))
     const remove = await screen.findByRole('button', { name: 'Remove French' })
