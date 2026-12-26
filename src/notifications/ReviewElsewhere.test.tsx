@@ -1,9 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { graphql, HttpResponse, http } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { answerDelivered, heldAnswer } from '../test/graphqlResponses'
 import { CABIN, serveHouseholdSession, SMITH_FAMILY } from '../test/householdSession'
 import {
   answerNotification,
+  followingNotificationChanges,
+  notificationsChanged,
   notificationsPage,
   offerNotification,
 } from '../test/notificationFixtures'
@@ -63,6 +66,44 @@ describe('Review while the admin visits another Household', () => {
     router.history.back()
     await waitFor(() => expect(router.state.location.pathname).toBe('/notifications'))
     expect(await screen.findByRole('link', { name: 'Review' })).toHaveAttribute('href', OFFERS)
+  })
+
+  it('shouldKeepANewerCountWhenTheMarkOfTheRequestAnswersAfterIt', async () => {
+    const { session } = serveVisitingAdmin()
+    const mark = heldAnswer({
+      markNotificationsRead: { unreadNotificationCount: 1, userErrors: [] },
+    })
+    onTestFinished(mark.release)
+    const count = { unread: 2, marks: 0 }
+    server.use(
+      graphql.mutation('MarkNotificationsRead', () => {
+        count.marks += 1
+        return mark.answer()
+      }),
+      graphql.query('UnreadNotificationCount', () =>
+        HttpResponse.json({ data: { unreadNotificationCount: count.unread } }),
+      ),
+    )
+    const { user } = renderAppAt('/notifications')
+    await user.click(await screen.findByRole('button', { name: REVIEW }))
+    await screen.findByRole('heading', { level: 1, name: 'Pending share requests' })
+    await waitFor(() => expect(count.marks).toBe(1))
+    await followingNotificationChanges(session.socket)
+    await user.click(await screen.findByRole('button', { name: /^Profile menu/ }))
+    await screen.findByRole('button', { name: 'Notifications, 2 unread' })
+
+    // Another tab has marked everything as read.
+    count.unread = 0
+    session.socket.publish('NotificationsChanged', notificationsChanged(null, 0))
+    await screen.findByRole('button', { name: 'Notifications' })
+    const answered = answerDelivered('MarkNotificationsRead')
+    mark.release()
+    await answered
+
+    await expect(
+      screen.findByRole('button', { name: 'Notifications, 1 unread' }, { timeout: 200 }),
+    ).rejects.toThrow()
+    expect(screen.getByRole('button', { name: 'Notifications' })).toBeVisible()
   })
 
   it('shouldOpenTheRequestAfterThePinWhenTheProfileHasOne', async () => {

@@ -68,17 +68,17 @@ function RootLayout() {
   return (
     <AmbientThemeProvider>
       <SwitchFocusProvider pathname={pathname}>
-        <LibraryContentsProvider profileId={profileId} pathname={pathname}>
-          <LiveShelvesProvider
-            profileId={profileId}
-            pathname={pathname}
-            subscriptions={subscriptions}
-          >
-            <MenuCountsProvider me={signedIn && !ceremony ? current : undefined}>
+        <MenuCountsProvider me={signedIn && !ceremony ? current : undefined}>
+          <LibraryContentsProvider profileId={profileId} pathname={pathname}>
+            <LiveShelvesProvider
+              profileId={profileId}
+              pathname={pathname}
+              subscriptions={subscriptions}
+            >
               <RootFrame />
-            </MenuCountsProvider>
-          </LiveShelvesProvider>
-        </LibraryContentsProvider>
+            </LiveShelvesProvider>
+          </LibraryContentsProvider>
+        </MenuCountsProvider>
       </SwitchFocusProvider>
     </AmbientThemeProvider>
   )
