@@ -1,7 +1,9 @@
 import { Button, TextInput } from '@mantine/core'
 import { useRef, useState, type SubmitEvent } from 'react'
+import { useMe } from '../identity/useMe'
 import settingsStyles from '../styles/settings.module.css'
 import { DiscardQuestion } from '../ui/DiscardQuestion'
+import { isSameEmail } from './managerInvitation'
 import { theProfile, type SettingsProfile } from './settingsProfile'
 import type { InviteAnswer, IssuedInvitation } from './useManagerChanges'
 import { returnFocus } from './useRowEditor'
@@ -20,16 +22,28 @@ export function InviteManagerForm({
   onCancel: () => void
 }>) {
   const [typed, setTyped] = useState('')
-  const [failure, setFailure] = useState<string | null>(null)
+  // Each failure counts, so that the same words a second time are written, and read out, anew.
+  const [failure, setFailure] = useState<{ words: string; count: number } | null>(null)
   // Whether the server may have made an invitation whose answer was lost.
   const [lost, setLost] = useState(false)
   const [sending, setSending] = useState(false)
   const field = useRef<HTMLInputElement>(null)
+  const ownEmail = useMe().data?.me.email
   const email = typed.trim()
+
+  function fail(words: string) {
+    setFailure((last) => ({ words, count: (last?.count ?? 0) + 1 }))
+  }
 
   async function submit(event: SubmitEvent) {
     event.preventDefault()
     if (email === '' || sending) return
+    // The server would let the invitation wait, as it may not say that nobody can accept it.
+    if (ownEmail !== undefined && isSameEmail(email, ownEmail)) {
+      fail('This is your own email.')
+      field.current?.focus()
+      return
+    }
     setFailure(null)
     setSending(true)
     const answer = await invite(email)
@@ -40,7 +54,7 @@ export function InviteManagerForm({
       onInvited(answer.issued)
       return
     }
-    setFailure(answer.words)
+    fail(answer.words)
     if (answer.lost) setLost(true)
     returnFocus(field.current.form, field.current)
   }
@@ -62,7 +76,7 @@ export function InviteManagerForm({
         autoFocus
         autoComplete="off"
         spellCheck={false}
-        error={failure}
+        error={failure && <span key={failure.count}>{failure.words}</span>}
         // A refusal after Enter leaves focus in the field, so nothing would read it out.
         errorProps={{ role: 'alert' }}
         onChange={(event) => {
