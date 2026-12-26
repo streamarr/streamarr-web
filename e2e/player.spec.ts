@@ -1169,6 +1169,30 @@ test('on a phone the message above the menu stays while the pointer moves onto i
   await expect(message).toBeVisible()
 })
 
+test('on a phone the message above the menu stays while the pointer moves along the top of the menu before it moves up onto it', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 375, height: 667 })
+  await openPlayerShowingMedia(page, request)
+  const chip = await startOriginalWithAnEncode(page)
+  await chip.click()
+  const menu = page.getByRole('menu', { name: 'Quality' })
+  const symbol = headingCaution(page, ORIGINAL_EXPLANATION)
+  await symbol.hover()
+  const message = shownMessage(menu, ORIGINAL_EXPLANATION)
+  const start = (await symbol.boundingBox()) as Box
+  const end = (await message.boundingBox()) as Box
+  const alongTheTop = (await popoverPlacement(menu)).top + 8
+  const farther = end.x + end.width * 0.75
+
+  await page.mouse.move(start.x + start.width / 2, alongTheTop, { steps: 5 })
+  await page.mouse.move(farther, alongTheTop, { steps: 10 })
+  await page.mouse.move(farther, end.y + end.height / 2, { steps: 10 })
+
+  await expect(message).toBeVisible()
+})
+
 // WCAG 2.2 asks a pointer target for 24px. A touch screen gives the caution the 44px of the mark.
 // Returns the points a quarter pixel inside each edge of a square that size, centred on the glyph,
 // so a target half a pixel short misses: the top, right, bottom and left edge, in order.
