@@ -79,6 +79,12 @@ export function useManagedProfiles(me: MeQuery['me']): ManagedProfiles {
   }
 }
 
+/** Whether the list that was read last holds a Profile. */
+export function listsManagedProfile(cache: ApolloCache, profileId: string): boolean {
+  const list = cache.readQuery({ query: ManagedProfilesDocument })
+  return !!list?.me.managedProfiles.edges.some(({ node }) => node.profile.id === profileId)
+}
+
 /** Takes a Profile out of the list once another answer says that the Account manages it no more. */
 export function dropManagedProfile(cache: ApolloCache, profileId: string) {
   cache.updateQuery({ query: ManagedProfilesDocument }, (list) => {

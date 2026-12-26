@@ -89,6 +89,7 @@ function SettingsOfAddressedProfile({ me }: Readonly<{ me: MeQuery['me'] }>) {
             profile: chosen,
             ownHousehold: me.household,
             readManagedAgain: managed.readAfterRefusal,
+            checkManaged: managed.readAgain,
           }}
         >
           <LandingNoticeContext value={landing}>

@@ -10,6 +10,7 @@ import {
   heldAnswer,
   networkFailure,
   refusedWith,
+  serverFailure,
 } from '../test/graphqlResponses'
 import { renderAppAt } from '../test/render'
 import { managedProfilesFixture, server } from '../test/server'
@@ -208,6 +209,20 @@ describe('renaming a Profile', () => {
     await act(() => delivered)
 
     expect(await heading('Robbie')).toBeVisible()
+  })
+
+  it('shouldSayNothingOfTheListWhenItCannotBeReadAfterTheRename', async () => {
+    serveSettingsProfiles()
+    const { user } = renderAppAt(detailsOf(ROBIN))
+    await type(user, 'Robbie')
+    const delivered = answerDelivered('ManagedProfiles')
+    server.use(graphql.query('ManagedProfiles', serverFailure))
+
+    await user.type(field(), '{Enter}')
+    await status("You renamed Robin's Profile to Robbie.")
+    await act(() => delivered)
+
+    expect(screen.queryByText("Couldn't load the Profiles you manage.")).not.toBeInTheDocument()
   })
 
   it('shouldLeaveFocusWhereThePersonPutItWhileTheAnswerWasOnItsWay', async () => {
@@ -443,6 +458,50 @@ describe('the right to rename a Profile', () => {
     expect(await heading('Alex')).toBeVisible()
   })
 
+  it('shouldKeepWhatARetryBroughtWhileOnlyAnOldListSaysOtherwise', async () => {
+    serveSettingsProfiles({ watching: ROBIN })
+    const { router, user } = renderAppAt(detailsOf(ALEX))
+    await screen.findByRole('button', { name: 'Change name' })
+    const nobodys = answerWith({ profileAdministration: null })
+    const answers = answersInTurn(nobodys, networkFailure, nobodys, networkFailure)
+    const list = deferred()
+    const lists = answersInTurn(networkFailure, async () => {
+      await list.promise
+      return networkFailure()
+    })
+    server.use(
+      graphql.query('ManagedProfiles', lists.resolver),
+      graphql.query('ProfileDetails', answers.resolver),
+    )
+    await act(() => router.navigate({ to: '.', search: { profile: ROBIN.id } }))
+    await screen.findByText("Couldn't load Robin's Profile.")
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    await status('You no longer manage Robin.')
+    await waitFor(() => expect(lists.calls).toBe(2))
+    list.resolve()
+    await user.click(screen.getByRole('link', { name: 'Languages' }))
+    await heading("Robin's languages")
+
+    expect(answers.calls).toBe(3)
+  })
+
+  it('shouldAskForTheProfileNoMoreOnceTheListAgreesWithIt', async () => {
+    const state = serveSettingsProfiles({ watching: ROBIN })
+    const { router, user } = renderAppAt(detailsOf(ALEX))
+    await screen.findByRole('button', { name: 'Change name' })
+    state.managed = [ALEX]
+    const answers = answersInTurn(answerWith({ profileAdministration: null }), networkFailure)
+    server.use(graphql.query('ProfileDetails', answers.resolver))
+
+    await act(() => router.navigate({ to: '.', search: { profile: ROBIN.id } }))
+    await status('You no longer manage Robin.')
+    await user.click(screen.getByRole('link', { name: 'Languages' }))
+    await heading("Robin's languages")
+
+    expect(answers.calls).toBe(1)
+  })
+
   it('shouldNotTakeAnAnswerFromBeforeTheAccountManagedTheProfileForAnEnd', async () => {
     const state = serveSettingsProfiles({ managed: [ALEX], watching: ROBIN })
     const { router, user } = renderAppAt(detailsOf(ROBIN))
@@ -511,7 +570,8 @@ describe('the right to rename a Profile', () => {
     const { answer, release } = heldAnswer({ profileAdministration: null })
     server.use(graphql.query('ProfileDetails', answer, { once: true }))
     renderAppAt(detailsOf(ROBIN))
-    await screen.findByRole('link', { name: 'Sharing' })
+    // Only the list of managed Profiles brings another Profile to choose.
+    await screen.findByRole('button', { name: /choose another Profile/ })
 
     release()
 

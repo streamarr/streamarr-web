@@ -8,6 +8,6 @@ export const Route = createFileRoute('/_authenticated/settings/profile/details')
 
 // What the person typed, and what the server said of it, stay with the Profile that they are about.
 function DetailsPage() {
-  const { profile, readManagedAgain } = useOpenProfile()
-  return <ProfileDetails key={profile.id} profile={profile} readManagedAgain={readManagedAgain} />
+  const { profile, checkManaged } = useOpenProfile()
+  return <ProfileDetails key={profile.id} profile={profile} readManagedAgain={checkManaged} />
 }

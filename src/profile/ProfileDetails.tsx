@@ -18,7 +18,7 @@ import { ProfileHeading } from './ProfileHeading'
 import { ProfileNameSetting } from './ProfileNameSetting'
 import { ProfileSetting } from './ProfileSetting'
 import { theProfile, TheProfile, type SettingsProfile } from './settingsProfile'
-import { dropManagedProfile } from './useManagedProfiles'
+import { dropManagedProfile, listsManagedProfile } from './useManagedProfiles'
 import { useProfileChanges } from './useProfileChanges'
 import styles from './ProfileDetails.module.css'
 
@@ -28,7 +28,7 @@ export function ProfileDetails({
   readManagedAgain,
 }: Readonly<{
   profile: SettingsProfile
-  /** Asks the server again whom the Account manages, as when it refuses a change. */
+  /** Asks the server again whom the Account manages. */
   readManagedAgain: () => Promise<void>
 }>) {
   const { cache } = useApolloClient()
@@ -50,14 +50,22 @@ export function ProfileDetails({
     if (data?.profileAdministration?.readerAuthority !== 'MANAGES')
       dropManagedProfile(cache, listed.id)
   }
-  const readBothAgain = useEffectEvent(async () => {
-    // First the list: a read of the Profile sent now would join the one that has just answered,
-    // which can be from before management began.
-    await readManagedAgain()
-    await readAgain()
+  // First the list: a read of the Profile sent now would join the one that has just answered, which
+  // can be from before management began.
+  const readListAgain = useEffectEvent(readManagedAgain)
+  const readProfileAgain = useEffectEvent(async () => {
+    // The page shows the new list only later, and there is nothing left to ask once it agrees.
+    if (listsManagedProfile(cache, listed.id) !== manages) await readAgain()
   })
   useEffect(() => {
-    if (disagree && !query.error) readBothAgain().catch(() => undefined)
+    if (!disagree || query.error) return undefined
+    let current = true
+    void readListAgain()
+      .then(() => (current ? readProfileAgain() : undefined))
+      .catch(() => undefined)
+    return () => {
+      current = false
+    }
   }, [disagree, query.error])
   const { notice, count, heading, announce, dismiss } = usePageNotice()
   useLandingNotice(announce)
