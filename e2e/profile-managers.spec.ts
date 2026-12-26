@@ -79,17 +79,22 @@ test('the link opens the invitation without its code, and the keyboard accepts i
   request,
 }) => {
   const profiles = await serveSettingsProfiles(page, request, { managed: [ALEX] })
-  await serveManagers(page, profiles, { invitations: [TO_ALEX] })
+  const state = await serveManagers(page, profiles, { invitations: [TO_ALEX] })
   await page.goto(LINK_PATH)
   await expect(page.getByText("Kim invited you to manage Robin's Profile.")).toBeVisible()
   await expect(page).toHaveURL(`/manager-invitation?invitation=${encodeURIComponent(TO_ALEX.id)}`)
   await expect(page.getByRole('status')).toHaveCount(0)
+  // Each lookup counts as an attempt, also the second one that React's Strict Mode would cause.
+  expect(state.lookUps).toBe(1)
 
   // Accept gives up its focus while it waits, and takes it back when the answer is lost.
-  const loseTheAnswer = (route: Route) =>
-    /(Accept|Decline)ManagerInvitation/.test(route.request().postData() ?? '')
-      ? route.abort()
-      : route.fallback()
+  let answerLost: () => void = () => {}
+  const loseTheAnswer = async (route: Route) => {
+    const sent = route.request().postData() ?? ''
+    if (!/(Accept|Decline)ManagerInvitation/.test(sent)) return route.fallback()
+    if (sent.includes('Decline')) await new Promise<void>((resolve) => (answerLost = resolve))
+    return route.abort()
+  }
   await page.route('**/graphql', loseTheAnswer)
   await button(page, 'Accept').focus()
   await page.keyboard.press('Enter')
@@ -104,6 +109,10 @@ test('the link opens the invitation without its code, and the keyboard accepts i
   await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
   await page.keyboard.press('Tab')
   await page.keyboard.press('Enter')
+  // While the answer is on its way, nothing in the question takes focus, and Tab can leave it.
+  await expect(question.getByText('Working…')).toBeAttached()
+  await page.keyboard.press('Shift+Tab')
+  answerLost()
   await expect(question.getByRole('alert')).toBeVisible()
   await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
   await page.keyboard.press('Enter')

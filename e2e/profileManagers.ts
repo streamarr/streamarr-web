@@ -67,7 +67,7 @@ export async function serveManagers(
     profileName = ROBIN.name,
   } = {},
 ) {
-  const state = { managers, invitations, shares, confirmed: false }
+  const state = { managers, invitations, shares, confirmed: false, lookUps: 0 }
   const details = (invitation: Invitation) => ({
     __typename: 'ManagerInvitationDetails',
     profileId: ROBIN.id,
@@ -160,12 +160,15 @@ export async function serveManagers(
       const found = state.invitations.find(({ id }) => id === invitationId)
       return { managerInvitation: found ? details(found) : null }
     },
-    LookUpManagerInvitationCode: ({ code }) => ({
-      lookUpManagerInvitationCode: {
-        invitation: code === CODE ? details(state.invitations[0]) : null,
-        userErrors: [],
-      },
-    }),
+    LookUpManagerInvitationCode: ({ code }) => {
+      state.lookUps += 1
+      return {
+        lookUpManagerInvitationCode: {
+          invitation: code === CODE ? details(state.invitations[0]) : null,
+          userErrors: [],
+        },
+      }
+    },
     AcceptManagerInvitation: ({ invitationId }) => {
       profiles.push({ ...ROBIN, name: profileName })
       return { acceptManagerInvitation: answer(invitationId, 'ACCEPTED') }

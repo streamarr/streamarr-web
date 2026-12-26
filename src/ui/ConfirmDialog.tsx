@@ -47,10 +47,11 @@ export function ConfirmDialog({
   children?: ReactNode
 }>) {
   const dismiss = useRef<HTMLButtonElement>(null)
-  // The confirm button gives up its focus while the request is on its way. After a refusal the
-  // dialog's way out takes it, or the page behind would.
+  // The confirm button gives up its focus while the request is on its way, and Tab can then reach
+  // the page behind. After a refusal the dialog's way out takes the focus.
   useEffect(() => {
-    if (!pending && document.activeElement === document.body) dismiss.current?.focus()
+    const dialog = dismiss.current?.closest('[role="dialog"]')
+    if (!pending && !dialog?.contains(document.activeElement)) dismiss.current?.focus()
   }, [pending])
 
   const content = (
