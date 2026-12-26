@@ -83,7 +83,7 @@ export function ShareForm({
   /** Called with the server's words when the Account may not share it, which can end this form. */
   onForbidden: (words: string) => void
   /** Runs once the server took the share request, with the name of the Household it went to. */
-  onRequested: (householdName: string) => Promise<void>
+  onRequested: (householdName: string, shareId: string | undefined) => Promise<void>
   /**
    * Runs when the share request failed without the server's words, so the server may have made it.
    * The form keeps the review, and its Share Profile is the retry.
@@ -189,7 +189,7 @@ export function ShareForm({
         show(refusalOf(errors))
         return
       }
-      await onRequested(reviewed.householdName)
+      await onRequested(reviewed.householdName, data?.requestProfileShare?.share?.id)
     } catch (error) {
       await failed(error)
     } finally {

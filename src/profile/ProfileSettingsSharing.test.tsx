@@ -1,7 +1,10 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { delay, graphql, http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import type { ProfileSharesQueryVariables } from '../graphql/generated/graphql'
+import type {
+  ProfileSharesQueryVariables,
+  RequestProfileShareMutationVariables,
+} from '../graphql/generated/graphql'
 import {
   comeBackOnline,
   heldAnswer,
@@ -37,9 +40,10 @@ const intoSmithFamily = (overrides: Partial<ShareNode> = {}) =>
     ...overrides,
   })
 
-/** Serves each Profile's shares, and records which Profile every request is for. */
+/** Serves each Profile's shares and the requests sent, and records which Profile each is for. */
 function serveShares(shares: [TestProfile, ShareNode[]][] = []) {
   const asked = { reads: new Set<string>(), shareRequests: [] as unknown[], ends: [] as unknown[] }
+  const waiting = new Map<string, ShareNode[]>()
   const names = new Map([ALEX, ROBIN, SAM].map(({ id, name }) => [id, name]))
   const codes = serveShareCodeQuestions()
   server.use(
@@ -47,20 +51,25 @@ function serveShares(shares: [TestProfile, ShareNode[]][] = []) {
       const profileId = String(variables.profileId)
       asked.reads.add(names.get(profileId) ?? profileId)
       const live = shares.find(([{ id }]) => id === profileId)?.[1] ?? []
-      return HttpResponse.json({ data: sharesData(live) })
+      const sent = waiting.get(profileId) ?? []
+      return HttpResponse.json({ data: sharesData([...sent, ...live]) })
     }),
-    graphql.mutation('RequestProfileShare', ({ variables }) => {
-      asked.shareRequests.push(variables)
-      return HttpResponse.json({
-        data: {
-          requestProfileShare: {
-            __typename: 'RequestProfileSharePayload',
-            share: { __typename: 'ProfileShare', id: 'requested', status: 'PENDING' },
-            userErrors: [],
+    graphql.mutation<object, RequestProfileShareMutationVariables>(
+      'RequestProfileShare',
+      ({ variables }) => {
+        asked.shareRequests.push(variables)
+        waiting.set(String(variables.input.profileId), [share({ id: 'requested' })])
+        return HttpResponse.json({
+          data: {
+            requestProfileShare: {
+              __typename: 'RequestProfileSharePayload',
+              share: { __typename: 'ProfileShare', id: 'requested', status: 'PENDING' },
+              userErrors: [],
+            },
           },
-        },
-      })
-    }),
+        })
+      },
+    ),
   )
   return { ...asked, codes }
 }
