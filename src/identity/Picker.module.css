@@ -1,3 +1,7 @@
+.household {
+  overflow-wrap: anywhere;
+}
+
 .profileTiles {
   display: flex;
   flex-wrap: wrap;

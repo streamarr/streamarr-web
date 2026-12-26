@@ -133,7 +133,7 @@ export function Picker({
       )}
       {/* The server refuses every switch in the session of a linked Device. */}
       {hasOthers && me.deviceBound && (
-        <AuthLede>
+        <AuthLede className={styles.household}>
           <VisuallyHidden>Household: </VisuallyHidden>
           {me.contextHousehold.name}
         </AuthLede>
