@@ -2,6 +2,10 @@ import { gql } from '@apollo/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RenewalResult } from '../auth/renewalProtocol'
 import { createApolloClient } from './client'
+import {
+  LibraryStatusChangedDocument,
+  type LibraryStatusChangedSubscription,
+} from './generated/graphql'
 import { createSubscriptionTransport } from './subscriptionTransport'
 import { deferred } from '../test/deferred'
 import {
@@ -762,11 +766,18 @@ describe('subscription transport', () => {
     // As the app follows changes: a field that failed takes nothing else from the change.
     const socket = await connectAndSubscribe(() =>
       client
-        .subscribe({ query: STATUS_CHANGED, errorPolicy: 'all' })
+        .subscribe({ query: LibraryStatusChangedDocument, errorPolicy: 'all' })
         .subscribe(({ data }) => received.push(data)),
     )
     const [first] = socket.subscriptionIds()
-    const libraryStatusChanged = { __typename: 'Library', id: 'movies', status: null }
+    const libraryStatusChanged: LibraryStatusChangedSubscription['libraryStatusChanged'] = {
+      __typename: 'Library',
+      id: 'movies',
+      name: 'Movies',
+      type: 'MOVIE',
+      backend: 'LOCAL',
+      administration: null,
+    }
 
     socket.deliver({
       type: 'next',
@@ -776,7 +787,7 @@ describe('subscription transport', () => {
         errors: [
           {
             ...errorCodes('AUTHORIZATION_UNAVAILABLE')[0],
-            path: ['libraryStatusChanged', 'status'],
+            path: ['libraryStatusChanged', 'administration'],
           },
         ],
       },
