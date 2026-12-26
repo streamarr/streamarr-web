@@ -642,9 +642,28 @@ describe('Share codes', () => {
   })
 
   it.each([
-    ['is lost', networkFailure],
-    ['says nothing of the code', () => HttpResponse.json({ data: { issueShareCode: null } })],
-  ])('shouldListTheCodeThatTheServerIssuedWhenItsAnswer(%s)', async (_what, answer) => {
+    [
+      'is lost',
+      networkFailure,
+      'The connection dropped before this page got the share code. If a new code is listed below, withdraw it and issue another one.',
+    ],
+    [
+      'breaks off',
+      () =>
+        new HttpResponse('{"data":{"issueSh', { headers: { 'Content-Type': 'application/json' } }),
+      'The connection dropped before this page got the share code. If a new code is listed below, withdraw it and issue another one.',
+    ],
+    [
+      'says nothing of the code',
+      () => HttpResponse.json({ data: { issueShareCode: null } }),
+      "Couldn't issue a share code.",
+    ],
+    [
+      'is an error of the server',
+      () => new HttpResponse(null, { status: 503 }),
+      "Couldn't issue a share code.",
+    ],
+  ])('shouldListTheCodeThatTheServerIssuedWhenItsAnswer(%s)', async (_what, answer, sentence) => {
     const codes: ShareCodeNode[] = []
     serve(codes)
     server.use(
@@ -658,7 +677,7 @@ describe('Share codes', () => {
 
     await user.click(screen.getByRole('button', { name: 'Issue a share code' }))
 
-    expect(await screen.findByText("Couldn't issue a share code.")).toBeVisible()
+    expect(await screen.findByText(sentence)).toBeVisible()
     expect(await screen.findByText(/by Ana$/)).toBeVisible()
     expect(screen.getByRole('button', { name: 'Withdraw' })).toBeEnabled()
   })

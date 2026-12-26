@@ -1,4 +1,4 @@
-import { CombinedGraphQLErrors } from '@apollo/client/errors'
+import { CombinedGraphQLErrors, ServerError } from '@apollo/client/errors'
 import type { GraphQLFormattedError } from 'graphql'
 import { waitSentence } from '../api/retryMessage'
 
@@ -23,6 +23,11 @@ export interface Refusal {
 export function refusalOfFailure(error: unknown, fallback: string): Refusal {
   const words = serverFailureSentence(error)
   return { words: words ?? fallback, byServer: words !== null }
+}
+
+/** Whether no answer came, so that nobody here knows what the server did. */
+export function isAnswerLost(error: unknown): boolean {
+  return !CombinedGraphQLErrors.is(error) && !ServerError.is(error)
 }
 
 /** The server's sentence for a failed request, or null when it sent none. */

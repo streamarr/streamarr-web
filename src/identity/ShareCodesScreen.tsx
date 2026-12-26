@@ -11,7 +11,11 @@ import {
   type MeQuery,
 } from '../graphql/generated/graphql'
 import { isReading, readQueriesAgain } from '../graphql/readAgain'
-import { requestFailureMessage, serverFailureSentence } from '../graphql/requestErrors'
+import {
+  isAnswerLost,
+  requestFailureMessage,
+  serverFailureSentence,
+} from '../graphql/requestErrors'
 import { refusalsIn, userErrorMessage } from '../graphql/userErrors'
 import settingsStyles from '../styles/settings.module.css'
 import { FailurePanel, FailureRow } from '../ui/Failure'
@@ -39,6 +43,8 @@ type Change = { kind: 'issue' } | { kind: 'withdraw'; codeId: string }
 type WithdrawFailure = { codeId: string; words: string; byServer: boolean }
 
 const ISSUE_FAILED = "Couldn't issue a share code."
+const ISSUE_LOST =
+  'The connection dropped before this page got the share code. If a new code is listed below, withdraw it and issue another one.'
 const WITHDRAW_FAILED = "Couldn't withdraw the share code."
 const ISSUED_ON = new Intl.DateTimeFormat('en', { dateStyle: 'medium' })
 
@@ -239,11 +245,15 @@ function HouseholdShareCodes({
         return
       }
       const answer = data?.issueShareCode?.issued
-      if (!answer) throw new Error('The answer carries no code.')
+      if (!answer) {
+        setRefusal(ISSUE_FAILED)
+        await readAfterChange([HouseholdShareCodesDocument])
+        return
+      }
       setShown(answer)
       await readAfterChange()
     } catch (error) {
-      setRefusal(requestFailureMessage(error, ISSUE_FAILED))
+      setRefusal(requestFailureMessage(error, isAnswerLost(error) ? ISSUE_LOST : ISSUE_FAILED))
       // The server may have issued a code though its answer was lost. The list shows that code, so
       // that the admin can withdraw it. In an outage, a failed read keeps the codes on screen.
       await readQueriesAgain(client, [HouseholdShareCodesDocument])
