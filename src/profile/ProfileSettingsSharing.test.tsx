@@ -631,6 +631,16 @@ describe('a share code that the person typed and did not send', () => {
     expect(router.state.location.search).toEqual({ profile: ROBIN.id })
   })
 
+  it('shouldNotHoldThePersonBackWhenTheSessionHasLostItsProfile', async () => {
+    const { router } = await typeACode()
+    server.use(graphql.query('Libraries', () => HttpResponse.json(PROFILE_REQUIRED)))
+
+    comeBackOnline()
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/select-profile'))
+    expect(screen.queryByRole('dialog', QUESTION)).not.toBeInTheDocument()
+  })
+
   it('shouldGoWhenThePersonDiscardsIt', async () => {
     const { user } = await typeACode()
 
