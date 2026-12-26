@@ -435,7 +435,7 @@ export function CaretPopover<Id>({
       returnToAnchor()
       return
     }
-    checkedOrNearestRow(menuRef.current, focusedRow.current?.index ?? 0)?.focus()
+    checkedOrNearestRow(menuRef.current, 0)?.focus()
   }
 
   return (
@@ -704,20 +704,20 @@ function limitHeight({
   roomAbove: number
   placement: Side
 }) {
-  if (!surface || !menu) {
+  const chosenRow = checkedOrNearestRow(menu, 0)
+  if (!surface || !menu || !chosenRow) {
     return
   }
   const side = sideThatShowsARow({ surface, firstRow: rowsOf(menu)[0], roomAbove, placement })
   // The browser ignores a negative height, and the surface would then have no limit.
   const limit = Math.max(limitAfterMovingTo(side, surface, roomAbove), 0)
   surface.style.maxHeight = `${limit}px`
-  const lacking = heightLackingFor(checkedOrNearestRow(menu, 0), menu)
+  const lacking = heightLackingFor(chosenRow, menu)
   surface.style.maxHeight = `${limit + Math.min(lacking, SCREEN_EDGE_GAP_PX)}px`
 }
 
-function heightLackingFor(row: HTMLElement | undefined, menu: HTMLElement): number {
-  const needed = row?.getBoundingClientRect().height ?? 0
-  return Math.max(needed - menu.getBoundingClientRect().height, 0)
+function heightLackingFor(row: HTMLElement, menu: HTMLElement): number {
+  return Math.max(row.getBoundingClientRect().height - menu.getBoundingClientRect().height, 0)
 }
 
 // A menu placed below its anchor goes above it instead where the screen ends too close under the

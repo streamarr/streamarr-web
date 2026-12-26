@@ -64,8 +64,47 @@ function layOutPicker({ tabsTop, screenHeight }: { tabsTop: number; screenHeight
   vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(41)
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(38)
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    if (this.matches('[role="menu"]')) {
+      return menuBox(this)
+    }
+    if (this.matches('[role="menuitemradio"]')) {
+      return rowBox(this)
+    }
     return DOMRect.fromRect({ y: pinnedEdge.get(this.getAttribute('data-placement') ?? '') })
   })
+}
+
+// The menu and its rows are measured from the menu's top edge. The heading and the edges take 49px
+// of the picker's height limit, and the menu gets the rest.
+function menuBox(menu: Element): DOMRect {
+  const limit = menu.parentElement?.style.maxHeight ?? ''
+  return DOMRect.fromRect({ height: Math.max(Number.parseFloat(limit) - 49, 0) })
+}
+
+function rowBox(row: Element): DOMRect {
+  const { menu, index } = placeInMenu(row)
+  return DOMRect.fromRect({ y: 4 + index * 42 - menu.scrollTop, height: 38 })
+}
+
+function placeInMenu(row: Element): { menu: Element; index: number } {
+  const menu = row.parentElement
+  assert(menu, 'the row is in no menu')
+  return { menu, index: Array.from(menu.children).indexOf(row) }
+}
+
+// jsdom scrolls nothing. This moves the menu down by the shortest way to the row's lower edge.
+function scrollToRowsAsABrowserDoes() {
+  vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+    const { menu } = placeInMenu(this)
+    const hidden = this.getBoundingClientRect().bottom - menu.getBoundingClientRect().bottom
+    menu.scrollTop += Math.max(hidden, 0)
+  })
+}
+
+function menuRow(name: string): HTMLElement {
+  const row = within(screen.getByRole('menu')).getByText(name, { exact: true }).closest('button')
+  assert(row, `the menu has no row ${name}`)
+  return row
 }
 
 function picker(): HTMLElement {
@@ -401,7 +440,7 @@ describe('LanguageTabs', () => {
 
   it.each([
     { when: 'TheScreenShowsRowsUnderIt', tabsTop: 400, screenHeight: 900, limit: '404px' },
-    { when: 'TheScreenLeavesNoMoreRoomOverIt', tabsTop: 20, screenHeight: 200, limit: '84px' },
+    { when: 'TheScreenLeavesNoMoreRoomOverIt', tabsTop: 20, screenHeight: 220, limit: '104px' },
   ])('shouldOpenThePickerBelowItsTabWhen$when', async ({ tabsTop, screenHeight, limit }) => {
     serveLanguageTabs()
     layOutPicker({ tabsTop, screenHeight })
@@ -411,6 +450,59 @@ describe('LanguageTabs', () => {
 
     expect(picker()).toHaveAttribute('data-placement', 'below')
     expect(picker()).toHaveStyle({ maxHeight: limit })
+  })
+
+  it('shouldShowTheWholeChosenRowWhenThePickerLacksLessHeightForItThanTheGapAtTheScreensEdge', async () => {
+    serveLanguageTabs()
+    layOutPicker({ tabsTop: 20, screenHeight: 200 })
+    const { user } = renderWithProviders(<LanguageTabs item={SERIES} />)
+
+    await user.click(await tab('Default audio'))
+
+    expect(picker()).toHaveStyle({ maxHeight: '87px' })
+    expect(screen.getByRole('menu').getBoundingClientRect().height).toBe(38)
+  })
+
+  it('shouldEndThePickerAtTheScreensEdgeWhenItLacksMoreHeightForItsChosenRowThanTheGapThere', async () => {
+    serveLanguageTabs()
+    layOutPicker({ tabsTop: 20, screenHeight: 180 })
+    const { user } = renderWithProviders(<LanguageTabs item={SERIES} />)
+
+    await user.click(await tab('Default audio'))
+
+    expect(picker()).toHaveStyle({ maxHeight: '80px' })
+  })
+
+  it('shouldScrollToTheWholeChosenRowWhenThePickerOpensWithPartOfItInSight', async () => {
+    serveLanguageTabs({
+      preference: languagePreferenceFixture({ audioLanguages: ['EN'], audioSource: 'TITLE' }),
+    })
+    layOutPicker({ tabsTop: 20, screenHeight: 230 })
+    scrollToRowsAsABrowserDoes()
+    const { user } = renderWithProviders(<LanguageTabs item={MOVIE} />)
+
+    await user.click(await tab('Default audio'))
+
+    const chosen = menuRow('English')
+    expect(chosen).toHaveFocus()
+    const { top, bottom } = chosen.getBoundingClientRect()
+    expect(top).toBeGreaterThanOrEqual(0)
+    expect(bottom).toBeLessThanOrEqual(screen.getByRole('menu').getBoundingClientRect().bottom)
+  })
+
+  // Safari centers such a row when it takes the focus.
+  it('shouldLeaveTheScrollToTheBrowserWhenThePickerOpensWithItsChosenRowOutOfSight', async () => {
+    serveLanguageTabs({
+      preference: languagePreferenceFixture({ audioLanguages: ['JA'], audioSource: 'TITLE' }),
+    })
+    layOutPicker({ tabsTop: 20, screenHeight: 230 })
+    scrollToRowsAsABrowserDoes()
+    const { user } = renderWithProviders(<LanguageTabs item={MOVIE} />)
+
+    await user.click(await tab('Default audio'))
+
+    expect(menuRow('Japanese')).toHaveFocus()
+    expect(screen.getByRole('menu').scrollTop).toBe(0)
   })
 
   it('shouldHoldBothTabsUntilTheServerAnswersAnOverride', async () => {
