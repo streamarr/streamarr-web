@@ -15,6 +15,9 @@ let away = false
 // Set by a spec: as on the server, a sign-in then leaves the Profile to choose.
 let signInLeavesProfileToChoose = false
 let profileSelected = true
+// Set by a spec: two GraphQL requests wait here until the session ends, which then refuses them. A
+// browser opens at most six connections to a server, and the sign-out needs one to end the session.
+let heldRequests = null
 let destroyedPlaybackSessions = []
 let publicLoginLimitUsedUp = false
 let received = []
@@ -279,6 +282,12 @@ function goAway() {
   for (const client of graphqlSockets.clients) client.terminate()
 }
 
+function answerHeldRequests() {
+  const answers = heldRequests ?? []
+  heldRequests = null
+  for (const answer of answers) answer()
+}
+
 function answerFrame(client, frame) {
   if (frame.type === 'connection_init') client.send(JSON.stringify({ type: 'connection_ack' }))
   if (frame.type === 'ping') client.send(JSON.stringify({ type: 'pong' }))
@@ -394,6 +403,7 @@ function currentMe() {
 function endSession() {
   mode = 'rejected'
   accessValid = false
+  answerHeldRequests()
 }
 
 let rangeResponse
@@ -454,6 +464,7 @@ function route(request, response, raw) {
     away = false
     signInLeavesProfileToChoose = false
     profileSelected = true
+    answerHeldRequests()
     publicLoginLimitUsedUp = false
     received = []
     return json(response, 200, { mode })
@@ -472,6 +483,20 @@ function route(request, response, raw) {
   }
   if (request.method === 'POST' && pathname === '/__test/come-back') {
     away = false
+    return json(response, 200, {})
+  }
+  if (
+    request.method === 'POST' &&
+    pathname === '/__test/hold-two-requests-until-the-session-ends'
+  ) {
+    heldRequests ??= []
+    return json(response, 200, {})
+  }
+  if (request.method === 'GET' && pathname === '/__test/held-requests') {
+    return json(response, 200, { held: heldRequests?.length ?? 0 })
+  }
+  if (request.method === 'POST' && pathname === '/__test/end-session') {
+    endSession()
     return json(response, 200, {})
   }
   if (request.method === 'POST' && pathname === '/__test/use-up-public-login-limit') {
@@ -496,6 +521,10 @@ function route(request, response, raw) {
   if (pathname === '/__test/destroyed-playback-sessions') {
     if (request.method === 'DELETE') destroyedPlaybackSessions = []
     return json(response, 200, { destroyedPlaybackSessions })
+  }
+  if (heldRequests?.length < 2 && request.method === 'POST' && pathname === '/graphql') {
+    heldRequests.push(() => route(request, response, raw))
+    return
   }
   record(request, pathname)
   if (away) {

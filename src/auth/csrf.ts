@@ -40,6 +40,25 @@ export function csrfHeaders(): Record<string, string> {
   return token ? { [CSRF_HEADER]: token } : {}
 }
 
+const COOKIE_CHECK_INTERVAL_MS = 10
+const COOKIE_DEADLINE_MS = 1_000
+
+/**
+ * Settles once the page can read another token than the one that the server refused, or after a
+ * second without one. WebKit can show a page a new cookie well after the answer that set it.
+ */
+export async function waitForAnotherCsrfToken(refused: string | null): Promise<void> {
+  const deadline = performance.now() + COOKIE_DEADLINE_MS
+  while (!canReadAnotherToken(refused) && performance.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, COOKIE_CHECK_INTERVAL_MS))
+  }
+}
+
+function canReadAnotherToken(refused: string | null): boolean {
+  const token = readCsrfCookie()
+  return token !== null && token !== refused
+}
+
 export function postCsrfTokenToServiceWorker(): void {
   const token = readCsrfCookie()
   if (token && navigator.serviceWorker?.controller) {

@@ -64,7 +64,7 @@ export function createAppRouter({
       session,
       subscriptions,
       decodingAnswers,
-      signInAgain: () => routeAuth('/login'),
+      signInAgain: (returnTo) => signInAgain(returnTo),
     },
     scrollRestoration: true,
   })
@@ -82,14 +82,18 @@ export function createAppRouter({
       })
       return
     }
+    signInAgain()
+  }
+  // Every end of a session comes through here: a refused request, and a person who signs in again.
+  const signInAgain = (returnTo = router.state.location.href): void => {
     // An eviction ends the socket with the session. Recording it stops the guard from waving a
     // back-navigation through on a stale answer, and the bounce carries the way back.
+    const alreadyEnded = session.peek() === 'anonymous'
     subscriptions.stop()
     session.markAnonymous()
-    // The sign-in page already knows where it leads back to.
-    if (router.latestLocation.pathname === route) return
-    const search = { redirect: router.state.location.href }
-    void router.navigate({ to: route, search, ...AFTER_SESSION_CHANGE })
+    // Whatever ended this session opened sign-in too, and the address there may hold the way back.
+    if (alreadyEnded) return
+    void router.navigate({ to: '/login', search: { redirect: returnTo }, ...AFTER_SESSION_CHANGE })
   }
   const signInWatch = createSignInWatch({ session, renewal })
   apolloClient = createApolloClient(routeAuth, subscriptions.link, signInWatch)

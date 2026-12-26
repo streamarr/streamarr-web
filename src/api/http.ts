@@ -1,4 +1,4 @@
-import { csrfHeaders, isCsrfRejection } from '../auth/csrf'
+import { CSRF_HEADER, csrfHeaders, isCsrfRejection, waitForAnotherCsrfToken } from '../auth/csrf'
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'TRACE'])
 
@@ -50,15 +50,22 @@ export async function request(
   { mayResend = () => true }: RequestOptions = {},
 ): Promise<Response> {
   const unsafe = !SAFE_METHODS.has(init.method?.toUpperCase() ?? 'GET')
-  const send = () =>
-    fetch(url, { ...init, headers: requestHeaders(init, unsafe), credentials: 'same-origin' })
+  const send = (headers: Headers) => fetch(url, { ...init, headers, credentials: 'same-origin' })
 
-  const response = await send()
-  if (!unsafe || !(await isCsrfRejected(response)) || !mayResend()) {
+  const headers = requestHeaders(init, unsafe)
+  const response = await send(headers)
+  if (!unsafe || !(await isCsrfRejected(response))) {
+    return checked(response)
+  }
+  if (mayResend()) {
+    await waitForAnotherCsrfToken(headers.get(CSRF_HEADER))
+  }
+  // Another identity can take over during the wait.
+  if (!mayResend()) {
     return checked(response)
   }
   // Callers must supply a replayable body; postJson's serialized string is safe to reuse.
-  return checked(await send())
+  return checked(await send(requestHeaders(init, unsafe)))
 }
 
 function requestHeaders(init: RequestInit, unsafe: boolean): Headers {

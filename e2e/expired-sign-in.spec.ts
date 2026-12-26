@@ -12,12 +12,12 @@ import {
   MOVIES,
   receivedRequests,
   serveWhileSignedIn,
-  signInAsDev,
   watchForTheToast,
 } from './expiredSignIn'
 import { navigateUnderServiceWorkerControl } from './serviceWorkerControl'
 import { movie } from './movieDetail'
 import { alexsShares } from './sharingPages'
+import { signIn } from './signIn'
 import { playbackSession } from './subtitleStream'
 import type { LibraryPageQuery } from '../src/graphql/generated/graphql'
 
@@ -132,7 +132,7 @@ test('signing in from the toast leads back to the same page, which is live again
 
   await expect(page).toHaveURL(/\/login\?redirect=/)
   await expect(page.getByText(EXPIRED)).toBeHidden()
-  await signInAsDev(page)
+  await signIn(page)
   await expect(page).toHaveURL(address)
   expect(new URL(address).searchParams.get('from')).toBe('menu')
   await expect(page.getByText(EXPIRED)).toBeHidden()
@@ -151,7 +151,7 @@ test('signing in from the toast leads back to the same page once the person has 
   await expireSignIn(request)
 
   await signInAgain(page).click()
-  await signInAsDev(page)
+  await signIn(page)
   await expect(page.getByRole('heading', { name: "Who's watching?" })).toBeVisible()
   await page.getByRole('button', { name: 'Dev' }).click()
 
@@ -173,7 +173,7 @@ test('a sign-in in another tab takes the toast away, and the page is live again'
 
   const otherTab = await context.newPage()
   await otherTab.goto('/login')
-  await signInAsDev(otherTab)
+  await signIn(otherTab)
   await expect(otherTab).toHaveURL('/')
   await otherTab.close()
 

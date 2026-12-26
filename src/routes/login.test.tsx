@@ -2,6 +2,8 @@ import { watchingConnection } from '../test/continueWatchingFixtures'
 import { screen, waitFor } from '@testing-library/react'
 import { HttpResponse, graphql, http } from 'msw'
 import { describe, expect, it } from 'vitest'
+import { CSRF_HEADER } from '../auth/csrf'
+import { refuseCsrfToken, refuseCsrfTokenLate } from '../test/csrfCookie'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 import { meFixture } from '../test/meFixture'
@@ -43,6 +45,26 @@ describe('/login gate', () => {
     await router.navigate({ to: '/login' })
 
     expect(router.state.location.pathname).toBe('/')
+  })
+})
+
+describe('the first sign-in of a browser', () => {
+  it('shouldListTheProfilesWhenThePageReadsTheCsrfCookieLate', async () => {
+    serverAcceptsCredentials('account')
+    let refusals = 0
+    server.use(
+      http.post('/graphql', ({ request }) => {
+        if (request.headers.get(CSRF_HEADER) === 'first-token') return undefined
+        refusals += 1
+        return refusals === 1 ? refuseCsrfTokenLate('first-token') : refuseCsrfToken()
+      }),
+    )
+    const { user } = renderAppAt('/login')
+
+    await signIn(user)
+
+    expect(await PROFILE_SELECTION.shows()).toBeInTheDocument()
+    expect(refusals).toBe(1)
   })
 })
 
