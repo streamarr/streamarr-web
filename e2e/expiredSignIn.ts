@@ -113,7 +113,11 @@ export const MOVIES: ManagedLibrary = {
   },
 }
 
-/** Starts a scan elsewhere, and waits until the open Libraries page says so without a reload. */
+/**
+ * Starts a scan elsewhere, and waits until the open Libraries page says so without a reload. The page
+ * reads everything again once it has subscribed, and the answer here never says that a scan runs. An
+ * answer that arrives after the change replaces it, so the change goes out until the page shows it.
+ */
 export async function expectScanToShowLive(page: Page, request: APIRequestContext) {
   const status = page
     .getByRole('article', { name: 'Movies settings' })
@@ -121,11 +125,13 @@ export async function expectScanToShowLive(page: Page, request: APIRequestContex
   await expect(status).toHaveText('Healthy')
   await expectLive(request, 'LibraryStatusChanged')
   const administration = { ...MOVIES.administration, status: 'SCANNING' }
-  await request.post(`${STUB_URL}/__test/socket/publish`, {
-    data: {
-      operationName: 'LibraryStatusChanged',
-      payload: { data: { libraryStatusChanged: { ...MOVIES, administration } } },
-    },
-  })
-  await expect(status).toHaveText('Scanning')
+  await expect(async () => {
+    await request.post(`${STUB_URL}/__test/socket/publish`, {
+      data: {
+        operationName: 'LibraryStatusChanged',
+        payload: { data: { libraryStatusChanged: { ...MOVIES, administration } } },
+      },
+    })
+    await expect(status).toHaveText('Scanning', { timeout: 1000 })
+  }).toPass({ timeout: 15_000 })
 }
