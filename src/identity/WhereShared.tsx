@@ -285,7 +285,7 @@ export function WhereShared({
       {/* The offer spent its share code, which stays spent: offering again takes a new one. */}
       <ConfirmDialog
         opened={canceling !== null}
-        title={`Cancel your request to ${canceling ? householdName(canceling.householdId) : ''}?`}
+        title={`Cancel the request to ${canceling ? householdName(canceling.householdId) : ''}?`}
         body={
           canceling
             ? `To share your Profile there again, you need a new share code from ${householdName(canceling.householdId)}.`

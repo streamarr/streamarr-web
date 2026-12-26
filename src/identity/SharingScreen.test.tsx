@@ -537,9 +537,9 @@ describe('Sharing', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
 
-    const dialog = screen.getByRole('dialog', { name: 'Cancel your request to Cabin?' })
+    const dialog = screen.getByRole('dialog', { name: 'Cancel the request to Cabin?' })
     expect(dialog).toHaveTextContent(
-      /^Cancel your request to Cabin\?To share your Profile there again, you need a new share code from Cabin\./,
+      /^Cancel the request to Cabin\?To share your Profile there again, you need a new share code from Cabin\./,
     )
     expect(canceled).toBe(false)
 
@@ -556,7 +556,7 @@ describe('Sharing', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
 
-    const dialog = screen.getByRole('dialog', { name: 'Cancel your request to Cabin?' })
+    const dialog = screen.getByRole('dialog', { name: 'Cancel the request to Cabin?' })
     const goBack = within(dialog).getByRole('button', { name: 'Go back' })
     await waitFor(() => expect(goBack).toHaveFocus())
     expect(
@@ -878,7 +878,7 @@ describe('Sharing', () => {
 
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
-    const dialog = await screen.findByRole('dialog', { name: 'Cancel your request to Cabin?' })
+    const dialog = await screen.findByRole('dialog', { name: 'Cancel the request to Cabin?' })
     await waitFor(() =>
       expect(within(dialog).getByRole('button', { name: 'Cancel request' })).toBeEnabled(),
     )
