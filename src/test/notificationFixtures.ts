@@ -28,7 +28,6 @@ export function offerNotification(overrides: Partial<OfferNode> = {}): OfferNode
     unread: true,
     expiresAt: new Date(Date.now() + 7 * 24 * HOUR).toISOString(),
     resolution: null,
-    answer: null,
     ...overrides,
   }
 }

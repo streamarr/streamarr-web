@@ -251,13 +251,13 @@ describe('Share codes', () => {
   it.each([
     [
       'SPENT',
-      'Someone used this code to request sharing a Profile with your Household. Accept or decline it in Pending share requests.',
+      'Someone used this code to request sharing a Profile with Smith Family. Accept or decline it in Pending share requests.',
     ],
     ['WITHDRAWN', 'This share code was withdrawn. To share again, issue a new share code.'],
     ['EXPIRED', 'This share code expired. To share again, issue a new share code.'],
     [
       'INVALIDATED',
-      'This share code was withdrawn because its issuer can no longer issue codes for this Household. To share again, issue a new share code.',
+      'This share code was withdrawn because its issuer can no longer issue codes for Smith Family. To share again, issue a new share code.',
     ],
   ] as const)(
     'shouldKeepThePanelAndExplainItsEndWhenTheServerReports%s',
@@ -300,7 +300,7 @@ describe('Share codes', () => {
     const sections = within(menu)
       .getAllByRole('link')
       .map((link) => link.textContent)
-    expect(sections).toEqual(['Share codes', 'Pending share requests', 'Shared with us'])
+    expect(sections).toEqual(['Share codes', 'Pending share requests', 'Shared with Smith Family'])
     expect(within(menu).getByRole('link', { name: 'Share codes' })).toHaveAttribute(
       'aria-current',
       'page',

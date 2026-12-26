@@ -137,7 +137,6 @@ function offerToReview() {
             unread: true,
             expiresAt: new Date(Date.now() + 72 * HOUR).toISOString(),
             resolution: null,
-            answer: null,
           },
         },
       ],

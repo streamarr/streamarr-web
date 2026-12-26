@@ -1,11 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { graphql, type GraphQLQuery, type GraphQLResponseBody, http, HttpResponse } from 'msw'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import type {
-  NotificationsQuery,
-  ProfileShareAnswer,
-  RequestResolution,
-} from '../graphql/generated/graphql'
+import type { NotificationsQuery, RequestResolution } from '../graphql/generated/graphql'
 import {
   answerDelivered,
   answersInTurn,
@@ -38,6 +34,8 @@ const NOTIFICATIONS = '/notifications'
 const NOTIFICATIONS_PAGE: SettingsPage = { area: 'Notifications', heading: 'Notifications' }
 const HOUR = 60 * 60 * 1000
 const OFFER_LINE = 'Review the request to share the Profile “Alex” with your Household.'
+const ACCEPTED_LINE = 'The request to share the Profile “Alex” with your Household was accepted.'
+const CANCELED_LINE = 'The request to share the Profile “Alex” with your Household was canceled.'
 const ANSWER_LINE = 'The Profile “Leo” is now shared with “Cabin”.'
 
 interface Mark {
@@ -296,28 +294,16 @@ describe('Requests in Notifications', () => {
     expect(screen.getAllByRole('link', { name: 'Review' })).toHaveLength(1)
   })
 
-  it.each<[RequestResolution, ProfileShareAnswer | null, string]>([
-    ['DECIDED', 'ACCEPTED', 'Accepted'],
-    ['DECIDED', 'REJECTED', 'Declined'],
-    ['WITHDRAWN', null, 'Canceled'],
-    ['EXPIRED', null, 'Expired'],
-  ])(
-    'shouldSayHowAnOfferEndedInPlaceOfReviewWhenItResolved: %s with answer %s',
-    async (resolution, answer, ending) => {
-      serve(
-        notificationsPage([
-          offerNotification({
-            unread: false,
-            resolution,
-            answer,
-          }),
-        ]),
-      )
+  it.each<RequestResolution>(['DECIDED', 'WITHDRAWN', 'EXPIRED'])(
+    'shouldLeaveTheEndingToTheServersLineWhenAnOfferIsOver: %s',
+    async (resolution) => {
+      const line = 'The request to share the Profile “Alex” with your Household is over.'
+      serve(notificationsPage([offerNotification({ message: line, unread: false, resolution })]))
       renderAppAt(NOTIFICATIONS)
 
-      await screen.findByText(OFFER_LINE)
+      await screen.findByText(line)
 
-      expect(within(rows()[0]).getByText(ending)).toBeVisible()
+      expect(within(rows()[0]).getByTestId('notification-text').nextElementSibling).toBeNull()
       expect(screen.queryByRole('link', { name: 'Review' })).not.toBeInTheDocument()
     },
   )
@@ -340,7 +326,7 @@ describe('Requests in Notifications', () => {
     expect(await within(rows()[0]).findByText('1 hour ago')).toBeVisible()
   })
 
-  it('shouldSayAnOfferExpiredWhenItsTimeRunsOutWithThePageOpen', async () => {
+  it('shouldTakeReviewAwayWhenAnOffersTimeRunsOutWithThePageOpen', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
     onTestFinished(() => void vi.useRealTimers())
     serve(
@@ -353,8 +339,9 @@ describe('Requests in Notifications', () => {
 
     await act(() => vi.advanceTimersByTimeAsync(HOUR))
 
-    expect(await within(rows()[0]).findByText('Expired')).toBeVisible()
-    expect(screen.queryByRole('link', { name: 'Review' })).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole('link', { name: 'Review' })).not.toBeInTheDocument(),
+    )
     expect(screen.queryByText('Unread')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Mark all as read' })).not.toBeInTheDocument()
   })
@@ -372,7 +359,6 @@ describe('Requests in Notifications', () => {
 
     await act(() => vi.advanceTimersByTimeAsync(HOUR))
 
-    expect(await within(rows()[0]).findByText('Expired')).toBeVisible()
     await waitFor(() =>
       expect(screen.getByRole('heading', { level: 1, name: 'Notifications' })).toHaveFocus(),
     )
@@ -1050,14 +1036,14 @@ describe('Notifications as they change elsewhere', () => {
     const { socket } = await openWithAnOffer()
     act(() => screen.getByRole('link', { name: 'Review' }).focus())
     const accepted = offerNotification({
+      message: ACCEPTED_LINE,
       unread: false,
       resolution: 'DECIDED',
-      answer: 'ACCEPTED',
     })
 
     socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(accepted, 1)]))
 
-    await within(rows()[0]).findByText('Accepted')
+    await within(rows()[0]).findByText(ACCEPTED_LINE)
     await expectFocusOnTheHeading()
   })
 
@@ -1077,14 +1063,14 @@ describe('Notifications as they change elsewhere', () => {
   it('shouldSayHowARequestEndedWhenItIsDecidedElsewhere', async () => {
     const { socket } = await openWithAnOffer()
     const accepted = offerNotification({
+      message: ACCEPTED_LINE,
       unread: false,
       resolution: 'DECIDED',
-      answer: 'ACCEPTED',
     })
 
     socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(accepted, 1)]))
 
-    expect(await within(rows()[0]).findByText('Accepted')).toBeVisible()
+    expect(await within(rows()[0]).findByText(ACCEPTED_LINE)).toBeVisible()
     expect(screen.queryByRole('link', { name: 'Review' })).not.toBeInTheDocument()
     expect(within(rows()[0]).queryByText('Unread')).not.toBeInTheDocument()
   })
@@ -1277,17 +1263,20 @@ describe('Notifications as they change elsewhere', () => {
 
       socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(leo, 8)]))
       await screen.findByText(ANSWER_LINE)
-      const withdrawn = offerNotification({ resolution: 'WITHDRAWN', unread: false })
+      const withdrawn = offerNotification({
+        message: CANCELED_LINE,
+        resolution: 'WITHDRAWN',
+        unread: false,
+      })
       socket.publish(
         'NotificationsChanged',
         notificationsChanged([notificationEdge(withdrawn, 10)]),
       )
-      await screen.findByText('Canceled')
+      await screen.findByText(CANCELED_LINE)
       release()
 
       await screen.findByText(MARA_LINE)
-      expect(lines()).toEqual([ANSWER_LINE, MARA_LINE, OFFER_LINE])
-      expect(within(rows()[2]).getByText('Canceled')).toBeVisible()
+      expect(lines()).toEqual([ANSWER_LINE, MARA_LINE, CANCELED_LINE])
       expect(screen.queryByRole('link', { name: 'Review' })).not.toBeInTheDocument()
     })
   })
