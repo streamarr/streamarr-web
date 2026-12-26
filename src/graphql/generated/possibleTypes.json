@@ -126,6 +126,10 @@
       "RestrictedAccountCannotAdministerError",
       "RestrictedProfileRequiresHouseholdAdminError"
     ],
+    "ChangedProfileShare": [
+      "ProfileShare",
+      "RemovedProfileShare"
+    ],
     "ClearLanguageOverrideError": [
       "InvalidIdError",
       "ItemNotFoundError"
@@ -309,6 +313,9 @@
       "RestrictedAccountCannotAdministerError",
       "RestrictedHouseholdAdminError",
       "SameHouseholdError",
+      "ShareCodeNotFoundError",
+      "ShareCodeNotLiveError",
+      "ShareCodeRefusedError",
       "ShareNotActiveError",
       "ShareNotFoundError",
       "ShareNotPendingError",
@@ -354,6 +361,9 @@
       "ReasonRequiredError",
       "ReauthenticationRequiredError"
     ],
+    "IssueShareCodeError": [
+      "HouseholdNotFoundError"
+    ],
     "LanguagePreferenceItem": [
       "Episode",
       "Movie",
@@ -363,6 +373,9 @@
     "LibraryItemPlacement": [
       "MediaEdge",
       "RemovedFromList"
+    ],
+    "LookUpShareCodeError": [
+      "ShareCodeRefusedError"
     ],
     "MarkUnwatchedError": [
       "InvalidIdError",
@@ -467,6 +480,9 @@
       "RestrictedHouseholdAdminError",
       "RestrictedProfileRequiresHouseholdAdminError",
       "SameHouseholdError",
+      "ShareCodeNotFoundError",
+      "ShareCodeNotLiveError",
+      "ShareCodeRefusedError",
       "ShareNameConflictError",
       "ShareNotActiveError",
       "ShareNotFoundError",
@@ -479,13 +495,14 @@
       "UnknownEncoderPresetError"
     ],
     "OfferProfileShareError": [
-      "HouseholdNotFoundError",
       "ProfileAlreadySharedError",
-      "ProfileNotFoundError"
+      "ProfileNotFoundError",
+      "ShareCodeRefusedError"
     ],
     "OrderedEdge": [
       "ContinueWatchingEdge",
       "MediaEdge",
+      "ProfileShareEdge",
       "RecentlyAddedEdge"
     ],
     "PlaybackFormatAttempt": [
@@ -507,6 +524,10 @@
       "PlaybackStartupFailedError",
       "StartPositionOutOfRangeError",
       "TranscodeCapacityUnavailableError"
+    ],
+    "ProfileSharePlacement": [
+      "ProfileShareEdge",
+      "RemovedFromList"
     ],
     "RecentlyAddedItem": [
       "Episode",
@@ -721,6 +742,10 @@
       "Movie",
       "Season",
       "Series"
+    ],
+    "WithdrawShareCodeError": [
+      "ShareCodeNotFoundError",
+      "ShareCodeNotLiveError"
     ]
   }
 }
