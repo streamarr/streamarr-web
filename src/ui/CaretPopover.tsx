@@ -165,8 +165,15 @@ export function CaretPopover<Id>({
     return () => window.removeEventListener('resize', place)
   }, [anchorRef, explainedIndex, explanation, placement])
 
+  // Firefox does not scroll on focus while a line of the row is in sight. Safari scrolls later, and
+  // centers a row that is out of sight, so such a row is left to it.
   useEffect(() => {
-    checkedOrNearestRow(menuRef.current, 0)?.focus()
+    const menu = menuRef.current
+    const row = checkedOrNearestRow(menu, 0)
+    row?.focus()
+    if (menu && row && startsInSight(row, menu)) {
+      row.scrollIntoView({ block: 'nearest' })
+    }
   }, [])
 
   // Removing the focused row drops focus to the body without a focusin, so nothing else notices.
@@ -632,6 +639,10 @@ function checkedOrNearestRow(menu: HTMLElement | null, index: number): HTMLEleme
       row.getAttribute('role') === 'menuitemradio' && row.getAttribute('aria-checked') === 'true',
   )
   return checked ?? rows.at(Math.min(index, rows.length - 1))
+}
+
+function startsInSight(row: HTMLElement, menu: HTMLElement): boolean {
+  return row.getBoundingClientRect().top < menu.getBoundingClientRect().bottom
 }
 
 /** Moves focus between a menu's rows with the arrow keys, Home and End. */
