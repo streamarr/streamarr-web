@@ -6,6 +6,7 @@ import { CABIN, serveHouseholdSession, SMITH_FAMILY } from '../test/householdSes
 import {
   answerNotification,
   followingNotificationChanges,
+  notificationEdge,
   notificationsChanged,
   notificationsPage,
   offerNotification,
@@ -92,9 +93,13 @@ describe('Review while the admin visits another Household', () => {
     await user.click(await screen.findByRole('button', { name: /^Profile menu/ }))
     await screen.findByRole('button', { name: 'Notifications, 2 unread' })
 
-    // Another tab has marked everything as read.
+    // The mark of the request arrives live, and another tab then marks what was left.
     count.unread = 0
-    session.socket.publish('NotificationsChanged', notificationsChanged(null, 0))
+    const read = [offerNotification({ unread: false }), answerNotification({ unread: false })]
+    read.forEach((node, at) => {
+      const change = notificationsChanged([notificationEdge(node, at + 1)], read.length - 1 - at)
+      session.socket.publish('NotificationsChanged', change)
+    })
     await screen.findByRole('button', { name: 'Notifications' })
     const answered = answerDelivered('MarkNotificationsRead')
     mark.release()
