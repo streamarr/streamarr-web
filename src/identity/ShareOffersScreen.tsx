@@ -19,9 +19,11 @@ import { PageNotice } from '../ui/PageNotice'
 import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
 import styles from './Sharing.module.css'
+import { statusAt } from './shareLists'
 import { ShareRequest } from './ShareRequest'
 import { UPDATE_FAILED_MESSAGE } from './shareText'
 import { readMeAgain, useMe } from './useMe'
+import { useNow } from './useNow'
 import { useWaitingOffers, type PendingOffer } from './useWaitingOffers'
 
 type Household = MeQuery['me']['household']
@@ -181,6 +183,8 @@ function HouseholdOffers({
 
   // Ending the share later is easy, so accepting asks nothing.
   function acceptNow(offer: PendingOffer, button: HTMLButtonElement) {
+    // A decline that the server refused can still wait here for an offer that is gone.
+    setDeclining(null)
     // Browsers differ in where the focus goes when its button is disabled, so the button lets go.
     button.blur()
     pressed.current = button
@@ -192,10 +196,14 @@ function HouseholdOffers({
     setDeclining(offer)
   }
 
-  // While the list goes on past what it shows, an offer that is missing from it can still wait.
-  const hasMore = query.data?.householdShares.pageInfo.hasNextPage ?? false
+  const now = useNow([declining?.expiresAt ?? null])
+  // While the list goes on past what it shows, an offer that is missing from it can still wait,
+  // until its time runs out.
+  const mayWaitFurtherDown =
+    (query.data?.householdShares.pageInfo.hasNextPage ?? false) &&
+    (declining === null || statusAt(declining, now) === 'PENDING')
   const confirming =
-    offers.find((offer) => offer.id === declining?.id) ?? (hasMore ? declining : null)
+    offers.find((offer) => offer.id === declining?.id) ?? (mayWaitFurtherDown ? declining : null)
   // An offer that leaves the list while its confirmation is open, or after the answer to a decision
   // was lost, is no longer the admin's to decide, so the page says so. An offer that leaves while
   // their own decision is on its way, or after the server refused it, is that decision's to report.
@@ -206,7 +214,7 @@ function HouseholdOffers({
     !refusal?.byServer &&
     query.data !== undefined &&
     !query.error &&
-    !hasMore &&
+    !mayWaitFurtherDown &&
     !offers.some((offer) => offer.id === open)
   // The last offer that left the list so, until the page says it.
   const [left, setLeft] = useState<{ offerId: string } | null>(null)

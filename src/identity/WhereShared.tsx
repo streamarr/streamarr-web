@@ -13,7 +13,9 @@ import { FailureRow } from '../ui/Failure'
 import { ShareRequest } from './ShareRequest'
 import { ShareWithAnotherHousehold } from './ShareWithAnotherHousehold'
 import { SharingSection } from './SharingSection'
+import { statusAt } from './shareLists'
 import { UPDATE_FAILED_MESSAGE } from './shareText'
+import { useNow } from './useNow'
 import styles from './Sharing.module.css'
 
 export type ProfileShareRow = ProfileSharesQuery['profileShares']['edges'][number]['node']
@@ -110,14 +112,14 @@ export function WhereShared({
     if (endedElsewhere) sayEnded()
   }, [endedElsewhere])
 
+  const now = useNow([canceling?.expiresAt ?? null])
   // An offer that is accepted, canceled or runs out elsewhere while its confirmation is open no
   // longer waits, so the confirmation closes and the page says so.
   const canceledElsewhere =
     canceling !== null &&
     changing === null &&
-    !hasMore &&
     !refusal?.byServer &&
-    !shares.some((share) => share.id === canceling.id && share.status === 'PENDING')
+    !stillWaits(canceling, shares, { hasMore, now })
   function sayNotPending(share: ProfileShareRow) {
     onCancelingChange(null)
     onRefusalChange(null)
@@ -309,6 +311,19 @@ export function WhereShared({
       />
     </SharingSection>
   )
+}
+
+/**
+ * Whether the offer waits as far as the page knows: as the list shows it, or, when it is missing
+ * from a list that goes on past what it shows, until its time runs out.
+ */
+function stillWaits(
+  offer: ProfileShareRow,
+  listed: readonly ProfileShareRow[],
+  { hasMore, now }: { hasMore: boolean; now: Date },
+): boolean {
+  const shown = listed.find((share) => share.id === offer.id)
+  return (shown !== undefined || hasMore) && statusAt(shown ?? offer, now) === 'PENDING'
 }
 
 /** What stopping the share does, and what sharing with that Household again takes. */

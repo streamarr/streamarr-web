@@ -641,6 +641,30 @@ describe('Pending share requests', () => {
     )
   })
 
+  it('shouldSayTheNextAcceptCouldNotBeSentWhenARefusedDeclinesOfferIsGone', async () => {
+    const held = serveOffers([offer(), offerOfMara()])
+    server.use(
+      graphql.mutation('RejectProfileShare', () => {
+        held.offers = [offerOfMara()]
+        return HttpResponse.json({ data: { rejectProfileShare: notPendingPayload() } })
+      }),
+      graphql.mutation('AcceptProfileShare', () => HttpResponse.error()),
+    )
+    const { user } = renderAppAt(OFFERS)
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const accept = screen.getByRole('button', { name: "Accept Mara's Profile" })
+    await waitFor(() => expect(accept).toBeEnabled())
+
+    await user.click(accept)
+
+    expect(await screen.findByText("Couldn't update sharing.")).toBeVisible()
+    await waitFor(() => expect(accept).toBeEnabled())
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't update sharing.")
+    expect(screen.queryByText('That request is no longer pending.')).not.toBeInTheDocument()
+  })
+
   it('shouldOfferAnAcceptedProfileInTheProfileMenuWithoutAReload', async () => {
     const held = serveOffers([offer()])
     const own = profileFixture({ id: 'own', name: 'Sam', selected: true })
@@ -728,15 +752,29 @@ describe('Pending share requests', () => {
     serveOffers([offer()])
     const { user } = renderAppAt(OFFERS)
     await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
-    const newer = offersData([offer({ id: 'newer', profile: offeredProfile({ name: 'Mara' }) })])
-    newer.householdShares.pageInfo.hasNextPage = true
-    server.use(graphql.query('ShareOffers', answerWith(newer)))
+    server.use(graphql.query('ShareOffers', answerWith(firstOfMany([offerOfMara()]))))
 
     comeBackOnline()
 
     await screen.findByRole('button', { name: "Accept Mara's Profile", hidden: true })
     expect(screen.getByRole('dialog', { name: "Decline Alex's Profile?" })).toBeVisible()
     expect(screen.queryByText('That request is no longer pending.')).not.toBeInTheDocument()
+  })
+
+  it('shouldCloseTheConfirmationAndSaySoWhenTheOfferRunsOutInAListThatHasMoreThanItShows', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
+    onTestFinished(() => void vi.useRealTimers())
+    const alexs = offer({ expiresAt: new Date(Date.now() + HOUR).toISOString() })
+    serve()
+    server.use(graphql.query('ShareOffers', answerWith(firstOfMany([offerOfMara(), alexs]))))
+    const { user } = renderAppAt(OFFERS)
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
+
+    await act(() => vi.advanceTimersByTimeAsync(HOUR))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await noticed('That request is no longer pending.')
+    expect(screen.getByRole('button', { name: "Accept Mara's Profile" })).toBeEnabled()
   })
 
   it('shouldTakeTheServersWordsAwayWhenTheAdminClosesTheConfirmation', async () => {
@@ -1483,6 +1521,18 @@ describe('Share offers as they change elsewhere', () => {
     })
   })
 })
+
+function offerOfMara(): OfferNode {
+  const profile = offeredProfile({ id: 'mara', name: 'Mara' })
+  return offer({ id: 'offer-of-mara', profileId: 'mara', profile })
+}
+
+/** The first page of a list that goes on. */
+function firstOfMany(offers: OfferNode[]) {
+  const data = offersData(offers)
+  data.householdShares.pageInfo.hasNextPage = true
+  return data
+}
 
 // The confirmation holds a status of its own while a request is on its way, so the page's notice
 // is the one status only once the confirmation has closed.

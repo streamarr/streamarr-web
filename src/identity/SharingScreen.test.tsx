@@ -160,6 +160,13 @@ function serve(shares: ShareNode[] = [], account = me()) {
   return socket
 }
 
+/** The first page of a list that goes on. */
+function firstOfMany(shares: ShareNode[]) {
+  const data = sharesData(shares)
+  data.profileShares.pageInfo.hasNextPage = true
+  return data
+}
+
 // Answers each read of the shares with the next list or failure, and the last one from then on.
 function serveInTurn(...reads: (ShareNode[] | (() => Response))[]) {
   serve([], me([SMITH_FAMILY, CABIN]))
@@ -1819,9 +1826,8 @@ describe('Sharing', () => {
     serve([share({ status: 'ACTIVE' })])
     const { user } = renderAppAt(SHARING)
     await user.click(await screen.findByRole('button', { name: 'Stop sharing with Cabin' }))
-    const newer = sharesData([shareIntoAnotherHousehold({ status: 'ACTIVE' })])
-    newer.profileShares.pageInfo.hasNextPage = true
-    server.use(graphql.query('ProfileShares', answerWith(newer)))
+    const newer = shareIntoAnotherHousehold({ status: 'ACTIVE' })
+    server.use(graphql.query('ProfileShares', answerWith(firstOfMany([newer]))))
 
     comeBackOnline()
 
@@ -2443,6 +2449,37 @@ describe('Sharing as shares change elsewhere', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await noticed('The request to Cabin is no longer pending.')
     expect(screen.getByRole('button', { name: 'Stop sharing with Cabin' })).toBeEnabled()
+  })
+
+  it('shouldCloseTheCancelConfirmationAndSaySoWhenTheOfferIsAcceptedInAListThatHasMoreThanItShows', async () => {
+    const socket = serve([], me([SMITH_FAMILY, CABIN]))
+    server.use(graphql.query('ProfileShares', answerWith(firstOfMany([share()]))))
+    const { user } = renderAppAt(SHARING)
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
+    await followingShareChanges(socket)
+
+    socket.publish(
+      'ProfileShareChanged',
+      shareChanged(SHARE_ID, changedShare({ status: 'ACTIVE' })),
+    )
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await noticed('The request to Cabin is no longer pending.')
+  })
+
+  it('shouldCloseTheCancelConfirmationAndSaySoWhenTheOfferRunsOutInAListThatHasMoreThanItShows', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
+    onTestFinished(() => void vi.useRealTimers())
+    serve([], me([SMITH_FAMILY, CABIN]))
+    const expiresAt = new Date(Date.now() + DAY / 24).toISOString()
+    server.use(graphql.query('ProfileShares', answerWith(firstOfMany([share({ expiresAt })]))))
+    const { user } = renderAppAt(SHARING)
+    await user.click(await screen.findByRole('button', { name: 'Cancel request to Cabin' }))
+
+    await act(() => vi.advanceTimersByTimeAsync(DAY / 24))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await noticed('The request to Cabin is no longer pending.')
   })
 
   it('shouldMoveAShareToEarlierOffersAndSharesWhenItEndsElsewhere', async () => {
