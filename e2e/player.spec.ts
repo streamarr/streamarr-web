@@ -1317,6 +1317,135 @@ test('on a small phone held sideways the Quality menu shows its whole selected r
   expect(await shownShareOf(selected)).toBe(1)
 })
 
+// The viewer picks a replacement audio track and the server refuses with `refusal`, so the Audio chip
+// carries the caution and the track named `playing` plays on. Returns the chip.
+async function playOnAfterARefusedAudioTrack(
+  page: Page,
+  { request, multivariant, playing, refusal }: RefusedAudioTrack,
+): Promise<Locator> {
+  const commentary = { position: 3, name: 'Commentary', language: 'en', mediaEndSeconds: 7200 }
+  const playbackSession = playbackSessionStreaming({ replacementAudioTracks: [commentary] })
+  await routePlayer(page, request, {
+    multivariant,
+    operations: {
+      CreatePlaybackSession: { createPlaybackSession: { playbackSession, userErrors: [] } },
+      SwitchPlaybackAudioTrack: {
+        switchPlaybackAudioTrack: {
+          playbackSession,
+          userErrors: [{ __typename: 'PlaybackInvalidSpecificationError', message: refusal }],
+        },
+      },
+    },
+  })
+  await page.goto(PLAYER_PATH)
+  await expect(page.getByRole('slider', { name: 'Seek' })).toHaveAttribute('aria-disabled', 'false')
+  const chip = page.getByRole('button', { name: `Audio: ${playing}` })
+  await chip.click()
+  await page.getByRole('menuitemradio', { name: 'Commentary', exact: true }).click()
+  await expect(chip).toHaveAccessibleDescription(refusal)
+  return chip
+}
+
+interface RefusedAudioTrack {
+  request: APIRequestContext
+  multivariant: string
+  playing: string
+  refusal: string
+}
+
+interface OpenedByTouch {
+  name: string
+  chip: Locator
+  message: string
+  selected: string
+}
+
+// The viewer opens the menu `name` from its chip, then taps the caution in its heading.
+async function expectTheMessageAboveAWholeSelectedRow(
+  page: Page,
+  { name, chip, message, selected }: OpenedByTouch,
+): Promise<void> {
+  await chip.tap()
+  const menu = page.getByRole('menu', { name })
+  await headingCaution(page, message).tap()
+
+  const shown = shownMessage(menu, message)
+  await expect(shown).toBeInViewport({ ratio: 1 })
+  const messageBox = (await shown.boundingBox()) as Box
+  expect(messageBox.y + messageBox.height).toBeLessThanOrEqual((await popoverPlacement(menu)).top)
+  const row = menu.getByRole('menuitemradio', { checked: true })
+  await expect(row).toHaveText(selected)
+  // The browser rounds the menu's scroll position, which can hide up to half a pixel of the row.
+  expect(await shownShareOf(row)).toBeGreaterThan(0.98)
+}
+
+// A track name that takes two lines in the menu, on a track that is not the first.
+const A_LONG_AUDIO_NAME = 'Français, avec le commentaire de la réalisatrice'
+const MULTIVARIANT_PLAYING_A_LONG_AUDIO_NAME = MULTIVARIANT_WITH_TRACKS.replace(
+  'LANGUAGE="en",DEFAULT=YES',
+  'LANGUAGE="en",DEFAULT=NO',
+).replace(
+  'NAME="Français",LANGUAGE="fr",DEFAULT=NO',
+  `NAME="${A_LONG_AUDIO_NAME}",LANGUAGE="fr",DEFAULT=YES`,
+)
+
+test.describe('on a small touch screen held sideways', () => {
+  test.use({ hasTouch: true })
+
+  test('a tap on the caution in the Quality menu shows a message of three lines, and the whole selected row stays in sight', async ({
+    page,
+    request,
+  }) => {
+    await openPlayerShowingMedia(page, request)
+    const chip = await play720pConverted(page)
+    await pause(page)
+    await page.setViewportSize({ width: 568, height: 320 })
+
+    await expectTheMessageAboveAWholeSelectedRow(page, {
+      name: 'Quality',
+      chip,
+      message: FIXED_QUALITY_EXPLANATION,
+      selected: '720p',
+    })
+  })
+
+  for (const { shows, multivariant, playing, refusal } of [
+    {
+      shows: 'a message of three lines',
+      multivariant: MULTIVARIANT_WITH_TRACKS,
+      playing: 'English',
+      refusal:
+        "This video can't be played right now. Ask your server admin to check the server logs.",
+    },
+    {
+      shows: 'a message above a track name of two lines',
+      multivariant: MULTIVARIANT_PLAYING_A_LONG_AUDIO_NAME,
+      playing: A_LONG_AUDIO_NAME,
+      refusal: 'Every transcode slot is busy. Try again in a moment.',
+    },
+  ]) {
+    test(`a tap on the caution in the Audio menu shows ${shows}, and the whole selected row stays in sight`, async ({
+      page,
+      request,
+    }) => {
+      const chip = await playOnAfterARefusedAudioTrack(page, {
+        request,
+        multivariant,
+        playing,
+        refusal,
+      })
+      await page.setViewportSize({ width: 568, height: 320 })
+
+      await expectTheMessageAboveAWholeSelectedRow(page, {
+        name: 'Audio',
+        chip,
+        message: refusal,
+        selected: playing,
+      })
+    })
+  }
+})
+
 // The symbol is judged by the pixels the browser paints. At two device pixels to a CSS pixel its
 // stroke covers whole pixels, so a screenshot holds its solid color.
 test.describe(() => {

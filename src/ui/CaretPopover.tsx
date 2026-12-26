@@ -14,7 +14,8 @@ import { Icon } from './Icon'
 import { pathOnto, type PointerPath } from './pointerPath'
 import styles from './CaretPopover.module.css'
 
-// The surface scrolls its rows rather than rise closer than this to the top of the screen.
+// The surface scrolls its rows rather than rise closer than this to the top of the screen, unless
+// its chosen row would not fit whole.
 const SCREEN_EDGE_GAP_PX = 16
 // A caution's explanation is at most this wide, and sits this far from the surface.
 const EXPLANATION_MAX_WIDTH_PX = 240
@@ -135,9 +136,9 @@ export function CaretPopover<Id>({
   const headingId = useId()
   const messageId = useId()
 
-  // The explanation's side depends on where the surface lands, so both move together. The height
-  // limit is written once, at its final value: an interim taller limit would clamp the rows'
-  // scroll position, and the shorter one would not restore it.
+  // The explanation's side depends on where the surface lands, so both move together. No interim
+  // height limit is taller than the final one: it would clamp the rows' scroll position, and the
+  // shorter one would not restore it.
   useLayoutEffect(() => {
     const place = () => {
       const surface = surfaceRef.current
@@ -154,7 +155,7 @@ export function CaretPopover<Id>({
       })
       limitHeight({
         surface,
-        firstRow: rowsOf(menuRef.current)[0],
+        menu: menuRef.current,
         roomAbove: reservedRoom.current,
         placement,
       })
@@ -679,23 +680,32 @@ function placeExplanation({
 }
 
 // The rows scroll rather than come closer to the screen's edge than the gap: the top edge, plus the
-// room kept above them, for a menu above its anchor; the bottom edge for a menu below it.
+// room kept above them, for a menu above its anchor; the bottom edge for a menu below it. The gap
+// gives up only the height that the chosen row lacks.
 function limitHeight({
   surface,
-  firstRow,
+  menu,
   roomAbove,
   placement,
 }: {
   surface: HTMLElement | null
-  firstRow: HTMLElement | undefined
+  menu: HTMLElement | null
   roomAbove: number
   placement: Side
 }) {
-  if (!surface) {
+  if (!surface || !menu) {
     return
   }
-  const side = sideThatShowsARow({ surface, firstRow, roomAbove, placement })
-  surface.style.maxHeight = `${limitAfterMovingTo(side, surface, roomAbove)}px`
+  const side = sideThatShowsARow({ surface, firstRow: rowsOf(menu)[0], roomAbove, placement })
+  const limit = limitAfterMovingTo(side, surface, roomAbove)
+  surface.style.maxHeight = `${limit}px`
+  const lacking = heightLackingFor(checkedOrNearestRow(menu, 0), menu)
+  surface.style.maxHeight = `${limit + Math.min(lacking, SCREEN_EDGE_GAP_PX)}px`
+}
+
+function heightLackingFor(row: HTMLElement | undefined, menu: HTMLElement): number {
+  const needed = row?.getBoundingClientRect().height ?? 0
+  return Math.max(needed - menu.getBoundingClientRect().height, 0)
 }
 
 // A menu placed below its anchor goes above it instead where the screen ends too close under the
