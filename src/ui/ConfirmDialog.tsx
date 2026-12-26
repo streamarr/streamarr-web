@@ -1,4 +1,5 @@
 import { Modal } from '@mantine/core'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Icon } from './Icon'
 import type { IconName } from './Icon'
 import { DestructiveButton } from './DestructiveButton'
@@ -21,10 +22,12 @@ export function ConfirmDialog({
   disabled = false,
   error,
   icon,
+  children,
 }: Readonly<{
   opened: boolean
   title: string
-  body: string
+  /** What follows from the action, in one paragraph or several. */
+  body: string | readonly string[]
   confirmLabel: string
   /** Names the button that leaves without confirming: "Cancel", unless the action itself cancels. */
   dismissLabel?: string
@@ -40,7 +43,20 @@ export function ConfirmDialog({
   error?: string | null
   /** The glyph beside the confirm label, or null for none. */
   icon: IconName | null
+  /** What the person must fill in before they confirm. Its `data-autofocus` takes focus first. */
+  children?: ReactNode
 }>) {
+  const dismiss = useRef<HTMLButtonElement>(null)
+  // The pressed button is disabled while the request is on its way and gives up its focus. The dialog
+  // itself takes it, or the keyboard would reach the page behind, and hands it on after a refusal. A
+  // question that succeeded only closes a moment later, and the page has already placed the focus.
+  useEffect(() => {
+    const dialog = dismiss.current?.closest<HTMLElement>('[role="dialog"]')
+    if (!dialog || hasFocusedControl(dialog)) return
+    if (pending) dialog.focus()
+    else if (error) dismiss.current?.focus()
+  }, [pending, error])
+
   const content = (
     <>
       {icon && <Icon name={icon} size={16} />}
@@ -71,7 +87,12 @@ export function ConfirmDialog({
         body: styles.body,
       }}
     >
-      <p className={styles.consequence}>{body}</p>
+      {[body].flat().map((consequence) => (
+        <p key={consequence} className={styles.consequence}>
+          {consequence}
+        </p>
+      ))}
+      {children}
       {/* Mounted before the request starts, so the change of text is what gets announced. */}
       <output className={styles.status}>{pending ? 'Working…' : ''}</output>
       {error && (
@@ -81,6 +102,7 @@ export function ConfirmDialog({
       )}
       <div className={styles.actions}>
         <button
+          ref={dismiss}
           type="button"
           className={styles.cancel}
           onClick={onClose}
@@ -107,4 +129,9 @@ export function ConfirmDialog({
       </div>
     </Modal>
   )
+}
+
+function hasFocusedControl(dialog: HTMLElement): boolean {
+  const focused = document.activeElement
+  return focused !== dialog && dialog.contains(focused) && !focused?.matches(':disabled')
 }

@@ -4,6 +4,7 @@ import {
   type AcceptInvitationInput,
   AuthApiError,
   acceptInvitation as apiAcceptInvitation,
+  confirmPassword as apiConfirmPassword,
   type AuthTokens,
   login as apiLogin,
   logout as apiLogout,
@@ -13,7 +14,12 @@ import {
   type LoginInput,
   type SetupInput,
 } from './api'
-import { beginIdentitySwitch, holdOperations } from '../graphql/client'
+import {
+  beginIdentitySwitch,
+  holdOperations,
+  OperationOfEarlierIdentityError,
+  watchCurrentIdentity,
+} from '../graphql/client'
 import type { SubscriptionTransport } from '../graphql/subscriptionTransport'
 import { postCsrfTokenToServiceWorker } from './csrf'
 import { isSessionRefusal } from './refusals'
@@ -54,6 +60,8 @@ interface AuthContextValue {
    */
   selectHousehold: (householdId: string, options?: HouseholdSwitchOptions) => Promise<AuthTokens>
   selectProfile: (profileId: string, pin?: string) => Promise<AuthTokens>
+  /** Confirms the Account's password, for a change that needs it confirmed a short time ago. */
+  confirmPassword: (password: string) => Promise<AuthTokens>
   logout: () => Promise<void>
 }
 
@@ -205,6 +213,18 @@ export function AuthProvider({
       switchIdentity(({ isCurrent }) => apiSelectProfile(id, pin, { mayResend: isCurrent })),
     [switchIdentity],
   )
+  // The identity stays, so what the client holds of it stays too.
+  const confirmPassword = useCallback(
+    async (password: string) => {
+      const isCurrent = watchCurrentIdentity(apollo)
+      const tokens = await apiConfirmPassword(password, { mayResend: isCurrent }).finally(() => {
+        // Neither answer is about whoever has signed out, or in, since.
+        if (!isCurrent()) throw new OperationOfEarlierIdentityError()
+      })
+      return adopt(tokens)
+    },
+    [adopt, apollo],
+  )
   const logout = useCallback(async () => {
     sessionStore.markAnonymous()
     setSession(null)
@@ -215,8 +235,26 @@ export function AuthProvider({
   }, [apollo, renewal, sessionStore, subscriptions])
 
   const value = useMemo(
-    () => ({ session, login, setup, acceptInvitation, selectHousehold, selectProfile, logout }),
-    [session, login, setup, acceptInvitation, selectHousehold, selectProfile, logout],
+    () => ({
+      session,
+      login,
+      setup,
+      acceptInvitation,
+      selectHousehold,
+      selectProfile,
+      confirmPassword,
+      logout,
+    }),
+    [
+      session,
+      login,
+      setup,
+      acceptInvitation,
+      selectHousehold,
+      selectProfile,
+      confirmPassword,
+      logout,
+    ],
   )
 
   return <AuthContext value={value}>{children}</AuthContext>

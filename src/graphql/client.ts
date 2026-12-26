@@ -96,7 +96,7 @@ function discardResponsesSentBeforeStoreReset(cache: ResetCountingCache) {
   })
 }
 
-class OperationOfEarlierIdentityError extends Error {
+export class OperationOfEarlierIdentityError extends Error {
   constructor() {
     super('The operation belongs to the identity that was active before the identity switch.')
     this.name = 'OperationOfEarlierIdentityError'
@@ -207,6 +207,11 @@ class IdentitySwitchGate {
   bindToCurrent(): DefaultContext {
     return { [IDENTITY_GENERATION]: this.generation }
   }
+
+  watchCurrent(): () => boolean {
+    const generation = this.generation
+    return () => generation === this.generation
+  }
 }
 
 const gates = new WeakMap<ApolloClient, IdentitySwitchGate>()
@@ -240,6 +245,14 @@ export function holdOperations(client: ApolloClient): () => void {
  */
 export function boundToCurrentIdentity(client: ApolloClient): DefaultContext {
   return gateOf(client).bindToCurrent()
+}
+
+/**
+ * Answers, whenever it is asked, whether the identity current now is still the one of a client from
+ * createApolloClient: no sign-in, sign-out or successful switch has replaced it since.
+ */
+export function watchCurrentIdentity(client: ApolloClient): () => boolean {
+  return gateOf(client).watchCurrent()
 }
 
 const CSRF_RETRY_ATTEMPTED = 'csrfRetryAttempted'

@@ -4,8 +4,8 @@ import styles from './ShareCard.module.css'
 import { expiryLabel } from './shareText'
 
 /**
- * One share as a card: the Profile it brings, the Household it goes to or the TV it links, the facts
- * that are true of it, and what the person may do about it. Grey, and blue while it is `pending`.
+ * One share as a card, or a manager of a Profile: the Profile, Household, TV or person that it is
+ * about, the facts that are true of it, and what may be done. Grey, and blue while it is `pending`.
  */
 export function ShareCard({
   name,

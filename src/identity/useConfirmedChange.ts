@@ -19,6 +19,7 @@ export function useConfirmedChange<Row extends { id: string }>({
   hasMore,
   onGone,
   heading,
+  unconfirmed = () => UPDATE_FAILED_MESSAGE,
 }: {
   send: (row: Row) => Promise<readonly UserErrorLike[]>
   /** The queries of the lists that the change can alter. */
@@ -31,6 +32,8 @@ export function useConfirmedChange<Row extends { id: string }>({
   onGone: (row: Row) => void
   /** Takes focus when the person leaves a confirmation whose row, and so its button, is gone. */
   heading: RefObject<HTMLElement | null>
+  /** What the confirmation says when the server's answer is lost. */
+  unconfirmed?: (row: Row) => string
 }) {
   const client = useApolloClient()
   const [pending, setPending] = useState<Row | null>(null)
@@ -79,7 +82,7 @@ export function useConfirmedChange<Row extends { id: string }>({
         return false
       }
     } catch (error) {
-      setRefusal(refusalOfFailure(error, UPDATE_FAILED_MESSAGE))
+      setRefusal(refusalOfFailure(error, unconfirmed(row)))
       return false
     }
     setPending(null)

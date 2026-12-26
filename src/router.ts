@@ -62,7 +62,10 @@ export function createAppRouter({
     // back-navigation through on a stale answer, and the bounce carries the way back.
     subscriptions.stop()
     session.markAnonymous()
-    void router.navigate({ to: route, search: { redirect: router.state.location.href } })
+    // The sign-in page already knows where it leads back to.
+    if (router.latestLocation.pathname === route) return
+    const search = { redirect: router.state.location.href }
+    void router.navigate({ to: route, search, ...AFTER_SESSION_CHANGE })
   }
   apolloClient = createApolloClient(routeAuth, subscriptions.link)
   return { router, apolloClient, session, subscriptions }

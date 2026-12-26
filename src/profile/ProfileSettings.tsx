@@ -66,7 +66,7 @@ function SettingsOfAddressedProfile({ me }: Readonly<{ me: MeQuery['me'] }>) {
   const managed = useManagedProfiles(me)
   const complete = managed.profiles !== null
   const profiles = settingsProfiles(me, managed.profiles)
-  const { chosen, ready, open, landing } = useAddressedProfile(profiles, complete)
+  const { chosen, ready, open, landing, sayOnLeaving } = useAddressedProfile(profiles, complete)
   const unmanaged = useKnownUnmanaged(chosen)
   const nobody = complete && profiles.length === 0
   const listFailure = managed.error ? (
@@ -90,6 +90,7 @@ function SettingsOfAddressedProfile({ me }: Readonly<{ me: MeQuery['me'] }>) {
             ownHousehold: me.household,
             readManagedAgain: managed.readAfterRefusal,
             checkManaged: managed.readAgain,
+            sayOnLeaving,
           }}
         >
           <LandingNoticeContext value={landing}>
