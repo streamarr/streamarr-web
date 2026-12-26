@@ -12,7 +12,13 @@ import {
 } from '../test/graphqlResponses'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
 import { managerChangesOf } from '../test/managerChangeFixtures'
-import { INVITATION_CODE, invitationEdge, managerInvitation } from '../test/profileManagersFixtures'
+import {
+  ALEX_MANAGES,
+  INVITATION_CODE,
+  invitationEdge,
+  KIM_MANAGES,
+  managerInvitation,
+} from '../test/profileManagersFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 import {
@@ -22,6 +28,7 @@ import {
   serveSettingsProfiles,
   type TestProfile,
 } from '../test/settingsProfiles'
+import { textsThatAppear } from '../test/textsThatAppear'
 import { textsIn } from '../test/textsIn'
 
 type User = ReturnType<typeof renderAppAt>['user']
@@ -315,13 +322,15 @@ describe('inviting a manager', () => {
 
     await press(user, 'Cancel invitation to jo@example.com')
     const question = await screen.findByRole('dialog')
+    // Kim shows once the lists have been read again after the cancel.
+    state.managers.set(ROBIN.id, [ALEX_MANAGES, KIM_MANAGES])
     await user.click(within(question).getByRole('button', { name: 'Cancel invitation' }))
-    await waitFor(() => expect(state.managerChanges).toEqual([['cancel', 'jo@example.com']]))
-    expect(screen.queryByText(/its link/)).not.toBeInTheDocument()
+    await within(await row()).findByText('Kim')
+    const seen = textsThatAppear()
     release()
 
     expect(await screen.findByText(/so its link no longer works\.$/)).toBeVisible()
-    expect(screen.queryByText(LINK)).not.toBeInTheDocument()
+    expect(seen().filter((text) => text.includes(LINK))).toEqual([])
   })
 
   it('shouldLeaveFocusInAQuestionThatIsOpenWhenTheLinkShows', async () => {

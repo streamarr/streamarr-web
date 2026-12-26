@@ -2,7 +2,12 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import { graphql, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { deferred } from '../test/deferred'
-import { comeBackOnline, networkFailure, readsThatCanBeHeld } from '../test/graphqlResponses'
+import {
+  answerDelivered,
+  comeBackOnline,
+  networkFailure,
+  readsThatCanBeHeld,
+} from '../test/graphqlResponses'
 import { SOCKET_RECONNECT_DEADLINE_MS, serveGraphqlSocket } from '../test/graphqlSocket'
 import { managerChangesOf } from '../test/managerChangeFixtures'
 import {
@@ -28,6 +33,7 @@ import {
   serveSettingsProfiles,
   type TestProfile,
 } from '../test/settingsProfiles'
+import { textsThatAppear } from '../test/textsThatAppear'
 
 const HOUR = 60 * 60 * 1000
 
@@ -66,17 +72,6 @@ const removalNews = () =>
     },
     1,
   )
-
-/** Notes the whole text of the page each time it changes, from now on. */
-function textsThatAppear() {
-  const texts: string[] = []
-  const observer = new MutationObserver(() => texts.push(document.body.textContent))
-  observer.observe(document.body, { childList: true, subtree: true, characterData: true })
-  return () => {
-    observer.disconnect()
-    return texts
-  }
-}
 
 /** Opens a Profile's settings, and waits until the page follows its managers and has read them. */
 async function follow(
@@ -384,8 +379,7 @@ describe('the open list of a Profile’s managers', () => {
   it('shouldStayWhenAReadFromBeforeThePersonManagedTheProfileAgainAnswersLate', async () => {
     const { changes, socket, state } = await follow(ROBIN)
     const reads = readsThatCanBeHeld(() => ({ ...managedProfilesFixture(state.managed) }))
-    const answers = vi.fn(reads.resolver)
-    server.use(graphql.query('ManagedProfiles', answers))
+    server.use(graphql.query('ManagedProfiles', reads.resolver))
     const read = reads.holdNext()
     state.managed = [ALEX, SAM]
     act(() => socket.publish('NotificationsChanged', notificationsChanged([removalNews()])))
@@ -393,12 +387,16 @@ describe('the open list of a Profile’s managers', () => {
     state.managed = [ALEX, ROBIN, SAM]
     state.managers.set(ROBIN.id, [ALEX_MANAGES, KIM_MANAGES])
 
+    const readAgain = answerDelivered('ManagedProfiles')
     changes.manager(managerEdge(ALEX_MANAGES))
     await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Kim']))
-    await waitFor(() => expect(answers).toHaveResolvedTimes(1))
+    await act(() => readAgain)
     const seen = textsThatAppear()
-    read.release()
-    await waitFor(() => expect(answers).toHaveResolvedTimes(2))
+    const late = answerDelivered('ManagedProfiles')
+    await act(async () => {
+      read.release()
+      await late
+    })
 
     changes.manager(managerEdge(JO_MANAGES))
     await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Jo', 'Kim']))
