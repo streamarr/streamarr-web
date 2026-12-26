@@ -309,7 +309,7 @@ describe('the link of an invitation to manage a Profile', () => {
     expect(await screen.findByText("Kim invited you to manage Robin's Profile.")).toBeVisible()
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
     expect(router.state.location.href).toBe(PAGE)
-    expect(router.history.length).toBe(1)
+    expect(router.history).toHaveLength(1)
     expect(received.asked).toEqual([['look up', INVITATION_CODE]])
     expect(JSON.stringify(write.mock.calls)).not.toContain(INVITATION_CODE)
     expect(textsIn(apolloClient).filter((text) => text.includes(INVITATION_CODE))).toEqual([])
