@@ -62,14 +62,14 @@ export async function comeBackOnline(page: Page) {
   await page.evaluate(() => window.dispatchEvent(new Event('online')))
 }
 
-/** Waits until the page's live connection carries its subscriptions. */
-export async function expectLive(request: APIRequestContext) {
+/** Waits until the page's live connection carries this subscription. */
+export async function expectLive(request: APIRequestContext, subscription = 'WatchStateChanged') {
   await expect
     .poll(async () => {
       const report = await request.get(`${STUB_URL}/__test/socket`)
       return ((await report.json()) as { live: string[] }).live
     })
-    .toContain('WatchStateChanged')
+    .toContain(subscription)
 }
 
 /** Notes from now on whether the page ever says that the sign-in expired, even for a moment. */
@@ -119,7 +119,7 @@ export async function expectScanToShowLive(page: Page, request: APIRequestContex
     .getByRole('article', { name: 'Movies settings' })
     .locator('[data-library-status]')
   await expect(status).toHaveText('Healthy')
-  await expectLive(request)
+  await expectLive(request, 'LibraryStatusChanged')
   const administration = { ...MOVIES.administration, status: 'SCANNING' }
   await request.post(`${STUB_URL}/__test/socket/publish`, {
     data: {
