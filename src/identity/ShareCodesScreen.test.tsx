@@ -1152,18 +1152,30 @@ describe('Share codes', () => {
 
   // The server works out that a code expired as it reads, so a use that began in time can land later.
   it('shouldSayThatTheCodeWasUsedWhenTheServerFirstSaidThatItExpired', async () => {
+    const expiresAt = new Date(Date.now() + HOUR).toISOString()
     serve()
-    serveIssue()
-    const status = answersInTurn(
-      answerWith({ shareCode: liveCode() }),
-      answerWith({ shareCode: liveCode({ status: 'EXPIRED' }) }),
-      answerWith({ shareCode: liveCode({ status: 'SPENT' }) }),
+    serveIssue({ shareCode: liveCode({ expiresAt }) })
+    let status: ShareCodeNode['status'] = 'LIVE'
+    server.use(
+      graphql.query('IssuedShareCodeStatus', () =>
+        HttpResponse.json({ data: { shareCode: liveCode({ status, expiresAt }) } }),
+      ),
     )
-    server.use(graphql.query('IssuedShareCodeStatus', status.resolver))
-    const { user } = renderAppAt(CODES)
-    await issue(user)
-    comeBackOnline()
+    renderAppAt(CODES)
+    await screen.findByRole('region', { name: 'Live codes' })
+    vi.useFakeTimers()
+    try {
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Issue a share code' }))
+        await vi.advanceTimersByTimeAsync(100)
+      })
+      status = 'EXPIRED'
+      await act(async () => vi.advanceTimersByTimeAsync(HOUR))
+    } finally {
+      vi.useRealTimers()
+    }
     await screen.findByText(/This share code expired/)
+    status = 'SPENT'
 
     comeBackOnline()
 
