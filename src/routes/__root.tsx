@@ -56,12 +56,7 @@ const AMBIENT_ROUTES = new Set<FileRouteTypes['id']>([
 const PLAYER_ROUTES = new Set<FileRouteTypes['id']>(['/_authenticated/play/$mediaFileId'])
 
 function RootLayout() {
-  const signedIn = useRouterState({
-    select: (state) =>
-      state.matches.some(
-        (match) => match.routeId === '/_authenticated' && match.status === 'success',
-      ),
-  })
+  const signedIn = useSignedInPageIsOpen()
   const ceremony = useRouterState({
     select: (state) => state.matches.some((match) => CEREMONY_ROUTES.has(match.routeId)),
   })
@@ -102,6 +97,18 @@ function ExpiredSignIn() {
   return <ExpiredSignInToast shown={expired && !player} onSignInAgain={signInAgain} />
 }
 
+// 'success', not just present: the match exists (with a 'pending' status) the instant the path
+// matches, before beforeLoad's session probe has actually vouched for it — chrome mounted then
+// would fire its own queries against an unconfirmed session and race the guard's own redirect.
+function useSignedInPageIsOpen() {
+  return useRouterState({
+    select: (state) =>
+      state.matches.some(
+        (match) => match.routeId === '/_authenticated' && match.status === 'success',
+      ),
+  })
+}
+
 function usePlayerIsOpen() {
   return useRouterState({
     select: (state) => state.matches.some((match) => PLAYER_ROUTES.has(match.routeId)),
@@ -109,15 +116,7 @@ function usePlayerIsOpen() {
 }
 
 function RootFrame() {
-  // 'success', not just present: the match exists (with a 'pending' status) the instant the path
-  // matches, before beforeLoad's session probe has actually vouched for it — chrome mounted then
-  // would fire its own queries against an unconfirmed session and race the guard's own redirect.
-  const signedIn = useRouterState({
-    select: (state) =>
-      state.matches.some(
-        (match) => match.routeId === '/_authenticated' && match.status === 'success',
-      ),
-  })
+  const signedIn = useSignedInPageIsOpen()
   const ceremony = useRouterState({
     select: (state) => state.matches.some((match) => CEREMONY_ROUTES.has(match.routeId)),
   })
