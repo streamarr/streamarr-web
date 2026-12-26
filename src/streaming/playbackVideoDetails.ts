@@ -34,6 +34,7 @@ const REWRITES: Record<string, string> = {
   STRIP_DOLBY_VISION: 'Dolby Vision removed',
   STRIP_HDR10_PLUS: 'HDR10+ removed',
   NORMALIZE_DOLBY_VISION_RECORD: 'Dolby Vision record normalized',
+  NAME_ASSUMED_SOURCE_MATRIX: 'Color matrix added',
 }
 
 function nameIn(names: Record<string, string>, value: string | null | undefined): string | null {

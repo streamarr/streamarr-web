@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { VideoCodecProfile } from '../graphql/generated/graphql'
+import type { BitstreamRewrite, VideoCodecProfile } from '../graphql/generated/graphql'
 import { playbackDecision } from '../test/playbackSession'
 import { videoRows } from './playbackDecisionText'
 import { videoFormatDetails } from '../test/videoFormatDetails'
@@ -60,6 +60,21 @@ describe('playback video details', () => {
     expect(videoRows({ ...video, source: { ...video.source, details } })).toContainEqual(
       expect.objectContaining({ name: 'Dolby Vision profile', original: '8.1 · level 0' }),
     )
+  })
+
+  // The server sends this rewrite, but the pinned schema does not list it yet.
+  it('shouldSayThatACopyAddedTheColorMatrixWhenTheServerNamesThatRewrite', () => {
+    const { video } = playbackDecision({ streamSessionId: 'stream-1' })
+    const details = videoFormatDetails({
+      bitstreamRewrites: ['NAME_ASSUMED_SOURCE_MATRIX' as BitstreamRewrite],
+    })
+
+    expect(videoRows({ ...video, output: { ...video.output, details } })).toContainEqual({
+      name: 'Bitstream changes',
+      original: 'None',
+      playing: 'Color matrix added',
+      changed: true,
+    })
   })
 
   // The names of streamarr-ux's PlaybackData.md, which a reason's sentence uses as well.
