@@ -52,11 +52,13 @@ export function useOlderNotifications(
     if (!after || reading.current === after) return
     reading.current = after
     setFailure(null)
-    void read(after)
-      .catch(setFailure)
-      .finally(() => {
-        reading.current = null
-      })
+    // The list can end elsewhere by the time a page answers, and then another read has taken over.
+    const settle = (error: unknown) => {
+      if (reading.current !== after) return
+      reading.current = null
+      setFailure(error)
+    }
+    void read(after).then(() => settle(null), settle)
   }
 
   return { failure, load }

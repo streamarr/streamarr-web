@@ -809,6 +809,41 @@ describe('Older Notifications', () => {
     ])
   })
 
+  it('shouldSayNothingOfAnOlderPageThatFailsOnceTheListEndsElsewhere', async () => {
+    serve()
+    const failure = deferred()
+    onTestFinished(failure.resolve)
+    const after = [] as string[]
+    const newest = { page: NEWEST }
+    const stillMore = notificationsPage([answerAbout('Leo')], { from: 3, hasNextPage: true })
+    server.use(
+      graphql.query('Notifications', async ({ variables }) => {
+        const cursor = (variables as { after?: string | null }).after
+        if (!cursor) return HttpResponse.json({ data: newest.page })
+        after.push(cursor)
+        if (after.length > 1) return HttpResponse.json({ data: stillMore })
+        await failure.promise
+        return HttpResponse.json({ errors: [{ message: 'boom' }] })
+      }),
+    )
+    renderAppAt(NOTIFICATIONS)
+    await screen.findByText('“Cabin” accepted the Profile “Alex”.')
+    await reachTheEndOfTheList()
+    await waitFor(() => expect(after).toHaveLength(1))
+    // More arrived than one page holds, so the list starts anew and ends after Ana's news.
+    newest.page = notificationsPage([answerAbout('Ana')], { from: 0, hasNextPage: true })
+    comeBackOnline()
+    await waitFor(() => expect(lines()).toHaveLength(1))
+
+    await reachTheEndOfTheList()
+    await screen.findByText('“Cabin” accepted the Profile “Leo”.')
+    const answered = answerDelivered('Notifications')
+    failure.resolve()
+    await answered
+
+    await expect(screen.findByRole('alert', {}, { timeout: 200 })).rejects.toThrow()
+  })
+
   it('shouldShowOnlyTheNewestPageWhenThePersonReturns', async () => {
     serve()
     servePages(NEWEST, OLDER)
