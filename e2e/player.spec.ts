@@ -1463,6 +1463,25 @@ test.describe('on a small touch screen held sideways', () => {
     })
   })
 
+  test("a screen too low for the message and a row keeps the Quality menu's heading and its message on screen", async ({
+    page,
+    request,
+  }) => {
+    await openPlayerShowingMedia(page, request)
+    const chip = await play720pConverted(page)
+    await pause(page)
+    await page.setViewportSize({ width: 568, height: 228 })
+
+    await chip.tap()
+
+    const caution = headingCaution(page, FIXED_QUALITY_EXPLANATION)
+    await expect(caution).toBeInViewport({ ratio: 1 })
+    await caution.tap()
+    const menu = page.getByRole('menu', { name: 'Quality' })
+    // The edge of the screen cuts the message's padding here, which is 11% of its height.
+    await expect(shownMessage(menu, FIXED_QUALITY_EXPLANATION)).toBeInViewport({ ratio: 0.85 })
+  })
+
   for (const { shows, multivariant, playing, refusal } of [
     {
       shows: 'a message of three lines',

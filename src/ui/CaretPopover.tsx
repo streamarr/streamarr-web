@@ -708,7 +708,8 @@ function limitHeight({
     return
   }
   const side = sideThatShowsARow({ surface, firstRow: rowsOf(menu)[0], roomAbove, placement })
-  const limit = limitAfterMovingTo(side, surface, roomAbove)
+  // The browser ignores a negative height, and the surface would then have no limit.
+  const limit = Math.max(limitAfterMovingTo(side, surface, roomAbove), 0)
   surface.style.maxHeight = `${limit}px`
   const lacking = heightLackingFor(checkedOrNearestRow(menu, 0), menu)
   surface.style.maxHeight = `${limit + Math.min(lacking, SCREEN_EDGE_GAP_PX)}px`
