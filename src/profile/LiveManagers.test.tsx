@@ -506,6 +506,25 @@ describe('what the person is doing when a change arrives', () => {
     expect(screen.queryByText(new RegExp(INVITATION_CODE))).not.toBeInTheDocument()
   })
 
+  it('shouldSayThatTheLinkNoLongerWorksWhenTheInvitationIsAnsweredBeforeTheListIsReadAgain', async () => {
+    const { changes, state, user } = await follow(ROBIN)
+    const reads = readsThatCanBeHeld(() => profileManagersData([ALEX_MANAGES], []))
+    server.use(graphql.query('ProfileManagers', reads.resolver))
+    const read = reads.holdNext()
+    await user.click(screen.getByRole('button', { name: 'Invite a manager' }))
+    await user.keyboard('jo@example.com{Enter}')
+    await read.arrived
+
+    changes.invitation(removedFromList(state.invitations[0].id))
+    await waitFor(async () => expect(await listed()).toEqual(['Alex']))
+    read.release()
+
+    expect(
+      await screen.findByText(/^This invitation to jo@example\.com no longer waits/),
+    ).toBeVisible()
+    expect(screen.queryByText(new RegExp(INVITATION_CODE))).not.toBeInTheDocument()
+  })
+
   it('shouldListANewInvitationOnceAtItsPlaceWhenItsChangeComesBeforeTheAnswer', async () => {
     const { changes, user } = await follow(ROBIN)
     const sent = managerInvitation({ id: 'invitation-1', profileId: ROBIN.id })

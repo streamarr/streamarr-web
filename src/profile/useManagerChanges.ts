@@ -108,7 +108,7 @@ export function useManagerChanges({
     invite: async (email: string): Promise<InviteAnswer> => {
       try {
         const answer = await send(email)
-        if (answer.kind === 'issued') await readListsAgain()
+        if (answer.kind === 'issued') void readListsAgain()
         return answer
       } catch (error) {
         // The server may have made it, though its answer is lost, or the right may have ended.
