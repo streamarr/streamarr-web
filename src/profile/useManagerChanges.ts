@@ -3,6 +3,7 @@ import { useApolloClient } from '@apollo/client/react'
 import {
   CancelManagerInvitationDocument,
   InviteProfileManagerDocument,
+  ManagerInvitationFieldsFragmentDoc,
   ProfileManagersDocument,
   RelinquishProfileManagementDocument,
   RemoveProfileManagerDocument,
@@ -145,6 +146,13 @@ function unlistManager(cache: ApolloCache, profileId: string, accountId: string)
  * canceled with a manager, and what keeps a Profile from being deleted, go by that list.
  */
 function listInvitation(cache: ApolloCache, profileId: string, invitation: WaitingInvitation) {
+  const known = cache.readFragment({
+    fragment: ManagerInvitationFieldsFragmentDoc,
+    fragmentName: 'ManagerInvitationFields',
+    from: invitation,
+  })
+  // The person can have canceled it before this answer came.
+  if (known && known.status !== 'PENDING') return
   cache.updateQuery({ query: ProfileManagersDocument, variables: { profileId } }, (held) => {
     if (!held) return held
     const { pendingManagerInvitationsForProfile: waiting } = held
