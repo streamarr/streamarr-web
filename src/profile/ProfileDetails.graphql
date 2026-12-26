@@ -1,0 +1,15 @@
+fragment ProfileDetailsFields on ProfileAdministration {
+  __typename
+  id
+  name
+  pinConfigured
+  restricted
+  readerAuthority
+}
+
+# Null for a reader who only watches as the Profile: the session's own answer names it.
+query ProfileDetails($profileId: ID!) {
+  profileAdministration(profileId: $profileId) {
+    ...ProfileDetailsFields
+  }
+}

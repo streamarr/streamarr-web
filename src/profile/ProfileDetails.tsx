@@ -1,0 +1,150 @@
+import { useApolloClient, useQuery } from '@apollo/client/react'
+import { Center, Loader } from '@mantine/core'
+import { useEffect, useEffectEvent, useRef } from 'react'
+import {
+  ProfileDetailsDocument,
+  type ProfileAuthority,
+  type ProfileDetailsFieldsFragment,
+} from '../graphql/generated/graphql'
+import { refetchAfterReadsInFlight } from '../graphql/readAgain'
+import { requestFailureMessage } from '../graphql/requestErrors'
+import settingsStyles from '../styles/settings.module.css'
+import { FailureRow } from '../ui/Failure'
+import { PageNotice } from '../ui/PageNotice'
+import { useFocusFallback } from '../ui/useFocusFallback'
+import { usePageNotice } from '../ui/usePageNotice'
+import { useLandingNotice } from './landingNotice'
+import { ProfileHeading } from './ProfileHeading'
+import { ProfileSetting } from './ProfileSetting'
+import { theProfile, TheProfile, type SettingsProfile } from './settingsProfile'
+import { dropManagedProfile } from './useManagedProfiles'
+import styles from './ProfileDetails.module.css'
+
+/** A Profile's name and whether it has a PIN; a reader who can't change them learns who does. */
+export function ProfileDetails({
+  profile: listed,
+  readManagedAgain,
+}: Readonly<{
+  profile: SettingsProfile
+  /** Asks the server again whom the Account manages. */
+  readManagedAgain: () => Promise<void>
+}>) {
+  const { cache } = useApolloClient()
+  const query = useQuery(ProfileDetailsDocument, {
+    variables: { profileId: listed.id },
+    fetchPolicy: 'cache-and-network',
+  })
+  const answer = query.data?.profileAdministration ?? null
+  const manages = answer?.readerAuthority === 'MANAGES'
+  // An answer from before management ended holds what the reader may no longer see.
+  const details = manages && listed.managed === false ? null : answer
+  // The page's own answer is the first to know of a rename made elsewhere, while it can be read.
+  const profile = { ...listed, name: (!query.error && details?.name) || listed.name }
+  // The answer and the list of managed Profiles are read apart, so one can be from before a change.
+  const disagree = query.data !== undefined && profile.managed === !manages
+  async function readAgain() {
+    const { data } = await refetchAfterReadsInFlight(query.observable)
+    // This answer is newer than the list, which can fail to be read again.
+    if (data?.profileAdministration?.readerAuthority !== 'MANAGES')
+      dropManagedProfile(cache, listed.id)
+  }
+  const readBothAgain = useEffectEvent(async () => {
+    // First the list: a read of the Profile sent now would join the one that has just answered,
+    // which can be from before management began.
+    await readManagedAgain()
+    await readAgain()
+  })
+  useEffect(() => {
+    if (disagree && !query.error) readBothAgain().catch(() => undefined)
+  }, [disagree, query.error])
+  const { notice, count, heading, announce, dismiss } = usePageNotice()
+  useLandingNotice(announce)
+  useEndOfRight(profile, query.data && details, manages, announce)
+  const content = useFocusFallback(heading)
+
+  return (
+    <div ref={content}>
+      <ProfileHeading profile={profile} headingRef={heading} />
+      <PageNotice count={count} onDismiss={dismiss}>
+        {notice}
+      </PageNotice>
+      {query.error && (
+        <FailureRow onRetry={readAgain}>
+          {requestFailureMessage(query.error, `Couldn't load ${theProfile(profile)}.`)}
+        </FailureRow>
+      )}
+      {!query.error && !query.data && (
+        <Center h={200}>
+          <Loader role="status" aria-label={`Loading ${theProfile(profile)}`} />
+        </Center>
+      )}
+      {!query.error && query.data && <Settings profile={profile} details={details} />}
+    </div>
+  )
+}
+
+function Settings({
+  profile,
+  details,
+}: Readonly<{
+  profile: SettingsProfile
+  details: ProfileDetailsFieldsFragment | null
+}>) {
+  return (
+    <div className={settingsStyles.formPanel}>
+      <ProfileSetting label="Name">
+        <p>{profile.name}</p>
+      </ProfileSetting>
+      {details && (
+        <ProfileSetting label="PIN">
+          <p>{details.pinConfigured ? 'Set' : 'Not set'}</p>
+        </ProfileSetting>
+      )}
+      {!details?.readerAuthority && (
+        <p className={styles.note}>
+          {profile.own ? `${TheProfile(profile)}'s` : `${profile.name}'s`} managers change these
+          settings.
+        </p>
+      )}
+    </div>
+  )
+}
+
+type Authority = ProfileAuthority | 'NONE'
+
+/**
+ * Says so when the Account's right to change the Profile ends while its page is open. Of a Profile
+ * that was in the list of managed ones, the page that opens once it leaves that list says it.
+ */
+function useEndOfRight(
+  profile: SettingsProfile,
+  /** What the reader may know of it, or undefined until the first answer. */
+  details: ProfileDetailsFieldsFragment | null | undefined,
+  /** Whether the latest answer says that the Account manages it, though the list may not yet. */
+  manages: boolean,
+  announce: (notice: string) => void,
+) {
+  const authority: Authority | undefined =
+    details === undefined ? undefined : (details?.readerAuthority ?? 'NONE')
+  const held = useRef<Authority | undefined>(authority)
+  const wasListed = useRef(false)
+  const settle = useEffectEvent((before: Authority | undefined) => {
+    if (before === 'MANAGES' && !wasListed.current)
+      announce(`You no longer manage ${profile.own ? 'your Profile' : profile.name}.`)
+    if (before === 'SUPERVISES' && authority === 'NONE' && !manages)
+      announce(
+        details?.restricted === false
+          ? `${profile.name} is no longer restricted.`
+          : `You no longer supervise ${profile.name}.`,
+      )
+  })
+  useEffect(() => {
+    if (profile.managed) wasListed.current = true
+  }, [profile.managed])
+  useEffect(() => {
+    if (!authority) return
+    const before = held.current
+    held.current = authority
+    if (before !== authority) settle(before)
+  }, [authority])
+}

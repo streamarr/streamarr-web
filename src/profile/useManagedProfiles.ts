@@ -1,4 +1,4 @@
-import type { ApolloClient } from '@apollo/client'
+import type { ApolloCache, ApolloClient } from '@apollo/client'
 import { useApolloClient, useQuery } from '@apollo/client/react'
 import { canonicalStringify } from '@apollo/client/utilities'
 import { useEffect, useState } from 'react'
@@ -77,6 +77,16 @@ export function useManagedProfiles(me: MeQuery['me']): ManagedProfiles {
       return reader.readAgain()
     },
   }
+}
+
+/** Takes a Profile out of the list once another answer says that the Account manages it no more. */
+export function dropManagedProfile(cache: ApolloCache, profileId: string) {
+  cache.updateQuery({ query: ManagedProfilesDocument }, (list) => {
+    if (!list) return undefined
+    const { managedProfiles } = list.me
+    const edges = managedProfiles.edges.filter(({ node }) => node.profile.id !== profileId)
+    return { me: { ...list.me, managedProfiles: { ...managedProfiles, edges } } }
+  })
 }
 
 /** Reads the list into the cache. */

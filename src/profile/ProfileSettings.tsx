@@ -1,6 +1,7 @@
+import { useQuery } from '@apollo/client/react'
 import { Center, Loader } from '@mantine/core'
 import { Outlet } from '@tanstack/react-router'
-import type { MeQuery } from '../graphql/generated/graphql'
+import { ProfileDetailsDocument, type MeQuery } from '../graphql/generated/graphql'
 import { requestFailureMessage } from '../graphql/requestErrors'
 import { useMe } from '../identity/useMe'
 import settingsStyles from '../styles/settings.module.css'
@@ -13,6 +14,12 @@ import { hasSharing, settingsProfiles, type SettingsProfile } from './settingsPr
 import { useAddressedProfile } from './useAddressedProfile'
 import { useManagedProfiles } from './useManagedProfiles'
 
+const DETAILS: SettingsSection = {
+  to: '/settings/profile/details',
+  icon: 'profile-details',
+  label: 'Profile',
+  region: 'Profile',
+}
 const LANGUAGES: SettingsSection = {
   to: '/settings/profile/languages',
   icon: 'languages',
@@ -28,7 +35,9 @@ const SHARING: SettingsSection = {
 
 /** The sections that a Profile's settings have. Sharing is absent for who may not decide on it. */
 function sectionsOf(profile: SettingsProfile | undefined): SettingsSection[] {
-  return profile && hasSharing(profile) === false ? [LANGUAGES] : [LANGUAGES, SHARING]
+  return profile && hasSharing(profile) === false
+    ? [DETAILS, LANGUAGES]
+    : [DETAILS, LANGUAGES, SHARING]
 }
 
 /** Names the Profile in the address of each of its settings, as Reload, Back and a copy keep it. */
@@ -58,6 +67,7 @@ function SettingsOfAddressedProfile({ me }: Readonly<{ me: MeQuery['me'] }>) {
   const complete = managed.profiles !== null
   const profiles = settingsProfiles(me, managed.profiles)
   const { chosen, ready, open, landing } = useAddressedProfile(profiles, complete)
+  const unmanaged = useKnownUnmanaged(chosen)
   const nobody = complete && profiles.length === 0
   const listFailure = managed.error ? (
     <FailureRow className={settingsStyles.failureRow} onRetry={managed.readAgain}>
@@ -69,7 +79,7 @@ function SettingsOfAddressedProfile({ me }: Readonly<{ me: MeQuery['me'] }>) {
     <SettingsLayout
       title="Profile settings"
       subject={chosen && <ProfileChoice profiles={profiles} chosen={chosen} onChoose={open} />}
-      sections={sectionsOf(chosen)}
+      sections={sectionsOf(chosen && unmanaged ? { ...chosen, managed: false } : chosen)}
       search={chosen && { profile: chosen.id }}
     >
       {listFailure}
@@ -89,6 +99,18 @@ function SettingsOfAddressedProfile({ me }: Readonly<{ me: MeQuery['me'] }>) {
       {!ready && !listFailure && (nobody ? <NobodyToSet /> : <SettingsLoading />)}
     </SettingsLayout>
   )
+}
+
+/** Whether a Profile's own page knows that the Account doesn't manage it, before the list does. */
+function useKnownUnmanaged(profile: SettingsProfile | undefined): boolean {
+  const listed = profile?.managed !== null
+  const { data } = useQuery(ProfileDetailsDocument, {
+    variables: { profileId: profile?.id ?? '' },
+    fetchPolicy: 'cache-only',
+    skip: listed,
+  })
+  // A skipped query keeps its last answer.
+  return !listed && !!data && data.profileAdministration?.readerAuthority !== 'MANAGES'
 }
 
 function NobodyToSet() {
