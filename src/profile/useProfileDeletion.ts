@@ -45,7 +45,7 @@ export function useProfileDeletion(
       return null
     } catch (error) {
       if (isSessionRefusal(error)) signInAgain(page)
-      return { words: wordsFor(error), ofPassword: true }
+      return { words: wordsFor(error), ofPassword: isWrongPassword(error) }
     }
   }
 
@@ -80,8 +80,12 @@ export function useProfileDeletion(
   }
 }
 
+function isWrongPassword(error: unknown): boolean {
+  return error instanceof AuthApiError && error.code === 'INVALID_CREDENTIALS'
+}
+
 function wordsFor(error: unknown): string {
+  if (isWrongPassword(error)) return WRONG_PASSWORD
   if (!(error instanceof AuthApiError)) return UNCHECKED
-  if (error.code === 'INVALID_CREDENTIALS') return WRONG_PASSWORD
   return retryMessage(error) ?? error.serverMessage ?? UNCHECKED
 }

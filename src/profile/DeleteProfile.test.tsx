@@ -196,11 +196,11 @@ describe('deleting a Profile', () => {
     const { user } = renderAppAt(detailsOf(ROBIN))
     const question = await askToDelete(user)
 
-    await user.type(field(), 'wrong{Enter}')
+    await user.type(field(), 'wrong')
+    await confirm(user, question)
 
-    expect(await within(question).findByRole('alert')).toHaveTextContent(
-      "That isn't the password of your Account.",
-    )
+    expect(await within(question).findByRole('alert')).toBeVisible()
+    expect(field()).toHaveAccessibleDescription("That isn't the password of your Account.")
     expect(state.managerChanges).toEqual([])
     expect(field()).toHaveFocus()
     await user.clear(field())
@@ -224,11 +224,14 @@ describe('deleting a Profile', () => {
     const { user } = renderAppAt(detailsOf(ROBIN))
     const question = await askToDelete(user)
 
-    await user.type(field(), `${PASSWORD}{Enter}`)
+    await user.type(field(), PASSWORD)
+    await confirm(user, question)
 
     expect(await within(question).findByRole('alert')).toHaveTextContent(
       'Too many attempts. Try again in 2 minutes.',
     )
+    expect(field()).not.toHaveAccessibleDescription()
+    expect(within(question).getByRole('button', { name: 'Cancel' })).toHaveFocus()
   })
 
   it.each([
@@ -251,6 +254,7 @@ describe('deleting a Profile', () => {
     await user.type(field(), `${PASSWORD}{Enter}`)
 
     expect(await within(question).findByRole('alert')).toHaveTextContent(words)
+    expect(field()).not.toHaveAccessibleDescription()
   })
 
   it('shouldKeepTheServersWordsAndShowWhatIsInTheWayNow', async () => {
