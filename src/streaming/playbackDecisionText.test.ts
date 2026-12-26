@@ -379,7 +379,7 @@ describe('playbackDecisionText', () => {
         'You chose 1080p, so the server re-encodes this video to fit your choice.',
         "This video doesn't fit within the server's configured upload limit, so the server encodes it.",
       ],
-      audio: ['You chose 1080p, so the server lowers the audio to fit your choice.'],
+      audio: ["You chose 1080p, so the server lowers the audio's bitrate to fit your choice."],
     })
   })
 
@@ -437,6 +437,25 @@ describe('playbackDecisionText', () => {
     expect(
       reasonsOf(['VIDEO_CODEC_PROFILE_NOT_DECLARED', 'VIDEO_BIT_DEPTH_NOT_DECLARED']).video,
     ).toEqual(["This device plays HEVC, but not this video's profile."])
+  })
+
+  it('shouldNameOnlyTheOlderServerVersionWhenItAlsoLeftOutThePictureDetails', () => {
+    expect(reasonsOf(['VIDEO_SOURCE_NOT_COPYABLE', 'VIDEO_PROPERTIES_NOT_PROBED']).video).toEqual([
+      'An older server version read this video, so the server encodes it until it reads it again.',
+    ])
+  })
+
+  it('shouldSayOnceThatAReasonIsNewWhenTheServerAddsSeveral', () => {
+    expect(
+      reasonsOf([
+        'A_REASON_ADDED_LATER' as DecisionReason,
+        'COPY_FAILED',
+        'ANOTHER_REASON_ADDED_LATER' as DecisionReason,
+      ]).stream,
+    ).toEqual([
+      "The server gave a reason that's new to this app.",
+      'The copy failed, so the server encodes the video instead.',
+    ])
   })
 
   it('shouldNameAReasonThisAppDoesNotKnowOnTheStreamLineWhenTheServerAddsOne', () => {

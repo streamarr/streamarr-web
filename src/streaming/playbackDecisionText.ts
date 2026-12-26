@@ -202,7 +202,8 @@ const REASONS: Record<Known<DecisionReason>, Reason> = {
   ),
   AUDIO_LOWERED_FOR_BITRATE_LIMIT: audio(({ audio, choice }) => {
     const { bitrate } = audio.output
-    const lowered = bitrate === null ? 'the audio' : `the audio to ${bitrateText(bitrate)}`
+    const lowered =
+      bitrate === null ? "the audio's bitrate" : `the audio to ${bitrateText(bitrate)}`
     return `${chosenText(choice)}, so the server lowers ${lowered} to fit ${chooserText(choice)} choice.`
   }),
   SOURCE_CONTAINER_UNKNOWN: stream(
@@ -251,9 +252,11 @@ const REASONS: Record<Known<DecisionReason>, Reason> = {
   AUDIO_ENDS_EARLY: audio(() => 'The audio ends early, so the server adds silence to the end.'),
 }
 
-// A reason that another reason of the same decision already explains, so it doesn't show beside it.
+// Each reason that is left out beside the one that explains it: a codec profile also sets the bit
+// depth, and an older server version read no picture details.
 const EXPLAINED_BY: Partial<Record<DecisionReason, Known<DecisionReason>>> = {
   VIDEO_BIT_DEPTH_NOT_DECLARED: 'VIDEO_CODEC_PROFILE_NOT_DECLARED',
+  VIDEO_SOURCE_NOT_COPYABLE: 'VIDEO_PROPERTIES_NOT_PROBED',
 }
 
 const CODECS = new Map([
@@ -309,8 +312,8 @@ export function videoRangeText(range: VideoRange): string {
 
 /**
  * The sentence for each reason of a decision, placed under the track it changed, or on the stream's
- * line for a failure before this format attempt and a reason this app does not know. A profile that
- * this device does not play also sets the bit depth, so the bit depth's reason is left out beside it.
+ * line for a failure before this format attempt and a reason this app does not know. A reason that
+ * another one of the decision explains is left out.
  */
 export function placedReasons({
   decision,
@@ -326,7 +329,8 @@ export function placedReasons({
     if (explanation && named.has(explanation)) continue
     const reason: Reason = isKnown(REASONS, name) ? REASONS[name] : stream(UNKNOWN_REASON)
     if (reason.place === 'stream') {
-      placed.stream.push(reason.text)
+      // Several reasons that this app does not know share one sentence.
+      if (!placed.stream.includes(reason.text)) placed.stream.push(reason.text)
       continue
     }
     const facts = { video: decision.video, choice: requestedChoice }
