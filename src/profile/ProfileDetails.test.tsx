@@ -112,6 +112,7 @@ describe('the Profile section', () => {
 
     expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
     expect(screen.queryByRole('region', { name: 'PIN' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Change name' })).not.toBeInTheDocument()
     expect(await setting('Name')).toHaveTextContent('Robin')
     resolve()
   })

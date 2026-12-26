@@ -15,18 +15,20 @@ import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
 import { useLandingNotice } from './landingNotice'
 import { ProfileHeading } from './ProfileHeading'
+import { ProfileNameSetting } from './ProfileNameSetting'
 import { ProfileSetting } from './ProfileSetting'
 import { theProfile, TheProfile, type SettingsProfile } from './settingsProfile'
 import { dropManagedProfile } from './useManagedProfiles'
+import { useProfileChanges } from './useProfileChanges'
 import styles from './ProfileDetails.module.css'
 
-/** A Profile's name and whether it has a PIN; a reader who can't change them learns who does. */
+/** A Profile's name and PIN, which its managers change; another reader learns who does. */
 export function ProfileDetails({
   profile: listed,
   readManagedAgain,
 }: Readonly<{
   profile: SettingsProfile
-  /** Asks the server again whom the Account manages. */
+  /** Asks the server again whom the Account manages, as when it refuses a change. */
   readManagedAgain: () => Promise<void>
 }>) {
   const { cache } = useApolloClient()
@@ -78,7 +80,16 @@ export function ProfileDetails({
           <Loader role="status" aria-label={`Loading ${theProfile(profile)}`} />
         </Center>
       )}
-      {!query.error && query.data && <Settings profile={profile} details={details} />}
+      {!query.error && query.data && (
+        <Settings
+          // What one authority typed or read isn't for the next one.
+          key={details?.readerAuthority ?? 'NONE'}
+          profile={profile}
+          details={details}
+          readManagedAgain={readManagedAgain}
+          onChanged={announce}
+        />
+      )}
     </div>
   )
 }
@@ -86,21 +97,31 @@ export function ProfileDetails({
 function Settings({
   profile,
   details,
+  readManagedAgain,
+  onChanged,
 }: Readonly<{
   profile: SettingsProfile
   details: ProfileDetailsFieldsFragment | null
+  readManagedAgain: () => Promise<void>
+  onChanged: (notice: string) => void
 }>) {
+  const changes = useProfileChanges(profile, readManagedAgain)
+  const editable = !!details?.readerAuthority
   return (
     <div className={settingsStyles.formPanel}>
-      <ProfileSetting label="Name">
-        <p>{profile.name}</p>
-      </ProfileSetting>
+      {editable ? (
+        <ProfileNameSetting profile={profile} rename={changes.rename} onChanged={onChanged} />
+      ) : (
+        <ProfileSetting label="Name">
+          <p>{profile.name}</p>
+        </ProfileSetting>
+      )}
       {details && (
         <ProfileSetting label="PIN">
           <p>{details.pinConfigured ? 'Set' : 'Not set'}</p>
         </ProfileSetting>
       )}
-      {!details?.readerAuthority && (
+      {!editable && (
         <p className={styles.note}>
           {profile.own ? `${TheProfile(profile)}'s` : `${profile.name}'s`} managers change these
           settings.

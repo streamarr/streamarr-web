@@ -13,3 +13,20 @@ query ProfileDetails($profileId: ID!) {
     ...ProfileDetailsFields
   }
 }
+
+mutation RenameProfile($input: RenameProfileInput!) {
+  renameProfile(input: $input) {
+    profile {
+      ...ProfileDetailsFields
+    }
+    userErrors {
+      __typename
+      ... on MutationError {
+        message
+      }
+      ... on ProfileManagersOnlyError {
+        reason
+      }
+    }
+  }
+}

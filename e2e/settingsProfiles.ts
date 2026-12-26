@@ -97,7 +97,7 @@ export async function serveSettingsProfiles(
   await page.route('**/graphql', (route) => {
     const { operationName, variables } = route.request().postDataJSON() as {
       operationName?: string
-      variables?: { profileId?: string }
+      variables?: { profileId?: string; input?: { profileId: string; name: string } }
     }
     if (operationName === 'Me') return route.fulfill({ json: { data: { me: me() } } })
     if (operationName === 'ManagedProfiles')
@@ -110,6 +110,12 @@ export async function serveSettingsProfiles(
       return route.fulfill({
         json: { data: { profileAdministration: detailsOf(profiles, variables?.profileId) } },
       })
+    const renamed = profiles.find(({ id }) => id === variables?.input?.profileId)
+    if (operationName === 'RenameProfile' && renamed && variables?.input) {
+      renamed.name = variables.input.name
+      const profile = detailsOf(profiles, renamed.id)
+      return route.fulfill({ json: { data: { renameProfile: { profile, userErrors: [] } } } })
+    }
     if (operationName === 'ProfileShares')
       return route.fulfill({ json: { data: { profileShares: shares } } })
     return route.fallback()

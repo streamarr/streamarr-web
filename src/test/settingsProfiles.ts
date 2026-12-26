@@ -78,6 +78,7 @@ export function serveSettingsProfiles({
     managed,
     selectable,
     watching,
+    detailChanges: [] as string[][],
     pagesAsked: [] as (string | null)[],
     sent: [] as [string, Language[]][],
     languages: new Map(languages.map(([{ id }, language]) => [id, [language]])),
