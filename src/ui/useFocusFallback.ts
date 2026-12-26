@@ -1,28 +1,42 @@
-import { useEffect, type RefObject } from 'react'
+import { useCallback, type RefObject } from 'react'
 
 /**
- * Moves focus to `fallback` when the element that had focus leaves the page while nothing else
- * takes focus, as when a change made elsewhere takes away the row a person was on. Focus that
- * the page moves itself stays where it went.
+ * Moves focus to `fallback` when a change made elsewhere takes the focused element out of a live
+ * list, whose container takes the returned ref. A dialog returns focus itself, and focus that the
+ * page moves stays where it went.
  */
 export function useFocusFallback(fallback: RefObject<HTMLElement | null>) {
-  useEffect(() => {
-    let focused: Element | null = document.activeElement
-    const onFocusIn = (event: FocusEvent) => {
-      focused = event.target instanceof Element ? event.target : null
-    }
-    const lost = new MutationObserver(() => {
-      if (!focused || focused.isConnected) return
-      focused = null
-      if (document.activeElement === document.body || document.activeElement === null) {
-        fallback.current?.focus()
+  return useCallback(
+    (container: HTMLElement | null) => {
+      if (!container) return undefined
+      let focused = rowElement(document.activeElement, container)
+      let check: ReturnType<typeof setTimeout> | undefined
+      const onFocusIn = (event: FocusEvent) => {
+        focused = rowElement(event.target, container)
       }
-    })
-    document.addEventListener('focusin', onFocusIn)
-    lost.observe(document.body, { childList: true, subtree: true })
-    return () => {
-      document.removeEventListener('focusin', onFocusIn)
-      lost.disconnect()
-    }
-  }, [fallback])
+      const lost = new MutationObserver(() => {
+        if (!focused || focused.isConnected) return
+        focused = null
+        clearTimeout(check)
+        check = setTimeout(() => {
+          if (document.activeElement !== document.body && document.activeElement !== null) return
+          fallback.current?.focus({ preventScroll: true })
+        })
+      })
+      document.addEventListener('focusin', onFocusIn)
+      lost.observe(container, { childList: true, subtree: true })
+      return () => {
+        clearTimeout(check)
+        document.removeEventListener('focusin', onFocusIn)
+        lost.disconnect()
+      }
+    },
+    [fallback],
+  )
+}
+
+/** The element that has focus when it sits in the container, outside any dialog. */
+function rowElement(target: EventTarget | null, container: HTMLElement): Element | null {
+  if (!(target instanceof Element) || !container.contains(target)) return null
+  return target.closest('[role=dialog]') ? null : target
 }
