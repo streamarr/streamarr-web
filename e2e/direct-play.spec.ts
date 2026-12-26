@@ -346,6 +346,7 @@ function readyPlaybackSession(streamSession: Record<string, unknown>) {
     requestedChoice: 'ORIGINAL',
     playbackChoice: 'ORIGINAL',
     formatChange: null,
+    formatChangeCause: null,
     trackSwitchFailure: null,
     audioSelection: null,
     offeredChoices: ['ORIGINAL', 'AUTO'],

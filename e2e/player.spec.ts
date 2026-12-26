@@ -158,6 +158,7 @@ const PLAYER_OPERATIONS: Record<string, unknown> = {
         requestedChoice: 'AUTO',
         playbackChoice: 'AUTO',
         formatChange: null,
+        formatChangeCause: null,
         trackSwitchFailure: null,
         audioSelection: null,
         offeredChoices: ['ORIGINAL', 'AUTO', 'HIGH_720P', 'MEDIUM_480P', 'LOW_360P'],
