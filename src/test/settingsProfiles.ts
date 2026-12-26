@@ -29,6 +29,8 @@ export interface TestProfile {
   restricted?: boolean
   /** Whether it has a PIN. */
   pin?: boolean
+  /** Whether the Household that the person watches in locks it for want of a PIN. */
+  locked?: boolean
   /**
    * What the Account is to it without managing it: null when it only reads the Profile, as an admin
    * does, and absent when it reads nothing of it.
@@ -79,6 +81,7 @@ export function serveSettingsProfiles({
     selectable,
     watching,
     detailChanges: [] as string[][],
+    pinNeeded: null as string | null,
     pagesAsked: [] as (string | null)[],
     sent: [] as [string, Language[]][],
     languages: new Map(languages.map(([{ id }, language]) => [id, [language]])),
@@ -99,12 +102,13 @@ export function serveSettingsProfiles({
           me: meFixture({
             ...authority,
             scope: state.watching ? 'profile' : 'account',
-            profiles: state.selectable.map(({ id, name, pin = false }) =>
+            profiles: state.selectable.map(({ id, name, pin = false, locked = false }) =>
               profileFixture({
                 id,
                 name,
                 personal: id === ALEX.id,
                 pinConfigured: pin,
+                locked: locked && !pin,
                 selected: id === state.watching?.id,
               }),
             ),

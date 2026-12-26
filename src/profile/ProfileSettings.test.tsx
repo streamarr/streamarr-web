@@ -757,6 +757,23 @@ describe('a switch of the watched Profile while Profile settings are open', () =
     await waitFor(() => expect(router.state.location.href).toBe(languagesOf(after)))
   })
 
+  // What the page still holds was for the person who watched before.
+  it.each([
+    ['a new name', 'Change name', 'Name'],
+    ['a new PIN', 'Set a PIN', 'New PIN, 4 to 8 digits'],
+  ])('shouldAskForThePinWithoutAQuestionAbout(%s)', async (_, open, label) => {
+    serveRobinBehindAPin()
+    const { user } = renderAppAt('/settings/profile/details')
+    await user.click(await screen.findByRole('button', { name: open }))
+    await user.type(screen.getByLabelText(label, { selector: 'input' }), '1')
+
+    await user.click(screen.getByRole('button', { name: /^Profile menu/ }))
+    await user.click(await screen.findByRole('button', { name: 'Robin (PIN protected)' }))
+
+    expect(await screen.findByLabelText('PIN')).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('shouldGoOnWithTheNextOneWhenThePersonReloadsThePageThatAsksForThePin', async () => {
     serveRobinBehindAPin()
     const search = new URLSearchParams({ profile: ROBIN.id, redirect: languagesOf(ALEX) })

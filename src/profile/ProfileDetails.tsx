@@ -16,6 +16,7 @@ import { usePageNotice } from '../ui/usePageNotice'
 import { useLandingNotice } from './landingNotice'
 import { ProfileHeading } from './ProfileHeading'
 import { ProfileNameSetting } from './ProfileNameSetting'
+import { PinState, ProfilePinSetting } from './ProfilePinSetting'
 import { ProfileSetting } from './ProfileSetting'
 import { theProfile, TheProfile, type SettingsProfile } from './settingsProfile'
 import { dropManagedProfile, listsManagedProfile } from './useManagedProfiles'
@@ -124,9 +125,18 @@ function Settings({
           <p>{profile.name}</p>
         </ProfileSetting>
       )}
-      {details && (
+      {details && editable && (
+        <ProfilePinSetting
+          profile={profile}
+          configured={details.pinConfigured}
+          setPin={changes.setPin}
+          removePin={changes.removePin}
+          onChanged={onChanged}
+        />
+      )}
+      {details && !editable && (
         <ProfileSetting label="PIN">
-          <p>{details.pinConfigured ? 'Set' : 'Not set'}</p>
+          <PinState profile={profile} configured={details.pinConfigured} />
         </ProfileSetting>
       )}
       {!editable && (
