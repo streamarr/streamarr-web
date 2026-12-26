@@ -88,11 +88,12 @@ test('the link opens the invitation without its code, and the keyboard accepts i
   expect(state.lookUps).toBe(1)
 
   // Accept gives up its focus while it waits, and takes it back when the answer is lost.
-  let answerLost: () => void = () => {}
+  let loseDecline: () => void = () => {}
+  const declineLost = new Promise<void>((resolve) => (loseDecline = resolve))
   const loseTheAnswer = async (route: Route) => {
     const sent = route.request().postData() ?? ''
     if (!/(Accept|Decline)ManagerInvitation/.test(sent)) return route.fallback()
-    if (sent.includes('Decline')) await new Promise<void>((resolve) => (answerLost = resolve))
+    if (sent.includes('Decline')) await declineLost
     return route.abort()
   }
   await page.route('**/graphql', loseTheAnswer)
@@ -109,10 +110,12 @@ test('the link opens the invitation without its code, and the keyboard accepts i
   await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
   await page.keyboard.press('Tab')
   await page.keyboard.press('Enter')
-  // While the answer is on its way, nothing in the question takes focus, and Tab can leave it.
+  // While the answer is on its way, no key reaches the page behind the question.
   await expect(question.getByText('Working…')).toBeAttached()
+  await expect(question).toBeFocused()
   await page.keyboard.press('Shift+Tab')
-  answerLost()
+  await expect(question).toBeFocused()
+  loseDecline()
   await expect(question.getByRole('alert')).toBeVisible()
   await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
   await page.keyboard.press('Enter')

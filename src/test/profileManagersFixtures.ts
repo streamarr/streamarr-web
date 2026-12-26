@@ -215,7 +215,7 @@ export function profileManagerHandlers(state: ServedManagers) {
             managersOf(id).filter((each) => each !== removed),
           )
           state.invitations = state.invitations.filter(
-            ({ inviterAccountId }) => inviterAccountId !== removed?.accountId,
+            (each) => each.profileId !== id || each.inviterAccountId !== removed?.accountId,
           )
         }
         return HttpResponse.json({

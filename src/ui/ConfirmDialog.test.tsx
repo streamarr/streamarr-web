@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { renderWithProviders } from '../test/render'
@@ -54,6 +54,81 @@ describe('ConfirmDialog', () => {
 
     expect(onClose).toHaveBeenCalledOnce()
     expect(onConfirm).not.toHaveBeenCalled()
+  })
+
+  function RefusedQuestion({ field = false }: Readonly<{ field?: boolean }>) {
+    const [pending, setPending] = useState(false)
+    const [error, setError] = useState<string | null>(null)
+    return (
+      <>
+        <button>Behind</button>
+        <ConfirmDialog
+          opened
+          title="Delete it?"
+          body="Nobody can undo this."
+          confirmLabel="Delete"
+          icon={null}
+          pending={pending}
+          error={error}
+          onConfirm={() => setPending(true)}
+          onClose={vi.fn()}
+        >
+          {field && <input aria-label="Password" onKeyDown={() => setPending(true)} />}
+        </ConfirmDialog>
+        <output
+          data-testid="refuse"
+          onClick={() => {
+            setPending(false)
+            setError('Not allowed.')
+          }}
+        />
+        <output data-testid="succeed" onClick={() => setPending(false)} />
+      </>
+    )
+  }
+  const refuse = () => act(() => screen.getByTestId('refuse').click())
+  const succeed = () => act(() => screen.getByTestId('succeed').click())
+  /** Settles once the dialog has put the first focus, which it does a moment after it opens. */
+  const opened = () =>
+    waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus())
+
+  it('shouldKeepTheKeyboardInTheQuestionFromTheConfirmationToTheRefusal', async () => {
+    const { user } = renderWithProviders(<RefusedQuestion />)
+    await opened()
+    screen.getByRole('button', { name: 'Delete' }).focus()
+
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('dialog')).toHaveFocus()
+    await user.tab({ shift: true })
+    expect(screen.getByRole('dialog')).toHaveFocus()
+
+    refuse()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+  })
+
+  it('shouldLeaveFocusInTheFieldThatThePersonConfirmsFrom', async () => {
+    const { user } = renderWithProviders(<RefusedQuestion field />)
+    await opened()
+    const field = screen.getByRole('textbox', { name: 'Password' })
+    field.focus()
+
+    await user.keyboard('x')
+    expect(field).toHaveFocus()
+
+    refuse()
+    expect(field).toHaveFocus()
+  })
+
+  it('shouldLeaveFocusWhereASuccessPutItWhenTheQuestionClosesAMomentLater', async () => {
+    const { user } = renderWithProviders(<RefusedQuestion />)
+    await opened()
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    const behind = screen.getByText('Behind')
+    behind.focus()
+
+    succeed()
+
+    expect(behind).toHaveFocus()
   })
 
   it("keeps the confirm button's name while a request is pending", () => {

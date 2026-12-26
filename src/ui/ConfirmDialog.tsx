@@ -47,12 +47,15 @@ export function ConfirmDialog({
   children?: ReactNode
 }>) {
   const dismiss = useRef<HTMLButtonElement>(null)
-  // The confirm button gives up its focus while the request is on its way, and Tab can then reach
-  // the page behind. After a refusal the dialog's way out takes the focus.
+  // The pressed button is disabled while the request is on its way and gives up its focus. The dialog
+  // itself takes it, or the keyboard would reach the page behind, and hands it on after a refusal. A
+  // question that succeeded only closes a moment later, and the page has already placed the focus.
   useEffect(() => {
-    const dialog = dismiss.current?.closest('[role="dialog"]')
-    if (!pending && !dialog?.contains(document.activeElement)) dismiss.current?.focus()
-  }, [pending])
+    const dialog = dismiss.current?.closest<HTMLElement>('[role="dialog"]')
+    if (!dialog || hasFocusedControl(dialog)) return
+    if (pending) dialog.focus()
+    else if (error) dismiss.current?.focus()
+  }, [pending, error])
 
   const content = (
     <>
@@ -126,4 +129,9 @@ export function ConfirmDialog({
       </div>
     </Modal>
   )
+}
+
+function hasFocusedControl(dialog: HTMLElement): boolean {
+  const focused = document.activeElement
+  return focused !== dialog && dialog.contains(focused) && !focused?.matches(':disabled')
 }
