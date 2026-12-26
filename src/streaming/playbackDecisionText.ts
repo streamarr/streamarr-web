@@ -65,7 +65,7 @@ const UNKNOWN_REASON = "The server gave a reason that's new to this app."
 
 /*
  * Each reason's sentence from streamarr-ux's PlaybackData.md. A reason about a value that the schema
- * does not send, such as a codec profile, bit depth or channel layout, names the property instead.
+ * does not send, such as a channel layout or a sample entry, names the property instead.
  */
 const REASONS: Record<Known<DecisionReason>, Reason> = {
   VIDEO_CODEC_NOT_DECLARED: video(
