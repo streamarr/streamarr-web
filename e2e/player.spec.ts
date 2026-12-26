@@ -1170,8 +1170,37 @@ test('on a phone the message above the menu stays while the pointer moves onto i
 })
 
 // WCAG 2.2 asks a pointer target for 24px. A touch screen gives the caution the 44px of the mark.
-// Returns what a press lands on a quarter pixel inside each edge of a square that size, centred on
-// the glyph, so a target half a pixel short misses: the top, right, bottom and left edge, in order.
+// Returns the points a quarter pixel inside each edge of a square that size, centred on the glyph,
+// so a target half a pixel short misses: the top, right, bottom and left edge, in order.
+async function edgesOfTheTargetAround(caution: Locator, size: number): Promise<Point[]> {
+  const glyph = (await caution.locator('svg').boundingBox()) as Box
+  const centre = { x: glyph.x + glyph.width / 2, y: glyph.y + glyph.height / 2 }
+  const reach = size / 2 - 0.25
+  return [
+    { x: centre.x, y: centre.y - reach },
+    { x: centre.x + reach, y: centre.y },
+    { x: centre.x, y: centre.y + reach },
+    { x: centre.x - reach, y: centre.y },
+  ]
+}
+
+interface Point {
+  x: number
+  y: number
+}
+
+// What a press on each of the points lands on.
+async function pressesAt(page: Page, points: Point[]): Promise<(string | null)[]> {
+  return page.evaluate(
+    (points) =>
+      points.map(({ x, y }) => {
+        const pressed = document.elementFromPoint(x, y)?.closest('button')
+        return pressed?.getAttribute('aria-label') ?? pressed?.textContent ?? null
+      }),
+    points,
+  )
+}
+
 async function pressesAtTheEdgesOfTheCautionInTheHeading(
   page: Page,
   { request, size }: { request: APIRequestContext; size: number },
@@ -1179,25 +1208,8 @@ async function pressesAtTheEdgesOfTheCautionInTheHeading(
   await openPlayerShowingMedia(page, request)
   const chip = await startOriginalWithAnEncode(page)
   await chip.click()
-  const glyph = (await headingCaution(page, ORIGINAL_EXPLANATION)
-    .locator('svg')
-    .boundingBox()) as Box
-  const centre = { x: glyph.x + glyph.width / 2, y: glyph.y + glyph.height / 2 }
-  const reach = size / 2 - 0.25
-  const edges = [
-    { x: centre.x, y: centre.y - reach },
-    { x: centre.x + reach, y: centre.y },
-    { x: centre.x, y: centre.y + reach },
-    { x: centre.x - reach, y: centre.y },
-  ]
-  return page.evaluate(
-    (points) =>
-      points.map(({ x, y }) => {
-        const pressed = document.elementFromPoint(x, y)?.closest('button')
-        return pressed?.getAttribute('aria-label') ?? pressed?.textContent ?? null
-      }),
-    edges,
-  )
+  const caution = headingCaution(page, ORIGINAL_EXPLANATION)
+  return pressesAt(page, await edgesOfTheTargetAround(caution, size))
 }
 
 test("a press anywhere in a 24px square on the caution in the Quality menu's heading lands on the caution", async ({
