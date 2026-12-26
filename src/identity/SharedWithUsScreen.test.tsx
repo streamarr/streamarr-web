@@ -52,7 +52,7 @@ type DeviceNode = VisitorDevicesQuery['householdDevices']['edges'][number]['node
 
 const VISITORS = '/settings/household/visitors'
 const SHARED_WITH_US: SettingsPage = {
-  area: 'Household settings',
+  area: 'Smith Family settings',
   heading: 'Shared with us',
   section: 'Shared with us',
 }
@@ -318,7 +318,7 @@ describe('Shared with us', () => {
     serve()
     renderAppAt(VISITORS)
 
-    const menu = await screen.findByRole('navigation', { name: 'Household settings' })
+    const menu = await screen.findByRole('navigation', { name: 'Smith Family settings' })
     expect(
       within(menu)
         .getAllByRole('link')

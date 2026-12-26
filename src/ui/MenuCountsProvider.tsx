@@ -27,9 +27,9 @@ const MenuCountsContext = createContext<MenuCounts>({
 })
 
 /**
- * Reads the Profile menu's counts for `me` and keeps them current. It sits above the pages because
- * the top bar mounts again whenever a page changes ground, and each mount would follow the changes
- * anew. `me` is absent where there is no Profile menu.
+ * Reads the Profile menu's counts for `me` and keeps them current. It sits above all that a page
+ * change or a switch mounts again, because each mount would follow the changes anew and forget which
+ * count is the newest. `me` is absent where there is no Profile menu.
  */
 export function MenuCountsProvider({
   me,

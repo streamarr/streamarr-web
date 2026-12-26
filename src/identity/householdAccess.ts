@@ -1,12 +1,24 @@
 import type { MeQuery } from '../graphql/generated/graphql'
 
+type Me = MeQuery['me']
+
 /**
- * Whether the current account session may open its Household's settings: a HouseholdAdmin, and
- * never a session bound to a TV. This controls presentation only; the server rechecks each
- * operation.
+ * Whether the Account administers its Household in this session, wherever it is watching: a
+ * HouseholdAdmin, and never a session bound to a TV.
  */
-export function canManageHousehold(
-  me: Pick<MeQuery['me'], 'householdRole' | 'deviceBound'> | null | undefined,
+export function administersHousehold(
+  me: Pick<Me, 'householdRole' | 'deviceBound'> | null | undefined,
 ): boolean {
   return me?.householdRole === 'ADMIN' && me.deviceBound === false
+}
+
+/**
+ * Whether the Household's settings open now: to its admin, while they watch there. This controls
+ * presentation only; the server rechecks each operation.
+ */
+export function canManageHousehold(
+  me:
+    Pick<Me, 'householdRole' | 'deviceBound' | 'household' | 'contextHousehold'> | null | undefined,
+): boolean {
+  return administersHousehold(me) && me?.contextHousehold.id === me?.household.id
 }

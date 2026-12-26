@@ -44,7 +44,10 @@ export function createAppRouter({
   })
   const routeAuth = (route: AuthRoute): void => {
     if (route === '/select-profile') {
-      void router.navigate({ to: route })
+      const { pathname, href } = router.latestLocation
+      // The picker already knows whose PIN it asks for and where it leads.
+      if (pathname === route) return
+      void router.navigate({ to: route, search: href === '/' ? {} : { redirect: href } })
       return
     }
     // An eviction ends the socket with the session. Recording it stops the guard from waving a

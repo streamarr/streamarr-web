@@ -114,6 +114,8 @@ export interface IdentitySwitch {
   failed: () => void
   /** False once another identity, from a sign-in, a sign-out or another switch, has replaced it. */
   isCurrent: () => boolean
+  /** True once a sign-in or a sign-out has replaced it, so that its answer is nobody's any more. */
+  isOutdated: () => boolean
 }
 
 interface HeldOperation {
@@ -183,6 +185,7 @@ class IdentitySwitchGate {
       },
       failed: () => settle((entry) => (this.awaitingReset ? entry.refuse() : entry.send())),
       isCurrent: () => epoch === this.epoch && generation === this.generation,
+      isOutdated: () => epoch !== this.epoch,
     }
   }
 
@@ -220,6 +223,14 @@ function gateOf(client: ApolloClient): IdentitySwitchGate {
  */
 export function beginIdentitySwitch(client: ApolloClient): IdentitySwitch {
   return gateOf(client).begin()
+}
+
+/**
+ * Holds the operations of a client from createApolloClient until the returned function sends them.
+ * One that nobody waits for any more by then, as when its page has closed, is never sent.
+ */
+export function holdOperations(client: ApolloClient): () => void {
+  return gateOf(client).begin().failed
 }
 
 /**

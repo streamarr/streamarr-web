@@ -4,10 +4,12 @@ import { Link } from '@tanstack/react-router'
 import { useId, useRef, useState } from 'react'
 import {
   NotificationsDocument,
+  type MeQuery,
   type NotificationFieldsFragment,
 } from '../graphql/generated/graphql'
 import { useLiveList } from '../graphql/liveList'
 import { requestFailureMessage } from '../graphql/requestErrors'
+import { administersHousehold, canManageHousehold } from '../identity/householdAccess'
 import { useMe } from '../identity/useMe'
 import { useNow } from '../identity/useNow'
 import { definedEdges } from '../media/edges'
@@ -25,10 +27,16 @@ import {
   type PlacedNotification,
 } from './notificationList'
 import { fullTime, nextLabelChange, whenLabel } from './notificationTime'
+import { ReviewElsewhere } from './ReviewElsewhere'
 import { expiryOfWaiting, isOfferRequest, offerRequestState } from './requestState'
 import { useMarkShownRead } from './useMarkShownRead'
 import { useNotificationChanges } from './useNotificationChanges'
 import { useOlderNotifications } from './useOlderNotifications'
+
+type Me = MeQuery['me']
+
+// Where the Requests of offers are decided.
+const SHARE_REQUESTS = '/settings/household/offers'
 
 /** The Account's Notifications, newest first, each in the server's words. */
 export function NotificationsScreen() {
@@ -36,7 +44,7 @@ export function NotificationsScreen() {
   // A change can take away the row, or the Review, that has focus; focus then goes to the heading.
   const liveList = useFocusFallback(heading)
   return (
-    <div className={`${settingsStyles.settings} ${styles.page}`}>
+    <div className={`${settingsStyles.settings} ${settingsStyles.readingPage}`}>
       <div className={settingsStyles.pageHeading}>
         <h1 ref={heading} tabIndex={-1}>
           Notifications
@@ -67,7 +75,7 @@ function NotificationsForSession() {
         Notifications are available using an account session. <Link to="/">Back to Home</Link>
       </Alert>
     )
-  return <NotificationsList />
+  return <NotificationsList me={me.data.me} />
 }
 
 function ListLoading() {
@@ -78,7 +86,7 @@ function ListLoading() {
   )
 }
 
-function NotificationsList() {
+function NotificationsList({ me }: Readonly<{ me: Me }>) {
   const { cache } = useApolloClient()
   const [loadedPages] = useState(createLoadedPages)
   const live = useLiveList({
@@ -138,6 +146,7 @@ function NotificationsList() {
       )}
       {shown.length > 0 && (
         <NotificationRows
+          me={me}
           notifications={notifications}
           now={now}
           onOpen={(notification) => {
@@ -193,10 +202,12 @@ function EndOfTheList({ onReached }: Readonly<{ onReached: () => void }>) {
 }
 
 function NotificationRows({
+  me,
   notifications,
   now,
   onOpen,
 }: Readonly<{
+  me: Me
   notifications: NotificationFieldsFragment[]
   now: Date
   onOpen: (notification: NotificationFieldsFragment) => void
@@ -206,6 +217,7 @@ function NotificationRows({
       {notifications.map((notification) => (
         <NotificationRow
           key={notification.id}
+          me={me}
           notification={notification}
           now={now}
           onOpen={() => onOpen(notification)}
@@ -216,10 +228,16 @@ function NotificationRows({
 }
 
 function NotificationRow({
+  me,
   notification,
   now,
   onOpen,
-}: Readonly<{ notification: NotificationFieldsFragment; now: Date; onOpen: () => void }>) {
+}: Readonly<{
+  me: Me
+  notification: NotificationFieldsFragment
+  now: Date
+  onOpen: () => void
+}>) {
   const lineId = useId()
   return (
     <li className={styles.row}>
@@ -237,7 +255,13 @@ function NotificationRow({
         </p>
         <WhenItHappened at={notification.latestEventAt} now={now} />
       </div>
-      <RequestAction notification={notification} now={now} lineId={lineId} onOpen={onOpen} />
+      <RequestAction
+        me={me}
+        notification={notification}
+        now={now}
+        lineId={lineId}
+        onOpen={onOpen}
+      />
     </li>
   )
 }
@@ -247,11 +271,13 @@ function NotificationRow({
  * over. The decision is made there, so the person sees what anyone who went there directly sees.
  */
 function RequestAction({
+  me,
   notification,
   now,
   lineId,
   onOpen,
 }: Readonly<{
+  me: Me
   notification: NotificationFieldsFragment
   now: Date
   lineId: string
@@ -260,10 +286,12 @@ function RequestAction({
   if (!isOfferRequest(notification)) return null
   const state = offerRequestState(notification, now)
   if (state.at === 'waiting') {
+    if (administersHousehold(me) && !canManageHousehold(me))
+      return <ReviewElsewhere me={me} page={SHARE_REQUESTS} lineId={lineId} onOpen={onOpen} />
     return (
       <Button
         component={Link}
-        to="/settings/household/offers"
+        to={SHARE_REQUESTS}
         onClick={onOpen}
         variant="default"
         className={styles.action}

@@ -14,7 +14,13 @@ export interface SettingsSection {
 export function SettingsLayout({
   title,
   sections,
-}: Readonly<{ title: string; sections: readonly SettingsSection[] }>) {
+  pageRef,
+}: Readonly<{
+  title: string
+  sections: readonly SettingsSection[]
+  /** Receives the page's region, which can take focus. */
+  pageRef?: (page: HTMLElement | null) => void
+}>) {
   const matchRoute = useMatchRoute()
   const current = sections.find((section) => matchRoute({ to: section.to, fuzzy: true }))
   return (
@@ -33,7 +39,12 @@ export function SettingsLayout({
           </Link>
         ))}
       </nav>
-      <section className={styles.railContent} aria-label={current?.region}>
+      <section
+        ref={pageRef}
+        tabIndex={pageRef ? -1 : undefined}
+        className={styles.railContent}
+        aria-label={current?.region}
+      >
         <Outlet />
       </section>
     </div>
