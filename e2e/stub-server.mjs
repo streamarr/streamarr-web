@@ -160,6 +160,8 @@ const profileManagers = {
     edges: [
       {
         __typename: 'ProfileManagerEdge',
+        cursor: 'first',
+        orderKey: '0',
         node: {
           __typename: 'ProfileManagerDetails',
           accountId: 'account-1',
@@ -169,8 +171,13 @@ const profileManagers = {
         },
       },
     ],
+    pageInfo: { __typename: 'PageInfo', hasNextPage: false, endCursor: 'first' },
   },
-  pendingManagerInvitationsForProfile: { __typename: 'ManagerInvitationConnection', edges: [] },
+  pendingManagerInvitationsForProfile: {
+    __typename: 'ManagerInvitationConnection',
+    edges: [],
+    pageInfo: { __typename: 'PageInfo', hasNextPage: false, endCursor: null },
+  },
 }
 
 // The player reads the episode's or movie's subtitle mode, and the wider levels' for Subtitles Off.
