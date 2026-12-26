@@ -143,7 +143,8 @@ export function profileManagerHandlers(state: ServedManagers) {
         state.invitations = [
           invitation,
           ...state.invitations.filter(
-            (each) => each.profileId !== id || each.recipientEmail !== email,
+            (each) =>
+              each.profileId !== id || each.recipientEmail.toLowerCase() !== email.toLowerCase(),
           ),
         ]
         return HttpResponse.json({

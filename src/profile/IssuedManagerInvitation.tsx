@@ -1,5 +1,7 @@
+import { useFragment } from '@apollo/client/react'
 import { Button } from '@mantine/core'
 import { useEffect, useRef, useState } from 'react'
+import { ManagerInvitationFieldsFragmentDoc } from '../graphql/generated/graphql'
 import { copyText, type TextClipboard } from '../ui/copyText'
 import { managerInvitationLink } from './managerInvitation'
 import { theProfile, type SettingsProfile } from './settingsProfile'
@@ -19,15 +21,15 @@ export interface LinkSource {
 export function IssuedManagerInvitation({
   profile,
   issued,
-  waits,
+  listed,
   source,
   onCopied,
   onDone,
 }: Readonly<{
   profile: SettingsProfile
   issued: IssuedInvitation
-  /** Whether the invitation still waits for an answer, so that its link works. */
-  waits: boolean
+  /** Whether the invitation is among those that wait for an answer. */
+  listed: boolean
   source: LinkSource
   onCopied: () => void
   onDone: () => void
@@ -37,6 +39,17 @@ export function IssuedManagerInvitation({
   const shown = useRef<HTMLParagraphElement>(null)
   const email = issued.invitation.recipientEmail
   const link = managerInvitationLink(issued.code, source.origin)
+  // The list can come after the invitation, or not at all. Only one that leaves it waits no more.
+  const [wasListed, setWasListed] = useState(listed)
+  if (listed && !wasListed) setWasListed(true)
+  // The person can have canceled it before this panel opened.
+  const { data: held } = useFragment({
+    fragment: ManagerInvitationFieldsFragmentDoc,
+    fragmentName: 'ManagerInvitationFields',
+    from: issued.invitation,
+  })
+  const ended = held.status !== undefined && held.status !== 'PENDING'
+  const waits = !ended && (listed || !wasListed)
 
   // It takes the place of the form, so a reader hears what came of that.
   useEffect(() => {

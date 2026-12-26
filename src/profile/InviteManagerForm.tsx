@@ -21,6 +21,8 @@ export function InviteManagerForm({
 }>) {
   const [typed, setTyped] = useState('')
   const [failure, setFailure] = useState<string | null>(null)
+  // Whether the server may have made the invitation, though its answer was lost.
+  const [lost, setLost] = useState(false)
   const [sending, setSending] = useState(false)
   const field = useRef<HTMLInputElement>(null)
   const email = typed.trim()
@@ -39,6 +41,7 @@ export function InviteManagerForm({
       return
     }
     setFailure(answer.words)
+    setLost(answer.lost)
     returnFocus(field.current.form, field.current)
   }
 
@@ -47,7 +50,7 @@ export function InviteManagerForm({
       <DiscardQuestion
         unsent={email !== '' && !sending}
         title="Discard the invitation?"
-        body={`The invitation to manage ${theProfile(profile)} hasn't been sent.`}
+        body={`The invitation to manage ${theProfile(profile)} ${lost ? 'may not have been' : "hasn't been"} sent.`}
         onKeepEditing={() => field.current?.focus()}
       />
       <TextInput

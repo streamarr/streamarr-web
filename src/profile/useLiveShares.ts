@@ -13,6 +13,8 @@ import type { SettingsProfile } from './settingsProfile'
 export interface LiveShares {
   /** The active shares and the requests that wait, or null while the client doesn't know them. */
   shares: readonly ProfileShareRow[] | null
+  /** Whether the server has more of them than it sent. */
+  hasMore: boolean
   error: unknown
   readAgain: () => Promise<unknown>
 }
@@ -24,6 +26,7 @@ export function useLiveShares(profile: SettingsProfile): LiveShares {
   const now = useNow(nodesOf(query.data).map(({ expiresAt }) => expiresAt))
   return {
     shares: query.data ? listedShares(query.data, profile, now).filter(isLive) : null,
+    hasMore: query.data?.profileShares.pageInfo.hasNextPage ?? false,
     error: query.error,
     readAgain: () => refetchAfterReadsInFlight(query.observable),
   }

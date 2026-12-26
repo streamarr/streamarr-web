@@ -40,7 +40,7 @@ export function ProfileManagersSetting({
 }: Readonly<{
   profile: SettingsProfile
   people: ProfilePeople
-  /** Where the Profile is shared or waits to be, or null while the client doesn't know. */
+  /** Where the Profile is shared or waits to be, or null while the client doesn't know them all. */
   requests: readonly ProfileShareRow[] | null
   readManagedAgain: () => Promise<void>
   linkSource: LinkSource
@@ -50,7 +50,7 @@ export function ProfileManagersSetting({
 }>) {
   const { managers, invitations, error, readAgain } = people
   const reader = managers?.find((manager) => manager.reader)
-  const changes = useManagerChanges({ profile, readManagedAgain, readListsAgain: readAgain })
+  const changes = useManagerChanges({ profile, readManagedAgain })
   const asked = useConfirmedChange<ManagerChange>({
     send: (change) => {
       if (change.kind === 'cancel') return changes.cancel(change.id)
@@ -105,8 +105,7 @@ export function ProfileManagersSetting({
             <IssuedManagerInvitation
               profile={profile}
               issued={issued}
-              // A list that couldn't be read says nothing of the invitation.
-              waits={!!error || invitations.some(({ id }) => id === issued.invitation.id)}
+              listed={invitations.some(({ id }) => id === issued.invitation.id)}
               source={linkSource}
               onCopied={() => onChanged('Link copied.', { inPlace: true })}
               onDone={() => {

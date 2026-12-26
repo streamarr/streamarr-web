@@ -44,7 +44,7 @@ export function questionOf(
       return {
         title: `Remove ${name} as a manager of ${theProfile(profile)}?`,
         body: [
-          `${name} stops managing ${theProfile(profile)} and can no longer change its settings. To have ${name} manage it again, you must invite ${name}, and ${name} must accept.`,
+          `${name} can no longer change the settings of ${theProfile(profile)} as a manager. To have ${name} manage it again, you must invite ${name}, and ${name} must accept.`,
           ...canceledInvitations(`${name}'s`, accountId, waiting),
           ...requestsPerhapsOf(name, profile, waiting),
         ],
@@ -55,7 +55,7 @@ export function questionOf(
       return {
         title: `Stop managing ${theProfile(profile)}?`,
         body: [
-          `You stop managing ${theProfile(profile)} and can no longer change its settings. To manage it again, a manager must invite you.`,
+          `You can no longer change the settings of ${theProfile(profile)} as a manager. To manage it again, a manager must invite you.`,
           ...canceledInvitations('Your', change.id, waiting),
           ...canceledRequests(profile, waiting),
         ],

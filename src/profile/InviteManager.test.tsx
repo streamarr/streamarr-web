@@ -1,8 +1,13 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { graphql, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { deferred } from '../test/deferred'
-import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
+import {
+  comeBackOnline,
+  networkFailure,
+  serverFailure,
+  answerDelivered,
+} from '../test/graphqlResponses'
 import { INVITATION_CODE, managerInvitation } from '../test/profileManagersFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
@@ -212,10 +217,126 @@ describe('inviting a manager', () => {
     await invite(user, 'jo@example.com')
 
     expect(await screen.findByText(LINK)).toBeVisible()
-    expect(within(await row()).getByRole('alert')).toHaveTextContent(
-      "Couldn't load who manages Robin's Profile.",
-    )
+    expect(within(await row()).getByText('You invited this person')).toBeVisible()
     expect(within(await row()).getByText('You')).toBeVisible()
+  })
+
+  it('shouldCountTheInvitationAmongWhatWaitsAlsoWhenTheListCannotBeReadAfterIt', async () => {
+    const state = serveSettingsProfiles()
+    state.invitations = [managerInvitation()]
+    const { user } = renderAppAt(detailsOf(ROBIN))
+    await within(await row()).findByText('jo@example.com')
+    server.use(graphql.query('ProfileManagers', networkFailure))
+    // The server lets one invitation wait for an email, however it is written.
+    await invite(user, 'Jo@example.com')
+    await screen.findByText(LINK)
+    await press(user, 'Done')
+    await invite(user, 'lee@example.com')
+    await press(user, 'Done')
+
+    await press(user, "Stop managing Robin's Profile")
+
+    expect(await screen.findByRole('dialog')).toHaveTextContent(
+      'Your invitations to lee@example.com and Jo@example.com are canceled too.',
+    )
+  })
+
+  it('shouldSayThatTheLinkNoLongerWorksAfterACancelThatNoReadFollows', async () => {
+    serveSettingsProfiles()
+    const { user } = renderAppAt(detailsOf(ROBIN))
+    await invite(user, 'jo@example.com')
+    await screen.findByText(LINK)
+    server.use(graphql.query('ProfileManagers', networkFailure))
+
+    await press(user, 'Cancel invitation to jo@example.com')
+    const question = await screen.findByRole('dialog')
+    await user.click(within(question).getByRole('button', { name: 'Cancel invitation' }))
+
+    await screen.findByText("Couldn't load who manages Robin's Profile.")
+    expect(screen.getByText(/so its link no longer works\.$/)).toBeVisible()
+    expect(screen.queryByText(LINK)).not.toBeInTheDocument()
+  })
+
+  it('shouldSayThatTheLinkNoLongerWorksWhenThePersonCanceledBeforeItShowed', async () => {
+    const state = serveSettingsProfiles()
+    const { user } = renderAppAt(detailsOf(ROBIN))
+    await within(await row()).findByText('You')
+    const held = deferred()
+    server.use(
+      graphql.query('ProfileManagers', async () => {
+        await held.promise
+        return undefined
+      }),
+    )
+    await invite(user, 'jo@example.com')
+
+    await press(user, 'Cancel invitation to jo@example.com')
+    const question = await screen.findByRole('dialog')
+    await user.click(within(question).getByRole('button', { name: 'Cancel invitation' }))
+    await waitFor(() => expect(state.managerChanges).toHaveLength(2))
+    held.resolve()
+
+    expect(await screen.findByText(/so its link no longer works\.$/)).toBeVisible()
+    expect(screen.queryByText(LINK)).not.toBeInTheDocument()
+  })
+
+  it('shouldSayOnlyThatNothingIsConfirmedWhenNoReadFollowsTheLostAnswer', async () => {
+    serveSettingsProfiles()
+    const { user } = renderAppAt(detailsOf(ROBIN))
+    await within(await row()).findByText('You')
+    const delivered = answerDelivered('ManagedProfiles')
+    server.use(
+      graphql.mutation('InviteProfileManager', networkFailure),
+      graphql.query('ManagedProfiles', serverFailure),
+    )
+
+    await invite(user, 'jo@example.com')
+
+    expect(await screen.findByText(/^Couldn't confirm that jo@example\.com was/)).toBeVisible()
+    await act(() => delivered)
+    expect(screen.queryByText("Couldn't load the Profiles you manage.")).not.toBeInTheDocument()
+  })
+
+  it('shouldSayThatManagementEndedWhenThatIsWhyTheAnswerIsLost', async () => {
+    const state = serveSettingsProfiles()
+    server.use(
+      graphql.mutation('InviteProfileManager', () => {
+        state.managed = [ALEX]
+        return networkFailure()
+      }),
+    )
+    const { user } = renderAppAt(detailsOf(ROBIN))
+
+    await invite(user, 'jo@example.com')
+
+    await status('You no longer manage Robin.')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Alex' })).toBeVisible()
+  })
+
+  it('shouldKeepTheLinkWhenTheListHasNeverBeenRead', async () => {
+    serveSettingsProfiles()
+    server.use(graphql.query('ProfileManagers', networkFailure))
+    const { user } = renderAppAt(detailsOf(ROBIN))
+
+    await invite(user, 'jo@example.com')
+
+    expect(await screen.findByText(LINK)).toBeVisible()
+  })
+
+  it('shouldNotSayThatAnInvitationWasNeverSentWhenItsAnswerIsLost', async () => {
+    serveSettingsProfiles()
+    server.use(graphql.mutation('InviteProfileManager', networkFailure))
+    const { user } = renderAppAt(detailsOf(ROBIN))
+    await invite(user, 'jo@example.com')
+    await screen.findByRole('alert')
+    await user.type(field(), 'x{Backspace}')
+
+    await user.click(screen.getByRole('link', { name: 'Languages' }))
+
+    const question = await screen.findByRole('dialog', { name: 'Discard the invitation?' })
+    expect(question).toHaveTextContent(
+      "The invitation to manage Robin's Profile may not have been sent.",
+    )
   })
 
   it('shouldAskBeforeATypedEmailIsLost', async () => {

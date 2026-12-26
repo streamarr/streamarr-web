@@ -1,17 +1,20 @@
+import type { ApolloCache } from '@apollo/client'
 import { useApolloClient } from '@apollo/client/react'
-import { isForbidden } from '../graphql/errorRouting'
 import {
   CancelManagerInvitationDocument,
   InviteProfileManagerDocument,
+  ProfileManagersDocument,
   RelinquishProfileManagementDocument,
   RemoveProfileManagerDocument,
   type InviteProfileManagerInput,
   type InviteProfileManagerMutation,
 } from '../graphql/generated/graphql'
+import { readQueriesAgain } from '../graphql/readAgain'
 import { requestFailureMessage } from '../graphql/requestErrors'
 import { sendBesideClient } from '../graphql/sendBesideClient'
 import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import type { SettingsProfile } from './settingsProfile'
+import type { WaitingInvitation } from './useProfileManagers'
 import { useProfileRight, type Refusal } from './useProfileRight'
 
 export type IssuedInvitation = NonNullable<
@@ -20,7 +23,9 @@ export type IssuedInvitation = NonNullable<
 
 /** What came of an invitation: the invitation with its code, or why there is none. */
 export type InviteAnswer =
-  { kind: 'issued'; issued: IssuedInvitation } | { kind: 'failed'; words: string }
+  | { kind: 'issued'; issued: IssuedInvitation }
+  /** `lost` when the server may have made the invitation all the same. */
+  | { kind: 'failed'; words: string; lost: boolean }
 
 /**
  * Changes who manages a Profile. A change other than an invitation resolves to the server's
@@ -29,16 +34,14 @@ export type InviteAnswer =
 export function useManagerChanges({
   profile,
   readManagedAgain,
-  readListsAgain,
 }: {
   profile: SettingsProfile
   /** Asks the server again whom the Account manages. */
   readManagedAgain: () => Promise<void>
-  /** Reads the managers and the invitations that wait again. */
-  readListsAgain: () => Promise<unknown>
 }) {
   const client = useApolloClient()
   const right = useProfileRight(profile.id, readManagedAgain)
+  const readListsAgain = () => readQueriesAgain(client, [ProfileManagersDocument])
 
   /** Sends the invitation. Its code reaches only the caller. */
   async function send(email: string): Promise<InviteAnswer> {
@@ -46,55 +49,87 @@ export function useManagerChanges({
     const data = await sendBesideClient(client, InviteProfileManagerDocument, { input })
     const refusals = refusalsIn(data?.inviteProfileManager)
     const issued = data?.inviteProfileManager?.issued
-    if (refusals.length === 0 && issued) return { kind: 'issued', issued }
+    if (refusals.length === 0 && issued) {
+      listInvitation(client.cache, profile.id, issued.invitation)
+      return { kind: 'issued', issued }
+    }
     right.heed(refusals)
     right.readAgain()
-    return { kind: 'failed', words: refusals.map(userErrorMessage).join(' ') }
+    return { kind: 'failed', words: refusals.map(userErrorMessage).join(' '), lost: false }
   }
 
-  function heeded(refusals: readonly Refusal[]): readonly UserErrorLike[] {
-    right.heed(refusals)
-    if (refusals.length > 0) right.readAgain()
-    return refusals
+  /** Sends a change, and learns from a refusal or a lost answer whether the right has ended. */
+  async function change(
+    send: () => Promise<readonly Refusal[]>,
+  ): Promise<readonly UserErrorLike[]> {
+    try {
+      const refusals = await send()
+      right.heed(refusals)
+      if (refusals.length > 0) right.readAgain()
+      return refusals
+    } catch (error) {
+      right.readAgain()
+      throw error
+    }
   }
 
   return {
-    cancel: async (invitationId: string) => {
-      const input = { invitationId }
-      const mutation = CancelManagerInvitationDocument
-      const { data } = await client.mutate({ mutation, variables: { input } })
-      return heeded(refusalsIn(data?.cancelManagerInvitation))
-    },
-    remove: async (accountId: string) => {
-      const input = { profileId: profile.id, accountId }
-      const mutation = RemoveProfileManagerDocument
-      const { data } = await client.mutate({ mutation, variables: { input } })
-      return heeded(refusalsIn(data?.removeProfileManager))
-    },
-    stop: async () => {
-      const input = { profileId: profile.id }
-      const mutation = RelinquishProfileManagementDocument
-      const { data } = await client.mutate({ mutation, variables: { input } })
-      const refusals = refusalsIn(data?.relinquishProfileManagement)
-      // Someone else ended it first, which is what the person asked for.
-      if (refusals.some(({ __typename }) => __typename === 'ManagementAlreadyRemovedError'))
-        return []
-      return heeded(refusals)
-    },
+    cancel: (invitationId: string) =>
+      change(async () => {
+        const input = { invitationId }
+        const mutation = CancelManagerInvitationDocument
+        const { data } = await client.mutate({ mutation, variables: { input } })
+        return refusalsIn(data?.cancelManagerInvitation)
+      }),
+    remove: (accountId: string) =>
+      change(async () => {
+        const input = { profileId: profile.id, accountId }
+        const mutation = RemoveProfileManagerDocument
+        const { data } = await client.mutate({ mutation, variables: { input } })
+        return refusalsIn(data?.removeProfileManager)
+      }),
+    stop: () =>
+      change(async () => {
+        const input = { profileId: profile.id }
+        const mutation = RelinquishProfileManagementDocument
+        const { data } = await client.mutate({ mutation, variables: { input } })
+        const refusals = refusalsIn(data?.relinquishProfileManagement)
+        // Someone else ended it first, which is what the person asked for.
+        const ended = refusals.some(
+          ({ __typename }) => __typename === 'ManagementAlreadyRemovedError',
+        )
+        return ended ? [] : refusals
+      }),
     /** Sets the Profile aside once the Account has stopped managing it. */
     end: right.end,
     invite: async (email: string): Promise<InviteAnswer> => {
       try {
         const answer = await send(email)
-        if (answer.kind === 'issued') await readListsAgain().catch(() => undefined)
+        if (answer.kind === 'issued') await readListsAgain()
         return answer
       } catch (error) {
-        if (isForbidden(error)) right.readAgain()
-        // The server may have made it, though its answer is lost.
-        void readListsAgain().catch(() => undefined)
+        // The server may have made it, though its answer is lost, or the right may have ended.
+        right.readAgain()
+        void readListsAgain()
         const unconfirmed = `Couldn't confirm that ${email} was invited. Send the invitation again. It takes the place of the first one.`
-        return { kind: 'failed', words: requestFailureMessage(error, unconfirmed) }
+        return { kind: 'failed', words: requestFailureMessage(error, unconfirmed), lost: true }
       }
     },
   }
+}
+
+/**
+ * Puts a new invitation into the list that the client holds, for when no read of it follows: what is
+ * canceled with a manager, and what keeps a Profile from being deleted, go by that list.
+ */
+function listInvitation(cache: ApolloCache, profileId: string, invitation: WaitingInvitation) {
+  cache.updateQuery({ query: ProfileManagersDocument, variables: { profileId } }, (held) => {
+    if (!held) return held
+    const { pendingManagerInvitationsForProfile: waiting } = held
+    // The server lets one invitation wait for an email, in any case.
+    const email = invitation.recipientEmail.toLowerCase()
+    const others = waiting.edges.filter(({ node }) => node.recipientEmail.toLowerCase() !== email)
+    const edges = [{ __typename: 'ManagerInvitationEdge' as const, node: invitation }, ...others]
+    return { ...held, pendingManagerInvitationsForProfile: { ...waiting, edges } }
+  })
 }

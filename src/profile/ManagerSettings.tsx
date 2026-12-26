@@ -43,7 +43,7 @@ export function ManagerSettings({
       <ProfileManagersSetting
         profile={profile}
         people={people}
-        requests={shares.shares}
+        requests={shares.hasMore ? null : shares.shares}
         readManagedAgain={readManagedAgain}
         linkSource={linkSource}
         onChanged={onChanged}

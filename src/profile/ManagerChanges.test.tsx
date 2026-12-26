@@ -1,9 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react'
-import { graphql } from 'msw'
+import { graphql, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
 import { ALEX_MANAGES, KIM_MANAGES, managerInvitation } from '../test/profileManagersFixtures'
-import { share } from '../test/profileShareFixtures'
+import { share, sharesData } from '../test/profileShareFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 import {
@@ -162,7 +162,7 @@ describe('removing a manager', () => {
 
     const question = await askToRemoveKim(user)
     expect(question).toHaveTextContent(
-      'Kim stops managing your Profile and can no longer change its settings. To have Kim manage it again, you must invite Kim, and Kim must accept.',
+      'Kim can no longer change the settings of your Profile as a manager. To have Kim manage it again, you must invite Kim, and Kim must accept.',
     )
     expect(question).not.toHaveTextContent('cancel')
     await answer(user, question, 'Remove')
@@ -267,7 +267,7 @@ describe('giving up the management of a Profile', () => {
 
     const question = await askToStop(user)
     expect(question).toHaveTextContent(
-      "You stop managing Robin's Profile and can no longer change its settings. To manage it again, a manager must invite you.",
+      "You can no longer change the settings of Robin's Profile as a manager. To manage it again, a manager must invite you.",
     )
     await waitFor(() => expect(question).not.toHaveTextContent('cancel'))
     await answer(user, question, 'Stop managing')
@@ -372,6 +372,43 @@ describe('giving up the management of a Profile', () => {
 
     await status('You no longer manage Robin.')
     expect(await heading('Alex')).toBeVisible()
+  })
+
+  it('shouldEndAlsoWhenTheServersAnswerIsLost', async () => {
+    const state = serveSettingsProfiles()
+    server.use(
+      graphql.mutation('RelinquishProfileManagement', () => {
+        state.managed = [ALEX]
+        return networkFailure()
+      }),
+    )
+    const { user } = renderAppAt(detailsOf(ROBIN))
+
+    await answer(user, await askToStop(user), 'Stop managing')
+
+    expect(await heading('Alex')).toBeVisible()
+    await status('You no longer manage Robin.')
+  })
+
+  it('shouldSayThatRequestsAreCanceledAlsoWhenTheServerHasMoreOfThem', async () => {
+    serveSettingsProfiles()
+    const { profileShares } = sharesData([share({ offeredByReader: true })])
+    const pageInfo = { hasNextPage: true, endCursor: 'share-1' }
+    server.use(
+      graphql.query('ProfileShares', () =>
+        HttpResponse.json({ data: { profileShares: { ...profileShares, pageInfo } } }),
+      ),
+    )
+    const { user } = renderAppAt(detailsOf(ROBIN))
+    // The page names the one that it knows where that is true.
+    await screen.findByText(/^Your request to share Robin's Profile with Cabin waits/)
+
+    const question = await askToStop(user)
+
+    expect(question).toHaveTextContent(
+      "Any request of yours to share Robin's Profile that still waits is canceled too.",
+    )
+    expect(question).not.toHaveTextContent('Cabin')
   })
 
   it('shouldNotBeOfferedToThePersonWhoseOwnProfileItIs', async () => {
