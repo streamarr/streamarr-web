@@ -1,0 +1,36 @@
+.invitation {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-14);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-prose);
+  overflow-wrap: anywhere;
+}
+
+/* A row that says why the page can't load, and the loader, take the panel's whole width. */
+.invitation > div {
+  align-self: stretch;
+}
+
+.lead {
+  composes: focusRing from '../styles/focus.module.css';
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.35;
+}
+
+.expiry {
+  color: var(--text-secondary);
+}
+
+.failure {
+  color: var(--semantic-error-text);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-12);
+  margin-top: var(--spacing-6);
+}

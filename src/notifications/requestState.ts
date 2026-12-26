@@ -1,28 +1,34 @@
 import type { NotificationFieldsFragment } from '../graphql/generated/graphql'
 
-type OfferRequest = Extract<
+/** The kinds of Request that this client opens. */
+type OpenableRequest = Extract<
   NotificationFieldsFragment,
-  { __typename: 'ProfileShareOfferedNotification' }
+  {
+    __typename: 'ProfileShareOfferedNotification' | 'ProfileManagerInvitationReceivedNotification'
+  }
 >
 
-/** Whether `notification` is a Request of an offer, the one kind of Request this client opens. */
-export function isOfferRequest(
+/** Whether `notification` is a Request that this client opens: an offer or an invitation. */
+export function isOpenableRequest(
   notification: NotificationFieldsFragment,
-): notification is OfferRequest {
-  return notification.__typename === 'ProfileShareOfferedNotification'
+): notification is OpenableRequest {
+  return (
+    notification.__typename === 'ProfileShareOfferedNotification' ||
+    notification.__typename === 'ProfileManagerInvitationReceivedNotification'
+  )
 }
 
 /**
- * Whether the Request of an offer still waits for a decision at `now`. An offer past its expiry
- * waits no more from then on, as the server reads it, before the server's change says so.
+ * Whether a Request still waits for a decision at `now`. One past its expiry waits no more from
+ * then on, as the server reads it, before the server's change says so.
  */
-export function waitsForDecision(request: OfferRequest, now: Date): boolean {
+export function waitsForDecision(request: OpenableRequest, now: Date): boolean {
   return request.resolution === null && !hasExpired(request.expiresAt, now)
 }
 
-/** The moment a waiting Request of an offer expires, when it has one. */
+/** The moment a waiting Request expires, when it has one. */
 export function expiryOfWaiting(notification: NotificationFieldsFragment): string | null {
-  if (!isOfferRequest(notification) || notification.resolution !== null) return null
+  if (!isOpenableRequest(notification) || notification.resolution !== null) return null
   return notification.expiresAt
 }
 

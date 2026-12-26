@@ -1,0 +1,48 @@
+query ManagerInvitation($invitationId: ID!) {
+  managerInvitation(invitationId: $invitationId) {
+    ...ManagerInvitationFields
+  }
+}
+
+# A mutation, because the server counts each lookup as an attempt.
+mutation LookUpManagerInvitationCode($input: LookUpManagerInvitationCodeInput!) {
+  lookUpManagerInvitationCode(input: $input) {
+    invitation {
+      ...ManagerInvitationFields
+    }
+    userErrors {
+      __typename
+      ... on MutationError {
+        message
+      }
+    }
+  }
+}
+
+mutation AcceptManagerInvitation($input: AcceptManagerInvitationInput!) {
+  acceptManagerInvitation(input: $input) {
+    invitation {
+      ...ManagerInvitationFields
+    }
+    userErrors {
+      __typename
+      ... on MutationError {
+        message
+      }
+    }
+  }
+}
+
+mutation DeclineManagerInvitation($input: DeclineManagerInvitationInput!) {
+  declineManagerInvitation(input: $input) {
+    invitation {
+      ...ManagerInvitationFields
+    }
+    userErrors {
+      __typename
+      ... on MutationError {
+        message
+      }
+    }
+  }
+}

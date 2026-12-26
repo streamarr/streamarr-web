@@ -9,6 +9,10 @@ import type { serveGraphqlSocket } from './graphqlSocket'
 
 export type NotificationFixture = NonNullable<NotificationEdgeFieldsFragment['node']>
 type OfferNode = Extract<NotificationFixture, { __typename: 'ProfileShareOfferedNotification' }>
+type InvitationNode = Extract<
+  NotificationFixture,
+  { __typename: 'ProfileManagerInvitationReceivedNotification' }
+>
 type NewsNode = Extract<NotificationFixture, { __typename: 'ProfileShareAnsweredNotification' }>
 
 const HOUR = 60 * 60 * 1000
@@ -28,6 +32,21 @@ export function offerNotification(overrides: Partial<OfferNode> = {}): OfferNode
     unread: true,
     expiresAt: new Date(Date.now() + 7 * 24 * HOUR).toISOString(),
     resolution: null,
+    ...overrides,
+  }
+}
+
+/** An invitation to manage Robin's Profile that waits for the reader's answer, unread. */
+export function invitationNotification(overrides: Partial<InvitationNode> = {}): InvitationNode {
+  return {
+    __typename: 'ProfileManagerInvitationReceivedNotification',
+    id: 'to-manage-robin',
+    message: 'You are invited to manage the Profile “Robin”.',
+    latestEventAt: hoursAgo(1),
+    unread: true,
+    expiresAt: new Date(Date.now() + 7 * 24 * HOUR).toISOString(),
+    resolution: null,
+    invitationId: 'invitation-to-alex',
     ...overrides,
   }
 }

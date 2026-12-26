@@ -95,6 +95,18 @@ export function dropManagedProfile(cache: ApolloCache, profileId: string) {
   })
 }
 
+/** Has the next page of Profile settings read the list before it goes by it. */
+export function forgetManagedProfiles(cache: ApolloCache) {
+  cache.modify({
+    fields: {
+      me: (me: object) =>
+        Object.fromEntries(
+          Object.entries(me).filter(([field]) => !field.startsWith('managedProfiles')),
+        ),
+    },
+  })
+}
+
 /** Reads the list into the cache. */
 function createReader(client: ApolloClient, setError: (error: unknown) => void) {
   let latest: symbol | null = null
