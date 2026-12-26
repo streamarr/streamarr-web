@@ -1,10 +1,10 @@
-import { Alert, Center, Loader, SegmentedControl, Stack, Text } from '@mantine/core'
+import { Alert, Center, Loader, SegmentedControl, Stack, Text, VisuallyHidden } from '@mantine/core'
 import { useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { AuthApiError, type AuthTokens } from '../auth/api'
 import type { MeQuery } from '../graphql/generated/graphql'
 import { requestFailureMessage } from '../graphql/requestErrors'
-import { AuthTitle } from '../ui/AuthShell'
+import { AuthLede, AuthTitle } from '../ui/AuthShell'
 import { FailurePanel } from '../ui/Failure'
 import { ProfileTile } from '../ui/ProfileTile'
 import { PinGate } from './PinGate'
@@ -53,6 +53,7 @@ export function Picker({
 
   const me = data.me
   const households = me.usableHouseholds.edges.map((edge) => edge.node)
+  const hasOthers = households.length > 1
   const profiles = me.selectableProfiles.edges.map((edge) => edge.node)
 
   async function switchTo(householdId: string) {
@@ -130,7 +131,14 @@ export function Picker({
           {failure}
         </Alert>
       )}
-      {households.length > 1 && (
+      {/* The server refuses every switch in the session of a linked Device. */}
+      {hasOthers && me.deviceBound && (
+        <AuthLede className={styles.household}>
+          <VisuallyHidden>Household: </VisuallyHidden>
+          {me.contextHousehold.name}
+        </AuthLede>
+      )}
+      {hasOthers && !me.deviceBound && (
         <SegmentedControl
           aria-label="Household"
           value={me.contextHousehold.id}

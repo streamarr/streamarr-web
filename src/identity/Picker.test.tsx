@@ -30,6 +30,10 @@ function PickerHarness({
 }
 
 const OTHER_HOUSEHOLD_ID = '55555555-5555-5555-5555-555555555555'
+const TWO_HOUSEHOLDS = [
+  { id: HOUSEHOLD_ID, name: 'Smith Family', membership: true },
+  { id: OTHER_HOUSEHOLD_ID, name: 'Cabin', membership: false },
+]
 const TOKENS = { accessTokenExpiresAt: '2026-08-20T12:10:00Z', scope: 'profile' }
 
 describe('Picker', () => {
@@ -320,12 +324,7 @@ describe('Picker', () => {
       graphql.query('Me', () =>
         HttpResponse.json({
           data: {
-            me: meFixture({
-              usableHouseholds: [
-                { id: HOUSEHOLD_ID, name: 'Smith Family', membership: true },
-                { id: OTHER_HOUSEHOLD_ID, name: 'Cabin', membership: false },
-              ],
-            }),
+            me: meFixture({ usableHouseholds: TWO_HOUSEHOLDS }),
           },
         }),
       ),
@@ -354,12 +353,7 @@ describe('Picker', () => {
       graphql.query('Me', () =>
         HttpResponse.json({
           data: {
-            me: meFixture({
-              usableHouseholds: [
-                { id: HOUSEHOLD_ID, name: 'Smith Family', membership: true },
-                { id: OTHER_HOUSEHOLD_ID, name: 'Cabin', membership: false },
-              ],
-            }),
+            me: meFixture({ usableHouseholds: TWO_HOUSEHOLDS }),
           },
         }),
       ),
@@ -373,12 +367,6 @@ describe('Picker', () => {
   })
 
   it('shouldSwitchHouseholdsAndReloadTheirProfiles', async () => {
-    const twoHouseholds = {
-      usableHouseholds: [
-        { id: HOUSEHOLD_ID, name: 'Smith Family', membership: true },
-        { id: OTHER_HOUSEHOLD_ID, name: 'Cabin', membership: false },
-      ],
-    }
     let switched = false
     server.use(
       graphql.query('Me', () =>
@@ -386,7 +374,7 @@ describe('Picker', () => {
           data: {
             me: switched
               ? meFixture({
-                  ...twoHouseholds,
+                  usableHouseholds: TWO_HOUSEHOLDS,
                   contextHouseholdId: OTHER_HOUSEHOLD_ID,
                   contextHouseholdName: 'Cabin',
                   profiles: [
@@ -396,7 +384,7 @@ describe('Picker', () => {
                     }),
                   ],
                 })
-              : meFixture(twoHouseholds),
+              : meFixture({ usableHouseholds: TWO_HOUSEHOLDS }),
           },
         }),
       ),
@@ -412,6 +400,49 @@ describe('Picker', () => {
 
     expect(await screen.findByRole('button', { name: /Visiting Alex/ })).toBeInTheDocument()
   })
+
+  // The server keeps the session of a linked Device in its Household and refuses every switch.
+  it('shouldNameTheHouseholdAndOfferNoOtherWhenTheSessionBelongsToALinkedDevice', async () => {
+    server.use(
+      graphql.query('Me', () =>
+        HttpResponse.json({
+          data: {
+            me: meFixture({
+              usableHouseholds: TWO_HOUSEHOLDS,
+              contextHouseholdId: OTHER_HOUSEHOLD_ID,
+              contextHouseholdName: 'Cabin',
+              deviceBound: true,
+            }),
+          },
+        }),
+      ),
+      http.post('/api/auth/select-profile', () => HttpResponse.json(TOKENS)),
+    )
+    const onProfileSelected = vi.fn()
+    const { user } = renderWithProviders(<PickerHarness onProfileSelected={onProfileSelected} />)
+    const alex = await screen.findByRole('button', { name: /Alex/ })
+
+    expect(screen.getByText('Cabin')).toBeVisible()
+    expect(screen.getByText('Cabin')).toHaveTextContent(/^Household: Cabin$/)
+    expect(screen.queryByText('Smith Family')).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+
+    await user.click(alex)
+    await waitFor(() => expect(onProfileSelected).toHaveBeenCalledWith(TOKENS))
+  })
+
+  it.each([{ deviceBound: true }, { deviceBound: false }])(
+    'shouldNameNoHouseholdWhenTheAccountMayUseOnlyOne(%o)',
+    async ({ deviceBound }) => {
+      server.use(
+        graphql.query('Me', () => HttpResponse.json({ data: { me: meFixture({ deviceBound }) } })),
+      )
+      renderWithProviders(<PickerHarness onProfileSelected={vi.fn()} />)
+
+      expect(await screen.findByRole('button', { name: /Alex/ })).toBeVisible()
+      expect(screen.queryByText('Smith Family')).not.toBeInTheDocument()
+    },
+  )
 
   it('shouldRetryLoadingProfilesAfterAFailure', async () => {
     server.use(graphql.query('Me', failsOnceThen({ me: meFixture() }).resolver))
