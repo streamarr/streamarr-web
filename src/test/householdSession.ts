@@ -20,6 +20,7 @@ const refusal = (status: number, code: string, message: string) =>
 export function serveHouseholdSession({
   watchingIn = SMITH_FAMILY,
   alex = {},
+  mara: aboutMara = {},
   watchingAs = 'p-alex',
   role = 'ADMIN',
   deviceBound = false,
@@ -28,6 +29,8 @@ export function serveHouseholdSession({
   watchingIn?: typeof SMITH_FAMILY
   /** What differs about Alex, the Account's own Profile, which is selected. */
   alex?: Partial<MeFixtureProfile>
+  /** What differs about Mara, a Profile of Cabin. */
+  mara?: Partial<MeFixtureProfile>
   /** The selected Profile: Alex, or Leo, who is available only in Smith Family. */
   watchingAs?: 'p-alex' | 'p-leo'
   role?: MeQuery['me']['householdRole']
@@ -44,7 +47,7 @@ export function serveHouseholdSession({
     socket,
   }
   const own = profileFixture({ id: 'p-alex', name: 'Alex', ...alex })
-  const mara = profileFixture({ id: 'p-mara', name: 'Mara', personal: false })
+  const mara = profileFixture({ id: 'p-mara', name: 'Mara', personal: false, ...aboutMara })
   const leo = profileFixture({ id: 'p-leo', name: 'Leo', personal: false })
   const available = () => {
     if (session.household.id !== SMITH_FAMILY.id) return [mara, own]

@@ -1,9 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
-import { HttpResponse, http } from 'msw'
+import { graphql, HttpResponse, http } from 'msw'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { deferred } from '../test/deferred'
+import { answerWith } from '../test/graphqlResponses'
 import { CABIN, serveHouseholdSession, SMITH_FAMILY } from '../test/householdSession'
+import { answerNotification, notificationsPage } from '../test/notificationFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 
@@ -178,6 +180,22 @@ describe('The Household in the Profile menu', () => {
     await user.click(screen.getByRole('button', { name: 'Unlock' }))
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/notifications'))
+    await waitFor(async () => expect(await chip()).toHaveFocus())
+  })
+
+  it('shouldGiveTheFocusBackToTheMenuWhenAProfileFromItAsksForThePin', async () => {
+    const session = serveHouseholdSession({ watchingIn: CABIN, mara: { pinConfigured: true } })
+    const news = answerNotification()
+    server.use(graphql.query('Notifications', answerWith(notificationsPage([news]))))
+    const { user } = renderAppAt('/notifications')
+    const menu = await openTheMenu(user)
+
+    await user.click(menu.getByRole('button', { name: 'Mara (PIN protected)' }))
+    await user.type(await screen.findByLabelText('PIN'), '4242')
+    await user.click(screen.getByRole('button', { name: 'Unlock' }))
+
+    expect(await screen.findByText(news.message)).toBeVisible()
+    expect(session.profileId).toBe('p-mara')
     await waitFor(async () => expect(await chip()).toHaveFocus())
   })
 
