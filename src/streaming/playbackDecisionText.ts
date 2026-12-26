@@ -251,6 +251,11 @@ const REASONS: Record<Known<DecisionReason>, Reason> = {
   AUDIO_ENDS_EARLY: audio(() => 'The audio ends early, so the server adds silence to the end.'),
 }
 
+// A reason that another reason of the same decision already explains, so it doesn't show beside it.
+const EXPLAINED_BY: Partial<Record<DecisionReason, Known<DecisionReason>>> = {
+  VIDEO_BIT_DEPTH_NOT_DECLARED: 'VIDEO_CODEC_PROFILE_NOT_DECLARED',
+}
+
 const CODECS = new Map([
   ['h264', 'H.264'],
   ['hevc', 'HEVC'],
@@ -317,9 +322,8 @@ export function placedReasons({
   const placed: PlacedReasons = { stream: [], video: [], audio: [] }
   const named = new Set(decision.reasons)
   for (const name of named) {
-    if (name === 'VIDEO_BIT_DEPTH_NOT_DECLARED' && named.has('VIDEO_CODEC_PROFILE_NOT_DECLARED')) {
-      continue
-    }
+    const explanation = EXPLAINED_BY[name]
+    if (explanation && named.has(explanation)) continue
     const reason: Reason = isKnown(REASONS, name) ? REASONS[name] : stream(UNKNOWN_REASON)
     if (reason.place === 'stream') {
       placed.stream.push(reason.text)
