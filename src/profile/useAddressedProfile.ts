@@ -34,6 +34,58 @@ function needsOf(sharing: boolean, linked: boolean) {
   return linked ? mayShare : hasSharing
 }
 
+/** What the page has to say, as long as it is about the Profile that it opened for. */
+function noticeFor(
+  profileId: string | undefined,
+  landing: Landing | null,
+  said: () => void,
+): LandingNotice | null {
+  if (landing === null || landing.profileId !== profileId) return null
+  return { text: landing.text, inPlace: landing.inPlace, said }
+}
+
+/** Whether the open section has a page about the Profile. Null while only the list can tell. */
+function hasPage(profile: SettingsProfile | undefined, sharing: boolean) {
+  if (!profile) return null
+  return sharing ? hasSharing(profile) : true
+}
+
+/** The link of a share code that led here, until it is known whether its Profile has Sharing. */
+function useShareLink(profiles: readonly SettingsProfile[]) {
+  const { code } = useSearch({ strict: false })
+  const navigate = useNavigate()
+  const router = useRouter()
+  const [linked, setLinked] = useState(code !== undefined)
+  // Right after a sign-in the session watches as nobody, and the link is for whoever is picked. The
+  // picker takes the place of this address, which keeps the link's code, and leads back to it.
+  const picking = linked && !profiles.some(({ watched }) => watched)
+  const pick = useEffectEvent(() => {
+    const { pathname, href } = router.latestLocation
+    // Another read that needs a Profile can have opened it already.
+    if (pathname === '/select-profile') return
+    void navigate({ to: '/select-profile', search: backTo(href), replace: true })
+  })
+  useEffect(() => {
+    if (picking) pick()
+  }, [picking])
+  return {
+    linked,
+    picking,
+    arriving: linked && !picking,
+    /** Whether the address still holds the code, which Sharing takes out once it opens. */
+    unopened: code !== undefined,
+    arrived: () => setLinked(false),
+  }
+}
+
+/** The managed Profile that the page showed last, once the Account doesn't manage it any more. */
+function useLostProfile(asked: string | undefined, chosen: SettingsProfile | undefined) {
+  const [managed, setManaged] = useState<SettingsProfile | null>(null)
+  if (chosen?.managed && managed?.id !== chosen.id) setManaged(chosen)
+  if (managed === null || managed.id !== asked || chosen?.managed) return null
+  return { name: managed.own ? 'your Profile' : managed.name, forget: () => setManaged(null) }
+}
+
 /** The Profile whose settings the address names, which is one of `profiles`. */
 export function useAddressedProfile(
   profiles: readonly SettingsProfile[],
@@ -41,20 +93,17 @@ export function useAddressedProfile(
   complete: boolean,
 ) {
   const { profile: asked } = useSearch({ from: '/_authenticated/settings/profile' })
-  const { code } = useSearch({ strict: false })
   const navigate = useNavigate()
-  const router = useRouter()
   // From the pages that have opened, as the search is, so that the two never tell of two addresses.
   const sharing = useChildMatches({
     select: (pages) => pages.some(({ routeId }) => routeId === SHARING),
   })
-  // Whether a share code's link led here, until it is known whether its Profile has Sharing.
-  const [linked, setLinked] = useState(code !== undefined)
-  const first = firstOf(profiles, needsOf(sharing && asked === undefined, linked))
+  const link = useShareLink(profiles)
+  const first = firstOf(profiles, needsOf(sharing && asked === undefined, link.linked))
   const chosen = asked === undefined ? first : profiles.find(({ id }) => id === asked)
   const [landing, setLanding] = useState<Landing | null>(null)
-  // The managed Profile that the page showed last, to tell a right that ended from none at all.
-  const [managed, setManaged] = useState<SettingsProfile | null>(null)
+  // Tells a right that ended from none at all.
+  const lost = useLostProfile(asked, chosen)
 
   function open(profile: SettingsProfile, { replace = false }: { replace?: boolean } = {}) {
     const toLanguages = sharing && hasSharing(profile) === false
@@ -72,28 +121,14 @@ export function useAddressedProfile(
     })
   }
 
-  // Right after a sign-in the session watches as nobody, and the link is for whoever is picked. The
-  // picker takes the place of this address, which keeps the link's code, and leads back to it.
-  const picking = linked && !profiles.some(({ watched }) => watched)
-  const pick = useEffectEvent(() => {
-    const { pathname, href } = router.latestLocation
-    // Another read that needs a Profile can have opened it already.
-    if (pathname === '/select-profile') return
-    void navigate({ to: '/select-profile', search: backTo(href), replace: true })
-  })
-  useEffect(() => {
-    if (picking) pick()
-  }, [picking])
   // Only the whole list can tell that the Account doesn't manage a Profile.
   const unknown = complete && asked !== undefined && !chosen
-  const lost = complete && managed !== null && managed.id === asked && !chosen?.managed
   const next = chosen ?? first
-  if (chosen?.managed && managed?.id !== chosen.id) setManaged(chosen)
-  if (lost && next) {
-    setManaged(null)
+  if (complete && lost && next) {
+    lost.forget()
     setLanding({
       profileId: next.id,
-      text: `You no longer manage ${managed.own ? 'your Profile' : managed.name}.`,
+      text: `You no longer manage ${lost.name}.`,
       inPlace: false,
     })
   } else if (unknown && next && landing?.profileId !== next.id) {
@@ -104,25 +139,20 @@ export function useAddressedProfile(
     })
   }
 
-  const withoutPage = sharing && chosen !== undefined && hasSharing(chosen) === false
+  const page = hasPage(chosen, sharing)
+  const withoutPage = page === false
   // Until the address names the Profile, the link still says what that one has to allow.
-  const opened =
-    complete &&
-    sharing &&
-    asked !== undefined &&
-    chosen !== undefined &&
-    hasSharing(chosen) === true
-  const arriving = linked && !picking
-  if (arriving && (opened || withoutPage)) setLinked(false)
-  if (arriving && withoutPage) {
+  const opened = complete && sharing && asked !== undefined && page === true
+  if (link.arriving && (opened || withoutPage)) link.arrived()
+  if (link.arriving && withoutPage && chosen) {
     setLanding({
       profileId: chosen.id,
       text: 'Only someone who manages this Profile can share it. Ask them to open the link.',
       // With the code still in the address, Sharing never opened, so it held no focus.
-      inPlace: code !== undefined,
+      inPlace: link.unopened,
     })
   }
-  const unsettled = !picking && (asked === undefined || unknown || withoutPage)
+  const unsettled = !link.picking && (asked === undefined || unknown || withoutPage)
   const settle = useEffectEvent(() => {
     if (next) open(next, { replace: true })
   })
@@ -133,11 +163,8 @@ export function useAddressedProfile(
   return {
     chosen,
     /** Whether the open section has a page about the chosen Profile, as far as the client knows. */
-    ready: !picking && chosen !== undefined && (!sharing || hasSharing(chosen) === true),
+    ready: !link.picking && page === true,
     open: (profile: SettingsProfile) => open(profile),
-    landing:
-      landing !== null && !withoutPage && landing.profileId === chosen?.id
-        ? { text: landing.text, inPlace: landing.inPlace, said: () => setLanding(null) }
-        : null,
+    landing: withoutPage ? null : noticeFor(chosen?.id, landing, () => setLanding(null)),
   }
 }
