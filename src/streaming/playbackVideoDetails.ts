@@ -1,25 +1,26 @@
-import type { VideoFormatFieldsFragment } from '../graphql/generated/graphql'
+import type { VideoCodecProfile, VideoFormatFieldsFragment } from '../graphql/generated/graphql'
 import type { TrackRow } from './playbackDecisionText'
 
 type Details = VideoFormatFieldsFragment['details']
 const UNKNOWN = 'Unknown'
-const PROFILES = new Set([
-  'H264_CONSTRAINED_BASELINE',
-  'H264_BASELINE',
-  'H264_MAIN',
-  'H264_EXTENDED',
-  'H264_HIGH',
-  'H264_HIGH_10',
-  'H264_HIGH_422',
-  'H264_HIGH_444_PREDICTIVE',
-  'HEVC_MAIN',
-  'HEVC_MAIN_10',
-  'HEVC_MAIN_STILL_PICTURE',
-  'HEVC_FORMAT_RANGE_EXTENSIONS',
-  'AV1_MAIN',
-  'AV1_HIGH',
-  'AV1_PROFESSIONAL',
-])
+// The names leave out the codec, which stands beside them wherever they show.
+const PROFILES: Record<Exclude<VideoCodecProfile, '%future added value'>, string> = {
+  H264_CONSTRAINED_BASELINE: 'Constrained Baseline',
+  H264_BASELINE: 'Baseline',
+  H264_MAIN: 'Main',
+  H264_EXTENDED: 'Extended',
+  H264_HIGH: 'High',
+  H264_HIGH_10: 'High 10',
+  H264_HIGH_422: 'High 4:2:2',
+  H264_HIGH_444_PREDICTIVE: 'High 4:4:4 Predictive',
+  HEVC_MAIN: 'Main',
+  HEVC_MAIN_10: 'Main 10',
+  HEVC_MAIN_STILL_PICTURE: 'Main Still Picture',
+  HEVC_FORMAT_RANGE_EXTENSIONS: 'Format Range Extensions',
+  AV1_MAIN: 'Main',
+  AV1_HIGH: 'High',
+  AV1_PROFESSIONAL: 'Professional',
+}
 
 const BASES: Record<string, string> = { SDR: 'SDR', PQ: 'PQ (ST 2084)', HLG: 'HLG', NONE: 'None' }
 const CHROMA: Record<string, string> = {
@@ -53,8 +54,7 @@ function presence(value: string | undefined): string {
  */
 
 export function codecProfileText(details: Details): string | null {
-  const profile = details?.codecProfile
-  return profile && PROFILES.has(profile) ? profile.replaceAll('_', ' ') : null
+  return nameIn(PROFILES, details?.codecProfile)
 }
 
 export function codecLevelText(details: Details): string | null {

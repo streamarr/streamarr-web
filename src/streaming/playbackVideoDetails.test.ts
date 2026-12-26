@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { VideoCodecProfile } from '../graphql/generated/graphql'
 import { playbackDecision } from '../test/playbackSession'
 import { videoRows } from './playbackDecisionText'
 import { videoFormatDetails } from '../test/videoFormatDetails'
@@ -41,6 +42,35 @@ describe('playback video details', () => {
     ]) {
       expect(rows.find((row) => row.name === name)?.original).toBe('Unknown')
     }
+  })
+
+  // The names of streamarr-ux's PlaybackData.md, which a reason's sentence uses as well.
+  it.each<[VideoCodecProfile, string]>([
+    ['H264_CONSTRAINED_BASELINE', 'Constrained Baseline'],
+    ['H264_BASELINE', 'Baseline'],
+    ['H264_MAIN', 'Main'],
+    ['H264_EXTENDED', 'Extended'],
+    ['H264_HIGH', 'High'],
+    ['H264_HIGH_10', 'High 10'],
+    ['H264_HIGH_422', 'High 4:2:2'],
+    ['H264_HIGH_444_PREDICTIVE', 'High 4:4:4 Predictive'],
+    ['HEVC_MAIN', 'Main'],
+    ['HEVC_MAIN_10', 'Main 10'],
+    ['HEVC_MAIN_STILL_PICTURE', 'Main Still Picture'],
+    ['HEVC_FORMAT_RANGE_EXTENSIONS', 'Format Range Extensions'],
+    ['AV1_MAIN', 'Main'],
+    ['AV1_HIGH', 'High'],
+    ['AV1_PROFESSIONAL', 'Professional'],
+  ])('shouldNameTheCodecProfileWithoutTheCodecWhenTheServerSends(%s)', (codecProfile, name) => {
+    const { video } = playbackDecision({ streamSessionId: 'stream-1' })
+    const details = videoFormatDetails({ codecProfile })
+
+    expect(videoRows({ ...video, source: { ...video.source, details } })).toContainEqual({
+      name: 'Codec profile',
+      original: name,
+      playing: 'Unknown',
+      changed: true,
+    })
   })
 
   it.each([
