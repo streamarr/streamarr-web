@@ -151,8 +151,14 @@ function serveWatchingAsRobin({ managed }: { managed: boolean }) {
 async function audioLanguages(): Promise<string[]> {
   const list = await screen.findByRole('list', { name: 'Audio languages' })
   return within(list)
-    .queryAllByRole('listitem')
-    .map((item) => within(item).getByTestId('language-name').textContent ?? '')
+    .queryAllByTestId('language-name')
+    .map((name) => name.textContent ?? '')
+}
+
+/** Every row of the list, with the one that isn't a language. */
+async function audioRows(): Promise<HTMLElement[]> {
+  const list = await screen.findByRole('list', { name: 'Audio languages' })
+  return within(list).getAllByRole('listitem')
 }
 
 async function openOptions(user: UserEvent, field: string) {
@@ -308,14 +314,56 @@ describe('language settings', () => {
     await waitFor(async () => expect(await audioLanguages()).toEqual(['English']))
   })
 
-  it('shouldSayEachFileDecidesWhenTheListIsEmpty', async () => {
+  it('shouldHoldOnlyTheFilesOwnDefaultTrackWhenNoLanguageIsAdded', async () => {
     serve({ saved: preferences({ audioLanguages: [] }) })
     renderAppAt(LANGUAGES)
 
-    expect(await audioLanguages()).toEqual([])
-    expect(
-      screen.getByText('No audio languages. Each file plays its own default track.'),
-    ).toBeVisible()
+    const rows = await audioRows()
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toHaveTextContent(/^Each file’s own default track$/)
+    expect(within(rows[0]).queryAllByRole('button')).toEqual([])
+  })
+
+  it('shouldEndTheListWithTheFilesOwnDefaultTrackWhenItHoldsLanguages', async () => {
+    serve()
+    renderAppAt(LANGUAGES)
+
+    const [japanese, english, last, ...more] = await audioRows()
+    expect(japanese).toHaveTextContent('1Japanese')
+    expect(english).toHaveTextContent('2English')
+    expect(last).toHaveTextContent(/^Each file’s own default track$/)
+    expect(within(last).queryAllByRole('button')).toEqual([])
+    expect(more).toEqual([])
+  })
+
+  it.each([
+    {
+      change: 'AddsALanguage',
+      make: (user: UserEvent) => choose(user, 'Add an audio language', 'French'),
+      languages: ['Japanese', 'English', 'French'],
+    },
+    {
+      change: 'MovesALanguage',
+      make: (user: UserEvent) =>
+        user.click(screen.getByRole('button', { name: 'Move Japanese down' })),
+      languages: ['English', 'Japanese'],
+    },
+    {
+      change: 'RemovesALanguage',
+      make: (user: UserEvent) => user.click(screen.getByRole('button', { name: 'Remove English' })),
+      languages: ['Japanese'],
+    },
+  ])('shouldKeepTheFilesOwnDefaultTrackLastWhenTheViewer$change', async ({ make, languages }) => {
+    serve()
+    const { user } = renderAppAt(LANGUAGES)
+    await audioRows()
+
+    await make(user)
+
+    await waitFor(async () => expect(await audioLanguages()).toEqual(languages))
+    const rows = await audioRows()
+    expect(rows).toHaveLength(languages.length + 1)
+    expect(rows.at(-1)).toHaveTextContent(/^Each file’s own default track$/)
   })
 
   it('shouldOfferNoFurtherLanguageWhenTheListHoldsFive', async () => {

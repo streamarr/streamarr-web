@@ -232,6 +232,7 @@ function profileShare({
     expiresAt: status === 'PENDING' ? inDays(6) : null,
     endedAt: null,
     invalidationReason: null,
+    offeredByReader: false,
     household: { __typename: 'HouseholdSummary', id: `household-${id}`, name: household },
     ...overrides,
   }

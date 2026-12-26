@@ -23,7 +23,13 @@ export const menuCountReads = [
 
 /** One page of the Profiles that the Account manages. */
 export function managedProfilesFixture(
-  profiles: { id: string; name: string; household: { id: string; name: string } }[],
+  profiles: {
+    id: string
+    name: string
+    household: { id: string; name: string }
+    linked?: boolean
+    restricted?: boolean
+  }[],
   { hasNextPage = false }: { hasNextPage?: boolean } = {},
 ): ManagedProfilesQuery {
   return {
@@ -31,13 +37,15 @@ export function managedProfilesFixture(
       __typename: 'Me',
       managedProfiles: {
         __typename: 'ManagedProfileConnection',
-        edges: profiles.map(({ id, name, household }) => ({
+        edges: profiles.map(({ id, name, household, linked, restricted = false }) => ({
           node: {
             __typename: 'ManagedProfile',
             profile: {
               __typename: 'ProfileAdministration',
               id,
               name,
+              linked: linked ?? id === PROFILE_ID,
+              restricted,
               household: { __typename: 'HouseholdSummary', ...household },
             },
           },
