@@ -18,8 +18,6 @@ function ManagerInvitationPage() {
   const router = useRouter()
   return (
     <ManagerInvitationScreen
-      // Back to a link that was left before its answer asks about its code again.
-      key={code}
       invitationId={invitation}
       code={code}
       onAnswered={(found) => {

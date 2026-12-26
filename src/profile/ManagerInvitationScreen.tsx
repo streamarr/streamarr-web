@@ -9,6 +9,7 @@ import settingsStyles from '../styles/settings.module.css'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { DestructiveButton } from '../ui/DestructiveButton'
 import { FailureRow } from '../ui/Failure'
+import { useFocusFallback } from '../ui/useFocusFallback'
 import { theProfile } from './settingsProfile'
 import { useInvitationByCode } from './useInvitationByCode'
 import { forgetManagedProfiles } from './useManagedProfiles'
@@ -34,13 +35,18 @@ export function ManagerInvitationScreen({
   const { received, readAgain, accept, decline } = useReceivedInvitation(invitationId)
   const failure = [lookUp, received].find((each) => each.at === 'failed')
   const loading = lookUp.at === 'looking' || received.at === 'loading'
+  const heading = useRef<HTMLHeadingElement>(null)
+  // Retry goes away once it works.
+  const content = useFocusFallback(heading)
 
   return (
     <div className={`${settingsStyles.settings} ${settingsStyles.readingPage}`}>
       <div className={settingsStyles.pageHeading}>
-        <h1>Invitation to manage a Profile</h1>
+        <h1 ref={heading} tabIndex={-1}>
+          Invitation to manage a Profile
+        </h1>
       </div>
-      <div className={`${settingsStyles.formPanel} ${styles.invitation}`}>
+      <div ref={content} className={`${settingsStyles.formPanel} ${styles.invitation}`}>
         {failure && (
           <FailureRow onRetry={failure === lookUp ? lookUp.retry : readAgain}>
             {requestFailureMessage(failure.error, "Couldn't load the invitation.")}

@@ -16,32 +16,46 @@ export function useInvitationByCode(
   onAnswered: (invitationId: string | undefined) => void,
 ) {
   const client = useApolloClient()
-  const [lookUp, setLookUp] = useState<LookUp>({ at: code ? 'looking' : 'none' })
-  const asked = useRef<string | null>(null)
+  const [failure, setFailure] = useState<{ code: string; error: unknown } | null>(null)
+  // The visit of the link that the page is on, for which a late answer to an earlier one has no say.
+  const visit = useRef<{ code: string } | null>(null)
 
-  async function look(presented: string) {
-    setLookUp({ at: 'looking' })
+  async function look(mine: { code: string }) {
+    setFailure(null)
     try {
-      const variables = { input: { code: presented } }
+      const variables = { input: { code: mine.code } }
       const data = await sendBesideClient(client, LookUpManagerInvitationCodeDocument, variables)
+      if (visit.current !== mine) return
       const answer = data?.lookUpManagerInvitationCode
       const refused = refusalsIn(answer).length > 0
       onAnswered(refused ? undefined : answer?.invitation?.id)
     } catch (error) {
-      setLookUp({ at: 'failed', error })
+      if (visit.current === mine) setFailure({ code: mine.code, error })
     }
   }
 
   const lookOnce = useEffectEvent((presented: string) => {
-    if (asked.current === presented) return
-    asked.current = presented
-    void look(presented)
+    if (visit.current?.code === presented) return
+    visit.current = { code: presented }
+    void look(visit.current)
   })
   useEffect(() => {
     if (code) lookOnce(code)
+    // A link that the person left before its answer, and comes back to, asks about its code again.
+    else visit.current = null
   }, [code])
 
+  return {
+    ...stateOf(code, failure),
+    retry: () => (visit.current ? look(visit.current) : Promise.resolve()),
+  }
+}
+
+function stateOf(
+  code: string | undefined,
+  failure: { code: string; error: unknown } | null,
+): LookUp {
   // Once the server has answered, the address holds no code to ask about.
-  const current: LookUp = code ? lookUp : { at: 'none' }
-  return { ...current, retry: () => (code ? look(code) : Promise.resolve()) }
+  if (!code) return { at: 'none' }
+  return failure?.code === code ? { at: 'failed', error: failure.error } : { at: 'looking' }
 }

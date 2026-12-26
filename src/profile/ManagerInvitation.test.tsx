@@ -11,6 +11,7 @@ import {
   heldAnswer,
   invalidIdResponse,
   networkFailure,
+  serverFailure,
 } from '../test/graphqlResponses'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
 import {
@@ -294,6 +295,7 @@ describe('answering an invitation to manage a Profile', () => {
     await user.click(await button('Retry'))
 
     expect(await screen.findByText("Kim invited you to manage Robin's Profile.")).toBeVisible()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
   })
 })
 
@@ -375,6 +377,58 @@ describe('the link of an invitation to manage a Profile', () => {
     expect(router.state.location.href).toBe(PAGE)
   })
 
+  it('shouldNotSayThatThereIsNoInvitationBeforeTheServerHasAnswered', async () => {
+    serveSettingsProfiles()
+    serveReceivedInvitation()
+    const { router } = renderAppAt(PAGE)
+    await screen.findByText("Kim invited you to manage Robin's Profile.")
+    const shown: (string | null)[] = []
+    const watch = new MutationObserver((changes) =>
+      shown.push(...changes.flatMap(({ addedNodes }) => [...addedNodes].map((n) => n.textContent))),
+    )
+    watch.observe(document.body, { childList: true, subtree: true })
+
+    await act(() => router.navigate({ href: LINK }))
+    await screen.findByText("Kim invited you to manage Robin's Profile.")
+    watch.disconnect()
+
+    expect(shown.join(' ')).not.toContain(NONE)
+  })
+
+  it('shouldLeaveTheLookupOfALaterVisitAloneWhenAnEarlierOneFails', async () => {
+    serveSettingsProfiles()
+    const received = serveReceivedInvitation()
+    const [first, second] = [deferred(), deferred()]
+    const found = { invitation: received.invitation, userErrors: [] }
+    const lookUps = answersInTurn(
+      async () => {
+        await first.promise
+        return serverFailure()
+      },
+      async () => {
+        await second.promise
+        return HttpResponse.json({ data: { lookUpManagerInvitationCode: found } })
+      },
+    )
+    server.use(graphql.mutation('LookUpManagerInvitationCode', lookUps.resolver))
+    const { router } = renderAppAt(LINK)
+    await waitFor(() => expect(lookUps.calls).toBe(1))
+    const other = { invitation: 'invitation-to-someone-else' }
+    await act(() => router.navigate({ to: '/manager-invitation', search: other }))
+    act(() => router.history.back())
+    await waitFor(() => expect(lookUps.calls).toBe(2))
+    const answered = answerDelivered('LookUpManagerInvitationCode')
+
+    first.resolve()
+    await answered
+    await act(() => router.invalidate())
+
+    expect(screen.getByRole('status', { name: 'Loading the invitation' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+    second.resolve()
+    expect(await screen.findByText("Kim invited you to manage Robin's Profile.")).toBeVisible()
+  })
+
   // Someone who has just signed in watches as nobody, and the top bar's reads open the picker.
   it.each(['Before', 'After'])(
     'shouldLeadBackToTheInvitationWhenThePickerOpens%sTheServerHasAnswered',
@@ -452,6 +506,7 @@ describe('the link of an invitation to manage a Profile', () => {
     await user.click(await button('Retry'))
 
     expect(await screen.findByText("Kim invited you to manage Robin's Profile.")).toBeVisible()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
   })
 
   it('shouldSayHowLongToWaitAfterTooManyAttempts', async () => {
