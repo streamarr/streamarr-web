@@ -54,21 +54,19 @@ export function languageSettingsFixture({
   selectedId = null,
   managed = true,
   saved = profileLanguagesFixture(),
+  savedOfTheSelected = selectedId === profileId ? saved : profileLanguagesFixture(),
 }: {
   profileId?: string
   selectedId?: string | null
   managed?: boolean
   saved?: ProfileLanguagePreferencesFieldsFragment
+  savedOfTheSelected?: ProfileLanguagePreferencesFieldsFragment
 } = {}): LanguageSettingsQuery {
-  const preferencesOfTheSelected = () => {
-    if (!selectedId) return null
-    return selectedId === profileId ? saved : profileLanguagesFixture()
-  }
   return {
     me: {
       __typename: 'Me',
       selectedProfile: selectedId ? { __typename: 'SelectableProfile', id: selectedId } : null,
-      languagePreferences: preferencesOfTheSelected(),
+      languagePreferences: selectedId ? savedOfTheSelected : null,
     },
     profileAdministration: managed
       ? {

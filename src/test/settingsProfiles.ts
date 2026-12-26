@@ -118,6 +118,7 @@ export function serveSettingsProfiles({
             selectedId: state.watching?.id ?? null,
             managed: state.managed.some(({ id }) => id === profileId),
             saved: saved(profileId),
+            ...(state.watching && { savedOfTheSelected: saved(state.watching.id) }),
           }),
         })
       },
