@@ -19,6 +19,7 @@ export async function sendBesideClient<TData, TVariables extends OperationVariab
 ): Promise<TData | null | undefined> {
   const request = { query: mutation, variables }
   const result = await firstValueFrom(ApolloLink.execute(client.link, request, { client }))
-  if (result.errors?.length) throw new CombinedGraphQLErrors(result)
+  // The answer can hold a secret beside the errors, and an error outlives the page.
+  if (result.errors?.length) throw new CombinedGraphQLErrors({ errors: result.errors })
   return result.data as TData | null | undefined
 }
