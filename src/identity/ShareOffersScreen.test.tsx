@@ -1253,6 +1253,32 @@ describe('Share offers as they change elsewhere', () => {
     expect(decline).toHaveFocus()
   })
 
+  // The connection can fail before the server commits, and then the reads after it come too early.
+  it.each([
+    { change: 'starts', status: 'ACTIVE', shown: { before: 0, after: 1 } },
+    { change: 'ends', status: 'ENDED', shown: { before: 1, after: 0 } },
+  ] as const)('shouldBringTheProfileMenuUpToDateWhenAShare$change', async ({ status, shown }) => {
+    const sam = profileFixture({ id: 'sam', name: 'Sam', selected: true })
+    const alex = profileFixture({ name: 'Alex', personal: false })
+    const watching = (alexs: number) =>
+      meFixture({ scope: 'profile', profiles: [sam, ...(alexs ? [alex] : [])] })
+    const pending = status === 'ACTIVE' ? [offer({ expiresAt: IN_A_WEEK })] : []
+    const socket = serve(pending, watching(shown.before))
+    const { user } = renderAppAt(OFFERS)
+    await user.click(await screen.findByRole('button', { name: /^Profile menu \(Sam\)/ }))
+    const menu = within(screen.getByTestId('profile-menu'))
+    await followingShareChanges(socket)
+    expect(menu.queryAllByRole('button', { name: 'Alex' })).toHaveLength(shown.before)
+    server.use(graphql.query('Me', answerWith({ me: watching(shown.after) })))
+
+    const over = status === 'ENDED' ? HIDDEN_ONCE_OVER : {}
+    socket.publish('ProfileShareChanged', shareChanged(OFFER_ID, liveShare({ status, ...over })))
+
+    await waitFor(() =>
+      expect(menu.queryAllByRole('button', { name: 'Alex' })).toHaveLength(shown.after),
+    )
+  })
+
   it('shouldCloseTheConfirmationAndSaySoWhenTheOfferIsAcceptedElsewhereMeanwhile', async () => {
     const { socket, user } = await openWithAnOfferOfAlex()
     await user.click(screen.getByRole('button', { name: 'Accept Alex' }))
