@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import type { VideoQuality } from '../graphql/generated/graphql'
 import type { DynamicRangeChoice } from './hlsVideoPreference'
+import { bitrateText } from './playbackDecisionText'
 import type { QualityChoices } from './qualityChoices'
 
 const SUBTITLES_NOT_LOADED =
@@ -166,6 +167,17 @@ function hdrFallback(playing: VideoQuality, shownHdr: boolean): Fallback {
   return shownHdr ? 'hdr-not-kept' : 'hdr-not-played'
 }
 
+// The upload budget's message replaces the general ones about HDR, and names its upload speed.
+function explanationOf(qualities: QualityChoices, shownHdr: boolean): string | undefined {
+  const { formatChange, formatChangeCause } = qualities
+  if (formatChange === 'HDR_NOT_KEPT' && formatChangeCause) {
+    const limit = bitrateText(formatChangeCause.internetUploadMegabitsPerSecond * 1_000_000)
+    return `This video couldn't play in HDR within the server's configured upload limit of ${limit}, so it's playing in SDR.`
+  }
+  const fallback = fallbackOf(qualities, shownHdr)
+  return fallback && EXPLANATIONS[fallback]
+}
+
 // The requested choice keeps a mark while its output differs, and loses it once it plays the
 // output it asked for. Each change replaces the explanation the choice had.
 function markFallback(
@@ -288,12 +300,12 @@ export function usePlaybackFallbacks(viewing: object): PlaybackFallbacks {
       update((latest) => withCautions(latest, { ...latest.cautions, quality: undefined }))
       let shownHdr = false
       return (qualities: QualityChoices) => {
-        const fallback = fallbackOf(qualities, shownHdr)
+        const explanation = explanationOf(qualities, shownHdr)
         shownHdr ||= qualities.videoRange !== 'SDR'
         update((latest) =>
           afterOutputShown(latest, {
             requested: qualities.requested,
-            explanation: fallback && EXPLANATIONS[fallback],
+            explanation,
             refusal: rangeKept && RANGE_KEPT[rangeKept],
           }),
         )

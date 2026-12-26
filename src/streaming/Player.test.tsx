@@ -212,6 +212,7 @@ const CAPACITY_REFUSED: SessionRefusal = {
 function servePlaybackChoices({
   playing = (requested) => requested,
   formatChange = () => null,
+  formatChangeCause = null,
   offered = OFFERED_FOR_FULL_HD,
   startingSubtitleRendition = () => null,
   sourceRange,
@@ -224,6 +225,7 @@ function servePlaybackChoices({
     requested: VideoQuality,
     options: StreamingOptionsInput,
   ) => PlaybackFormatChange | null
+  formatChangeCause?: PlaybackChoices['formatChangeCause']
   offered?: VideoQuality[]
   startingSubtitleRendition?: (creation: number) => StreamSessionFields['startingSubtitleRendition']
   sourceRange?: VideoRange
@@ -264,6 +266,7 @@ function servePlaybackChoices({
               requestedChoice: requested,
               playbackChoice: playing(requested),
               formatChange: formatChange(requested, options ?? {}),
+              formatChangeCause,
               offeredChoices: offered,
             }),
             userErrors: [],
@@ -12881,6 +12884,52 @@ describe('Player', () => {
       const menu = await openQualityMenu(user)
       expectCautionInHeading(menu, AUTO_HDR_NOT_KEPT_EXPLANATION)
       expect(marksIn(menu)).toEqual(['Auto: the message'])
+    })
+
+    it.each([
+      { speed: 20, limit: '20 Mb/s' },
+      { speed: 1_000, limit: '1,000 Mb/s' },
+    ])(
+      'shouldNameTheUploadLimitWhenItKeepsAutoFromStartingInHdr($limit)',
+      async ({ speed, limit }) => {
+        servePlaybackChoices({
+          sourceRange: 'PQ',
+          formatChange: () => 'HDR_NOT_KEPT',
+          formatChangeCause: { internetUploadMegabitsPerSecond: speed },
+        })
+        const { user } = renderWithProviders(
+          <Player playbackPlatform={showingHdr} mediaFileId="abcd" />,
+        )
+        await showingVideo(choiceStreamUrl(1))
+
+        const explanation = `This video couldn't play in HDR within the server's configured upload limit of ${limit}, so it's playing in SDR.`
+        expectCaution(screen.getByRole('button', { name: 'Quality: Auto' }), explanation)
+        const menu = await openQualityMenu(user)
+        expectCautionInHeading(menu, explanation)
+        expect(marksIn(menu)).toEqual(['Auto: the message'])
+      },
+    )
+
+    it('shouldNameTheUploadLimitWhenItEndsTheHdrThatAutoShowed', async () => {
+      servePlaybackChoices({ sourceRange: 'PQ', videoRange: playsHdrUnlessSdrIsChosen })
+      renderWithProviders(<Player playbackPlatform={showingHdr} mediaFileId="abcd" />)
+      await showingVideo(choiceStreamUrl(1))
+
+      moveToAnotherStream(
+        'playback-1',
+        {
+          sourceRange: 'PQ',
+          formatChange: 'HDR_NOT_KEPT',
+          formatChangeCause: { internetUploadMegabitsPerSecond: 20 },
+        },
+        SDR_STREAM,
+      )
+
+      await showingVideo(SDR_STREAM.streamUrl)
+      expectCaution(
+        screen.getByRole('button', { name: 'Quality: Auto' }),
+        "This video couldn't play in HDR within the server's configured upload limit of 20 Mb/s, so it's playing in SDR.",
+      )
     })
 
     const HDR_TAKEN_BACK_IN_720P = { ...HDR_NOT_KEPT_IN_720P, formatChange: null }

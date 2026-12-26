@@ -1229,6 +1229,7 @@ function startSessionPlayback({
       requested: playback.requestedChoice,
       playing: playback.playbackChoice,
       formatChange: playback.formatChange,
+      formatChangeCause: playback.formatChangeCause,
       videoRange: attempt.streamSession.videoRange,
     }
     const { streamSession } = attempt

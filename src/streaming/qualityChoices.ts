@@ -1,15 +1,21 @@
-import type { PlaybackFormatChange, VideoQuality, VideoRange } from '../graphql/generated/graphql'
+import type {
+  PlaybackFormatChange,
+  PlaybackSessionFieldsFragment,
+  VideoQuality,
+  VideoRange,
+} from '../graphql/generated/graphql'
 
 /**
  * The playback choices the server offers for the media title, in menu order, the one the viewer
- * asked for, the one playing, why the output differs from the one asked for, if it does, and the
- * dynamic range the output plays.
+ * asked for, the one playing, why the output differs from the one asked for, if it does, what
+ * caused that, if the server names it, and the dynamic range the output plays.
  */
 export interface QualityChoices {
   offered: readonly VideoQuality[]
   requested: VideoQuality
   playing: VideoQuality
   formatChange: PlaybackFormatChange | null
+  formatChangeCause: PlaybackSessionFieldsFragment['formatChangeCause']
   videoRange: VideoRange
 }
 
