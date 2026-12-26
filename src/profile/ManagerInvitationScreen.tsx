@@ -1,3 +1,4 @@
+import { useApolloClient } from '@apollo/client/react'
 import { Button, Center, Loader } from '@mantine/core'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
@@ -10,6 +11,7 @@ import { DestructiveButton } from '../ui/DestructiveButton'
 import { FailureRow } from '../ui/Failure'
 import { theProfile } from './settingsProfile'
 import { useInvitationByCode } from './useInvitationByCode'
+import { forgetManagedProfiles } from './useManagedProfiles'
 import { useReceivedInvitation } from './useReceivedInvitation'
 import styles from './ManagerInvitation.module.css'
 
@@ -109,7 +111,15 @@ function WaitingInvitation({
   const [answering, setAnswering] = useState<'accept' | 'decline' | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
+  const pressed = useRef<HTMLButtonElement | null>(null)
   const profile = profileOf(invitation)
+
+  // Accept works again after a refusal, and takes back the focus that it gave up while it waited.
+  useEffect(() => {
+    if (answering !== null) return
+    if (document.activeElement === document.body) pressed.current?.focus()
+    pressed.current = null
+  }, [answering])
 
   async function answer(kind: 'accept' | 'decline') {
     setRefusal(null)
@@ -134,7 +144,10 @@ function WaitingInvitation({
         <Button
           loading={answering === 'accept'}
           disabled={answering !== null}
-          onClick={() => void answer('accept')}
+          onClick={(event) => {
+            pressed.current = event.currentTarget
+            void answer('accept')
+          }}
         >
           Accept
         </Button>
@@ -196,8 +209,12 @@ function SettingsLink({
   profileId,
   children,
 }: Readonly<{ profileId: string; children: ReactNode }>) {
+  const { cache } = useApolloClient()
   return (
     <Button
+      // A list from before the person accepted, here or elsewhere, lacks the Profile.
+      onClick={() => forgetManagedProfiles(cache)}
+      classNames={{ root: styles.settingsLink, label: styles.settingsLinkLabel }}
       renderRoot={(props) => (
         <Link {...props} to="/settings/profile/details" search={{ profile: profileId }} />
       )}

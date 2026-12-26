@@ -12,7 +12,6 @@ import { useMe } from '../identity/useMe'
 import { useNow } from '../identity/useNow'
 import { canReadNotifications } from '../notifications/notificationAccess'
 import { useNotificationChanges } from '../notifications/useNotificationChanges'
-import { forgetManagedProfiles } from './useManagedProfiles'
 
 /** The invitation as the page shows it: `none` when there is none, or none that is the reader's. */
 export type ReceivedInvitation =
@@ -73,10 +72,7 @@ export function useReceivedInvitation(invitationId: string | undefined) {
       answerWith(async () => {
         const mutation = AcceptManagerInvitationDocument
         const { data } = await client.mutate({ mutation, variables })
-        const refusals = refusalsIn(data?.acceptManagerInvitation)
-        // The list from before this names every Profile but the new one.
-        if (refusals.length === 0) forgetManagedProfiles(client.cache)
-        return refusals
+        return refusalsIn(data?.acceptManagerInvitation)
       }, "Couldn't confirm that you accepted the invitation. Try again."),
     decline: () =>
       answerWith(async () => {

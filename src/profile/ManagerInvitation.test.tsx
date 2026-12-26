@@ -84,6 +84,22 @@ describe('answering an invitation to manage a Profile', () => {
     expect(screen.queryByText(/You don't manage/)).not.toBeInTheDocument()
   })
 
+  it('shouldLeadToTheSettingsAlsoWhenThePersonAcceptedElsewhere', async () => {
+    const state = serveSettingsProfiles({ managed: [ALEX] })
+    serveReceivedInvitation(receivedInvitation({ profileId: ROBIN.id, status: 'ACCEPTED' }))
+    const { router, user } = renderAppAt('/settings/profile/details')
+    await screen.findByRole('region', { name: 'Managers' })
+    state.managed = [ALEX, ROBIN]
+    await act(() => router.navigate({ href: PAGE }))
+
+    await user.click(
+      await screen.findByRole('link', { name: "Open the settings of Robin's Profile" }),
+    )
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Robin' })).toBeVisible()
+    expect(screen.queryByText(/You don't manage/)).not.toBeInTheDocument()
+  })
+
   it('shouldDeclineAfterAQuestion', async () => {
     serveSettingsProfiles()
     const received = serveReceivedInvitation()
@@ -303,9 +319,11 @@ describe('the link of an invitation to manage a Profile', () => {
     const { user } = renderAppAt(LINK)
     await user.click(await button('Accept'))
     await screen.findByText("You accepted the invitation to manage Robin's Profile.")
+    received.invitation = receivedInvitation({ status: 'ACCEPTED', profileName: 'Robyn' })
 
     comeBackOnline()
 
+    await screen.findByText("You accepted the invitation to manage Robyn's Profile.")
     expect(received.asked).toEqual([
       ['look up', INVITATION_CODE],
       ['ACCEPTED', 'invitation-to-alex'],

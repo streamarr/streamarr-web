@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Route } from '@playwright/test'
 import { paintedText, textContrast } from './contrast'
 import { expectNothingCutOff } from './nothingCutOff'
 import {
@@ -85,7 +85,19 @@ test('the link opens the invitation without its code, and the keyboard accepts i
   await expect(page).toHaveURL(`/manager-invitation?invitation=${encodeURIComponent(TO_ALEX.id)}`)
   await expect(page.getByRole('status')).toHaveCount(0)
 
+  // Accept gives up its focus while it waits, and takes it back when the answer is lost.
+  const loseTheAnswer = (route: Route) =>
+    route.request().postData()?.includes('AcceptManagerInvitation')
+      ? route.abort()
+      : route.fallback()
+  await page.route('**/graphql', loseTheAnswer)
   await button(page, 'Accept').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('alert')).toHaveText(
+    "Couldn't confirm that you accepted the invitation. Try again.",
+  )
+  await expect(button(page, 'Accept')).toBeFocused()
+  await page.unroute('**/graphql', loseTheAnswer)
   await page.keyboard.press('Enter')
   await expect(
     page.getByText("You accepted the invitation to manage Robin's Profile."),
@@ -136,7 +148,7 @@ for (const width of [1280, 390]) {
   test(`a long invitation stays inside its page at ${width}px`, async ({ page, request }) => {
     await page.setViewportSize({ width, height: 860 })
     const profiles = await serveSettingsProfiles(page, request, { managed: [ALEX] })
-    await serveManagers(page, profiles, {
+    const state = await serveManagers(page, profiles, {
       invitations: [{ ...TO_ALEX, inviterDisplayName: LONG_NAME }],
       profileName: LONG_NAME,
     })
@@ -149,6 +161,12 @@ for (const width of [1280, 390]) {
     await page.getByRole('dialog').getByRole('button', { name: 'Decline' }).click()
     await expect(page.getByText(/^You declined the invitation/)).toBeVisible()
     await expectNothingCutOff(page, page.getByRole('main'))
+
+    state.invitations = [{ ...TO_ALEX, status: 'ACCEPTED' }]
+    await page.reload()
+    const settings = page.getByRole('link', { name: `Open the settings of ${LONG_NAME}'s Profile` })
+    await expect(settings).toBeVisible()
+    await expectNothingCutOff(page, settings)
   })
 }
 
