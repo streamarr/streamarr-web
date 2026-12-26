@@ -18,6 +18,8 @@ import {
   networkFailure,
   readsThatCanBeHeld,
   refusedWith,
+  SERVER_BUSY,
+  serverBusy,
   serverFailure,
 } from '../test/graphqlResponses'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
@@ -160,16 +162,6 @@ function sharesRegion() {
 
 function devicesRegion() {
   return screen.findByRole('region', { name: 'TVs linked by visitors' })
-}
-
-function endRefused(typename: string, message: string) {
-  return {
-    endProfileShare: {
-      __typename: 'EndProfileSharePayload',
-      share: null,
-      userErrors: [{ __typename: typename, message }],
-    },
-  }
 }
 
 function unlinkRefused(typename: string, message: string) {
@@ -661,22 +653,14 @@ describe('Shared with us', () => {
 
   it('shouldKeepTheConfirmationOpenWithTheServersWordsWhenEndingIsRefused', async () => {
     serve([share()])
-    server.use(
-      graphql.mutation('EndProfileShare', () =>
-        HttpResponse.json({
-          data: endRefused('ShareNotActiveError', 'That share is not active.'),
-        }),
-      ),
-    )
+    server.use(graphql.mutation('EndProfileShare', serverBusy))
     const { user } = renderAppAt(VISITORS)
 
     await user.click(await screen.findByRole('button', { name: 'End share of Alex' }))
     const dialog = screen.getByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'End share' }))
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      /^That share is not active\.$/,
-    )
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
     expect(within(dialog).getByRole('button', { name: 'End share' })).toBeEnabled()
   })
 

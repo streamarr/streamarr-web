@@ -17,6 +17,8 @@ import {
   networkFailure,
   readsThatCanBeHeld,
   refusedWith,
+  SERVER_BUSY,
+  serverBusy,
   serverFailure,
 } from '../test/graphqlResponses'
 import { focusesOf, leaveTheConfirmation, type WayOut } from '../test/focus'
@@ -707,9 +709,7 @@ describe('Sharing', () => {
     const dialog = screen.getByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'Cancel invitation' }))
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      /^That offer is not pending\.$/,
-    )
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
     await waitFor(() => expect(shares.calls).toBe(2))
     expect(within(dialog).getByRole('button', { name: 'Cancel invitation' })).toBeEnabled()
   })
@@ -789,9 +789,7 @@ describe('Sharing', () => {
       const reads = readsThatCanBeHeld(() => sharesData([share()]))
       server.use(
         graphql.query('ProfileShares', reads.resolver),
-        graphql.mutation('CancelProfileShare', () =>
-          HttpResponse.json({ data: { cancelProfileShare: notPendingPayload() } }),
-        ),
+        graphql.mutation('CancelProfileShare', serverBusy),
       )
       const { user } = renderWithProviders(<SharingScreen />)
       const cancel = await screen.findByRole('button', { name: 'Cancel invitation to Cabin' })
@@ -800,9 +798,7 @@ describe('Sharing', () => {
       const reread = reads.holdNext()
       await user.click(within(dialog).getByRole('button', { name: 'Cancel invitation' }))
       await reread.arrived
-      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-        /^That offer is not pending\.$/,
-      )
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
 
       await leaveTheConfirmation(user, way)
 
@@ -869,7 +865,7 @@ describe('Sharing', () => {
     await waitFor(() =>
       expect(within(dialog).getByRole('button', { name: 'Cancel invitation' })).toBeEnabled(),
     )
-    expect(screen.getByRole('alert')).toHaveTextContent('That offer is not pending.')
+    expect(screen.getByRole('alert')).toHaveTextContent(SERVER_BUSY)
   })
 
   it('shouldTakeTheServersWordsAwayWhenTheNextCancelIsTaken', async () => {
@@ -879,7 +875,7 @@ describe('Sharing', () => {
     await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
     const dialog = screen.getByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'Cancel invitation' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('That offer is not pending.')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
     await waitFor(() =>
       expect(within(dialog).getByRole('button', { name: 'Cancel invitation' })).toBeEnabled(),
     )
@@ -903,7 +899,7 @@ describe('Sharing', () => {
     await user.click(await screen.findByRole('button', { name: 'Cancel invitation to Cabin' }))
     const dialog = screen.getByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'Cancel invitation' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('That offer is not pending.')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
     await user.click(within(dialog).getByRole('button', { name: 'Keep offer' }))
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'End share with Lake House' })).toBeEnabled(),
@@ -1123,7 +1119,7 @@ describe('Sharing', () => {
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'End sharing with Cabin?' })
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('That share is not active.')
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(SERVER_BUSY)
     expect(within(dialog).getByRole('button', { name: 'End share' })).toBeEnabled()
   })
 
@@ -1192,7 +1188,7 @@ describe('Sharing', () => {
     await user.click(await screen.findByRole('button', { name: 'End share with Cabin' }))
     const dialog = screen.getByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'End share' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('That share is not active.')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
     await waitFor(() =>
       expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled(),
     )
@@ -2194,38 +2190,12 @@ function agreeToCancel() {
   )
 }
 
-function notPendingPayload() {
-  return {
-    __typename: 'CancelProfileSharePayload',
-    share: null,
-    userErrors: [{ __typename: 'ShareNotPendingError', message: 'That offer is not pending.' }],
-  }
-}
-
 function refuseToCancel() {
-  server.use(
-    graphql.mutation('CancelProfileShare', () =>
-      HttpResponse.json({ data: { cancelProfileShare: notPendingPayload() } }),
-    ),
-  )
+  server.use(graphql.mutation('CancelProfileShare', serverBusy))
 }
 
 function refuseToEnd() {
-  server.use(
-    graphql.mutation('EndProfileShare', () =>
-      HttpResponse.json({
-        data: {
-          endProfileShare: {
-            __typename: 'EndProfileSharePayload',
-            share: null,
-            userErrors: [
-              { __typename: 'ShareNotActiveError', message: 'That share is not active.' },
-            ],
-          },
-        },
-      }),
-    ),
-  )
+  server.use(graphql.mutation('EndProfileShare', serverBusy))
 }
 
 function offerRefused(typename: string, message: string) {

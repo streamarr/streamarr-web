@@ -416,7 +416,11 @@ describe('Reading Notifications', () => {
   it('shouldMarkOnlyTheOpenedRequestReadWhenTheReaderChoosesReview', async () => {
     server.use(
       graphql.query('ShareOffers', () =>
-        HttpResponse.json({ data: { householdShares: { edges: [] } } }),
+        HttpResponse.json({
+          data: {
+            householdShares: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } },
+          },
+        }),
       ),
     )
     const { marks } = serve(
@@ -1098,7 +1102,7 @@ describe('Notifications as they change elsewhere', () => {
       errors: [
         {
           message: 'No type.',
-          path: ['notificationsChanged', 'notifications', 0, 'edge', 'node'],
+          path: ['notificationsChanged', 'notifications', 0, 'node'],
         },
       ],
     })

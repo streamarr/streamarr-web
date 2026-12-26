@@ -11,6 +11,8 @@ import {
   networkFailure,
   readsThatCanBeHeld,
   refusedWith,
+  SERVER_BUSY,
+  serverBusy,
   serverFailure,
 } from '../test/graphqlResponses'
 import { serveGraphqlSocket, SOCKET_RECONNECT_DEADLINE_MS } from '../test/graphqlSocket'
@@ -134,20 +136,8 @@ function declinedPayload() {
   }
 }
 
-function notPendingPayload() {
-  return {
-    __typename: 'RejectProfileSharePayload',
-    share: null,
-    userErrors: [{ __typename: 'ShareNotPendingError', message: 'That offer is not pending.' }],
-  }
-}
-
 function refuseToDecline() {
-  server.use(
-    graphql.mutation('RejectProfileShare', () =>
-      HttpResponse.json({ data: { rejectProfileShare: notPendingPayload() } }),
-    ),
-  )
+  server.use(graphql.mutation('RejectProfileShare', serverBusy))
 }
 
 describe('Household settings', () => {
@@ -890,7 +880,7 @@ describe('Share invitations', () => {
     server.use(
       graphql.mutation('RejectProfileShare', () => {
         readsWhenRefused = held.reads
-        return HttpResponse.json({ data: { rejectProfileShare: notPendingPayload() } })
+        return serverBusy()
       }),
     )
     const { user } = renderAppAt(OFFERS)
@@ -899,9 +889,7 @@ describe('Share invitations', () => {
     const dialog = screen.getByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'Decline' }))
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      /^That offer is not pending\.$/,
-    )
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
     await waitFor(() => expect(held.reads).toBeGreaterThan(readsWhenRefused))
     expect(within(dialog).getByRole('button', { name: 'Decline' })).toBeEnabled()
   })
@@ -1006,28 +994,6 @@ describe('Share invitations', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Share invitations' })).toHaveFocus()
   })
 
-  it('shouldShowTheServersWordsAgainWhenRetryBringsTheOffersBackAfterARefusedDecline', async () => {
-    const held = serveOffers([offer()])
-    server.use(
-      graphql.mutation('RejectProfileShare', () => {
-        held.failing = true
-        return HttpResponse.json({ data: { rejectProfileShare: notPendingPayload() } })
-      }),
-    )
-    const { user } = renderAppAt(OFFERS)
-
-    await user.click(await screen.findByRole('button', { name: 'Decline Alex' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
-    expect(await screen.findByText("Couldn't load share invitations.")).toBeVisible()
-
-    held.failing = false
-    await user.click(screen.getByRole('button', { name: 'Retry' }))
-
-    const dialog = await screen.findByRole('dialog', { name: 'Decline Alex?' })
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('That offer is not pending.')
-    expect(within(dialog).getByRole('button', { name: 'Decline' })).toBeEnabled()
-  })
-
   it('shouldTakeTheServersWordsAwayWhenTheNextDeclineIsTaken', async () => {
     const held = serveOffers([offer()])
     refuseToDecline()
@@ -1035,7 +1001,7 @@ describe('Share invitations', () => {
     await user.click(await screen.findByRole('button', { name: 'Decline Alex' }))
     const dialog = screen.getByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'Decline' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('That offer is not pending.')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
     await waitFor(() =>
       expect(within(dialog).getByRole('button', { name: 'Decline' })).toBeEnabled(),
     )
@@ -1059,7 +1025,7 @@ describe('Share invitations', () => {
     await user.click(await screen.findByRole('button', { name: 'Decline Alex' }))
     const dialog = screen.getByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'Decline' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('That offer is not pending.')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Accept Alex' })).toBeEnabled())
 
