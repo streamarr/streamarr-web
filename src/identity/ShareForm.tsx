@@ -83,7 +83,7 @@ export function ShareForm({
   /** Called with the server's words when the Account may not share it, which can end this form. */
   onForbidden: (words: string) => void
   /** Runs once the server took the share request, with the name of the Household it went to. */
-  onRequested: (householdName: string) => Promise<void>
+  onRequested: (householdName: string, shareId: string | undefined) => Promise<void>
   /**
    * Runs when the share request failed without the server's words, so the server may have made it.
    * The form keeps the review, and its Share Profile is the retry.
@@ -115,7 +115,7 @@ export function ShareForm({
 
   // The code step starts in its field, and the review in its question, so a reader hears it.
   useEffect(() => {
-    ;(reviewing ? question : field).current?.focus()
+    focusUnlessAsked(reviewing ? question.current : field.current)
   }, [reviewing])
 
   useEffect(() => {
@@ -189,7 +189,7 @@ export function ShareForm({
         show(refusalOf(errors))
         return
       }
-      await onRequested(reviewed.householdName)
+      await onRequested(reviewed.householdName, data?.requestProfileShare?.share?.id)
     } catch (error) {
       await failed(error)
     } finally {
@@ -241,7 +241,7 @@ export function ShareForm({
     onCodeFromLinkLeft()
     refusals.current += 1
     setFieldError({ reason, count: refusals.current })
-    field.current?.focus()
+    focusUnlessAsked(field.current)
   }
 
   function submit(event: SubmitEvent) {
@@ -336,6 +336,12 @@ function ReviewWarning({ children }: Readonly<{ children: ReactNode }>) {
       <span>{children}</span>
     </p>
   )
+}
+
+/** Moves focus into the form, unless a question is open: an answer can arrive while it waits. */
+function focusUnlessAsked(target: HTMLElement | null) {
+  if (document.activeElement?.closest('[role=dialog]')) return
+  target?.focus()
 }
 
 function refusalOf(errors: readonly UserErrorLike[]): Answer {

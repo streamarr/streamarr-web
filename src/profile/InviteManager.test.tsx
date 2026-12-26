@@ -138,6 +138,30 @@ describe('inviting a manager', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it.each(['owner@example.com', ' Owner@EXAMPLE.com '])(
+    'shouldSayThatTheEmailIsThePersonsOwnAndSendNothing(%s)',
+    async (email) => {
+      const state = serveSettingsProfiles()
+      const { user } = renderAppAt(detailsOf(ROBIN))
+
+      await invite(user, email)
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/^This is your own email\.$/)
+      expect(field()).toBeInvalid()
+      expect(field()).toHaveFocus()
+      expect(state.managerChanges).toEqual([])
+      // Written anew, or a screen reader would say nothing the second time.
+      const said = screen.getByText('This is your own email.')
+      await user.keyboard('{Enter}')
+      expect(screen.getByText('This is your own email.')).not.toBe(said)
+      await user.clear(field())
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      await user.type(field(), 'jo@example.com{Enter}')
+      expect(await screen.findByText(LINK)).toBeVisible()
+      expect(state.managerChanges).toEqual([['invite', 'Robin', 'jo@example.com']])
+    },
+  )
+
   it('shouldSayThatTheInvitationIsNotConfirmedWhenTheAnswerIsLost', async () => {
     const state = serveSettingsProfiles()
     server.use(

@@ -61,11 +61,11 @@ function RootLayout() {
     select: (state) => state.matches.some((match) => CEREMONY_ROUTES.has(match.routeId)),
   })
   const me = useQuery(MeDocument, { skip: !signedIn })
-  const profileId = (me.data ?? me.previousData)?.me.selectedProfile?.id
   // A switch reads Me again, and what was known before it holds until then, but not past a sign-out.
   const [known, setKnown] = useState<MeQuery['me']>()
   const current = signedIn ? (me.data?.me ?? known) : undefined
   if (current !== known) setKnown(current)
+  const profileId = current?.selectedProfile?.id
   const pathname = useLocation({ select: (location) => location.pathname })
   const { subscriptions } = Route.useRouteContext()
   // The answer before this one can be of the sign-in before this one.
