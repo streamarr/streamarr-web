@@ -685,17 +685,17 @@ describe('the right to rename a Profile', () => {
 
   // Only its managers may know which Household a visiting Profile belongs to.
   it('shouldHideWhereTheProfileBelongsWhenItsAnswerSaysThatManagementEnded', async () => {
-    const visitor = { ...SAM, restricted: true }
+    const visiting = { ...SAM, restricted: true }
     const state = serveSettingsProfiles({
-      managed: [ALEX, visitor],
+      managed: [ALEX, visiting],
       watching: SAM,
-      selectable: [ALEX, visitor],
+      selectable: [ALEX, visiting],
     })
     renderAppAt(detailsOf(SAM))
     await screen.findByRole('button', { name: 'Change name' })
     expect(screen.getAllByText('Belongs to Cabin')).not.toEqual([])
     state.managed = [ALEX]
-    state.selectable = [ALEX, { ...visitor, authority: 'SUPERVISES' }]
+    state.selectable = [ALEX, { ...visiting, authority: 'SUPERVISES' }]
     server.use(graphql.query('ManagedProfiles', networkFailure))
 
     comeBackOnline()

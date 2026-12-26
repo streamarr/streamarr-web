@@ -1075,7 +1075,7 @@ describe('library administration', () => {
     renderAppAt(SETTINGS)
 
     await screen.findByRole('article', { name: 'Movies settings' })
-    // The Profile menu's counts follow the Account's Notifications and the offers to its
+    // The Profile menu's counts follow the Account's Notifications and the share requests to its
     // Household over the same socket.
     await waitFor(() =>
       expect([...state.socket.state.subscribes].sort()).toEqual([

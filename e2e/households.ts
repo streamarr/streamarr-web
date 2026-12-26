@@ -1,6 +1,6 @@
 import type { APIRequestContext, Page } from '@playwright/test'
 import { STUB_URL } from './ports'
-import { THREE_OFFERS } from './sharingPages'
+import { THREE_SHARE_REQUESTS } from './sharingPages'
 
 export const PIN = '4242'
 const HOUR = 60 * 60 * 1000
@@ -76,8 +76,8 @@ export async function serveHouseholds(
         pendingShareRequestCount: 3,
       },
     }),
-    PendingShareRequests: () => THREE_OFFERS,
-    Notifications: () => offerToReview(),
+    PendingShareRequests: () => THREE_SHARE_REQUESTS,
+    Notifications: () => shareRequestToReview(),
     MarkNotificationsRead: () => ({
       markNotificationsRead: {
         __typename: 'MarkNotificationsReadPayload',
@@ -123,7 +123,7 @@ export async function serveHouseholds(
   return session
 }
 
-function offerToReview() {
+function shareRequestToReview() {
   return {
     notifications: {
       __typename: 'NotificationConnection',
@@ -134,7 +134,7 @@ function offerToReview() {
           orderKey: 'key-001',
           node: {
             __typename: 'ProfileShareRequestedNotification',
-            id: 'offer-of-mara',
+            id: 'share-request-for-mara',
             message: 'Review the request to share the Profile “Mara” with your Household.',
             latestEventAt: new Date(Date.now() - HOUR).toISOString(),
             unread: true,

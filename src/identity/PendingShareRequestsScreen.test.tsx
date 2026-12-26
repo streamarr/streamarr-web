@@ -30,11 +30,11 @@ import {
 } from '../test/returnVisits'
 import { server } from '../test/server'
 import {
-  offer,
-  OFFER_ID,
-  offeredProfile,
-  offersData,
-  type OfferNode,
+  shareRequest,
+  SHARE_REQUEST_ID,
+  requestedProfile,
+  shareRequestsData,
+  type ShareRequestNode,
 } from '../test/shareRequestFixtures'
 import {
   followingShareChanges,
@@ -44,8 +44,8 @@ import {
   shareChanged,
 } from '../test/shareChangeFixtures'
 
-const OFFERS = '/settings/household/pending-share-requests'
-const SHARE_OFFERS: SettingsPage = {
+const PENDING_SHARE_REQUESTS = '/settings/household/pending-share-requests'
+const PENDING_SHARE_REQUESTS_PAGE: SettingsPage = {
   area: 'Smith Family settings',
   heading: 'Pending share requests',
   section: 'Pending share requests',
@@ -53,14 +53,14 @@ const SHARE_OFFERS: SettingsPage = {
 const CODES = '/settings/household/codes'
 const HOUR = 60 * 60 * 1000
 
-function serve(offers: OfferNode[] = [], me = meFixture()) {
+function serve(shareRequests: ShareRequestNode[] = [], me = meFixture()) {
   const socket = serveGraphqlSocket()
   server.use(
     graphql.query('Me', () => HttpResponse.json({ data: { me } })),
     graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
     graphql.query('PendingShareRequests', ({ variables }) => {
       expect(variables).toEqual({ householdId: HOUSEHOLD_ID })
-      return HttpResponse.json({ data: offersData(offers) })
+      return HttpResponse.json({ data: shareRequestsData(shareRequests) })
     }),
     // Household settings open on Share codes while no request is pending.
     graphql.query('HouseholdShareCodes', () =>
@@ -87,17 +87,17 @@ function serveHomePage() {
   )
 }
 
-// The offers the server holds at each read, and whether it fails to read them: a test changes
-// them where the server would. The page reads them again once it follows share changes, so no test
-// counts on how often it reads.
-function serveOffers(offers: OfferNode[]) {
-  const held = { offers, reads: 0, failing: false }
+// The share requests the server holds at each read, and whether it fails to read them: a test
+// changes them where the server would. The page reads them again once it follows share changes, so
+// no test counts on how often it reads.
+function serveShareRequests(shareRequests: ShareRequestNode[]) {
+  const held = { shareRequests, reads: 0, failing: false }
   serve()
   server.use(
     graphql.query('PendingShareRequests', () => {
       held.reads += 1
       if (held.failing) return serverFailure()
-      return HttpResponse.json({ data: offersData(held.offers) })
+      return HttpResponse.json({ data: shareRequestsData(held.shareRequests) })
     }),
   )
   return held
@@ -107,18 +107,18 @@ function serveOffers(offers: OfferNode[]) {
 // check. The first arrival also confirms the session, and a failure there never reaches the check.
 async function returnToHouseholdSettings(account: () => Response | Promise<Response>) {
   serve()
-  const { user } = renderAppAt(OFFERS)
+  const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
   await screen.findByRole('heading', { level: 1, name: 'Pending share requests' })
-  await leaveForHome(user, SHARE_OFFERS)
+  await leaveForHome(user, PENDING_SHARE_REQUESTS_PAGE)
   server.use(graphql.query('Me', account))
-  await openFromTheProfileMenu(user, SHARE_OFFERS.area)
+  await openFromTheProfileMenu(user, PENDING_SHARE_REQUESTS_PAGE.area)
   return user
 }
 
 function acceptedPayload() {
   return {
     __typename: 'AcceptProfileSharePayload',
-    share: { __typename: 'ProfileShare', id: OFFER_ID, status: 'ACTIVE' },
+    share: { __typename: 'ProfileShare', id: SHARE_REQUEST_ID, status: 'ACTIVE' },
     userErrors: [],
   }
 }
@@ -140,7 +140,7 @@ function refuseToAccept() {
   )
 }
 
-// The two decisions on an offer, by the confirm button's label.
+// The two decisions on a share request, by the confirm button's label.
 const DECISIONS = {
   Accept: {
     mutation: 'AcceptProfileShare',
@@ -158,7 +158,7 @@ type DecisionLabel = keyof typeof DECISIONS
 function declinedPayload() {
   return {
     __typename: 'DeclineProfileSharePayload',
-    share: { __typename: 'ProfileShare', id: OFFER_ID, status: 'DECLINED' },
+    share: { __typename: 'ProfileShare', id: SHARE_REQUEST_ID, status: 'DECLINED' },
     userErrors: [],
   }
 }
@@ -168,7 +168,7 @@ function notPendingPayload() {
     __typename: 'DeclineProfileSharePayload',
     share: null,
     userErrors: [
-      { __typename: 'ShareRequestNotPendingError', message: 'That offer is not pending.' },
+      { __typename: 'ShareRequestNotPendingError', message: 'That share request is not pending.' },
     ],
   }
 }
@@ -209,7 +209,7 @@ describe('Household settings', () => {
   })
 
   it('shouldOpenOnPendingShareRequestsWhenOneIsPending', async () => {
-    serve([offer()])
+    serve([shareRequest()])
     server.use(graphql.query('PendingShareRequestCount', answerWith(pendingCount(1))))
     const { router } = renderAppAt('/settings/household')
 
@@ -220,11 +220,11 @@ describe('Household settings', () => {
       'aria-current',
       'page',
     )
-    expect(router.state.location.pathname).toBe(OFFERS)
+    expect(router.state.location.pathname).toBe(PENDING_SHARE_REQUESTS)
   })
 
   it('shouldOpenNoPageUntilTheServerCountsThePendingShareRequests', async () => {
-    serve([offer()])
+    serve([shareRequest()])
     const counted = heldAnswer(pendingCount(1))
     server.use(graphql.query('PendingShareRequestCount', counted.answer))
     const { router } = renderAppAt('/settings/household')
@@ -235,11 +235,11 @@ describe('Household settings', () => {
     expect(router.state.location.pathname).toBe('/settings/household')
     counted.release()
 
-    await waitFor(() => expect(router.state.location.pathname).toBe(OFFERS))
+    await waitFor(() => expect(router.state.location.pathname).toBe(PENDING_SHARE_REQUESTS))
   })
 
   it('shouldOpenOnShareCodesWhenThePendingShareRequestsCannotBeCounted', async () => {
-    serve([offer()])
+    serve([shareRequest()])
     server.use(graphql.query('PendingShareRequestCount', serverFailure))
     const { router } = renderAppAt('/settings/household')
 
@@ -249,11 +249,11 @@ describe('Household settings', () => {
 
   it.each([
     { pending: 0, opens: CODES },
-    { pending: 2, opens: OFFERS },
+    { pending: 2, opens: PENDING_SHARE_REQUESTS },
   ])(
     'shouldOpenWhereTheProfileMenusCountPointsWhenTheAdminOpensThemFromThere($pending)',
     async ({ pending, opens }) => {
-      serve([offer()])
+      serve([shareRequest()])
       serveHomePage()
       server.use(graphql.query('PendingShareRequestCount', answerWith(pendingCount(pending))))
       const { user, router } = renderAppAt('/')
@@ -270,7 +270,7 @@ describe('Household settings', () => {
 
   it('shouldSayHouseholdSettingsAreForAdminsWhenAHouseholdMemberOpensThem', async () => {
     serve([], meFixture({ householdRole: 'MEMBER' }))
-    renderAppAt(OFFERS)
+    renderAppAt(PENDING_SHARE_REQUESTS)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Household settings are available to Household admins using an account session.',
@@ -282,7 +282,7 @@ describe('Household settings', () => {
 
   it('shouldSayHouseholdSettingsAreForAccountSessionsWhenATvSessionOpensThem', async () => {
     serve([], meFixture({ deviceBound: true }))
-    renderAppAt(OFFERS)
+    renderAppAt(PENDING_SHARE_REQUESTS)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Household settings are available to Household admins using an account session.',
@@ -345,55 +345,55 @@ describe('Household settings', () => {
 describe('Pending share requests', () => {
   it('shouldSayNoShareRequestIsPendingWhenTheHouseholdHasNone', async () => {
     serve()
-    renderAppAt(OFFERS)
+    renderAppAt(PENDING_SHARE_REQUESTS)
 
     expect(await screen.findByText('No pending share requests.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Accept/ })).not.toBeInTheDocument()
   })
 
-  it('shouldListEachOfferWhenOffersWait', async () => {
-    serve([offer()])
-    renderAppAt(OFFERS)
+  it('shouldListEachShareRequestWhenShareRequestsWait', async () => {
+    serve([shareRequest()])
+    renderAppAt(PENDING_SHARE_REQUESTS)
 
-    const offered = await screen.findByRole('region', {
+    const requested = await screen.findByRole('region', {
       name: 'Pending share requests',
     })
-    expect(within(offered).getAllByRole('listitem')).toHaveLength(1)
-    expect(within(offered).getByRole('button', { name: "Accept Alex's Profile" })).toBeEnabled()
+    expect(within(requested).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(requested).getByRole('button', { name: "Accept Alex's Profile" })).toBeEnabled()
   })
 
-  it('shouldListAnOfferThatArrivedWhileTheAdminWasAwayWhenTheyReturn', async () => {
-    const held = serveOffers([])
-    const { user } = renderAppAt(OFFERS)
+  it('shouldListAShareRequestThatArrivedWhileTheAdminWasAwayWhenTheyReturn', async () => {
+    const held = serveShareRequests([])
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     await screen.findByText('No pending share requests.')
 
-    await leaveForHome(user, SHARE_OFFERS)
-    held.offers = [offer()]
-    await returnThroughTheProfileMenu(user, SHARE_OFFERS)
+    await leaveForHome(user, PENDING_SHARE_REQUESTS_PAGE)
+    held.shareRequests = [shareRequest()]
+    await returnThroughTheProfileMenu(user, PENDING_SHARE_REQUESTS_PAGE)
 
     expect(await screen.findByRole('button', { name: "Accept Alex's Profile" })).toBeEnabled()
   })
 
-  it('shouldDropAnOfferTheServerNoLongerListsWhenTheAdminReturns', async () => {
-    const held = serveOffers([offer()])
-    const { user } = renderAppAt(OFFERS)
+  it('shouldDropAShareRequestTheServerNoLongerListsWhenTheAdminReturns', async () => {
+    const held = serveShareRequests([shareRequest()])
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     await screen.findByRole('button', { name: "Accept Alex's Profile" })
 
-    await leaveForHome(user, SHARE_OFFERS)
-    held.offers = []
-    await returnThroughTheProfileMenu(user, SHARE_OFFERS)
+    await leaveForHome(user, PENDING_SHARE_REQUESTS_PAGE)
+    held.shareRequests = []
+    await returnThroughTheProfileMenu(user, PENDING_SHARE_REQUESTS_PAGE)
 
     expect(await screen.findByText('No pending share requests.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Accept/ })).not.toBeInTheDocument()
   })
 
-  it('shouldShowTheOffersAsLoadingUntilTheServerAnswersWhenTheAdminReturns', async () => {
+  it('shouldShowTheShareRequestsAsLoadingUntilTheServerAnswersWhenTheAdminReturns', async () => {
     serve()
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     await screen.findByText('No pending share requests.')
     server.use(graphql.query('PendingShareRequests', () => delay('infinite')))
 
-    await leaveForHomeAndReturn(user, SHARE_OFFERS)
+    await leaveForHomeAndReturn(user, PENDING_SHARE_REQUESTS_PAGE)
 
     expect(
       await screen.findByRole('status', { name: 'Loading pending share requests' }),
@@ -401,13 +401,13 @@ describe('Pending share requests', () => {
     expect(screen.queryByText('No pending share requests.')).not.toBeInTheDocument()
   })
 
-  it('shouldSayTheOffersCouldNotLoadWhenReadingThemFailsAsTheAdminReturns', async () => {
-    serve([offer()])
-    const { user } = renderAppAt(OFFERS)
+  it('shouldSayTheShareRequestsCouldNotLoadWhenReadingThemFailsAsTheAdminReturns', async () => {
+    serve([shareRequest()])
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     await screen.findByRole('button', { name: "Accept Alex's Profile" })
     server.use(graphql.query('PendingShareRequests', serverFailure))
 
-    await leaveForHomeAndReturn(user, SHARE_OFFERS)
+    await leaveForHomeAndReturn(user, PENDING_SHARE_REQUESTS_PAGE)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       "Couldn't load pending share requests.",
@@ -416,17 +416,18 @@ describe('Pending share requests', () => {
     expect(screen.queryByRole('button', { name: /^Accept/ })).not.toBeInTheDocument()
   })
 
-  it('shouldKeepTheOffersOnScreenWhenReadingThemAgainFails', async () => {
+  it('shouldKeepTheShareRequestsOnScreenWhenReadingThemAgainFails', async () => {
     serve()
-    const fresh = heldAnswer(offersData([]))
-    const listed = answerWith(offersData([offer()]))
-    // The Profile menu's count of waiting offers reads them too, so the visit opens with two reads.
-    const offers = answersInTurn(listed, listed, serverFailure, fresh.answer)
-    server.use(graphql.query('PendingShareRequests', offers.resolver))
-    renderAppAt(OFFERS)
+    const fresh = heldAnswer(shareRequestsData([]))
+    const listed = answerWith(shareRequestsData([shareRequest()]))
+    // The Profile menu's count reads the pending share requests too, so the visit opens with two
+    // reads.
+    const shareRequests = answersInTurn(listed, listed, serverFailure, fresh.answer)
+    server.use(graphql.query('PendingShareRequests', shareRequests.resolver))
+    renderAppAt(PENDING_SHARE_REQUESTS)
     await screen.findByRole('button', { name: "Accept Alex's Profile" })
 
-    await comeBackOnlineUntil(offers, 4)
+    await comeBackOnlineUntil(shareRequests, 4)
     expect(screen.getByRole('button', { name: "Accept Alex's Profile" })).toBeEnabled()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     fresh.release()
@@ -434,10 +435,10 @@ describe('Pending share requests', () => {
     expect(await screen.findByText('No pending share requests.')).toBeInTheDocument()
   })
 
-  it('shouldRetryWhenTheOffersFailToLoad', async () => {
-    const held = serveOffers([offer()])
+  it('shouldRetryWhenTheShareRequestsFailToLoad', async () => {
+    const held = serveShareRequests([shareRequest()])
     held.failing = true
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       "Couldn't load pending share requests.",
@@ -450,25 +451,25 @@ describe('Pending share requests', () => {
     expect(await screen.findByRole('button', { name: "Accept Alex's Profile" })).toBeEnabled()
   })
 
-  it('shouldShowTheServersWordsWhenTheServerRefusesToListTheOffers', async () => {
+  it('shouldShowTheServersWordsWhenTheServerRefusesToListTheShareRequests', async () => {
     serve()
     server.use(
       graphql.query('PendingShareRequests', () =>
-        refusedWith('You may not see the offers to Smith Family.'),
+        refusedWith('You may not see the share requests to Smith Family.'),
       ),
     )
-    renderAppAt(OFFERS)
+    renderAppAt(PENDING_SHARE_REQUESTS)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      /^You may not see the offers to Smith Family\.$/,
+      /^You may not see the share requests to Smith Family\.$/,
     )
   })
 
   it('shouldAcceptAtOnceWhenTheAdminPressesAccept', async () => {
-    serve([offer()])
+    serve([shareRequest()])
     const held = heldAnswer({ acceptProfileShare: acceptedPayload() })
     server.use(graphql.mutation('AcceptProfileShare', held.answer))
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
 
@@ -478,16 +479,16 @@ describe('Pending share requests', () => {
     await noticed("Alex's Profile is now shared with Smith Family.")
   })
 
-  it('shouldAcceptTheOfferSaySoAndMoveFocusToTheHeadingWhenTheAdminAccepts', async () => {
-    const held = serveOffers([offer()])
+  it('shouldAcceptTheShareRequestSaySoAndMoveFocusToTheHeadingWhenTheAdminAccepts', async () => {
+    const held = serveShareRequests([shareRequest()])
     server.use(
       graphql.mutation('AcceptProfileShare', ({ variables }) => {
-        expect(variables).toEqual({ input: { shareId: OFFER_ID } })
-        held.offers = []
+        expect(variables).toEqual({ input: { shareId: SHARE_REQUEST_ID } })
+        held.shareRequests = []
         return HttpResponse.json({ data: { acceptProfileShare: acceptedPayload() } })
       }),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
 
@@ -496,15 +497,15 @@ describe('Pending share requests', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Pending share requests' })).toHaveFocus()
   })
 
-  it('shouldSayTheOfferWasAcceptedWhenReadingTheOffersAgainFails', async () => {
-    const held = serveOffers([offer()])
+  it('shouldSayTheShareRequestWasAcceptedWhenReadingTheShareRequestsAgainFails', async () => {
+    const held = serveShareRequests([shareRequest()])
     server.use(
       graphql.mutation('AcceptProfileShare', () => {
         held.failing = true
         return HttpResponse.json({ data: { acceptProfileShare: acceptedPayload() } })
       }),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
 
@@ -514,9 +515,9 @@ describe('Pending share requests', () => {
   })
 
   it('shouldShowTheServersWordsAndReturnFocusToAcceptWhenAcceptingIsRefused', async () => {
-    serve([offer()])
+    serve([shareRequest()])
     refuseToAccept()
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     const accept = await screen.findByRole('button', { name: "Accept Alex's Profile" })
 
     await user.click(accept)
@@ -527,10 +528,10 @@ describe('Pending share requests', () => {
   })
 
   it('shouldLeaveFocusWhereThePersonMovedItWhenAcceptingIsRefused', async () => {
-    serve([offer()])
+    serve([shareRequest()])
     const held = heldAnswer({ acceptProfileShare: refusedAcceptance(NAME_IN_USE) })
     server.use(graphql.mutation('AcceptProfileShare', held.answer))
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     const accept = await screen.findByRole('button', { name: "Accept Alex's Profile" })
     await user.click(accept)
     const elsewhere = screen.getByRole('link', { name: 'Share codes' })
@@ -543,15 +544,15 @@ describe('Pending share requests', () => {
     expect(elsewhere).toHaveFocus()
   })
 
-  it('shouldConfirmADeclineWithTheProfilesCurrentNameWhenTheOffersReadAfterARefusalHaveChanged', async () => {
-    const held = serveOffers([offer()])
+  it('shouldConfirmADeclineWithTheProfilesCurrentNameWhenTheShareRequestsReadAfterARefusalHaveChanged', async () => {
+    const held = serveShareRequests([shareRequest()])
     server.use(
       graphql.mutation('DeclineProfileShare', () => {
-        held.offers = [offer({ profile: offeredProfile({ name: 'Robin' }) })]
+        held.shareRequests = [shareRequest({ profile: requestedProfile({ name: 'Robin' }) })]
         return serverBusy()
       }),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
@@ -560,28 +561,28 @@ describe('Pending share requests', () => {
   })
 
   it('shouldSayTheProfilesCurrentNameWhenAcceptingSucceedsAfterARefusal', async () => {
-    const held = serveOffers([offer()])
+    const held = serveShareRequests([shareRequest()])
     const answers = [
       {
-        offers: [offer({ profile: offeredProfile({ name: 'Robin' }) })],
+        shareRequests: [shareRequest({ profile: requestedProfile({ name: 'Robin' }) })],
         payload: refusedAcceptance(NAME_IN_USE),
       },
-      { offers: [], payload: acceptedPayload() },
+      { shareRequests: [], payload: acceptedPayload() },
     ]
     let readsWhenRefused = Infinity
     server.use(
       graphql.mutation('AcceptProfileShare', () => {
         const answer = answers.shift()!
-        held.offers = answer.offers
+        held.shareRequests = answer.shareRequests
         readsWhenRefused = held.reads
         return HttpResponse.json({ data: { acceptProfileShare: answer.payload } })
       }),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
     await screen.findByRole('alert')
-    // The page takes a second Accept only once the offers have been read again.
+    // The page takes a second Accept only once the share requests have been read again.
     const again = await screen.findByRole('button', { name: "Accept Robin's Profile" })
     await waitFor(() => expect(again).toBeEnabled())
     expect(held.reads).toBeGreaterThan(readsWhenRefused)
@@ -590,27 +591,27 @@ describe('Pending share requests', () => {
     await noticed("Robin's Profile is now shared with Smith Family.")
   })
 
-  it('shouldShowTheServersWordsAndReadTheOffersAgainWhenTheOfferTheAdminAcceptsIsGone', async () => {
-    const held = serveOffers([offer()])
+  it('shouldShowTheServersWordsAndReadTheShareRequestsAgainWhenTheShareRequestTheAdminAcceptsIsGone', async () => {
+    const held = serveShareRequests([shareRequest()])
     server.use(
       graphql.mutation('AcceptProfileShare', () => {
-        held.offers = []
+        held.shareRequests = []
         return HttpResponse.json({
           data: {
             acceptProfileShare: refusedAcceptance({
               __typename: 'ShareRequestNotPendingError',
-              message: 'That offer is not pending.',
+              message: 'That share request is not pending.',
             }),
           },
         })
       }),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
 
     expect(await screen.findByText('No pending share requests.')).toBeInTheDocument()
-    expect(screen.getByRole('alert')).toHaveTextContent('That offer is not pending.')
+    expect(screen.getByRole('alert')).toHaveTextContent('That share request is not pending.')
     await waitFor(() =>
       expect(
         screen.getByRole('heading', { level: 1, name: 'Pending share requests' }),
@@ -618,22 +619,22 @@ describe('Pending share requests', () => {
     )
   })
 
-  it('shouldCloseTheDeclineConfirmationAndKeepTheServersWordsWhenARefusedOfferIsNoLongerListed', async () => {
-    const held = serveOffers([offer()])
+  it('shouldCloseTheDeclineConfirmationAndKeepTheServersWordsWhenARefusedShareRequestIsNoLongerListed', async () => {
+    const held = serveShareRequests([shareRequest()])
     server.use(
       graphql.mutation('DeclineProfileShare', () => {
-        held.offers = []
+        held.shareRequests = []
         return HttpResponse.json({ data: { declineProfileShare: notPendingPayload() } })
       }),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
 
     expect(await screen.findByText('No pending share requests.')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByRole('alert')).toHaveTextContent('That offer is not pending.')
+    expect(screen.getByRole('alert')).toHaveTextContent('That share request is not pending.')
     await waitFor(() =>
       expect(
         screen.getByRole('heading', { level: 1, name: 'Pending share requests' }),
@@ -641,16 +642,16 @@ describe('Pending share requests', () => {
     )
   })
 
-  it('shouldSayTheNextAcceptCouldNotBeSentWhenARefusedDeclinesOfferIsGone', async () => {
-    const held = serveOffers([offer(), offerOfMara()])
+  it('shouldSayTheNextAcceptCouldNotBeSentWhenTheShareRequestOfARefusedDeclineIsGone', async () => {
+    const held = serveShareRequests([shareRequest(), shareRequestForMara()])
     server.use(
       graphql.mutation('DeclineProfileShare', () => {
-        held.offers = [offerOfMara()]
+        held.shareRequests = [shareRequestForMara()]
         return HttpResponse.json({ data: { declineProfileShare: notPendingPayload() } })
       }),
       graphql.mutation('AcceptProfileShare', () => HttpResponse.error()),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -666,19 +667,19 @@ describe('Pending share requests', () => {
   })
 
   it('shouldOfferAnAcceptedProfileInTheProfileMenuWithoutAReload', async () => {
-    const held = serveOffers([offer()])
+    const held = serveShareRequests([shareRequest()])
     const own = profileFixture({ id: 'own', name: 'Sam', selected: true })
     const watching = { me: meFixture({ scope: 'profile', profiles: [own] }) }
     server.use(
       graphql.query('Me', () => HttpResponse.json({ data: watching })),
       graphql.mutation('AcceptProfileShare', () => {
-        held.offers = []
+        held.shareRequests = []
         const alex = profileFixture({ id: 'alex', name: 'Alex', personal: false })
         watching.me = meFixture({ scope: 'profile', profiles: [own, alex] })
         return HttpResponse.json({ data: { acceptProfileShare: acceptedPayload() } })
       }),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
     await screen.findByText(DECISIONS.Accept.notice)
 
@@ -689,16 +690,16 @@ describe('Pending share requests', () => {
   })
 
   // The server counts the time when it stores the answer, a moment after the admin confirmed.
-  it('shouldNotSayTheOfferWasDeclinedWhenItsTimeRanOutFirst', async () => {
-    const held = serveOffers([offer()])
+  it('shouldNotSayTheShareRequestWasDeclinedWhenItsTimeRanOutFirst', async () => {
+    const held = serveShareRequests([shareRequest()])
     server.use(
       graphql.mutation('DeclineProfileShare', () => {
-        held.offers = []
-        const share = { __typename: 'ProfileShare', id: OFFER_ID, status: 'EXPIRED' }
+        held.shareRequests = []
+        const share = { __typename: 'ProfileShare', id: SHARE_REQUEST_ID, status: 'EXPIRED' }
         return HttpResponse.json({ data: { declineProfileShare: { ...declinedPayload(), share } } })
       }),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
@@ -707,15 +708,15 @@ describe('Pending share requests', () => {
     expect(screen.queryByText(DECISIONS.Decline.notice)).not.toBeInTheDocument()
   })
 
-  it('shouldKeepADecidedOfferAwayWhenAReadFromBeforeTheDecisionAnswersAfterIt', async () => {
-    const held = serveOffers([offer()])
+  it('shouldKeepADecidedShareRequestAwayWhenAReadFromBeforeTheDecisionAnswersAfterIt', async () => {
+    const held = serveShareRequests([shareRequest()])
     server.use(
       graphql.mutation('AcceptProfileShare', () => {
-        held.offers = []
+        held.shareRequests = []
         return HttpResponse.json({ data: { acceptProfileShare: acceptedPayload() } })
       }),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     await screen.findByRole('button', { name: "Accept Alex's Profile" })
     const readBefore = { asked: false, answer: deferred() }
     onTestFinished(readBefore.answer.resolve)
@@ -725,7 +726,7 @@ describe('Pending share requests', () => {
         async () => {
           readBefore.asked = true
           await readBefore.answer.promise
-          return HttpResponse.json({ data: offersData([offer()]) })
+          return HttpResponse.json({ data: shareRequestsData([shareRequest()]) })
         },
         { once: true },
       ),
@@ -749,10 +750,12 @@ describe('Pending share requests', () => {
 
   // The page reads the newest requests, so newer ones can push the open one past its end.
   it('shouldKeepTheConfirmationWhenTheListHasMoreThanItShows', async () => {
-    serveOffers([offer()])
-    const { user } = renderAppAt(OFFERS)
+    serveShareRequests([shareRequest()])
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
-    server.use(graphql.query('PendingShareRequests', answerWith(firstOfMany([offerOfMara()]))))
+    server.use(
+      graphql.query('PendingShareRequests', answerWith(firstOfMany([shareRequestForMara()]))),
+    )
 
     comeBackOnline()
 
@@ -761,15 +764,18 @@ describe('Pending share requests', () => {
     expect(screen.queryByText('That request is no longer pending.')).not.toBeInTheDocument()
   })
 
-  it('shouldCloseTheConfirmationAndSaySoWhenTheOfferRunsOutInAListThatHasMoreThanItShows', async () => {
+  it('shouldCloseTheConfirmationAndSaySoWhenTheShareRequestRunsOutInAListThatHasMoreThanItShows', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
     onTestFinished(() => void vi.useRealTimers())
-    const alexs = offer({ expiresAt: new Date(Date.now() + HOUR).toISOString() })
+    const alexs = shareRequest({ expiresAt: new Date(Date.now() + HOUR).toISOString() })
     serve()
     server.use(
-      graphql.query('PendingShareRequests', answerWith(firstOfMany([offerOfMara(), alexs]))),
+      graphql.query(
+        'PendingShareRequests',
+        answerWith(firstOfMany([shareRequestForMara(), alexs])),
+      ),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
 
     await act(() => vi.advanceTimersByTimeAsync(HOUR))
@@ -779,11 +785,13 @@ describe('Pending share requests', () => {
     expect(screen.getByRole('button', { name: "Accept Mara's Profile" })).toBeEnabled()
   })
 
-  it('shouldMoveFocusToTheHeadingWhenTheAdminClosesTheConfirmationOfAnOfferThatIsNoLongerShown', async () => {
-    serveOffers([offer()])
-    const { user } = renderAppAt(OFFERS)
+  it('shouldMoveFocusToTheHeadingWhenTheAdminClosesTheConfirmationOfAShareRequestThatIsNoLongerShown', async () => {
+    serveShareRequests([shareRequest()])
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
-    server.use(graphql.query('PendingShareRequests', answerWith(firstOfMany([offerOfMara()]))))
+    server.use(
+      graphql.query('PendingShareRequests', answerWith(firstOfMany([shareRequestForMara()]))),
+    )
     comeBackOnline()
     await screen.findByRole('button', { name: "Accept Mara's Profile", hidden: true })
 
@@ -797,20 +805,22 @@ describe('Pending share requests', () => {
     )
   })
 
-  it('shouldNotAskAgainAboutARefusedOfferOnceTheListHasMoreThanItShows', async () => {
-    const held = serveOffers([offer()])
+  it('shouldNotAskAgainAboutARefusedShareRequestOnceTheListHasMoreThanItShows', async () => {
+    const held = serveShareRequests([shareRequest()])
     server.use(
       graphql.mutation('DeclineProfileShare', () => {
-        held.offers = []
+        held.shareRequests = []
         return HttpResponse.json({ data: { declineProfileShare: notPendingPayload() } })
       }),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
     await screen.findByText('No pending share requests.')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    server.use(graphql.query('PendingShareRequests', answerWith(firstOfMany([offerOfMara()]))))
+    server.use(
+      graphql.query('PendingShareRequests', answerWith(firstOfMany([shareRequestForMara()]))),
+    )
 
     comeBackOnline()
 
@@ -818,22 +828,22 @@ describe('Pending share requests', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('shouldSettleALostAcceptWhenTheOfferRunsOutInAListThatHasMoreThanItShows', async () => {
+  it('shouldSettleALostAcceptWhenTheShareRequestRunsOutInAListThatHasMoreThanItShows', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
     onTestFinished(() => void vi.useRealTimers())
-    const alexs = offer({ expiresAt: new Date(Date.now() + HOUR).toISOString() })
+    const alexs = shareRequest({ expiresAt: new Date(Date.now() + HOUR).toISOString() })
     serve()
-    const reads = { offers: [offerOfMara(), alexs] }
+    const reads = { shareRequests: [shareRequestForMara(), alexs] }
     server.use(
       graphql.query('PendingShareRequests', () =>
-        HttpResponse.json({ data: firstOfMany(reads.offers) }),
+        HttpResponse.json({ data: firstOfMany(reads.shareRequests) }),
       ),
       graphql.mutation('AcceptProfileShare', () => {
-        reads.offers = [offerOfMara()]
+        reads.shareRequests = [shareRequestForMara()]
         return networkFailure()
       }),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
     expect(await screen.findByText("Couldn't update sharing.")).toBeVisible()
 
@@ -844,9 +854,9 @@ describe('Pending share requests', () => {
   })
 
   it('shouldTakeTheServersWordsAwayWhenTheAdminClosesTheConfirmation', async () => {
-    serve([offer()])
+    serve([shareRequest()])
     refuseToDecline()
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     const dialog = screen.getByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'Decline' }))
@@ -861,15 +871,15 @@ describe('Pending share requests', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('shouldShowTheServersWordsAgainWhenRetryBringsTheOffersBackAfterARefusedAccept', async () => {
-    const held = serveOffers([offer()])
+  it('shouldShowTheServersWordsAgainWhenRetryBringsTheShareRequestsBackAfterARefusedAccept', async () => {
+    const held = serveShareRequests([shareRequest()])
     server.use(
       graphql.mutation('AcceptProfileShare', () => {
         held.failing = true
         return HttpResponse.json({ data: { acceptProfileShare: refusedAcceptance(NAME_IN_USE) } })
       }),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
     expect(await screen.findByText("Couldn't load pending share requests.")).toBeVisible()
@@ -882,25 +892,25 @@ describe('Pending share requests', () => {
   })
 
   it('shouldShowTheServersWordsWhenTheServerRejectsTheDecision', async () => {
-    serve([offer()])
+    serve([shareRequest()])
     server.use(
       graphql.mutation('AcceptProfileShare', () =>
-        refusedWith('Only an admin of Smith Family may accept this offer.'),
+        refusedWith('Only an admin of Smith Family may accept this share request.'),
       ),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      /^Only an admin of Smith Family may accept this offer\.$/,
+      /^Only an admin of Smith Family may accept this share request\.$/,
     )
   })
 
   it('shouldSayTheDecisionCouldNotBeSentWhenTheServerCannotBeReached', async () => {
-    serve([offer()])
+    serve([shareRequest()])
     server.use(graphql.mutation('AcceptProfileShare', () => HttpResponse.error()))
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
 
@@ -910,14 +920,14 @@ describe('Pending share requests', () => {
   it.each(['Accept', 'Decline'] as const)(
     'shouldSayTheRequestIsNoLongerPendingWhenTheServerTookThe(%s)ButItsAnswerIsLost',
     async (decision) => {
-      const held = serveOffers([offer()])
+      const held = serveShareRequests([shareRequest()])
       server.use(
         graphql.mutation(DECISIONS[decision].mutation, () => {
-          held.offers = []
+          held.shareRequests = []
           return networkFailure()
         }),
       )
-      const { user } = renderAppAt(OFFERS)
+      const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
       await user.click(await screen.findByRole('button', { name: `${decision} Alex's Profile` }))
       await confirmIfAsked(user)
@@ -937,7 +947,7 @@ describe('Pending share requests', () => {
   it.each(['Accept', 'Decline'] as const)(
     'shouldKeepTheRequestAndSayTheDecisionFailedWhenAnOutageTakesTheAnswerTo(%s)',
     async (decision) => {
-      const held = serveOffers([offer()])
+      const held = serveShareRequests([shareRequest()])
       let readsBefore = Infinity
       server.use(
         graphql.mutation(DECISIONS[decision].mutation, () => {
@@ -946,7 +956,7 @@ describe('Pending share requests', () => {
           return networkFailure()
         }),
       )
-      const { user } = renderAppAt(OFFERS)
+      const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
       await user.click(await screen.findByRole('button', { name: `${decision} Alex's Profile` }))
       await confirmIfAsked(user)
 
@@ -959,14 +969,14 @@ describe('Pending share requests', () => {
     },
   )
 
-  it('shouldNotSayTheOfferWasAcceptedWhenTheAnswerSaysNothingOfTheAcceptance', async () => {
-    serve([offer()])
+  it('shouldNotSayTheShareRequestWasAcceptedWhenTheAnswerSaysNothingOfTheAcceptance', async () => {
+    serve([shareRequest()])
     server.use(
       graphql.mutation('AcceptProfileShare', () =>
         HttpResponse.json({ data: { acceptProfileShare: null } }),
       ),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
 
@@ -976,14 +986,14 @@ describe('Pending share requests', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('shouldNotSayTheOfferWasDeclinedWhenTheAnswerSaysNothingOfTheDecline', async () => {
-    serve([offer()])
+  it('shouldNotSayTheShareRequestWasDeclinedWhenTheAnswerSaysNothingOfTheDecline', async () => {
+    serve([shareRequest()])
     server.use(
       graphql.mutation('DeclineProfileShare', () =>
         HttpResponse.json({ data: { declineProfileShare: null } }),
       ),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     const dialog = screen.getByRole('dialog')
@@ -997,8 +1007,8 @@ describe('Pending share requests', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('shouldSayWhatDecliningLosesBeforeItDeclinesWhenTheAdminDeclinesAnOffer', async () => {
-    serve([offer()])
+  it('shouldSayWhatDecliningLosesBeforeItDeclinesWhenTheAdminDeclinesAShareRequest', async () => {
+    serve([shareRequest()])
     let declined = false
     server.use(
       graphql.mutation('DeclineProfileShare', () => {
@@ -1006,7 +1016,7 @@ describe('Pending share requests', () => {
         return HttpResponse.json({ data: { declineProfileShare: declinedPayload() } })
       }),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
 
@@ -1025,8 +1035,8 @@ describe('Pending share requests', () => {
   it.each<WayOut>(['Cancel', 'Escape'])(
     'shouldReturnFocusToDeclineWhenTheAdminLeavesItsConfirmation(%s)',
     async (way) => {
-      serve([offer()])
-      const { user } = renderAppAt(OFFERS)
+      serve([shareRequest()])
+      const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
       const decline = await screen.findByRole('button', { name: "Decline Alex's Profile" })
       const heading = focusesOf(
         screen.getByRole('heading', { level: 1, name: 'Pending share requests' }),
@@ -1040,16 +1050,16 @@ describe('Pending share requests', () => {
     },
   )
 
-  it('shouldDeclineTheOfferAndSaySoWhenTheAdminConfirms', async () => {
-    const held = serveOffers([offer()])
+  it('shouldDeclineTheShareRequestAndSaySoWhenTheAdminConfirms', async () => {
+    const held = serveShareRequests([shareRequest()])
     server.use(
       graphql.mutation('DeclineProfileShare', ({ variables }) => {
-        expect(variables).toEqual({ input: { shareId: OFFER_ID } })
-        held.offers = []
+        expect(variables).toEqual({ input: { shareId: SHARE_REQUEST_ID } })
+        held.shareRequests = []
         return HttpResponse.json({ data: { declineProfileShare: declinedPayload() } })
       }),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
@@ -1060,8 +1070,8 @@ describe('Pending share requests', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Pending share requests' })).toHaveFocus()
     expect(screen.queryByRole('button', { name: /reject/i })).not.toBeInTheDocument()
   })
-  it('shouldKeepTheConfirmationOpenWithTheServersWordsAndReadTheOffersAgainWhenDecliningIsRefused', async () => {
-    const held = serveOffers([offer()])
+  it('shouldKeepTheConfirmationOpenWithTheServersWordsAndReadTheShareRequestsAgainWhenDecliningIsRefused', async () => {
+    const held = serveShareRequests([shareRequest()])
     let readsWhenRefused = Infinity
     server.use(
       graphql.mutation('DeclineProfileShare', () => {
@@ -1069,7 +1079,7 @@ describe('Pending share requests', () => {
         return serverBusy()
       }),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     const dialog = screen.getByRole('dialog')
@@ -1079,18 +1089,18 @@ describe('Pending share requests', () => {
     await waitFor(() => expect(held.reads).toBeGreaterThan(readsWhenRefused))
     expect(within(dialog).getByRole('button', { name: 'Decline' })).toBeEnabled()
   })
-  it('shouldCloseTheDeclineConfirmationAndSaySoWhenTheOffersAreStillBeingReadAgain', async () => {
-    const held = { offers: [offer()] }
+  it('shouldCloseTheDeclineConfirmationAndSaySoWhenTheShareRequestsAreStillBeingReadAgain', async () => {
+    const held = { shareRequests: [shareRequest()] }
     const socket = serve()
-    const reads = readsThatCanBeHeld(() => offersData(held.offers))
+    const reads = readsThatCanBeHeld(() => shareRequestsData(held.shareRequests))
     server.use(
       graphql.query('PendingShareRequests', reads.resolver),
       graphql.mutation('DeclineProfileShare', () => {
-        held.offers = []
+        held.shareRequests = []
         return HttpResponse.json({ data: { declineProfileShare: declinedPayload() } })
       }),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     await followingShareChanges(socket)
     const reread = reads.holdNext()
@@ -1108,24 +1118,24 @@ describe('Pending share requests', () => {
     ['Accept', 'Decline'],
     ['Decline', 'Accept'],
   ])(
-    'shouldHoldBackAnotherDecisionWhenTheOffersAreStillBeingReadAgain(%s, then %s)',
+    'shouldHoldBackAnotherDecisionWhenTheShareRequestsAreStillBeingReadAgain(%s, then %s)',
     async (first, then) => {
       const decision = DECISIONS[first]
-      const mara = offer({
+      const mara = shareRequest({
         id: '77777777-7777-7777-7777-777777777778',
-        profile: offeredProfile({ id: '22222222-2222-2222-2222-222222222223', name: 'Mara' }),
+        profile: requestedProfile({ id: '22222222-2222-2222-2222-222222222223', name: 'Mara' }),
       })
-      const held = { offers: [offer(), mara] }
+      const held = { shareRequests: [shareRequest(), mara] }
       const socket = serve()
-      const reads = readsThatCanBeHeld(() => offersData(held.offers))
+      const reads = readsThatCanBeHeld(() => shareRequestsData(held.shareRequests))
       server.use(
         graphql.query('PendingShareRequests', reads.resolver),
         graphql.mutation(decision.mutation, () => {
-          held.offers = [mara]
+          held.shareRequests = [mara]
           return HttpResponse.json({ data: decision.answer() })
         }),
       )
-      const { user } = renderAppAt(OFFERS)
+      const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
       await screen.findByRole('button', { name: `${first} Alex's Profile` })
       await followingShareChanges(socket)
       const reread = reads.holdNext()
@@ -1142,10 +1152,10 @@ describe('Pending share requests', () => {
     },
   )
 
-  it('shouldNotSayTheOfferWasDeclinedWhenDecliningIsRefused', async () => {
-    serve([offer()])
+  it('shouldNotSayTheShareRequestWasDeclinedWhenDecliningIsRefused', async () => {
+    serve([shareRequest()])
     refuseToDecline()
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     const dialog = screen.getByRole('dialog')
@@ -1161,15 +1171,15 @@ describe('Pending share requests', () => {
     expect(notice).toBeEmptyDOMElement()
   })
 
-  it('shouldSayTheOfferWasDeclinedWhenReadingTheOffersAgainFails', async () => {
-    const held = serveOffers([offer()])
+  it('shouldSayTheShareRequestWasDeclinedWhenReadingTheShareRequestsAgainFails', async () => {
+    const held = serveShareRequests([shareRequest()])
     server.use(
       graphql.mutation('DeclineProfileShare', () => {
         held.failing = true
         return HttpResponse.json({ data: { declineProfileShare: declinedPayload() } })
       }),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
@@ -1182,9 +1192,9 @@ describe('Pending share requests', () => {
   })
 
   it('shouldTakeTheServersWordsAwayWhenTheNextDeclineIsTaken', async () => {
-    const held = serveOffers([offer()])
+    const held = serveShareRequests([shareRequest()])
     refuseToDecline()
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     const dialog = screen.getByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'Decline' }))
@@ -1195,7 +1205,7 @@ describe('Pending share requests', () => {
 
     server.use(
       graphql.mutation('DeclineProfileShare', () => {
-        held.offers = []
+        held.shareRequests = []
         return HttpResponse.json({ data: { declineProfileShare: declinedPayload() } })
       }),
     )
@@ -1206,9 +1216,9 @@ describe('Pending share requests', () => {
   })
 
   it('shouldTakeTheRefusalOfAnAcceptAwayWhenTheAdminAsksToDecline', async () => {
-    serve([offer()])
+    serve([shareRequest()])
     refuseToAccept()
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
     expect(await screen.findByRole('alert')).toHaveTextContent(NAME_IN_USE.message)
 
@@ -1218,9 +1228,11 @@ describe('Pending share requests', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('shouldShowWhoOfferedEachProfileAndWhatItIsWhenOffersAreWaiting', async () => {
-    serve([offer({ profile: offeredProfile({ personalProfile: true, restricted: true }) })])
-    renderAppAt(OFFERS)
+  it('shouldShowWhoRequestedEachShareAndWhatTheProfileIsWhenShareRequestsAreWaiting', async () => {
+    serve([
+      shareRequest({ profile: requestedProfile({ personalProfile: true, restricted: true }) }),
+    ])
+    renderAppAt(PENDING_SHARE_REQUESTS)
 
     const row = await screen.findByRole('listitem')
     expect(within(row).getByText('Alex')).toBeVisible()
@@ -1229,9 +1241,9 @@ describe('Pending share requests', () => {
     expect(within(row).getByText('Restricted')).toBeVisible()
   })
 
-  it('shouldSayOnlyWhatIsTrueOfAnOfferWhenTheServerNamesNoOfferer', async () => {
-    serve([offer({ requestedByDisplayName: null })])
-    renderAppAt(OFFERS)
+  it('shouldSayOnlyWhatIsTrueOfAShareRequestWhenTheServerNamesNoRequester', async () => {
+    serve([shareRequest({ requestedByDisplayName: null })])
+    renderAppAt(PENDING_SHARE_REQUESTS)
 
     const row = await screen.findByRole('listitem')
     expect(within(row).getByText('Alex')).toBeVisible()
@@ -1240,33 +1252,33 @@ describe('Pending share requests', () => {
     expect(within(row).queryByText('Restricted')).not.toBeInTheDocument()
   })
 
-  it('shouldLeaveAnOfferOutWhenItCarriesNoProfile', async () => {
+  it('shouldLeaveAShareRequestOutWhenItCarriesNoProfile', async () => {
     serve([
-      offer({ id: '88888888-8888-8888-8888-888888888888', profile: null }),
-      offer({ profile: offeredProfile({ name: 'Sam' }) }),
+      shareRequest({ id: '88888888-8888-8888-8888-888888888888', profile: null }),
+      shareRequest({ profile: requestedProfile({ name: 'Sam' }) }),
     ])
-    renderAppAt(OFFERS)
+    renderAppAt(PENDING_SHARE_REQUESTS)
 
-    const offered = await screen.findByRole('region', {
+    const requested = await screen.findByRole('region', {
       name: 'Pending share requests',
     })
-    expect(within(offered).getAllByRole('listitem')).toHaveLength(1)
-    expect(within(offered).getByRole('button', { name: "Accept Sam's Profile" })).toBeEnabled()
+    expect(within(requested).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(requested).getByRole('button', { name: "Accept Sam's Profile" })).toBeEnabled()
   })
 
-  it('shouldTakeOutAnOfferWhenItsTimeRunsOutWithThePageOpen', async () => {
+  it('shouldTakeOutAShareRequestWhenItsTimeRunsOutWithThePageOpen', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
     onTestFinished(() => void vi.useRealTimers())
     serve([
-      offer({ expiresAt: new Date(Date.now() + HOUR).toISOString() }),
-      offer({
+      shareRequest({ expiresAt: new Date(Date.now() + HOUR).toISOString() }),
+      shareRequest({
         id: 'mara',
         profileId: 'mara',
         expiresAt: new Date(Date.now() + 2 * HOUR).toISOString(),
-        profile: offeredProfile({ id: 'mara', name: 'Mara' }),
+        profile: requestedProfile({ id: 'mara', name: 'Mara' }),
       }),
     ])
-    renderAppAt(OFFERS)
+    renderAppAt(PENDING_SHARE_REQUESTS)
     await screen.findByRole('button', { name: "Accept Alex's Profile" })
 
     await act(() => vi.advanceTimersByTimeAsync(HOUR))
@@ -1283,18 +1295,18 @@ describe('Pending share requests', () => {
     expect(await screen.findByText('No pending share requests.')).toBeVisible()
   })
 
-  it('shouldSayHowLongAnOfferHasLeftWhenItIsListed', async () => {
+  it('shouldSayHowLongAShareRequestHasLeftWhenItIsListed', async () => {
     const inSixDays = new Date(Date.now() + 6 * 24 * 60 * 60 * 1000 + 60 * 60 * 1000)
-    serve([offer({ expiresAt: inSixDays.toISOString() })])
-    renderAppAt(OFFERS)
+    serve([shareRequest({ expiresAt: inSixDays.toISOString() })])
+    renderAppAt(PENDING_SHARE_REQUESTS)
 
     expect(await screen.findByText('Expires in 6 days')).toBeInTheDocument()
   })
 
-  it('shouldSayTheShareInvitationsCouldNotLoadAndReadThemAgainOnRetry', async () => {
-    const held = serveOffers([])
+  it('shouldSayTheShareRequestsCouldNotLoadAndReadThemAgainOnRetry', async () => {
+    const held = serveShareRequests([])
     held.failing = true
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       "Couldn't load pending share requests.",
@@ -1308,59 +1320,62 @@ describe('Pending share requests', () => {
   })
 })
 
-describe('Share offers as they change elsewhere', () => {
+describe('Pending share requests as they change elsewhere', () => {
   const robin = liveShare({
     id: '99999999-9999-9999-9999-999999999999',
     profileId: 'robin',
-    profile: offeredProfile({ id: 'robin', name: 'Robin' }),
+    profile: requestedProfile({ id: 'robin', name: 'Robin' }),
     expiresAt: IN_A_WEEK,
   })
 
-  async function openWithAnOfferOfAlex() {
-    const socket = serve([offer({ expiresAt: IN_A_WEEK })])
-    const rendered = renderAppAt(OFFERS)
+  async function openWithAShareRequestForAlex() {
+    const socket = serve([shareRequest({ expiresAt: IN_A_WEEK })])
+    const rendered = renderAppAt(PENDING_SHARE_REQUESTS)
     await screen.findByRole('button', { name: "Accept Alex's Profile" })
     await followingShareChanges(socket)
     return { socket, ...rendered }
   }
 
-  function offeredNames() {
+  function requestedProfileNames() {
     return screen
       .getAllByRole('button', { name: /^Accept / })
       .map((accept) => accept.getAttribute('aria-label'))
   }
 
-  it('shouldListAnOfferFirstWhenItArrivesWhileThePageIsOpen', async () => {
-    const { socket } = await openWithAnOfferOfAlex()
+  it('shouldListAShareRequestFirstWhenItArrivesWhileThePageIsOpen', async () => {
+    const { socket } = await openWithAShareRequestForAlex()
 
     socket.publish('ProfileShareChanged', shareChanged(robin.id, robin))
 
     await waitFor(() =>
-      expect(offeredNames()).toEqual(["Accept Robin's Profile", "Accept Alex's Profile"]),
+      expect(requestedProfileNames()).toEqual(["Accept Robin's Profile", "Accept Alex's Profile"]),
     )
   })
 
-  it('shouldTakeOutAnOfferWhenItIsAcceptedElsewhere', async () => {
-    const { socket } = await openWithAnOfferOfAlex()
-
-    socket.publish('ProfileShareChanged', shareChanged(OFFER_ID, liveShare({ status: 'ACTIVE' })))
-
-    expect(await screen.findByText('No pending share requests.')).toBeVisible()
-  })
-
-  it('shouldTakeOutAnOfferWhenItsOffererWithdrawsIt', async () => {
-    const { socket } = await openWithAnOfferOfAlex()
+  it('shouldTakeOutAShareRequestWhenItIsAcceptedElsewhere', async () => {
+    const { socket } = await openWithAShareRequestForAlex()
 
     socket.publish(
       'ProfileShareChanged',
-      shareChanged(OFFER_ID, liveShare({ status: 'CANCELED', ...HIDDEN_ONCE_OVER })),
+      shareChanged(SHARE_REQUEST_ID, liveShare({ status: 'ACTIVE' })),
     )
 
     expect(await screen.findByText('No pending share requests.')).toBeVisible()
   })
 
-  it('shouldLeaveOutAnOfferToAnotherHouseholdWhenItsChangeArrives', async () => {
-    const { socket } = await openWithAnOfferOfAlex()
+  it('shouldTakeOutAShareRequestWhenItsRequesterWithdrawsIt', async () => {
+    const { socket } = await openWithAShareRequestForAlex()
+
+    socket.publish(
+      'ProfileShareChanged',
+      shareChanged(SHARE_REQUEST_ID, liveShare({ status: 'CANCELED', ...HIDDEN_ONCE_OVER })),
+    )
+
+    expect(await screen.findByText('No pending share requests.')).toBeVisible()
+  })
+
+  it('shouldLeaveOutAShareRequestToAnotherHouseholdWhenItsChangeArrives', async () => {
+    const { socket } = await openWithAShareRequestForAlex()
 
     socket.publish(
       'ProfileShareChanged',
@@ -1369,12 +1384,12 @@ describe('Share offers as they change elsewhere', () => {
     socket.publish('ProfileShareChanged', shareChanged(robin.id, robin))
 
     await waitFor(() =>
-      expect(offeredNames()).toEqual(["Accept Robin's Profile", "Accept Alex's Profile"]),
+      expect(requestedProfileNames()).toEqual(["Accept Robin's Profile", "Accept Alex's Profile"]),
     )
   })
 
-  it('shouldKeepFocusWhereThePersonIsWhenAnOfferArrives', async () => {
-    const { socket } = await openWithAnOfferOfAlex()
+  it('shouldKeepFocusWhereThePersonIsWhenAShareRequestArrives', async () => {
+    const { socket } = await openWithAShareRequestForAlex()
     const decline = screen.getByRole('button', { name: "Decline Alex's Profile" })
     act(() => decline.focus())
 
@@ -1393,9 +1408,9 @@ describe('Share offers as they change elsewhere', () => {
     const alex = profileFixture({ name: 'Alex', personal: false })
     const watching = (alexs: number) =>
       meFixture({ scope: 'profile', profiles: [sam, ...(alexs ? [alex] : [])] })
-    const pending = status === 'ACTIVE' ? [offer({ expiresAt: IN_A_WEEK })] : []
+    const pending = status === 'ACTIVE' ? [shareRequest({ expiresAt: IN_A_WEEK })] : []
     const socket = serve(pending, watching(shown.before))
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     await user.click(await screen.findByRole('button', { name: /^Profile menu \(Sam\)/ }))
     const menu = within(screen.getByTestId('profile-menu'))
     await followingShareChanges(socket)
@@ -1403,31 +1418,23 @@ describe('Share offers as they change elsewhere', () => {
     server.use(graphql.query('Me', answerWith({ me: watching(shown.after) })))
 
     const over = status === 'ENDED' ? HIDDEN_ONCE_OVER : {}
-    socket.publish('ProfileShareChanged', shareChanged(OFFER_ID, liveShare({ status, ...over })))
+    socket.publish(
+      'ProfileShareChanged',
+      shareChanged(SHARE_REQUEST_ID, liveShare({ status, ...over })),
+    )
 
     await waitFor(() =>
       expect(menu.queryAllByRole('button', { name: 'Alex' })).toHaveLength(shown.after),
     )
   })
 
-  it('shouldCloseTheConfirmationAndSaySoWhenTheOfferIsAcceptedElsewhereMeanwhile', async () => {
-    const { socket, user } = await openWithAnOfferOfAlex()
-    await user.click(screen.getByRole('button', { name: "Decline Alex's Profile" }))
-
-    socket.publish('ProfileShareChanged', shareChanged(OFFER_ID, liveShare({ status: 'ACTIVE' })))
-
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await noticed('That request is no longer pending.')
-    expect(screen.getByRole('heading', { level: 1, name: 'Pending share requests' })).toHaveFocus()
-  })
-
-  it('shouldCloseTheDeclineConfirmationAndSaySoWhenTheOfferIsWithdrawnElsewhereMeanwhile', async () => {
-    const { socket, user } = await openWithAnOfferOfAlex()
+  it('shouldCloseTheConfirmationAndSaySoWhenTheShareRequestIsAcceptedElsewhereMeanwhile', async () => {
+    const { socket, user } = await openWithAShareRequestForAlex()
     await user.click(screen.getByRole('button', { name: "Decline Alex's Profile" }))
 
     socket.publish(
       'ProfileShareChanged',
-      shareChanged(OFFER_ID, liveShare({ status: 'CANCELED', ...HIDDEN_ONCE_OVER })),
+      shareChanged(SHARE_REQUEST_ID, liveShare({ status: 'ACTIVE' })),
     )
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -1435,11 +1442,28 @@ describe('Share offers as they change elsewhere', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Pending share requests' })).toHaveFocus()
   })
 
-  it('shouldMoveFocusToTheHeadingWhenTheOfferThePersonIsOnLeaves', async () => {
-    const { socket } = await openWithAnOfferOfAlex()
+  it('shouldCloseTheDeclineConfirmationAndSaySoWhenTheShareRequestIsWithdrawnElsewhereMeanwhile', async () => {
+    const { socket, user } = await openWithAShareRequestForAlex()
+    await user.click(screen.getByRole('button', { name: "Decline Alex's Profile" }))
+
+    socket.publish(
+      'ProfileShareChanged',
+      shareChanged(SHARE_REQUEST_ID, liveShare({ status: 'CANCELED', ...HIDDEN_ONCE_OVER })),
+    )
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await noticed('That request is no longer pending.')
+    expect(screen.getByRole('heading', { level: 1, name: 'Pending share requests' })).toHaveFocus()
+  })
+
+  it('shouldMoveFocusToTheHeadingWhenTheShareRequestThePersonIsOnLeaves', async () => {
+    const { socket } = await openWithAShareRequestForAlex()
     act(() => screen.getByRole('button', { name: "Accept Alex's Profile" }).focus())
 
-    socket.publish('ProfileShareChanged', shareChanged(OFFER_ID, liveShare({ status: 'ACTIVE' })))
+    socket.publish(
+      'ProfileShareChanged',
+      shareChanged(SHARE_REQUEST_ID, liveShare({ status: 'ACTIVE' })),
+    )
 
     await screen.findByText('No pending share requests.')
     await waitFor(() =>
@@ -1450,21 +1474,23 @@ describe('Share offers as they change elsewhere', () => {
   })
 
   it('shouldFollowAgainAndListWhatItMissedWhenTheServerEndsTheChangesWithAnOverflow', async () => {
-    const { socket } = await openWithAnOfferOfAlex()
-    const missed = offer({
+    const { socket } = await openWithAShareRequestForAlex()
+    const missed = shareRequest({
       id: robin.id,
       profileId: 'robin',
-      profile: offeredProfile({ id: 'robin', name: 'Robin' }),
+      profile: requestedProfile({ id: 'robin', name: 'Robin' }),
       expiresAt: IN_A_WEEK,
     })
-    const alex = offer({ expiresAt: IN_A_WEEK })
+    const alex = shareRequest({ expiresAt: IN_A_WEEK })
     const subscribes = () =>
       socket.state.subscribes.filter((name) => name === 'ProfileShareChanged').length
     const before = subscribes()
     server.use(
       // Only a read sent after the page has subscribed again lists what it missed.
       graphql.query('PendingShareRequests', () =>
-        HttpResponse.json({ data: offersData(subscribes() > before ? [missed, alex] : [alex]) }),
+        HttpResponse.json({
+          data: shareRequestsData(subscribes() > before ? [missed, alex] : [alex]),
+        }),
       ),
     )
 
@@ -1474,86 +1500,98 @@ describe('Share offers as they change elsewhere', () => {
     })
 
     await waitFor(
-      () => expect(offeredNames()).toEqual(["Accept Robin's Profile", "Accept Alex's Profile"]),
+      () =>
+        expect(requestedProfileNames()).toEqual([
+          "Accept Robin's Profile",
+          "Accept Alex's Profile",
+        ]),
       {
         timeout: SOCKET_RECONNECT_DEADLINE_MS,
       },
     )
-    socket.publish('ProfileShareChanged', shareChanged(OFFER_ID, liveShare({ status: 'ACTIVE' })))
-    await waitFor(() => expect(offeredNames()).toEqual(["Accept Robin's Profile"]))
+    socket.publish(
+      'ProfileShareChanged',
+      shareChanged(SHARE_REQUEST_ID, liveShare({ status: 'ACTIVE' })),
+    )
+    await waitFor(() => expect(requestedProfileNames()).toEqual(["Accept Robin's Profile"]))
   })
 
-  describe('while a read of the offers is on its way', () => {
-    const mara = offer({
+  describe('while a read of the share requests is on its way', () => {
+    const mara = shareRequest({
       id: 'mara',
       profileId: 'mara',
       expiresAt: IN_A_WEEK,
-      profile: offeredProfile({ id: 'mara', name: 'Mara' }),
+      profile: requestedProfile({ id: 'mara', name: 'Mara' }),
     })
     const leo = liveShare({
       id: 'leo',
       profileId: 'leo',
-      profile: offeredProfile({ id: 'leo', name: 'Leo' }),
+      profile: requestedProfile({ id: 'leo', name: 'Leo' }),
     })
 
-    // The offers the server holds; each read answers with them as they stood when it arrived.
+    // The share requests the server holds; each read answers with them as they stood when it
+    // arrived.
     async function openWithAReadOnItsWay() {
-      const held = { offers: [offer({ expiresAt: IN_A_WEEK })] }
+      const held = { shareRequests: [shareRequest({ expiresAt: IN_A_WEEK })] }
       const socket = serve()
-      const reads = readsThatCanBeHeld(() => offersData(held.offers))
+      const reads = readsThatCanBeHeld(() => shareRequestsData(held.shareRequests))
       server.use(graphql.query('PendingShareRequests', reads.resolver))
-      const { user } = renderAppAt(OFFERS)
+      const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
       await screen.findByRole('button', { name: "Accept Alex's Profile" })
       await followingShareChanges(socket)
-      // Mara's offer shows that the held read has answered.
-      held.offers = [mara, ...held.offers]
+      // Mara's share request shows that the held read has answered.
+      held.shareRequests = [mara, ...held.shareRequests]
       const read = reads.holdNext()
       comeBackOnline()
       await read.arrived
       return { held, socket, release: read.release, user }
     }
 
-    it('shouldKeepAnOfferThatArrivedWhenAReadSentBeforeItAnswers', async () => {
+    it('shouldKeepAShareRequestThatArrivedWhenAReadSentBeforeItAnswers', async () => {
       const { held, socket, release } = await openWithAReadOnItsWay()
 
-      held.offers = [leo, ...held.offers]
+      held.shareRequests = [leo, ...held.shareRequests]
       socket.publish('ProfileShareChanged', shareChanged(leo.id, leo))
       await screen.findByRole('button', { name: "Accept Leo's Profile" })
       release()
 
       await screen.findByRole('button', { name: "Accept Mara's Profile" })
-      expect(offeredNames()).toEqual([
+      expect(requestedProfileNames()).toEqual([
         "Accept Leo's Profile",
         "Accept Mara's Profile",
         "Accept Alex's Profile",
       ])
     })
 
-    it('shouldKeepAnOfferThatArrivedAfterTheAdminReturnedWhenAReadSentBeforeTheyLeftAnswers', async () => {
+    it('shouldKeepAShareRequestThatArrivedAfterTheAdminReturnedWhenAReadSentBeforeTheyLeftAnswers', async () => {
       const { held, socket, release, user } = await openWithAReadOnItsWay()
-      await leaveForHome(user, SHARE_OFFERS)
-      await returnThroughTheProfileMenu(user, SHARE_OFFERS)
+      await leaveForHome(user, PENDING_SHARE_REQUESTS_PAGE)
+      await returnThroughTheProfileMenu(user, PENDING_SHARE_REQUESTS_PAGE)
       await followingShareChanges(socket)
 
-      held.offers = [leo, ...held.offers]
+      held.shareRequests = [leo, ...held.shareRequests]
       socket.publish('ProfileShareChanged', shareChanged(leo.id, leo))
-      // Every read after Leo's offer arrived fails, so the list comes from the held read's answer.
+      // Every read after Leo's share request arrived fails, so the list comes from the held read's
+      // answer.
       server.use(graphql.query('PendingShareRequests', () => HttpResponse.error()))
       release()
 
       await screen.findByRole('button', { name: "Accept Mara's Profile" })
-      expect(offeredNames()).toEqual([
+      expect(requestedProfileNames()).toEqual([
         "Accept Leo's Profile",
         "Accept Mara's Profile",
         "Accept Alex's Profile",
       ])
     })
 
-    it('shouldLeaveOutAnOfferAcceptedElsewhereWhenAReadSentBeforeTheAcceptanceAnswers', async () => {
+    it('shouldLeaveOutAShareRequestAcceptedElsewhereWhenAReadSentBeforeTheAcceptanceAnswers', async () => {
       const { held, socket, release } = await openWithAReadOnItsWay()
 
-      held.offers = [mara]
-      socket.publish('ProfileShareChanged', shareChanged(OFFER_ID, liveShare({ status: 'ACTIVE' })))
+      held.shareRequests = [mara]
+      socket.publish(
+        'ProfileShareChanged',
+        shareChanged(SHARE_REQUEST_ID, liveShare({ status: 'ACTIVE' })),
+      )
       await waitFor(() =>
         expect(
           screen.queryByRole('button', { name: "Accept Alex's Profile" }),
@@ -1562,19 +1600,19 @@ describe('Share offers as they change elsewhere', () => {
       release()
 
       await screen.findByRole('button', { name: "Accept Mara's Profile" })
-      expect(offeredNames()).toEqual(["Accept Mara's Profile"])
+      expect(requestedProfileNames()).toEqual(["Accept Mara's Profile"])
     })
   })
 })
 
-function offerOfMara(): OfferNode {
-  const profile = offeredProfile({ id: 'mara', name: 'Mara' })
-  return offer({ id: 'offer-of-mara', profileId: 'mara', profile })
+function shareRequestForMara(): ShareRequestNode {
+  const profile = requestedProfile({ id: 'mara', name: 'Mara' })
+  return shareRequest({ id: 'share-request-for-mara', profileId: 'mara', profile })
 }
 
 /** The first page of a list that goes on. */
-function firstOfMany(offers: OfferNode[]) {
-  const data = offersData(offers)
+function firstOfMany(shareRequests: ShareRequestNode[]) {
+  const data = shareRequestsData(shareRequests)
   data.householdShares.pageInfo.hasNextPage = true
   return data
 }

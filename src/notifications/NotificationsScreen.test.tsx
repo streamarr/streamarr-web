@@ -21,7 +21,7 @@ import {
   notificationEdge,
   notificationsChanged,
   notificationsPage,
-  offerNotification,
+  shareRequestNotification,
 } from '../test/notificationFixtures'
 import { serveReceivedInvitation } from '../test/receivedInvitationFixtures'
 import { removedFromList } from '../test/removedFromList'
@@ -35,7 +35,7 @@ import type { Placement } from './notificationList'
 const NOTIFICATIONS = '/notifications'
 const NOTIFICATIONS_PAGE: SettingsPage = { area: 'Notifications', heading: 'Notifications' }
 const HOUR = 60 * 60 * 1000
-const OFFER_LINE = 'Review the request to share the Profile “Alex” with your Household.'
+const SHARE_REQUEST_LINE = 'Review the request to share the Profile “Alex” with your Household.'
 const ACCEPTED_LINE = 'The request to share the Profile “Alex” with your Household was accepted.'
 const CANCELED_LINE = 'The request to share the Profile “Alex” with your Household was canceled.'
 const ANSWER_LINE = 'The Profile “Leo” is now shared with “Cabin”.'
@@ -132,9 +132,9 @@ function withUntypedNodes(page: NotificationsQuery) {
 
 describe('Notifications', () => {
   it('shouldTakeTheRestOfAChangeWhenItAlsoPlacesSomethingInAWayOfALaterServer', async () => {
-    const { socket } = serve(notificationsPage([offerNotification()]))
+    const { socket } = serve(notificationsPage([shareRequestNotification()]))
     renderAppAt(NOTIFICATIONS)
-    await screen.findByText(OFFER_LINE)
+    await screen.findByText(SHARE_REQUEST_LINE)
     await followingNotificationChanges(socket)
     const later = { __typename: 'MovedToArchive' } as unknown as Placement
 
@@ -144,11 +144,11 @@ describe('Notifications', () => {
     )
 
     expect(await screen.findByText(ANSWER_LINE)).toBeVisible()
-    expect(screen.getByText(OFFER_LINE)).toBeVisible()
+    expect(screen.getByText(SHARE_REQUEST_LINE)).toBeVisible()
   })
 
   it('shouldOpenNotificationsWhenTheAccountChoosesThemInTheProfileMenu', async () => {
-    serve(notificationsPage([offerNotification()]))
+    serve(notificationsPage([shareRequestNotification()]))
     server.use(
       graphql.query('Home', () =>
         HttpResponse.json({ data: { continueWatching: { edges: [] }, libraries: [] } }),
@@ -166,7 +166,7 @@ describe('Notifications', () => {
   it('shouldListEachNotificationInTheServersOrderAndWordsWhenTheyLoad', async () => {
     serve(
       notificationsPage([
-        offerNotification(),
+        shareRequestNotification(),
         answerNotification({ message: 'The Profile “Leo” is now shared with “<b>Cabin</b>”.' }),
       ]),
     )
@@ -185,7 +185,7 @@ describe('Notifications', () => {
     const longAgo = new Date(2026, 9, 3, 14, 5)
     serve(
       notificationsPage([
-        offerNotification({ latestEventAt: hoursAgo(3) }),
+        shareRequestNotification({ latestEventAt: hoursAgo(3) }),
         answerNotification({ latestEventAt: longAgo.toISOString() }),
       ]),
     )
@@ -212,14 +212,16 @@ describe('Notifications', () => {
     serve()
     server.use(
       graphql.query('Notifications', () =>
-        withUntypedNodes(notificationsPage([offerNotification(), null, answerNotification()])),
+        withUntypedNodes(
+          notificationsPage([shareRequestNotification(), null, answerNotification()]),
+        ),
       ),
     )
     renderAppAt(NOTIFICATIONS)
 
-    await screen.findByText(OFFER_LINE)
+    await screen.findByText(SHARE_REQUEST_LINE)
 
-    expect(lines()).toEqual([OFFER_LINE, ANSWER_LINE])
+    expect(lines()).toEqual([SHARE_REQUEST_LINE, ANSWER_LINE])
   })
 
   it('shouldSayTheListCouldNotLoadWhenANotificationCouldNotBeRead', async () => {
@@ -227,7 +229,7 @@ describe('Notifications', () => {
     server.use(
       graphql.query('Notifications', () =>
         HttpResponse.json({
-          data: notificationsPage([offerNotification(), null]),
+          data: notificationsPage([shareRequestNotification(), null]),
           errors: [{ message: 'boom', path: ['notifications', 'edges', 1, 'node', 'message'] }],
         }),
       ),
@@ -239,14 +241,14 @@ describe('Notifications', () => {
 
   it('shouldReadNoNotificationsWhenTheSessionIsBoundToATV', async () => {
     const { socket } = serve(
-      notificationsPage([offerNotification()]),
+      notificationsPage([shareRequestNotification()]),
       meFixture({ deviceBound: true }),
     )
     const list = { reads: 0 }
     server.use(
       graphql.query('Notifications', () => {
         list.reads += 1
-        return HttpResponse.json({ data: notificationsPage([offerNotification()]) })
+        return HttpResponse.json({ data: notificationsPage([shareRequestNotification()]) })
       }),
     )
     renderAppAt(NOTIFICATIONS)
@@ -267,7 +269,7 @@ describe('Notifications', () => {
         list.reads += 1
         return list.failing
           ? HttpResponse.json({ errors: [{ message: 'boom' }] })
-          : HttpResponse.json({ data: notificationsPage([offerNotification()]) })
+          : HttpResponse.json({ data: notificationsPage([shareRequestNotification()]) })
       }),
     )
     const { user } = renderAppAt(NOTIFICATIONS)
@@ -279,28 +281,30 @@ describe('Notifications', () => {
     list.failing = false
     await user.click(await screen.findByRole('button', { name: 'Retry' }))
 
-    expect(await screen.findByText(OFFER_LINE)).toBeVisible()
+    expect(await screen.findByText(SHARE_REQUEST_LINE)).toBeVisible()
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
   })
 })
 
 describe('Requests in Notifications', () => {
-  it('shouldLinkAnOfferToShareOffersWhenItWaitsForADecision', async () => {
-    serve(notificationsPage([offerNotification(), answerNotification()]))
+  it('shouldLinkAShareRequestToPendingShareRequestsWhenItWaitsForADecision', async () => {
+    serve(notificationsPage([shareRequestNotification(), answerNotification()]))
     renderAppAt(NOTIFICATIONS)
 
     const review = await screen.findByRole('link', { name: 'Review' })
 
     expect(review).toHaveAttribute('href', '/settings/household/pending-share-requests')
-    expect(review).toHaveAccessibleDescription(OFFER_LINE)
+    expect(review).toHaveAccessibleDescription(SHARE_REQUEST_LINE)
     expect(screen.getAllByRole('link', { name: 'Review' })).toHaveLength(1)
   })
 
   it.each<RequestResolution>(['DECIDED', 'WITHDRAWN', 'EXPIRED'])(
-    'shouldLeaveTheEndingToTheServersLineWhenAnOfferIsOver: %s',
+    'shouldLeaveTheEndingToTheServersLineWhenAShareRequestIsOver: %s',
     async (resolution) => {
       const line = 'The request to share the Profile “Alex” with your Household is over.'
-      serve(notificationsPage([offerNotification({ message: line, unread: false, resolution })]))
+      serve(
+        notificationsPage([shareRequestNotification({ message: line, unread: false, resolution })]),
+      )
       renderAppAt(NOTIFICATIONS)
 
       await screen.findByText(line)
@@ -312,7 +316,9 @@ describe('Requests in Notifications', () => {
 
   it('shouldLeadFromAnInvitationToManageAProfileToThePageThatAnswersIt', async () => {
     serveReceivedInvitation()
-    const { marks } = serve(notificationsPage([invitationNotification(), offerNotification()]))
+    const { marks } = serve(
+      notificationsPage([invitationNotification(), shareRequestNotification()]),
+    )
     const { user } = renderAppAt(NOTIFICATIONS)
 
     const [review] = await screen.findAllByRole('link', { name: 'Review' })
@@ -356,12 +362,12 @@ describe('Requests in Notifications', () => {
     expect(await within(rows()[0]).findByText('1 hour ago')).toBeVisible()
   })
 
-  it('shouldTakeReviewAwayWhenAnOffersTimeRunsOutWithThePageOpen', async () => {
+  it('shouldTakeReviewAwayWhenAShareRequestsTimeRunsOutWithThePageOpen', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
     onTestFinished(() => void vi.useRealTimers())
     serve(
       notificationsPage([
-        offerNotification({ expiresAt: new Date(Date.now() + HOUR).toISOString() }),
+        shareRequestNotification({ expiresAt: new Date(Date.now() + HOUR).toISOString() }),
       ]),
     )
     renderAppAt(NOTIFICATIONS)
@@ -375,12 +381,12 @@ describe('Requests in Notifications', () => {
     expect(screen.queryByText('Unread')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Mark all as read' })).not.toBeInTheDocument()
   })
-  it('shouldMoveFocusToTheHeadingWhenTheOfferThePersonIsOnExpiresWithThePageOpen', async () => {
+  it('shouldMoveFocusToTheHeadingWhenTheShareRequestThePersonIsOnExpiresWithThePageOpen', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
     onTestFinished(() => void vi.useRealTimers())
     serve(
       notificationsPage([
-        offerNotification({ expiresAt: new Date(Date.now() + HOUR).toISOString() }),
+        shareRequestNotification({ expiresAt: new Date(Date.now() + HOUR).toISOString() }),
       ]),
     )
     renderAppAt(NOTIFICATIONS)
@@ -397,10 +403,10 @@ describe('Requests in Notifications', () => {
 
 describe('Reading Notifications', () => {
   it('shouldMarkAnUnreadNotificationWithoutColourAloneWhenItIsListed', async () => {
-    serve(notificationsPage([offerNotification({ unread: true }), answerNotification()]))
+    serve(notificationsPage([shareRequestNotification({ unread: true }), answerNotification()]))
     renderAppAt(NOTIFICATIONS)
 
-    await screen.findByText(OFFER_LINE)
+    await screen.findByText(SHARE_REQUEST_LINE)
 
     const [unread, read] = rows()
     expect(within(unread).getByText('Unread')).toBeInTheDocument()
@@ -410,7 +416,10 @@ describe('Reading Notifications', () => {
   })
 
   it('shouldMarkNothingReadWhenTheListOpens', async () => {
-    const page = notificationsPage([offerNotification(), answerNotification({ unread: true })])
+    const page = notificationsPage([
+      shareRequestNotification(),
+      answerNotification({ unread: true }),
+    ])
     const { socket, marks } = serve(page)
     let reads = 0
     server.use(
@@ -420,7 +429,7 @@ describe('Reading Notifications', () => {
       }),
     )
     renderAppAt(NOTIFICATIONS)
-    await screen.findByText(OFFER_LINE)
+    await screen.findByText(SHARE_REQUEST_LINE)
     await followingNotificationChanges(socket)
 
     await waitFor(() => expect(reads).toBe(2))
@@ -440,7 +449,7 @@ describe('Reading Notifications', () => {
       ),
     )
     const { marks } = serve(
-      notificationsPage([offerNotification(), answerNotification({ unread: true })]),
+      notificationsPage([shareRequestNotification(), answerNotification({ unread: true })]),
     )
     const { user, router } = renderAppAt(NOTIFICATIONS)
 
@@ -449,13 +458,15 @@ describe('Reading Notifications', () => {
     await waitFor(() =>
       expect(router.state.location.pathname).toBe('/settings/household/pending-share-requests'),
     )
-    await waitFor(() => expect(marks).toEqual([{ notificationIds: ['offer-of-alex'], visit: 1 }]))
+    await waitFor(() =>
+      expect(marks).toEqual([{ notificationIds: ['share-request-for-alex'], visit: 1 }]),
+    )
   })
 
   it('shouldMarkOnlyShownUnreadNotificationsWhenThePersonMarksThemAll', async () => {
     const page = notificationsPage(
       [
-        offerNotification(),
+        shareRequestNotification(),
         answerNotification(),
         answerNotification({ id: 'answer-for-mara', unread: true }),
       ],
@@ -478,22 +489,22 @@ describe('Reading Notifications', () => {
       }),
     )
     const { user } = renderAppAt(NOTIFICATIONS)
-    await screen.findByText(OFFER_LINE)
+    await screen.findByText(SHARE_REQUEST_LINE)
 
     await user.click(screen.getByRole('button', { name: 'Mark all as read' }))
 
-    await waitFor(() => expect(marked).toEqual([['offer-of-alex', 'answer-for-mara']]))
+    await waitFor(() => expect(marked).toEqual([['share-request-for-alex', 'answer-for-mara']]))
   })
   it('shouldShowNotificationsReadWhenTheMarkSucceedsWithoutASocketChange', async () => {
-    serve(notificationsPage([offerNotification(), answerNotification({ unread: true })]))
+    serve(notificationsPage([shareRequestNotification(), answerNotification({ unread: true })]))
     const { user } = renderAppAt(NOTIFICATIONS)
-    await screen.findByText(OFFER_LINE)
+    await screen.findByText(SHARE_REQUEST_LINE)
 
     await user.click(screen.getByRole('button', { name: 'Mark all as read' }))
 
     await waitFor(() => expect(screen.queryAllByText('Unread')).toHaveLength(0))
     expect(screen.queryByRole('button', { name: 'Mark all as read' })).not.toBeInTheDocument()
-    expect(lines()).toEqual([OFFER_LINE, ANSWER_LINE])
+    expect(lines()).toEqual([SHARE_REQUEST_LINE, ANSWER_LINE])
   })
 
   it.each([
@@ -530,10 +541,10 @@ describe('Reading Notifications', () => {
   ])(
     'shouldKeepNotificationsUnreadAndAllowAnotherMarkWhenThereIs $failure',
     async ({ answer, message }) => {
-      serve(notificationsPage([offerNotification(), answerNotification({ unread: true })]))
+      serve(notificationsPage([shareRequestNotification(), answerNotification({ unread: true })]))
       server.use(graphql.mutation('MarkNotificationsRead', answer, { once: true }))
       const { user } = renderAppAt(NOTIFICATIONS)
-      await screen.findByText(OFFER_LINE)
+      await screen.findByText(SHARE_REQUEST_LINE)
 
       await user.click(screen.getByRole('button', { name: 'Mark all as read' }))
 
@@ -1028,10 +1039,10 @@ describe('Older Notifications', () => {
 })
 
 describe('Notifications as they change elsewhere', () => {
-  async function openWithAnOffer(page = notificationsPage([offerNotification()])) {
+  async function openWithAShareRequest(page = notificationsPage([shareRequestNotification()])) {
     const { socket } = serve(page)
     const rendered = renderAppAt(NOTIFICATIONS)
-    await screen.findByText(OFFER_LINE)
+    await screen.findByText(SHARE_REQUEST_LINE)
     await followingNotificationChanges(socket)
     return { socket, ...rendered }
   }
@@ -1039,16 +1050,16 @@ describe('Notifications as they change elsewhere', () => {
   const leo = answerNotification({ unread: true })
 
   it('shouldListANotificationFirstWhenItArrivesWhileThePageIsOpen', async () => {
-    const { socket } = await openWithAnOffer()
+    const { socket } = await openWithAShareRequest()
 
     socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(leo, 0)], 2))
 
-    await waitFor(() => expect(lines()).toEqual([ANSWER_LINE, OFFER_LINE]))
+    await waitFor(() => expect(lines()).toEqual([ANSWER_LINE, SHARE_REQUEST_LINE]))
     expect(within(rows()[0]).getByText('Unread')).toBeInTheDocument()
   })
 
   it('shouldKeepFocusWhereThePersonIsWhenANotificationArrives', async () => {
-    const { socket } = await openWithAnOffer()
+    const { socket } = await openWithAShareRequest()
     const review = screen.getByRole('link', { name: 'Review' })
     act(() => review.focus())
 
@@ -1065,9 +1076,9 @@ describe('Notifications as they change elsewhere', () => {
   }
 
   it('shouldMoveFocusToTheHeadingWhenTheReviewThePersonIsOnIsDecidedElsewhere', async () => {
-    const { socket } = await openWithAnOffer()
+    const { socket } = await openWithAShareRequest()
     act(() => screen.getByRole('link', { name: 'Review' }).focus())
-    const accepted = offerNotification({
+    const accepted = shareRequestNotification({
       message: ACCEPTED_LINE,
       unread: false,
       resolution: 'DECIDED',
@@ -1080,12 +1091,12 @@ describe('Notifications as they change elsewhere', () => {
   })
 
   it('shouldMoveFocusToTheHeadingWhenTheNotificationThePersonIsOnLeavesTheList', async () => {
-    const { socket } = await openWithAnOffer()
+    const { socket } = await openWithAShareRequest()
     act(() => screen.getByRole('link', { name: 'Review' }).focus())
 
     socket.publish(
       'NotificationsChanged',
-      notificationsChanged([removedFromList(offerNotification().id)]),
+      notificationsChanged([removedFromList(shareRequestNotification().id)]),
     )
 
     await screen.findByText('No notifications.')
@@ -1093,8 +1104,8 @@ describe('Notifications as they change elsewhere', () => {
   })
 
   it('shouldSayHowARequestEndedWhenItIsDecidedElsewhere', async () => {
-    const { socket } = await openWithAnOffer()
-    const accepted = offerNotification({
+    const { socket } = await openWithAShareRequest()
+    const accepted = shareRequestNotification({
       message: ACCEPTED_LINE,
       unread: false,
       resolution: 'DECIDED',
@@ -1108,13 +1119,13 @@ describe('Notifications as they change elsewhere', () => {
   })
 
   it('shouldTakeANotificationOutWhenItLeavesTheList', async () => {
-    const { socket } = await openWithAnOffer(
-      notificationsPage([offerNotification(), answerNotification()]),
+    const { socket } = await openWithAShareRequest(
+      notificationsPage([shareRequestNotification(), answerNotification()]),
     )
 
     socket.publish(
       'NotificationsChanged',
-      notificationsChanged([removedFromList(offerNotification().id)]),
+      notificationsChanged([removedFromList(shareRequestNotification().id)]),
     )
 
     await waitFor(() => expect(lines()).toEqual([ANSWER_LINE]))
@@ -1126,7 +1137,7 @@ describe('Notifications as they change elsewhere', () => {
     const reads = readsThatCanBeHeld(() => page)
     server.use(graphql.query('Notifications', reads.resolver))
     renderAppAt(NOTIFICATIONS)
-    await screen.findByText(OFFER_LINE)
+    await screen.findByText(SHARE_REQUEST_LINE)
     await followingNotificationChanges(socket)
     onTestFinished(reads.holdNext().release)
     return socket
@@ -1137,7 +1148,7 @@ describe('Notifications as they change elsewhere', () => {
   }
 
   it('shouldKeepTheListWhenAChangeArrivesWithNoPlacesRead', async () => {
-    const socket = await openWithTheNextReadHeld(notificationsPage([offerNotification()]))
+    const socket = await openWithTheNextReadHeld(notificationsPage([shareRequestNotification()]))
 
     socket.publish('NotificationsChanged', {
       ...notificationsChanged(null, 1),
@@ -1146,12 +1157,14 @@ describe('Notifications as they change elsewhere', () => {
     socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(leo, 0)]))
 
     await screen.findByText(ANSWER_LINE)
-    expect(lines()).toEqual([ANSWER_LINE, OFFER_LINE])
+    expect(lines()).toEqual([ANSWER_LINE, SHARE_REQUEST_LINE])
   })
 
   it('shouldKeepANotificationAndApplyTheRestWhenItsPlaceArrivesUnread', async () => {
     const mara = answerAbout('Mara')
-    const socket = await openWithTheNextReadHeld(notificationsPage([offerNotification(), mara]))
+    const socket = await openWithTheNextReadHeld(
+      notificationsPage([shareRequestNotification(), mara]),
+    )
 
     socket.publish('NotificationsChanged', {
       ...notificationsChanged([null, removedFromList(mara.id), notificationEdge(leo, 0)]),
@@ -1159,16 +1172,16 @@ describe('Notifications as they change elsewhere', () => {
     })
 
     await screen.findByText(ANSWER_LINE)
-    expect(lines()).toEqual([ANSWER_LINE, OFFER_LINE])
+    expect(lines()).toEqual([ANSWER_LINE, SHARE_REQUEST_LINE])
   })
 
   it('shouldKeepTheListCurrentWhenAChangeNamesANotificationOfAKindWithoutAType', async () => {
-    const { socket } = await openWithAnOffer()
+    const { socket } = await openWithAShareRequest()
     const mara = answerAbout('Mara')
     // The change reports an error, so the page reads again, and that answer has the same null node.
     server.use(
       graphql.query('Notifications', () =>
-        withUntypedNodes(notificationsPage([null, mara, leo, offerNotification()])),
+        withUntypedNodes(notificationsPage([null, mara, leo, shareRequestNotification()])),
       ),
     )
 
@@ -1182,12 +1195,12 @@ describe('Notifications as they change elsewhere', () => {
       ],
     })
 
-    await waitFor(() => expect(lines()).toEqual([mara.message, ANSWER_LINE, OFFER_LINE]))
+    await waitFor(() => expect(lines()).toEqual([mara.message, ANSWER_LINE, SHARE_REQUEST_LINE]))
   })
 
   it('shouldLeaveOutAChangeWhenItSortsBelowTheLoadedPages', async () => {
-    const { socket } = await openWithAnOffer(
-      notificationsPage([offerNotification()], { hasNextPage: true }),
+    const { socket } = await openWithAShareRequest(
+      notificationsPage([shareRequestNotification()], { hasNextPage: true }),
     )
     const older = answerNotification({
       id: 'older',
@@ -1199,7 +1212,7 @@ describe('Notifications as they change elsewhere', () => {
       notificationsChanged([notificationEdge(older, 5), notificationEdge(leo, 0)]),
     )
 
-    await waitFor(() => expect(lines()).toEqual([ANSWER_LINE, OFFER_LINE]))
+    await waitFor(() => expect(lines()).toEqual([ANSWER_LINE, SHARE_REQUEST_LINE]))
   })
 
   it('shouldListANotificationInsideTheLoadedPagesWhenItArrivesAfterTheLastLoadedOneMoved', async () => {
@@ -1230,19 +1243,19 @@ describe('Notifications as they change elsewhere', () => {
     const { socket } = serve()
     // Leo's news commits between the first read and the subscription, which misses it.
     const reads = answersInTurn(
-      answerWith(notificationsPage([offerNotification()])),
-      answerWith(notificationsPage([leo, offerNotification()], { from: 0 })),
+      answerWith(notificationsPage([shareRequestNotification()])),
+      answerWith(notificationsPage([leo, shareRequestNotification()], { from: 0 })),
     )
     server.use(graphql.query('Notifications', reads.resolver))
     renderAppAt(NOTIFICATIONS)
 
     await followingNotificationChanges(socket)
 
-    await waitFor(() => expect(lines()).toEqual([ANSWER_LINE, OFFER_LINE]))
+    await waitFor(() => expect(lines()).toEqual([ANSWER_LINE, SHARE_REQUEST_LINE]))
   })
 
   it('shouldFollowAgainAndListWhatItMissedWhenTheServerEndsTheChangesWithAnOverflow', async () => {
-    const { socket } = await openWithAnOffer()
+    const { socket } = await openWithAShareRequest()
     const mara = answerAbout('Mara')
     const subscribes = () =>
       socket.state.subscribes.filter((name) => name === 'NotificationsChanged').length
@@ -1252,7 +1265,9 @@ describe('Notifications as they change elsewhere', () => {
       graphql.query('Notifications', () =>
         HttpResponse.json({
           data: notificationsPage(
-            subscribes() > before ? [leo, offerNotification()] : [offerNotification()],
+            subscribes() > before
+              ? [leo, shareRequestNotification()]
+              : [shareRequestNotification()],
           ),
         }),
       ),
@@ -1263,11 +1278,11 @@ describe('Notifications as they change elsewhere', () => {
       extensions: { code: 'SUBSCRIPTION_OVERFLOW' },
     })
 
-    await waitFor(() => expect(lines()).toEqual([ANSWER_LINE, OFFER_LINE]), {
+    await waitFor(() => expect(lines()).toEqual([ANSWER_LINE, SHARE_REQUEST_LINE]), {
       timeout: SOCKET_RECONNECT_DEADLINE_MS,
     })
     socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(mara, 0)]))
-    await waitFor(() => expect(lines()).toEqual([mara.message, ANSWER_LINE, OFFER_LINE]))
+    await waitFor(() => expect(lines()).toEqual([mara.message, ANSWER_LINE, SHARE_REQUEST_LINE]))
   })
 
   describe('while a read of the list is on its way', () => {
@@ -1275,15 +1290,15 @@ describe('Notifications as they change elsewhere', () => {
 
     // The list the server holds; each read answers with it as it stood when the read arrived.
     async function openWithAReadOnItsWay() {
-      const held = { page: notificationsPage([offerNotification()], { from: 10 }) }
+      const held = { page: notificationsPage([shareRequestNotification()], { from: 10 }) }
       const { socket } = serve()
       const reads = readsThatCanBeHeld(() => held.page)
       server.use(graphql.query('Notifications', reads.resolver))
       renderAppAt(NOTIFICATIONS)
-      await screen.findByText(OFFER_LINE)
+      await screen.findByText(SHARE_REQUEST_LINE)
       await followingNotificationChanges(socket)
       // Mara's news shows that the held read has answered.
-      held.page = notificationsPage([answerAbout('Mara'), offerNotification()], { from: 9 })
+      held.page = notificationsPage([answerAbout('Mara'), shareRequestNotification()], { from: 9 })
       const read = reads.holdNext()
       comeBackOnline()
       await read.arrived
@@ -1295,7 +1310,7 @@ describe('Notifications as they change elsewhere', () => {
 
       socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(leo, 8)]))
       await screen.findByText(ANSWER_LINE)
-      const withdrawn = offerNotification({
+      const withdrawn = shareRequestNotification({
         message: CANCELED_LINE,
         resolution: 'WITHDRAWN',
         unread: false,

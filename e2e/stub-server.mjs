@@ -603,7 +603,7 @@ function route(request, response, raw) {
     if (operationName === 'PlaybackSubtitleExtraction') {
       return json(response, 200, { data: { playbackSession: null } })
     }
-    // The Profile menu's counts, on every page: nothing unread and no offer waiting.
+    // The Profile menu's counts, on every page: nothing unread and no share request pending.
     if (operationName === 'UnreadNotificationCount') {
       return json(response, 200, { data: { unreadNotificationCount: 0 } })
     }

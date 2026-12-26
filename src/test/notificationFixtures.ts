@@ -8,7 +8,10 @@ import type {
 import type { serveGraphqlSocket } from './graphqlSocket'
 
 export type NotificationFixture = NonNullable<NotificationEdgeFieldsFragment['node']>
-type OfferNode = Extract<NotificationFixture, { __typename: 'ProfileShareRequestedNotification' }>
+type ShareRequestNode = Extract<
+  NotificationFixture,
+  { __typename: 'ProfileShareRequestedNotification' }
+>
 type InvitationNode = Extract<
   NotificationFixture,
   { __typename: 'ProfileManagerInvitationReceivedNotification' }
@@ -22,11 +25,13 @@ export function hoursAgo(hours: number): string {
   return new Date(Date.now() - hours * HOUR).toISOString()
 }
 
-/** An offer of Alex to the reader's Household that waits for a decision, unread. */
-export function offerNotification(overrides: Partial<OfferNode> = {}): OfferNode {
+/** A share request for Alex to the reader's Household that waits for a decision, unread. */
+export function shareRequestNotification(
+  overrides: Partial<ShareRequestNode> = {},
+): ShareRequestNode {
   return {
     __typename: 'ProfileShareRequestedNotification',
-    id: 'offer-of-alex',
+    id: 'share-request-for-alex',
     message: 'Review the request to share the Profile “Alex” with your Household.',
     latestEventAt: hoursAgo(1),
     unread: true,
@@ -51,7 +56,7 @@ export function invitationNotification(overrides: Partial<InvitationNode> = {}):
   }
 }
 
-/** News that Cabin accepted the offer of Leo, read. */
+/** News that Cabin accepted the share request for Leo, read. */
 export function answerNotification(overrides: Partial<NewsNode> = {}): NewsNode {
   return {
     __typename: 'ProfileShareAnsweredNotification',

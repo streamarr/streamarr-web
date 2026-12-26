@@ -2,16 +2,18 @@ import type { PendingShareRequestsQuery } from '../graphql/generated/graphql'
 import { HOUSEHOLD_ID, PROFILE_ID } from './meFixture'
 import { IN_A_WEEK } from './shareChangeFixtures'
 
-type OfferFields = PendingShareRequestsQuery['householdShares']['edges'][number]['node']
-type OfferedProfile = NonNullable<OfferFields['profile']> & { __typename: 'ProfileSummary' }
-export type OfferNode = Omit<OfferFields, 'profile'> & {
+type ListedShareRequest = PendingShareRequestsQuery['householdShares']['edges'][number]['node']
+type RequestedProfile = NonNullable<ListedShareRequest['profile']> & {
+  __typename: 'ProfileSummary'
+}
+export type ShareRequestNode = Omit<ListedShareRequest, 'profile'> & {
   __typename: 'ProfileShare'
-  profile: OfferedProfile | null
+  profile: RequestedProfile | null
 }
 
-export const OFFER_ID = '77777777-7777-7777-7777-777777777777'
+export const SHARE_REQUEST_ID = '77777777-7777-7777-7777-777777777777'
 
-export function offeredProfile(overrides: Partial<OfferedProfile> = {}): OfferedProfile {
+export function requestedProfile(overrides: Partial<RequestedProfile> = {}): RequestedProfile {
   return {
     __typename: 'ProfileSummary',
     id: PROFILE_ID,
@@ -24,33 +26,33 @@ export function offeredProfile(overrides: Partial<OfferedProfile> = {}): Offered
   }
 }
 
-export function offer(overrides: Partial<OfferNode> = {}): OfferNode {
+export function shareRequest(overrides: Partial<ShareRequestNode> = {}): ShareRequestNode {
   return {
     __typename: 'ProfileShare',
-    id: OFFER_ID,
+    id: SHARE_REQUEST_ID,
     profileId: PROFILE_ID,
     householdId: HOUSEHOLD_ID,
     status: 'PENDING',
-    // A week ahead, since the server lists an offer as waiting only before its expiry.
+    // A week ahead, since the server lists a share request as waiting only before its expiry.
     expiresAt: IN_A_WEEK,
-    profile: offeredProfile(),
+    profile: requestedProfile(),
     requestedByDisplayName: 'Sam',
     visitingProfile: true,
     ...overrides,
   }
 }
 
-export function offersData(offers: OfferNode[] = []) {
+export function shareRequestsData(shareRequests: ShareRequestNode[] = []) {
   return {
     householdShares: {
       __typename: 'ProfileShareConnection',
-      edges: offers.map((node, index) => ({
+      edges: shareRequests.map((node, index) => ({
         __typename: 'ProfileShareEdge',
         cursor: node.id,
         orderKey: `m${String(index).padStart(6, '0')}`,
         node,
       })),
-      pageInfo: { hasNextPage: false, endCursor: offers.at(-1)?.id ?? null },
+      pageInfo: { hasNextPage: false, endCursor: shareRequests.at(-1)?.id ?? null },
     },
   }
 }

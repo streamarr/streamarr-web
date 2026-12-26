@@ -5,7 +5,7 @@ import { expectNothingCutOff } from './nothingCutOff'
 // The page's GraphQL requests must reach page.route, which a service worker would answer first.
 test.use({ serviceWorkers: 'block' })
 
-const OFFERS = '/settings/household/pending-share-requests'
+const PENDING_SHARE_REQUESTS = '/settings/household/pending-share-requests'
 const PHONE = { width: 390, height: 844 }
 const DESKTOP = { width: 1440, height: 900 }
 
@@ -21,7 +21,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme })
       await page.setViewportSize(viewport)
       await serveHouseholds(page, request, { visiting: true, homeName: LONG_NAME })
-      await page.goto(OFFERS)
+      await page.goto(PENDING_SHARE_REQUESTS)
       const button = page.getByRole('button', { name: `Switch to ${LONG_NAME}` })
       await expect(
         page.getByText(`You're watching in Cabin. These settings are for ${LONG_NAME}.`),
@@ -36,7 +36,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(
         page.getByRole('region', { name: 'Pending share requests' }).first(),
       ).toBeFocused()
-      await expect(page).toHaveURL(new RegExp(`${OFFERS}$`))
+      await expect(page).toHaveURL(new RegExp(`${PENDING_SHARE_REQUESTS}$`))
       const menu = page.getByRole('navigation', { name: `${LONG_NAME} settings` })
       await expectNothingCutOff(page, menu.getByText(`${LONG_NAME} settings`))
       await expectNothingCutOff(page, menu.getByText(`Shared with ${LONG_NAME}`))
@@ -62,7 +62,7 @@ for (const viewport of [PHONE, DESKTOP]) {
     await page.keyboard.type(PIN)
     await page.keyboard.press('Enter')
 
-    await expect(page).toHaveURL(new RegExp(`${OFFERS}$`))
+    await expect(page).toHaveURL(new RegExp(`${PENDING_SHARE_REQUESTS}$`))
     await expect(page.getByRole('button', { name: "Accept Mara's Profile" })).toBeVisible()
     await page.goBack()
     await expect(page.getByRole('link', { name: 'Review' })).toBeVisible()

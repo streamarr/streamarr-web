@@ -64,7 +64,7 @@ export interface ServedManagers {
   managers: Map<string, ManagerNode[]>
   /** The invitations that wait, newest first. */
   invitations: ManagerInvitationFieldsFragment[]
-  /** Where each Profile is shared or offered, by its id; nowhere where nothing is set. */
+  /** Each Profile's shares and share requests, by its id; none where nothing is set. */
   shares: Map<string, ShareNode[]>
   /** Each change of the managers that reached the server, with the Profile that it names. */
   managerChanges: string[][]

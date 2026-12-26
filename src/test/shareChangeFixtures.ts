@@ -9,7 +9,7 @@ type GraphqlSocket = ReturnType<typeof serveGraphqlSocket>
 
 const WEEK = 7 * 24 * 60 * 60 * 1000
 
-/** A week from now, so that an offer is still waiting for a decision whenever a test runs. */
+/** A week from now, so that a share request still waits for a decision whenever a test runs. */
 export const IN_A_WEEK = new Date(Date.now() + WEEK).toISOString()
 
 type LiveShareFixture = Omit<LiveShare, 'profile' | 'household'> & {

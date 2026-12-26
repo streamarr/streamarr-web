@@ -11,7 +11,7 @@ import { renderAppAt } from '../test/render'
 import { managedProfilesFixture, server } from '../test/server'
 
 const LODGE = { id: '66666666-6666-6666-6666-666666666666', name: 'Lodge' }
-const OFFERS = '/settings/household/pending-share-requests'
+const PENDING_SHARE_REQUESTS = '/settings/household/pending-share-requests'
 
 const chip = () => screen.findByRole('button', { name: /^Profile menu/ })
 
@@ -355,7 +355,7 @@ describe('The Household in the Profile menu', () => {
 
   it('shouldKeepTheSwitchWhenTheSettingsStopReadingBecauseThePersonLeftTheirHousehold', async () => {
     const session = serveHouseholdSession()
-    const { user, router } = renderAppAt(OFFERS)
+    const { user, router } = renderAppAt(PENDING_SHARE_REQUESTS)
     await screen.findByRole('heading', { level: 1, name: 'Pending share requests' })
     const households = await openTheHouseholds(user)
 
@@ -365,7 +365,7 @@ describe('The Household in the Profile menu', () => {
       await screen.findByText("You're watching in Cabin. These settings are for Smith Family."),
     ).toBeVisible()
     await waitFor(() => expect(screen.getByRole('button', { name: /^Profile menu/ })).toHaveFocus())
-    expect(router.state.location.pathname).toBe(OFFERS)
+    expect(router.state.location.pathname).toBe(PENDING_SHARE_REQUESTS)
     expect(session).toMatchObject({ household: CABIN, profileId: 'p-alex' })
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })

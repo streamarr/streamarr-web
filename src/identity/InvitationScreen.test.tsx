@@ -210,7 +210,7 @@ describe('InvitationScreen', () => {
     expect(screen.getByRole('button', { name: 'Create my account' })).toBeInTheDocument()
   })
 
-  it('shouldSayNoHouseholdGetsANewShareInvitationWhenTheServerListsNone', async () => {
+  it('shouldSayNoHouseholdGetsANewShareRequestWhenTheServerListsNone', async () => {
     server.use(
       http.post('/api/auth/invitation/lookup', () =>
         HttpResponse.json({ ...CONNECT_PREVIEW, householdsToRequestAgain: [] }),

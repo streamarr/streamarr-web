@@ -15,7 +15,7 @@ import {
   SHARED_BY_MEMBERSHIP,
   SHARED_WITH_US,
   THREE_CODES,
-  THREE_OFFERS,
+  THREE_SHARE_REQUESTS,
   TWO_ACTIVE_SHARES,
   VISITOR_TVS,
 } from './sharingPages'
@@ -93,11 +93,11 @@ async function expectEachActionBelowItsText(rows: Locator) {
   for (const gap of placements) expect(gap).toBeGreaterThanOrEqual(0)
 }
 
-test('each share offer puts its decisions below the offer at phone width', async ({
+test('each share request puts its decisions below its words at phone width', async ({
   page,
   request,
 }) => {
-  await serveSharingPages(page, request, { PendingShareRequests: THREE_OFFERS })
+  await serveSharingPages(page, request, { PendingShareRequests: THREE_SHARE_REQUESTS })
   await page.goto('/settings/household/pending-share-requests')
 
   await expectEachActionBelowItsText(page.getByRole('listitem'))
@@ -157,7 +157,7 @@ test('a pending share request is a blue card led by the name of the Profile', as
   page,
   request,
 }) => {
-  await serveSharingPages(page, request, { PendingShareRequests: THREE_OFFERS })
+  await serveSharingPages(page, request, { PendingShareRequests: THREE_SHARE_REQUESTS })
   await page.goto('/settings/household/pending-share-requests')
   const card = page.getByRole('listitem').first()
   const name = card.getByText('Mara', { exact: true })
@@ -190,7 +190,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     page,
     request,
   }) => {
-    await serveSharingPages(page, request, { PendingShareRequests: THREE_OFFERS })
+    await serveSharingPages(page, request, { PendingShareRequests: THREE_SHARE_REQUESTS })
     await page.emulateMedia({ colorScheme })
     await page.goto('/settings/household/pending-share-requests')
     const card = page.getByRole('listitem').first()
@@ -364,7 +364,7 @@ for (const { path, name, before, confirm } of [
   }) => {
     await serveSharingPages(page, request, {
       ProfileShares: alexsShares,
-      PendingShareRequests: THREE_OFFERS,
+      PendingShareRequests: THREE_SHARE_REQUESTS,
     })
     // The change is never answered, so the buttons of the page stay disabled.
     await page.route('**/graphql', (route) => {
@@ -434,7 +434,7 @@ test('a hover moves the fill of a main button, on the page and on the blue card,
 }) => {
   await serveSharingPages(page, request, {
     HouseholdShareCodes: THREE_CODES,
-    PendingShareRequests: THREE_OFFERS,
+    PendingShareRequests: THREE_SHARE_REQUESTS,
   })
   await page.goto('/settings/household/codes')
   const issue = page.getByRole('button', { name: 'Issue a share code' })
@@ -544,7 +544,7 @@ test('Stop sharing and Unlink are red on the page, and Withdraw is not', async (
   }
 })
 
-/** Opens the review of an offer of Alex to Cabin, with both warnings, and returns its actions. */
+/** Opens the review of sharing Alex with Cabin, with both warnings, and returns its actions. */
 async function openTheReview(page: Page, request: APIRequestContext) {
   await serveSharingPages(page, request, {
     ProfileShares: alexsShares,

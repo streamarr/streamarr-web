@@ -175,8 +175,8 @@ test('each count in the Profile menu is a number in a circle of one size', async
   }
 })
 
-/** A Request of an offer, waiting or over. */
-function offerRequest({
+/** A Request about a share request, waiting or over. */
+function shareRequestNotification({
   id,
   message,
   at,
@@ -205,13 +205,13 @@ function offerRequest({
 }
 
 const REQUESTS = [
-  offerRequest({
-    id: 'offer-of-mara',
+  shareRequestNotification({
+    id: 'share-request-for-mara',
     message: 'Review the request to share the Profile “Mara” with your Household.',
     at: 1,
   }),
-  offerRequest({
-    id: 'offer-of-leo',
+  shareRequestNotification({
+    id: 'share-request-for-leo',
     message: 'The request to share the Profile “Leo” with your Household was accepted.',
     at: 2,
     resolution: 'DECIDED',

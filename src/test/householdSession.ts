@@ -43,7 +43,7 @@ export function serveHouseholdSession({
     profileId: watchingAs as string | null,
     requests: [] as string[],
     refusedReads: [] as string[],
-    offerCounts: 0,
+    pendingShareRequestCountReads: 0,
     socket,
   }
   const own = profileFixture({ id: 'p-alex', name: 'Alex', ...alex })
@@ -85,7 +85,7 @@ export function serveHouseholdSession({
     needsProfile('Libraries', () => ({ libraries: [] })),
     needsProfile('Home', () => ({ continueWatching: watchingConnection([]), libraries: [] })),
     graphql.query('PendingShareRequestCount', () => {
-      session.offerCounts += 1
+      session.pendingShareRequestCountReads += 1
       return HttpResponse.json({
         data: {
           householdAdministration: {

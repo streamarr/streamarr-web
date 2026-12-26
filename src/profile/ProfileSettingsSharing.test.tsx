@@ -32,7 +32,7 @@ const intoSmithFamily = (overrides: Partial<ShareNode> = {}) =>
 
 /** Serves each Profile's shares, and records which Profile every request is for. */
 function serveShares(shares: [TestProfile, ShareNode[]][] = []) {
-  const asked = { reads: new Set<string>(), offers: [] as unknown[], ends: [] as unknown[] }
+  const asked = { reads: new Set<string>(), shareRequests: [] as unknown[], ends: [] as unknown[] }
   const names = new Map([ALEX, ROBIN, SAM].map(({ id, name }) => [id, name]))
   const codes = serveShareCodeQuestions()
   server.use(
@@ -43,12 +43,12 @@ function serveShares(shares: [TestProfile, ShareNode[]][] = []) {
       return HttpResponse.json({ data: sharesData(live) })
     }),
     graphql.mutation('RequestProfileShare', ({ variables }) => {
-      asked.offers.push(variables)
+      asked.shareRequests.push(variables)
       return HttpResponse.json({
         data: {
           requestProfileShare: {
             __typename: 'RequestProfileSharePayload',
-            share: { __typename: 'ProfileShare', id: 'offered', status: 'PENDING' },
+            share: { __typename: 'ProfileShare', id: 'requested', status: 'PENDING' },
             userErrors: [],
           },
         },
@@ -90,7 +90,7 @@ describe('Sharing the chosen Profile', () => {
     await user.click(screen.getByRole('button', { name: 'Share Profile' }))
 
     await waitFor(() =>
-      expect(asked.offers).toEqual([
+      expect(asked.shareRequests).toEqual([
         { input: { profileId: ROBIN.id, shareCode: SHARE_CODE.replace('-', '') } },
       ]),
     )
@@ -194,7 +194,7 @@ describe('Sharing the chosen Profile', () => {
     ).not.toBeInTheDocument()
   })
 
-  // Only the Account whose unrestricted Personal Profile it is may offer it (ADR 0024).
+  // Only the Account whose unrestricted Personal Profile it is may request to share it (ADR 0024).
   it('shouldNotOfferToShareSomeoneElsesUnrestrictedPersonalProfile', async () => {
     serveSettingsProfiles({ managed: [ALEX, { ...SAM, personalProfile: true }] })
     serveShares()
@@ -268,7 +268,7 @@ describe('Sharing without the right to it', () => {
     expect(screen.queryByRole('link', { name: 'Sharing' })).not.toBeInTheDocument()
   })
 
-  it('shouldGiveWayWhenTheServerRefusesToOfferAProfileThatTheAccountNoLongerManages', async () => {
+  it('shouldGiveWayWhenTheServerRefusesAShareRequestForAProfileThatTheAccountNoLongerManages', async () => {
     const state = serveSettingsProfiles()
     serveShares()
     serveShareCodeQuestions({ preview: { profileSharePreview: null } })
@@ -702,7 +702,7 @@ describe('a share code that the person typed and did not send', () => {
 
     expect(await heading("Sharing Sam's Profile")).toBeVisible()
     expect(screen.queryByRole('dialog', QUESTION)).not.toBeInTheDocument()
-    expect(asked.offers).toHaveLength(1)
+    expect(asked.shareRequests).toHaveLength(1)
   })
 
   it('shouldNotHoldThePageWhenTheAccountNoLongerManagesTheProfile', async () => {
