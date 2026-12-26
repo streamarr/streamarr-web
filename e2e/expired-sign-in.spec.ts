@@ -174,6 +174,7 @@ test('a sign-in in another tab takes the toast away, and the page is live again'
   const otherTab = await context.newPage()
   await otherTab.goto('/login')
   await signInAsDev(otherTab)
+  await expect(otherTab).toHaveURL('/')
   await otherTab.close()
 
   await expect(page.getByText(EXPIRED)).toBeHidden()
