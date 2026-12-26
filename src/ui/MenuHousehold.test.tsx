@@ -11,7 +11,7 @@ import { renderAppAt } from '../test/render'
 import { managedProfilesFixture, server } from '../test/server'
 
 const LODGE = { id: '66666666-6666-6666-6666-666666666666', name: 'Lodge' }
-const OFFERS = '/settings/household/offers'
+const OFFERS = '/settings/household/pending-share-requests'
 
 const chip = () => screen.findByRole('button', { name: /^Profile menu/ })
 

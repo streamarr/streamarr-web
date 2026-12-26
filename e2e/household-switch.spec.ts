@@ -5,7 +5,7 @@ import { expectNothingCutOff } from './nothingCutOff'
 // The page's GraphQL requests must reach page.route, which a service worker would answer first.
 test.use({ serviceWorkers: 'block' })
 
-const OFFERS = '/settings/household/offers'
+const OFFERS = '/settings/household/pending-share-requests'
 const PHONE = { width: 390, height: 844 }
 const DESKTOP = { width: 1440, height: 900 }
 

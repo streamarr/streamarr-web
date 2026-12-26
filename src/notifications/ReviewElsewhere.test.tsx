@@ -14,7 +14,7 @@ import {
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 
-const OFFERS = '/settings/household/offers'
+const OFFERS = '/settings/household/pending-share-requests'
 const REVIEW = 'Review in Smith Family'
 
 /** An admin of Smith Family who watches in Cabin and is told of an offer; `marked` is what they read. */

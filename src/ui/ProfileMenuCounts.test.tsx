@@ -705,7 +705,7 @@ describe('The count of offers waiting in the Profile menu', () => {
   it('shouldKeepTheWaitingCountCurrentWhenTheAdminHasLeftShareOffers', async () => {
     const { socket } = serveHome()
     const held = serveWaitingOffers([offer()])
-    const { user } = renderAppAt('/settings/household/offers')
+    const { user } = renderAppAt('/settings/household/pending-share-requests')
     await screen.findByRole('button', { name: "Accept Alex's Profile" })
     await followingPendingCount(socket)
     await leaveForHome(user, { area: 'Smith Family settings', heading: 'Pending share requests' })

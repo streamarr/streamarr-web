@@ -29,7 +29,7 @@ import { Route as AuthenticatedSettingsProfileRouteImport } from './routes/_auth
 import { Route as AuthenticatedSettingsServerRouteImport } from './routes/_authenticated/settings.server'
 import { Route as AuthenticatedSettingsHouseholdIndexRouteImport } from './routes/_authenticated/settings.household.index'
 import { Route as AuthenticatedSettingsHouseholdCodesRouteImport } from './routes/_authenticated/settings.household.codes'
-import { Route as AuthenticatedSettingsHouseholdOffersRouteImport } from './routes/_authenticated/settings.household.offers'
+import { Route as AuthenticatedSettingsHouseholdPendingShareRequestsRouteImport } from './routes/_authenticated/settings.household.pending-share-requests'
 import { Route as AuthenticatedSettingsHouseholdVisitorsRouteImport } from './routes/_authenticated/settings.household.visitors'
 import { Route as AuthenticatedSettingsProfileIndexRouteImport } from './routes/_authenticated/settings.profile.index'
 import { Route as AuthenticatedSettingsProfileDetailsRouteImport } from './routes/_authenticated/settings.profile.details'
@@ -155,10 +155,10 @@ const AuthenticatedSettingsHouseholdCodesRoute =
     path: '/codes',
     getParentRoute: () => AuthenticatedSettingsHouseholdRoute,
   } as any)
-const AuthenticatedSettingsHouseholdOffersRoute =
-  AuthenticatedSettingsHouseholdOffersRouteImport.update({
-    id: '/offers',
-    path: '/offers',
+const AuthenticatedSettingsHouseholdPendingShareRequestsRoute =
+  AuthenticatedSettingsHouseholdPendingShareRequestsRouteImport.update({
+    id: '/pending-share-requests',
+    path: '/pending-share-requests',
     getParentRoute: () => AuthenticatedSettingsHouseholdRoute,
   } as any)
 const AuthenticatedSettingsHouseholdVisitorsRoute =
@@ -253,7 +253,7 @@ export interface FileRoutesByFullPath {
   '/settings/profile': typeof AuthenticatedSettingsProfileRouteWithChildren
   '/settings/server': typeof AuthenticatedSettingsServerRouteWithChildren
   '/settings/household/codes': typeof AuthenticatedSettingsHouseholdCodesRoute
-  '/settings/household/offers': typeof AuthenticatedSettingsHouseholdOffersRoute
+  '/settings/household/pending-share-requests': typeof AuthenticatedSettingsHouseholdPendingShareRequestsRoute
   '/settings/household/visitors': typeof AuthenticatedSettingsHouseholdVisitorsRoute
   '/settings/profile/details': typeof AuthenticatedSettingsProfileDetailsRoute
   '/settings/profile/languages': typeof AuthenticatedSettingsProfileLanguagesRoute
@@ -284,7 +284,7 @@ export interface FileRoutesByTo {
   '/season/$seasonId': typeof AuthenticatedSeasonSeasonIdRoute
   '/series/$seriesId': typeof AuthenticatedSeriesSeriesIdRoute
   '/settings/household/codes': typeof AuthenticatedSettingsHouseholdCodesRoute
-  '/settings/household/offers': typeof AuthenticatedSettingsHouseholdOffersRoute
+  '/settings/household/pending-share-requests': typeof AuthenticatedSettingsHouseholdPendingShareRequestsRoute
   '/settings/household/visitors': typeof AuthenticatedSettingsHouseholdVisitorsRoute
   '/settings/profile/details': typeof AuthenticatedSettingsProfileDetailsRoute
   '/settings/profile/languages': typeof AuthenticatedSettingsProfileLanguagesRoute
@@ -320,7 +320,7 @@ export interface FileRoutesById {
   '/_authenticated/settings/profile': typeof AuthenticatedSettingsProfileRouteWithChildren
   '/_authenticated/settings/server': typeof AuthenticatedSettingsServerRouteWithChildren
   '/_authenticated/settings/household/codes': typeof AuthenticatedSettingsHouseholdCodesRoute
-  '/_authenticated/settings/household/offers': typeof AuthenticatedSettingsHouseholdOffersRoute
+  '/_authenticated/settings/household/pending-share-requests': typeof AuthenticatedSettingsHouseholdPendingShareRequestsRoute
   '/_authenticated/settings/household/visitors': typeof AuthenticatedSettingsHouseholdVisitorsRoute
   '/_authenticated/settings/profile/details': typeof AuthenticatedSettingsProfileDetailsRoute
   '/_authenticated/settings/profile/languages': typeof AuthenticatedSettingsProfileLanguagesRoute
@@ -356,7 +356,7 @@ export interface FileRouteTypes {
     | '/settings/profile'
     | '/settings/server'
     | '/settings/household/codes'
-    | '/settings/household/offers'
+    | '/settings/household/pending-share-requests'
     | '/settings/household/visitors'
     | '/settings/profile/details'
     | '/settings/profile/languages'
@@ -387,7 +387,7 @@ export interface FileRouteTypes {
     | '/season/$seasonId'
     | '/series/$seriesId'
     | '/settings/household/codes'
-    | '/settings/household/offers'
+    | '/settings/household/pending-share-requests'
     | '/settings/household/visitors'
     | '/settings/profile/details'
     | '/settings/profile/languages'
@@ -422,7 +422,7 @@ export interface FileRouteTypes {
     | '/_authenticated/settings/profile'
     | '/_authenticated/settings/server'
     | '/_authenticated/settings/household/codes'
-    | '/_authenticated/settings/household/offers'
+    | '/_authenticated/settings/household/pending-share-requests'
     | '/_authenticated/settings/household/visitors'
     | '/_authenticated/settings/profile/details'
     | '/_authenticated/settings/profile/languages'
@@ -588,11 +588,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSettingsHouseholdCodesRouteImport
       parentRoute: typeof AuthenticatedSettingsHouseholdRoute
     }
-    '/_authenticated/settings/household/offers': {
-      id: '/_authenticated/settings/household/offers'
-      path: '/offers'
-      fullPath: '/settings/household/offers'
-      preLoaderRoute: typeof AuthenticatedSettingsHouseholdOffersRouteImport
+    '/_authenticated/settings/household/pending-share-requests': {
+      id: '/_authenticated/settings/household/pending-share-requests'
+      path: '/pending-share-requests'
+      fullPath: '/settings/household/pending-share-requests'
+      preLoaderRoute: typeof AuthenticatedSettingsHouseholdPendingShareRequestsRouteImport
       parentRoute: typeof AuthenticatedSettingsHouseholdRoute
     }
     '/_authenticated/settings/household/visitors': {
@@ -684,7 +684,7 @@ declare module '@tanstack/react-router' {
 
 interface AuthenticatedSettingsHouseholdRouteChildren {
   AuthenticatedSettingsHouseholdCodesRoute: typeof AuthenticatedSettingsHouseholdCodesRoute
-  AuthenticatedSettingsHouseholdOffersRoute: typeof AuthenticatedSettingsHouseholdOffersRoute
+  AuthenticatedSettingsHouseholdPendingShareRequestsRoute: typeof AuthenticatedSettingsHouseholdPendingShareRequestsRoute
   AuthenticatedSettingsHouseholdVisitorsRoute: typeof AuthenticatedSettingsHouseholdVisitorsRoute
   AuthenticatedSettingsHouseholdIndexRoute: typeof AuthenticatedSettingsHouseholdIndexRoute
 }
@@ -693,8 +693,8 @@ const AuthenticatedSettingsHouseholdRouteChildren: AuthenticatedSettingsHousehol
   {
     AuthenticatedSettingsHouseholdCodesRoute:
       AuthenticatedSettingsHouseholdCodesRoute,
-    AuthenticatedSettingsHouseholdOffersRoute:
-      AuthenticatedSettingsHouseholdOffersRoute,
+    AuthenticatedSettingsHouseholdPendingShareRequestsRoute:
+      AuthenticatedSettingsHouseholdPendingShareRequestsRoute,
     AuthenticatedSettingsHouseholdVisitorsRoute:
       AuthenticatedSettingsHouseholdVisitorsRoute,
     AuthenticatedSettingsHouseholdIndexRoute:

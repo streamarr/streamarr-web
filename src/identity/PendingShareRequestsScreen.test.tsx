@@ -44,7 +44,7 @@ import {
   shareChanged,
 } from '../test/shareChangeFixtures'
 
-const OFFERS = '/settings/household/offers'
+const OFFERS = '/settings/household/pending-share-requests'
 const SHARE_OFFERS: SettingsPage = {
   area: 'Smith Family settings',
   heading: 'Pending share requests',

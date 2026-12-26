@@ -36,7 +36,7 @@ import { useOlderNotifications } from './useOlderNotifications'
 type Me = MeQuery['me']
 
 // Where the Requests of offers are decided.
-const SHARE_REQUESTS = '/settings/household/offers'
+const SHARE_REQUESTS = '/settings/household/pending-share-requests'
 
 /** The Account's Notifications, newest first, each in the server's words. */
 export function NotificationsScreen() {

@@ -27,7 +27,7 @@ test.beforeEach(async ({ page, request }) => {
 test('the settings menu shows its title on one line where the menu is narrowest', async ({
   page,
 }) => {
-  await page.goto('/settings/household/offers')
+  await page.goto('/settings/household/pending-share-requests')
   const title = page
     .getByRole('navigation', { name: 'Dev Household settings' })
     .getByText('Dev Household settings', { exact: true })
@@ -41,7 +41,7 @@ for (const width of [768, 1024, 1280]) {
     page,
   }) => {
     await page.setViewportSize({ width, height: 768 })
-    await page.goto('/settings/household/offers')
+    await page.goto('/settings/household/pending-share-requests')
     const menu = page.getByRole('navigation', { name: 'Dev Household settings' })
 
     for (const name of ['Share codes', 'Pending share requests', 'Shared with Dev Household']) {

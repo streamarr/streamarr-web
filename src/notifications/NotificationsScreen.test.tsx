@@ -291,7 +291,7 @@ describe('Requests in Notifications', () => {
 
     const review = await screen.findByRole('link', { name: 'Review' })
 
-    expect(review).toHaveAttribute('href', '/settings/household/offers')
+    expect(review).toHaveAttribute('href', '/settings/household/pending-share-requests')
     expect(review).toHaveAccessibleDescription(OFFER_LINE)
     expect(screen.getAllByRole('link', { name: 'Review' })).toHaveLength(1)
   })
@@ -446,7 +446,9 @@ describe('Reading Notifications', () => {
 
     await user.click(await screen.findByRole('link', { name: 'Review' }))
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/household/offers'))
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/settings/household/pending-share-requests'),
+    )
     await waitFor(() => expect(marks).toEqual([{ notificationIds: ['offer-of-alex'], visit: 1 }]))
   })
 

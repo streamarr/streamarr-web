@@ -27,7 +27,7 @@ export function HouseholdSettingsStart() {
   const pending = data?.householdAdministration?.pendingShareRequestCount ?? 0
   return (
     <Navigate
-      to={pending > 0 ? '/settings/household/offers' : '/settings/household/codes'}
+      to={pending > 0 ? '/settings/household/pending-share-requests' : '/settings/household/codes'}
       replace
     />
   )

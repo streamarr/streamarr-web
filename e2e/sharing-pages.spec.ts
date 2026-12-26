@@ -98,7 +98,7 @@ test('each share offer puts its decisions below the offer at phone width', async
   request,
 }) => {
   await serveSharingPages(page, request, { PendingShareRequests: THREE_OFFERS })
-  await page.goto('/settings/household/offers')
+  await page.goto('/settings/household/pending-share-requests')
 
   await expectEachActionBelowItsText(page.getByRole('listitem'))
   await expectNoSidewaysScroll(page)
@@ -116,7 +116,7 @@ test('a card holds a Household name that has no place to break', async ({ page, 
 
 // A page that lists nothing else says so in a panel of its own; a section says so in its place.
 for (const { path, sentence, section } of [
-  { path: '/settings/household/offers', sentence: 'No pending share requests.' },
+  { path: '/settings/household/pending-share-requests', sentence: 'No pending share requests.' },
   {
     path: '/settings/household/visitors',
     sentence: 'No Profile from another Household is shared with Smith Family.',
@@ -158,7 +158,7 @@ test('a pending share request is a blue card led by the name of the Profile', as
   request,
 }) => {
   await serveSharingPages(page, request, { PendingShareRequests: THREE_OFFERS })
-  await page.goto('/settings/household/offers')
+  await page.goto('/settings/household/pending-share-requests')
   const card = page.getByRole('listitem').first()
   const name = card.getByText('Mara', { exact: true })
   const mark = card.getByText('MA', { exact: true })
@@ -192,7 +192,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
   }) => {
     await serveSharingPages(page, request, { PendingShareRequests: THREE_OFFERS })
     await page.emulateMedia({ colorScheme })
-    await page.goto('/settings/household/offers')
+    await page.goto('/settings/household/pending-share-requests')
     const card = page.getByRole('listitem').first()
 
     for (const words of ['Mara', 'Requested by Sam', 'Expires in 7 days']) {
@@ -352,7 +352,7 @@ for (const { path, name, before, confirm } of [
     confirm: 'Cancel request',
   },
   {
-    path: '/settings/household/offers',
+    path: '/settings/household/pending-share-requests',
     name: "Decline Mara's Profile",
     before: "Accept Mara's Profile",
     confirm: 'Decline',
@@ -439,7 +439,7 @@ test('a hover moves the fill of a main button, on the page and on the blue card,
   await page.goto('/settings/household/codes')
   const issue = page.getByRole('button', { name: 'Issue a share code' })
   await expectHoverMovesTheFill(issue, 'toward its words')
-  await page.goto('/settings/household/offers')
+  await page.goto('/settings/household/pending-share-requests')
   const accept = page.getByRole('button', { name: "Accept Mara's Profile" })
   await expectHoverMovesTheFill(accept, 'toward its words')
 

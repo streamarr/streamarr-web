@@ -6,7 +6,7 @@ import { CABIN, serveHouseholdSession, SMITH_FAMILY } from '../test/householdSes
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 
-const OFFERS = '/settings/household/offers'
+const OFFERS = '/settings/household/pending-share-requests'
 const ELSEWHERE = "You're watching in Cabin. These settings are for Smith Family."
 
 async function openTheMenu(user: UserEvent) {
