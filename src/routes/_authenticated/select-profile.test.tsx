@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import { graphql, HttpResponse, http } from 'msw'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { LibrariesDocument } from '../../graphql/generated/graphql'
@@ -44,6 +44,18 @@ function serveAlexAndToni() {
     ),
     http.post('/api/auth/select-profile', () => HttpResponse.json(TOKENS)),
   )
+}
+
+/** Settles once the server has answered the next request to `path`. */
+function responseTo(path: string): Promise<void> {
+  return new Promise((resolve) => {
+    const answered = ({ request }: { request: Request }) => {
+      if (new URL(request.url).pathname !== path) return
+      server.events.removeListener('response:mocked', answered)
+      resolve()
+    }
+    server.events.on('response:mocked', answered)
+  })
 }
 
 describe('/select-profile', () => {
@@ -392,6 +404,68 @@ describe('/select-profile', () => {
 
     await waitFor(() => expect(router.state.location.href).toBe('/'))
     await screen.findByRole('banner')
+  })
+
+  it.each(['/select-profile/', '/Select-Profile'])(
+    'shouldGoOnWithTheChosenProfileFromEachAddressThatOpensThePicker(%s)',
+    async (address) => {
+      serveAlexAndToni()
+      const { router, user } = renderAppAt(address)
+
+      await user.click(await screen.findByRole('button', { name: 'Alex' }))
+
+      await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+    },
+  )
+
+  it('shouldLeaveThePersonWhereTheyWentBackToWhileThePinWasOnItsWay', async () => {
+    serveAlexAndToni()
+    const answer = deferred()
+    server.use(
+      http.post('/api/auth/select-profile', async () => {
+        await answer.promise
+        return HttpResponse.json(TOKENS)
+      }),
+    )
+    const { router, user } = renderAppAt('/invite')
+    await screen.findByLabelText(/^invitation code/i)
+    await act(() => router.navigate({ to: '/select-profile', search: { redirect: '/link' } }))
+    await user.click(await screen.findByRole('button', { name: /toni \(pin protected\)/i }))
+    await user.type(await screen.findByLabelText('PIN'), '4242')
+    await user.click(screen.getByRole('button', { name: 'Unlock' }))
+    act(() => router.history.back())
+    await screen.findByLabelText(/^invitation code/i)
+
+    const delivered = responseTo('/api/auth/select-profile')
+    answer.resolve()
+    await act(() => delivered)
+
+    await waitFor(() => expect(router.state.status).toBe('idle'))
+    expect(router.state.location.href).toBe('/invite')
+  })
+
+  it('shouldLeadBackToWhereThePersonWentWhenTheSessionEndsWhileThePinWasOnItsWay', async () => {
+    serveAlexAndToni()
+    const answer = deferred()
+    server.use(
+      http.post('/api/auth/select-profile', async () => {
+        await answer.promise
+        return HttpResponse.json({ code: 'AUTHENTICATION_REQUIRED' }, { status: 401 })
+      }),
+    )
+    const { router, user } = renderAppAt('/invite')
+    await screen.findByLabelText(/^invitation code/i)
+    await act(() => router.navigate({ to: '/select-profile', search: { redirect: '/link' } }))
+    await user.click(await screen.findByRole('button', { name: /toni \(pin protected\)/i }))
+    await user.type(await screen.findByLabelText('PIN'), '4242')
+    await user.click(screen.getByRole('button', { name: 'Unlock' }))
+    act(() => router.history.back())
+    await screen.findByLabelText(/^invitation code/i)
+
+    answer.resolve()
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+    expect(router.state.location.search).toEqual({ redirect: '/invite' })
   })
 
   it('shouldStayAtTheGateWhenAnotherReadSaysAProfileIsRequired', async () => {

@@ -14,7 +14,7 @@ const LINK = new URL(shareCodeLink(SHARE_CODE, 'https://streamarr.test'))
 const ARRIVAL = `${LINK.pathname}${LINK.search}`
 
 // Someone who has just signed in watches as nobody yet, and the server refuses the libraries.
-function serveSharing({ watching = true } = {}) {
+function serveSharing({ watching = true, pinConfigured = false } = {}) {
   const session = { watching }
   server.use(
     graphql.query('Me', () =>
@@ -22,7 +22,7 @@ function serveSharing({ watching = true } = {}) {
         data: {
           me: meFixture({
             scope: session.watching ? 'profile' : 'account',
-            profiles: [profileFixture({ selected: session.watching })],
+            profiles: [profileFixture({ selected: session.watching, pinConfigured })],
           }),
         },
       }),
@@ -169,33 +169,46 @@ describe('/settings/profile/sharing', () => {
     expect(router.history).toHaveLength(1)
   })
 
-  it('shouldGoBackToThePageBeforeTheLinkWhenThePersonHadToSignIn', async () => {
-    server.use(
-      http.post('/graphql', () =>
-        HttpResponse.json({ code: 'AUTHENTICATION_REQUIRED' }, { status: 401 }),
-      ),
-    )
-    const { router, user } = renderAppAt('/invite')
-    await screen.findByLabelText(/^invitation code/i)
-    act(() => router.history.push(ARRIVAL))
-    await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
-    serveSharing({ watching: false })
-    server.use(
-      http.post('/api/auth/login', () =>
-        HttpResponse.json({ accessTokenExpiresAt: '2026-08-05T12:00:00Z', scope: 'account' }),
-      ),
-    )
-    await signIn(user)
-    await user.click(await screen.findByRole('button', { name: 'Alex' }))
-    await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' })
-    await waitFor(() => expect(router.state.location.search).toEqual({ profile: PROFILE_ID }))
+  it.each([
+    ['without a PIN', false],
+    ['with a PIN', true],
+  ])(
+    'shouldGoBackToThePageBeforeTheLinkWhenThePersonHadToSignInAndChoseAProfile(%s)',
+    async (_what, pinConfigured) => {
+      server.use(
+        http.post('/graphql', () =>
+          HttpResponse.json({ code: 'AUTHENTICATION_REQUIRED' }, { status: 401 }),
+        ),
+      )
+      const { router, user } = renderAppAt('/invite')
+      await screen.findByLabelText(/^invitation code/i)
+      act(() => router.history.push(ARRIVAL))
+      await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+      serveSharing({ watching: false, pinConfigured })
+      server.use(
+        http.post('/api/auth/login', () =>
+          HttpResponse.json({ accessTokenExpiresAt: '2026-08-05T12:00:00Z', scope: 'account' }),
+        ),
+      )
+      await signIn(user)
+      await user.click(await screen.findByRole('button', { name: /^Alex/ }))
+      if (pinConfigured) {
+        await user.type(await screen.findByLabelText('PIN'), '4242')
+        // A reload asks for the PIN again and still leads to the code.
+        expect(router.state.location.search).toEqual({ profile: PROFILE_ID, redirect: ARRIVAL })
+        await user.click(screen.getByRole('button', { name: 'Unlock' }))
+      }
+      await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' })
+      await waitFor(() => expect(router.state.location.search).toEqual({ profile: PROFILE_ID }))
 
-    const visited: string[] = []
-    router.history.subscribe(({ location }) => visited.push(location.href))
-    act(() => router.history.back())
+      const visited: string[] = []
+      router.history.subscribe(({ location }) => visited.push(location.href))
+      act(() => router.history.back())
 
-    expect(await screen.findByLabelText(/^invitation code/i)).toBeVisible()
-    // The address of the sign-in page holds the code in ?redirect=, so Back must not visit it.
-    expect(visited).toEqual(['/invite'])
-  })
+      expect(await screen.findByLabelText(/^invitation code/i)).toBeVisible()
+      // The addresses of the sign-in page and of the Profile picker hold the code in ?redirect=, so
+      // Back must visit neither.
+      expect(visited).toEqual(['/invite'])
+    },
+  )
 })
