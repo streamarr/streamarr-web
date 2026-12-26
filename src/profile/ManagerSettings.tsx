@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import { useEffect, useEffectEvent, type RefObject } from 'react'
 import type { MeQuery } from '../graphql/generated/graphql'
 import type { usePageNotice } from '../ui/usePageNotice'
 import { DeleteProfileSetting } from './DeleteProfileSetting'
@@ -9,6 +9,7 @@ import { theProfile, type SettingsProfile } from './settingsProfile'
 import { useLiveShares } from './useLiveShares'
 import { useProfileDeletion } from './useProfileDeletion'
 import { useProfileManagers } from './useProfileManagers'
+import { useProfileRight } from './useProfileRight'
 
 /** The settings of a Profile that only its managers see: who manages it, and its deletion. */
 export function ManagerSettings({
@@ -37,6 +38,16 @@ export function ManagerSettings({
   // Only the list of managed Profiles tells whether the Profile is someone's Personal Profile, which
   // is deleted only with its Account.
   const deletable = profile.managed === true && !profile.personal
+  // The server names the managers only to one of them, so a list without the reader says that the
+  // reader no longer manages the Profile. It says nothing of the other managers.
+  const ended =
+    managers !== null && !people.moreManagers && !managers.some((manager) => manager.reader)
+  const right = useProfileRight(profile.id, readManagedAgain)
+  const end = useEffectEvent(right.end)
+  useEffect(() => {
+    if (ended) end()
+  }, [ended])
+  if (ended) return null
 
   return (
     <>

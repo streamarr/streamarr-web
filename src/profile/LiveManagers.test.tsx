@@ -18,7 +18,14 @@ import {
 import { removedFromList } from '../test/removedFromList'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
-import { ALEX, ROBIN, SAM, serveSettingsProfiles, type TestProfile } from '../test/settingsProfiles'
+import {
+  ALEX,
+  failReadsOfTheRight,
+  ROBIN,
+  SAM,
+  serveSettingsProfiles,
+  type TestProfile,
+} from '../test/settingsProfiles'
 
 const HOUR = 60 * 60 * 1000
 
@@ -51,16 +58,21 @@ async function follow(
     managers = [ALEX_MANAGES],
     invitations = [],
     moreManagers = false,
+    managedListFails = false,
+    options,
   }: {
     managers?: ManagerNode[]
     invitations?: (typeof TO_JO)[]
     moreManagers?: boolean
+    managedListFails?: boolean
+    options?: Parameters<typeof serveSettingsProfiles>[0]
   } = {},
 ) {
   const socket = serveGraphqlSocket()
-  const state = serveSettingsProfiles()
+  const state = serveSettingsProfiles(options)
   state.managers.set(profile.id, managers)
   state.moreManagers = moreManagers
+  if (managedListFails) server.use(graphql.query('ManagedProfiles', networkFailure))
   state.invitations = invitations.map((each) => ({ ...each, profileId: profile.id }))
   const page = renderAppAt(detailsOf(profile))
   const changes = managerChangesOf(socket, profile)
@@ -508,6 +520,76 @@ describe('what the person is doing when a change arrives', () => {
   })
 })
 
+describe('the end of the person’s own management while its list is open', () => {
+  // The server lists no manager to someone who doesn't manage the Profile.
+  it('shouldNotSayThatAnotherManagerLeft', async () => {
+    // Only the Profile's own page knows then that the person managed it, so it gives the notice.
+    const { state, user } = await follow(ROBIN, {
+      invitations: [TO_JO],
+      managedListFails: true,
+      options: { watching: ROBIN },
+    })
+    await user.click(screen.getByRole('button', { name: 'Cancel invitation to jo@example.com' }))
+    await screen.findByRole('dialog')
+    state.managed = [ALEX, SAM]
+    failReadsOfTheRight()
+    // A screen reader hears a notice also when another one follows it at once.
+    const said = new Set<string | null>()
+    const noted = new MutationObserver(() => {
+      said.add(document.querySelector('[role=status]')?.textContent ?? null)
+    })
+    noted.observe(document.body, { childList: true, subtree: true, characterData: true })
+
+    comeBackOnline()
+
+    await status('You no longer manage Robin.')
+    noted.disconnect()
+    expect([...said].filter((words) => words?.includes('waits for an answer'))).toEqual([])
+    expect(screen.queryByRole('region', { name: 'Managers' })).not.toBeInTheDocument()
+  })
+
+  // A ServerAdmin still reads the list, so the change that ends their management arrives.
+  it('shouldSaySoWhenTheChangeSaysIt', async () => {
+    const { changes } = await follow(ROBIN, {
+      managers: [ALEX_MANAGES, KIM_MANAGES],
+      options: { authority: { serverAdmin: true } },
+    })
+    failReadsOfTheRight()
+
+    changes.manager(removedFromList(ALEX_MANAGES.accountId))
+
+    await status('You no longer manage Robin.')
+    expect(screen.queryByRole('region', { name: 'Managers' })).not.toBeInTheDocument()
+  })
+
+  it('shouldSaySoOnceWhenTheChangeComesBeforeTheAnswerToTheirOwnRequest', async () => {
+    const { changes, state, user } = await follow(ROBIN, {
+      managers: [ALEX_MANAGES, KIM_MANAGES],
+      options: { authority: { serverAdmin: true } },
+    })
+    const answer = deferred()
+    server.use(
+      graphql.mutation('RelinquishProfileManagement', async () => {
+        await answer.promise
+        return undefined
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: "Stop managing Robin's Profile" }))
+    const question = await screen.findByRole('dialog')
+    await user.click(within(question).getByRole('button', { name: 'Stop managing' }))
+    failReadsOfTheRight()
+
+    changes.manager(removedFromList(ALEX_MANAGES.accountId))
+
+    await status('You no longer manage Robin.')
+    expect(await heading('Alex')).toBeVisible()
+    answer.resolve()
+    await waitFor(() => expect(state.managerChanges).toEqual([['stop', 'Robin']]))
+    await status('You no longer manage Robin.')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})
+
 describe('a list of managers with more of them than the page has read', () => {
   it('shouldLeaveOutAManagerWhoSortsAfterThoseItHasRead', async () => {
     const { changes } = await follow(ROBIN, {
@@ -535,5 +617,15 @@ describe('a list of managers with more of them than the page has read', () => {
     await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Jo']))
     expect(question).toBeVisible()
     expect(screen.queryByText('Kim no longer manages your Profile.')).not.toBeInTheDocument()
+  })
+
+  it('shouldKeepTheSettingsWhenThePersonIsBeyondWhatItRead', async () => {
+    const { state } = await follow(ROBIN, { moreManagers: true })
+    state.managers.set(ROBIN.id, [JO_MANAGES])
+
+    comeBackOnline()
+
+    await waitFor(async () => expect(await listed()).toEqual(['Jo']))
+    expect(await heading('Robin')).toBeVisible()
   })
 })
