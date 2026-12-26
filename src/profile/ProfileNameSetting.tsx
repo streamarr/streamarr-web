@@ -1,5 +1,6 @@
 import { Button, TextInput } from '@mantine/core'
 import { useEffect, useEffectEvent, useRef, useState, type SubmitEvent } from 'react'
+import type { Refusal } from '../graphql/requestErrors'
 import settingsStyles from '../styles/settings.module.css'
 import { DiscardQuestion } from '../ui/DiscardQuestion'
 import { ProfileSetting } from './ProfileSetting'
@@ -15,7 +16,7 @@ export function ProfileNameSetting({
 }: Readonly<{
   profile: SettingsProfile
   /** Resolves to null once the Profile has the name, and otherwise to why it doesn't. */
-  rename: (name: string) => Promise<string | null>
+  rename: (name: string) => Promise<Refusal | null>
   onChanged: (notice: string) => void
 }>) {
   const editor = useRowEditor<'name'>()
@@ -65,7 +66,7 @@ function NameForm({
   onCancel,
 }: Readonly<{
   profile: SettingsProfile
-  rename: (name: string) => Promise<string | null>
+  rename: (name: string) => Promise<Refusal | null>
   onRenamed: (name: string) => void
   /** Called when a later answer has the name whose change failed, with the Profile from before. */
   onFoundRenamed: (name: string, before: SettingsProfile) => void
@@ -75,6 +76,8 @@ function NameForm({
   const [draft, setDraft] = useState<string | null>(null)
   const typed = draft ?? profile.name
   const [failure, setFailure] = useState<string | null>(null)
+  // Whether the server may have saved a name whose answer was lost.
+  const [lost, setLost] = useState(false)
   const [saving, setSaving] = useState(false)
   // A name that wasn't saved as far as the page knows. A later answer can show that the Profile has it.
   const [unconfirmed, setUnconfirmed] = useState<{ name: string; before: SettingsProfile } | null>(
@@ -98,15 +101,16 @@ function NameForm({
     setFailure(null)
     setUnconfirmed(null)
     setSaving(true)
-    const reason = await rename(next)
+    const refusal = await rename(next)
     // The form is gone once the right to change the Profile ends, and the page has said so.
     if (!field.current) return
     setSaving(false)
-    if (reason === null) {
+    if (refusal === null) {
       onRenamed(next)
       return
     }
-    setFailure(reason)
+    setFailure(refusal.words)
+    if (!refusal.byServer) setLost(true)
     setUnconfirmed({ name: next, before: profile })
     returnFocus(field.current.form, field.current)
   }
@@ -116,7 +120,7 @@ function NameForm({
       <DiscardQuestion
         unsent={changed && !saving}
         title="Discard the new name?"
-        body={`The new name for ${theProfile(profile)} hasn't been saved.`}
+        body={`The new name for ${theProfile(profile)} ${lost ? 'may not have been' : "hasn't been"} saved.`}
         onKeepEditing={() => field.current?.focus()}
       />
       <TextInput

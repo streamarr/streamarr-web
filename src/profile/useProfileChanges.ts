@@ -8,20 +8,20 @@ import {
   SetProfilePinDocument,
   type ProfileDetailsFieldsFragment,
 } from '../graphql/generated/graphql'
-import { isAnswerLost, requestFailureMessage } from '../graphql/requestErrors'
+import { isAnswerLost, refusalOfFailure, type Refusal } from '../graphql/requestErrors'
 import { sendBesideClient } from '../graphql/sendBesideClient'
 import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import { theProfile, type SettingsProfile } from './settingsProfile'
-import { useProfileRight, type Refusal } from './useProfileRight'
+import { useProfileRight, type Refusal as RightRefusal } from './useProfileRight'
 
 interface Answer {
   readonly profile?: ProfileDetailsFieldsFragment | null
-  readonly userErrors: readonly Refusal[]
+  readonly userErrors: readonly RightRefusal[]
 }
 
 /**
  * Changes a Profile's name and PIN. Each change resolves to null once the server made it, and
- * otherwise to the words that say why it isn't made.
+ * otherwise to why it isn't made, or may not have been.
  */
 export function useProfileChanges(
   profile: SettingsProfile,
@@ -36,7 +36,7 @@ export function useProfileChanges(
     /** What the page says when no answer comes, as the server may have made the change. */
     unconfirmed: string,
     wordsFor: (refusal: UserErrorLike) => string = userErrorMessage,
-  ): Promise<string | null> {
+  ): Promise<Refusal | null> {
     try {
       const answer = await send()
       const refusals = refusalsIn(answer)
@@ -44,11 +44,11 @@ export function useProfileChanges(
       if (!refusal && answer?.profile) keep(client.cache, answer.profile)
       right.heed(refusals)
       right.readAgain()
-      return refusal ? wordsFor(refusal) : null
+      return refusal ? { words: wordsFor(refusal), byServer: true } : null
     } catch (error) {
       // The server may have made the change, or refused it because the right has ended.
       if (isAnswerLost(error) || isForbidden(error)) right.readAgain()
-      return requestFailureMessage(error, unconfirmed)
+      return refusalOfFailure(error, unconfirmed)
     }
   }
 

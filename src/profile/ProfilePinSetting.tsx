@@ -1,5 +1,6 @@
 import { ActionIcon, Button } from '@mantine/core'
 import { useEffect, useEffectEvent, useRef, useState, type SubmitEvent } from 'react'
+import type { Refusal } from '../graphql/requestErrors'
 import settingsStyles from '../styles/settings.module.css'
 import { CodeInput } from '../ui/CodeInput'
 import { DestructiveButton } from '../ui/DestructiveButton'
@@ -25,9 +26,9 @@ export function ProfilePinSetting({
   /** Whether the Profile has a PIN. The server never says which. */
   configured: boolean
   /** Resolves to null once the Profile has the PIN, and otherwise to why it doesn't. */
-  setPin: (pin: string) => Promise<string | null>
+  setPin: (pin: string) => Promise<Refusal | null>
   /** Resolves to null once the Profile has no PIN, and otherwise to why it still has one. */
-  removePin: () => Promise<string | null>
+  removePin: () => Promise<Refusal | null>
   onChanged: (notice: string) => void
 }>) {
   const editor = useRowEditor<'entry' | 'removal'>()
@@ -127,13 +128,15 @@ function PinForm({
   onCancel,
 }: Readonly<{
   profile: SettingsProfile
-  setPin: (pin: string) => Promise<string | null>
+  setPin: (pin: string) => Promise<Refusal | null>
   onSaved: () => void
   onCancel: () => void
 }>) {
   const [typed, setTyped] = useState('')
   const [revealed, setRevealed] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  // Whether the server may have saved a PIN whose answer was lost.
+  const [lost, setLost] = useState(false)
   const [saving, setSaving] = useState(false)
   const form = useRef<HTMLFormElement>(null)
   const complete = PIN_SHAPE.test(typed)
@@ -144,14 +147,15 @@ function PinForm({
     if (!complete || saving) return
     setFailure(null)
     setSaving(true)
-    const reason = await setPin(typed)
+    const refusal = await setPin(typed)
     if (!form.current) return
     setSaving(false)
-    if (reason === null) {
+    if (refusal === null) {
       onSaved()
       return
     }
-    setFailure(reason)
+    setFailure(refusal.words)
+    if (!refusal.byServer) setLost(true)
     returnFocus(form.current, form.current.querySelector('input'))
   }
 
@@ -160,7 +164,7 @@ function PinForm({
       <DiscardQuestion
         unsent={typed !== '' && !saving}
         title="Discard the new PIN?"
-        body={`The new PIN for ${theProfile(profile)} hasn't been saved.`}
+        body={`The new PIN for ${theProfile(profile)} ${lost ? 'may not have been' : "hasn't been"} saved.`}
         onKeepEditing={focusField}
       />
       <div className={styles.fieldLabel}>
@@ -215,7 +219,7 @@ function PinRemoval({
 }: Readonly<{
   profile: SettingsProfile
   configured: boolean
-  removePin: () => Promise<string | null>
+  removePin: () => Promise<Refusal | null>
   onRemoved: () => void
   /** Called when the PIN that the question is about is gone without this form. */
   onRemovedElsewhere: () => void
@@ -241,11 +245,11 @@ function PinRemoval({
   async function remove() {
     setFailure(null)
     setRemoving(true)
-    const reason = await removePin()
+    const refusal = await removePin()
     if (!form.current) return
     setRemoving(false)
-    if (reason === null) onRemoved()
-    else setFailure(reason)
+    if (refusal === null) onRemoved()
+    else setFailure(refusal.words)
   }
 
   return (
