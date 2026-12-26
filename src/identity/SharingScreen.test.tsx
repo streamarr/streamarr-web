@@ -304,9 +304,10 @@ describe('Sharing', () => {
     serve([membershipShare(), share({ status: 'ACTIVE' })], me([SMITH_FAMILY]))
     renderWithProviders(<SharingScreen />)
 
-    const row = await screen.findByRole('listitem')
-    expect(row).toHaveTextContent('Cabin')
-    expect(within(row).getByRole('button', { name: 'Stop sharing with Cabin' })).toBeEnabled()
+    const card = await screen.findByRole('listitem')
+    expect(within(card).getByText('CA', { exact: true })).toBeVisible()
+    expect(within(card).getByText('Cabin', { exact: true })).toBeVisible()
+    expect(within(card).getByRole('button', { name: 'Stop sharing with Cabin' })).toBeEnabled()
     expect(screen.getAllByRole('listitem')).toHaveLength(1)
   })
 

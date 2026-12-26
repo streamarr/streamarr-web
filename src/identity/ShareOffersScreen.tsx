@@ -13,15 +13,15 @@ import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/use
 import settingsStyles from '../styles/settings.module.css'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { DestructiveButton } from '../ui/DestructiveButton'
+import { EmptyState } from '../ui/EmptyState'
 import { FailurePanel } from '../ui/Failure'
-import { Icon } from '../ui/Icon'
 import { PageNotice } from '../ui/PageNotice'
 import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
 import styles from './Sharing.module.css'
+import { ShareCard } from './ShareCard'
 import { statusAt } from './shareLists'
-import { ShareRequest } from './ShareRequest'
-import { UPDATE_FAILED_MESSAGE } from './shareText'
+import { profileFacts, UPDATE_FAILED_MESSAGE } from './shareText'
 import { readMeAgain, useMe } from './useMe'
 import { useNow } from './useNow'
 import { useWaitingOffers, type PendingOffer } from './useWaitingOffers'
@@ -246,21 +246,21 @@ function HouseholdOffers({
       )}
       <div ref={liveList}>
         {offers.length === 0 ? (
-          <div
-            className={`${settingsStyles.formPanel} ${styles.empty}`}
-            data-testid="no-share-requests"
-          >
-            <Icon name="share-offers" size={32} />
-            <p>No pending share requests.</p>
-          </div>
+          <EmptyState page icon="share-offers">
+            No pending share requests.
+          </EmptyState>
         ) : (
           <div className={`${settingsStyles.formPanel} ${styles.section}`}>
             <ul className={styles.rows}>
               {offers.map((offer) => (
-                <ShareRequest
+                <ShareCard
                   key={offer.id}
+                  pending
                   name={offer.profile.name}
-                  facts={factsOf(offer)}
+                  facts={profileFacts(
+                    offer.profile,
+                    offer.offeredByDisplayName && `Requested by ${offer.offeredByDisplayName}`,
+                  )}
                   expiresAt={offer.expiresAt}
                 >
                   <span className={styles.actions}>
@@ -281,7 +281,7 @@ function HouseholdOffers({
                       Decline
                     </DestructiveButton>
                   </span>
-                </ShareRequest>
+                </ShareCard>
               ))}
             </ul>
           </div>
@@ -310,14 +310,6 @@ function HouseholdOffers({
       />
     </>
   )
-}
-
-function factsOf({ offeredByDisplayName, profile }: PendingOffer): string[] {
-  return [
-    ...(offeredByDisplayName ? [`Requested by ${offeredByDisplayName}`] : []),
-    ...(profile.personalProfile ? ['Personal Profile'] : []),
-    ...(profile.restricted ? ['Restricted'] : []),
-  ]
 }
 
 function offeredProfile(offer: PendingOffer): string {

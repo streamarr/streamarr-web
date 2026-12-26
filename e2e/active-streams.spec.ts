@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { meFixture, profileFixture } from '../src/test/meFixture'
+import { expectEmptyState } from './emptyState'
 import { routeGraphqlSocket } from './graphqlSocket'
 import { videoFormatDetails } from '../src/test/videoFormatDetails'
 
@@ -236,6 +237,23 @@ test('on a phone held upright the filters, each poster and the open details fit 
     expect(box!.x + box!.width).toBeLessThanOrEqual(375)
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+})
+
+test('with nothing playing, the page says so under a glyph, in the middle of a panel', async ({
+  page,
+}) => {
+  await fixture(page, [])
+  await page.goto(PAGE)
+
+  const sentence = page.getByText('Nothing is playing right now.')
+  await expectEmptyState(sentence)
+  // The panel is as far below the title as on the other settings pages.
+  const [title, panel] = await Promise.all(
+    [page.getByRole('heading', { level: 1 }), sentence.locator('..')].map((part) =>
+      part.boundingBox(),
+    ),
+  )
+  expect(panel!.y - (title!.y + title!.height)).toBeCloseTo(28, 0)
 })
 
 test('with nothing playing, the title sits where the other settings pages put theirs', async ({

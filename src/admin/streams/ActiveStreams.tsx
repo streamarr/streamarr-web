@@ -25,6 +25,7 @@ import { Fact, Facts, PlaybackDecisionTracks } from '../../streaming/PlaybackDec
 import { bitrateText, placedReasons } from '../../streaming/playbackDecisionText'
 import settingsStyles from '../../styles/settings.module.css'
 import { moveBetweenRows } from '../../ui/CaretPopover'
+import { EmptyState } from '../../ui/EmptyState'
 import { FailurePanel, FailureRow } from '../../ui/Failure'
 import { Icon, type IconName } from '../../ui/Icon'
 import { initials } from '../../ui/ProfileTile'
@@ -108,7 +109,11 @@ export function ActiveStreams() {
 function StreamsHeading({ streams }: Readonly<{ streams: readonly Stream[] }>) {
   const summary = summaryText(streams)
   return (
-    <div className={`${settingsStyles.pageHeading} ${styles.pageHeading}`}>
+    <div
+      className={
+        summary ? `${settingsStyles.pageHeading} ${styles.pageHeading}` : settingsStyles.pageHeading
+      }
+    >
       <h1>
         Active streams
         {streams.length > 0 && (
@@ -161,7 +166,9 @@ function StreamList({
         </FailureRow>
       )}
       {streams.length === 0 ? (
-        <p className={styles.empty}>Nothing is playing right now.</p>
+        <EmptyState page icon="play">
+          Nothing is playing right now.
+        </EmptyState>
       ) : (
         <StreamWall streams={streams} />
       )}

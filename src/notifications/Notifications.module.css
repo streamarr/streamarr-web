@@ -4,12 +4,6 @@
   margin: 26px auto 0;
 }
 
-.empty {
-  color: var(--text-secondary);
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-prose);
-}
-
 .rows {
   margin: 0;
   list-style: none;

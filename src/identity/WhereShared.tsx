@@ -9,8 +9,9 @@ import { refusalOfFailure, type Refusal } from '../graphql/requestErrors'
 import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { DestructiveButton } from '../ui/DestructiveButton'
+import { EmptyState } from '../ui/EmptyState'
 import { FailureRow } from '../ui/Failure'
-import { ShareRequest } from './ShareRequest'
+import { ShareCard } from './ShareCard'
 import { ShareWithAnotherHousehold } from './ShareWithAnotherHousehold'
 import { SharingSection } from './SharingSection'
 import { statusAt } from './shareLists'
@@ -216,15 +217,16 @@ export function WhereShared({
     >
       {readFailure && <FailureRow onRetry={readAgain}>{readFailure}</FailureRow>}
       {shares.length === 0 && (
-        <p className={styles.note}>Your Profile isn't shared with another Household.</p>
+        <EmptyState icon="sharing">Your Profile isn't shared with another Household.</EmptyState>
       )}
       <ul ref={liveList} className={styles.rows}>
         {shares.map((share) => {
           const household = householdName(share.householdId)
           if (share.status === 'PENDING')
             return (
-              <ShareRequest
+              <ShareCard
                 key={share.id}
+                pending
                 name={household}
                 facts={[`Waiting for an admin of ${household} to accept`]}
                 expiresAt={share.expiresAt}
@@ -238,11 +240,10 @@ export function WhereShared({
                 >
                   Cancel request
                 </DestructiveButton>
-              </ShareRequest>
+              </ShareCard>
             )
           return (
-            <li key={share.id} className={styles.row}>
-              <span className={styles.rowText}>{household}</span>
+            <ShareCard key={share.id} name={household}>
               <DestructiveButton
                 ref={rowAction(share.id)}
                 aria-label={`Stop sharing with ${household}`}
@@ -251,7 +252,7 @@ export function WhereShared({
               >
                 Stop sharing
               </DestructiveButton>
-            </li>
+            </ShareCard>
           )
         })}
       </ul>

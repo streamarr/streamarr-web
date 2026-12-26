@@ -1,3 +1,8 @@
+/* The place where the dialog is rendered. Out of the flow, or a flex parent would give it a gap. */
+.place {
+  position: absolute;
+}
+
 /* Rendered in place, Mantine's fixed layer has no left edge of its own and takes the static
    position of whatever pane opened the dialog. Pin it to the viewport. */
 .inner {
@@ -23,6 +28,7 @@
    class, so the title names the content it sits in. */
 .content .title {
   font-size: 17px;
+  line-height: 1.25;
   font-weight: var(--font-weight-semibold);
 }
 
