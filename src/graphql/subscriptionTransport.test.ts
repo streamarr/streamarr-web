@@ -799,6 +799,30 @@ describe('subscription transport', () => {
     expect(socket.subscriptionIds()).toHaveLength(1)
   })
 
+  it('shouldEndTheOperationWhenTheServerCompletesItAfterAChangeWithoutOneField', async () => {
+    const { client } = setup()
+    const completed = vi.fn()
+    const socket = await connectAndSubscribe(() =>
+      client
+        .subscribe({ query: LibraryStatusChangedDocument, errorPolicy: 'all' })
+        .subscribe({ complete: completed }),
+    )
+    const [first] = socket.subscriptionIds()
+    const libraryStatusChanged = { __typename: 'Library', id: 'movies', administration: null }
+    const errors = errorCodes('AUTHORIZATION_UNAVAILABLE').map((error) => ({
+      ...error,
+      path: ['libraryStatusChanged', 'administration'],
+    }))
+    socket.deliver({ type: 'next', id: first, payload: { data: { libraryStatusChanged }, errors } })
+
+    // As when the library is deleted.
+    socket.deliver({ type: 'complete', id: first })
+    await vi.advanceTimersByTimeAsync(120_000)
+
+    expect(completed).toHaveBeenCalledOnce()
+    expect(socket.subscriptionIds()).toHaveLength(1)
+  })
+
   it('shouldEndTheOperationWithoutSubscribingAgainWhenForbidden', async () => {
     const { subscribe, results, completed, framesAtEachReport } = setup()
     const socket = await connectAndSubscribe(subscribe)
