@@ -434,6 +434,33 @@ describe('active streams', () => {
     },
   )
 
+  it('shouldNameTheUploadLimitAndTheFailedLowerQualityWhenAStreamPlaysAnEncodeForThem', async () => {
+    serve([
+      {
+        ...MOVIE,
+        decision: playbackDecision({
+          streamSessionId: 'sess-movie',
+          video: {
+            delivery: 'ENCODE',
+            source: { ...H264_FULL_HD, bitrate: 25_300_000 },
+            output: H264_FULL_HD,
+          },
+          reasons: ['BITRATE_ABOVE_UPLOAD_BUDGET', 'LOWER_VARIANT_FAILED'],
+        }),
+      },
+    ])
+    const { user } = renderAppAt(PAGE)
+
+    const movie = await openDetails(user, MOVIE_CARD, 'Everlight')
+
+    expect(reasonsIn(movie, 'Video reasons')).toEqual([
+      "This 25.3 Mb/s video doesn't fit within the server's configured upload limit, so the server encodes it.",
+    ])
+    expect(reasonsIn(movie, 'Stream reasons')).toEqual([
+      'A lower quality of this video failed, so the server restarted the stream without it.',
+    ])
+  })
+
   it('shouldSayAStreamStoppedWhenTheClientLastReportedItStopped', async () => {
     serve([{ ...MOVIE, state: 'STOPPED' }])
     const { user } = renderAppAt(PAGE)

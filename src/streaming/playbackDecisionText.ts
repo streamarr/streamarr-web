@@ -65,8 +65,8 @@ const CHANNEL_LAYOUTS = new Map([
 const UNKNOWN_REASON = "The server gave a reason that's new to this app."
 
 /*
- * Each reason's sentence from streamarr/streamarr-ux#21. A reason about a value that the schema does
- * not send, such as a codec profile, bit depth or channel layout, names the property instead.
+ * Each reason's sentence from streamarr-ux's PlaybackData.md. A reason about a value that the schema
+ * does not send, such as a codec profile, bit depth or channel layout, names the property instead.
  */
 const REASONS: Record<Known<DecisionReason>, Reason> = {
   VIDEO_CODEC_NOT_DECLARED: video(
@@ -118,6 +118,11 @@ const REASONS: Record<Known<DecisionReason>, Reason> = {
     const { bitrate } = video.source
     const source = bitrate === null ? 'this video' : `this ${bitrateText(bitrate)} video`
     return `${chosenText(choice)}, so the server re-encodes ${source} to fit ${chooserText(choice)} choice.`
+  }),
+  BITRATE_ABOVE_UPLOAD_BUDGET: video(({ video }) => {
+    const { bitrate } = video.source
+    const source = bitrate === null ? 'This video' : `This ${bitrateText(bitrate)} video`
+    return `${source} doesn't fit within the server's configured upload limit, so the server encodes it.`
   }),
   SOURCE_INTERLACED: video(() => 'The video is interlaced, and streaming needs progressive video.'),
   VIDEO_PROPERTIES_NOT_PROBED: video(
@@ -219,11 +224,9 @@ const REASONS: Record<Known<DecisionReason>, Reason> = {
   DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN: stream(
     'This device shows these subtitles only in a stream, so the server streams the video.',
   ),
-  // streamarr-ux has no sentence for these yet.
-  IMAGE_SUBTITLE_BURNED_IN: stream(UNKNOWN_REASON),
-  COPIED_AUDIO_WITHOUT_SAMPLES: stream(UNKNOWN_REASON),
-  BITRATE_ABOVE_UPLOAD_BUDGET: stream(UNKNOWN_REASON),
-  LOWER_VARIANT_FAILED: stream(UNKNOWN_REASON),
+  IMAGE_SUBTITLE_BURNED_IN: stream(
+    'These subtitles are images, so the server draws them into the video.',
+  ),
   DIRECT_PLAY_FAILED: stream('Direct play failed, so the server streams the video instead.'),
   COPY_FAILED: stream('The copy failed, so the server encodes the video instead.'),
   ENCODE_FAILED: stream('The encode failed, so the server encodes the video in another codec.'),
@@ -232,6 +235,12 @@ const REASONS: Record<Known<DecisionReason>, Reason> = {
   ),
   HARDWARE_ENCODER_FAILED: stream(
     'The hardware encoder failed, so the server encodes the video in software.',
+  ),
+  COPIED_AUDIO_WITHOUT_SAMPLES: stream(
+    'The copied audio had no sound, so the server restarted the stream without copying it.',
+  ),
+  LOWER_VARIANT_FAILED: stream(
+    'A lower quality of this video failed, so the server restarted the stream without it.',
   ),
   START_TIME_CORRECTION_UNKNOWN: video(
     () => "The server couldn't read the start time needed to copy this video, so it encodes it.",
