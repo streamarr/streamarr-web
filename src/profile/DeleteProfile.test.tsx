@@ -151,6 +151,9 @@ describe('deleting a Profile', () => {
       ),
     )
     const { router, user } = renderAppAt(detailsOf(ROBIN))
+    // What the page still holds was for the session that ended, so nothing asks to keep it.
+    await user.click(await screen.findByRole('button', { name: 'Invite a manager' }))
+    await user.type(screen.getByRole('textbox'), 'jo@example.com')
     await askToDelete(user)
 
     await user.type(field(), `${PASSWORD}{Enter}`)

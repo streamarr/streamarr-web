@@ -7,6 +7,8 @@ import {
   comeBackOnline,
   networkFailure,
   serverFailure,
+  sessionEnded,
+  PROFILE_REQUIRED,
 } from '../test/graphqlResponses'
 import { INVITATION_CODE, managerInvitation } from '../test/profileManagersFixtures'
 import { renderAppAt } from '../test/render'
@@ -412,6 +414,44 @@ describe('inviting a manager', () => {
     await user.click(within(question).getByRole('button', { name: 'Keep editing' }))
     await waitFor(() => expect(field()).toHaveFocus())
     expect(field()).toHaveValue('jo@example.com')
+  })
+
+  it('shouldLeadToTheSignInAndBackWithoutAQuestionWhenTheSessionHasEnded', async () => {
+    serveSettingsProfiles()
+    const { router, user } = renderAppAt(detailsOf(ROBIN))
+    await press(user, 'Invite a manager')
+    await user.type(field(), 'jo@example.com')
+    const late = deferred()
+    server.use(
+      graphql.query('ProfileManagers', sessionEnded),
+      graphql.query('ProfileDetails', async () => {
+        await late.promise
+        return sessionEnded()
+      }),
+    )
+
+    comeBackOnline()
+
+    await screen.findByRole('button', { name: 'Sign in' })
+    const answered = answerDelivered('ProfileDetails')
+    late.resolve()
+    await answered
+    await act(() => router.invalidate())
+    expect(router.state.location.pathname).toBe('/login')
+    expect(router.state.location.search).toEqual({ redirect: detailsOf(ROBIN) })
+  })
+
+  it('shouldLeadToTheProfilePickerWithoutAQuestionWhenTheSessionGoesBackToIt', async () => {
+    serveSettingsProfiles()
+    const { router, user } = renderAppAt(detailsOf(ROBIN))
+    await press(user, 'Invite a manager')
+    await user.type(field(), 'jo@example.com')
+    server.use(graphql.query('ProfileManagers', () => HttpResponse.json(PROFILE_REQUIRED)))
+
+    comeBackOnline()
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/select-profile'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('shouldCloseTheFormWhenThePersonCancels', async () => {
