@@ -49,6 +49,7 @@ import {
 import { SOCKET_RECONNECT_DEADLINE_MS, serveGraphqlSocket } from '../test/graphqlSocket'
 import { renderWithProviders } from '../test/render'
 import { server } from '../test/server'
+import { videoFormatDetails } from '../test/videoFormatDetails'
 import type {
   ClientCapabilityDeclarationInput,
   CreatePlaybackSessionInput,
@@ -21343,6 +21344,33 @@ describe('Player', () => {
       expect((await shownTrack(panel, 'Video')).reasons).toEqual([
         "This device can't play the video's codec (HEVC).",
       ])
+    })
+
+    it('shouldNameTheRefusedProfileInTheReasonAsInTheTableWhenTheServerSendsIt', async () => {
+      serveSession()
+      serveDecisions(() => [
+        playbackDecision({
+          streamSessionId: SESSION.id,
+          video: {
+            delivery: 'ENCODE',
+            source: {
+              ...HEVC_UHD_DOLBY_VISION,
+              details: videoFormatDetails({ codecProfile: 'HEVC_MAIN_10' }),
+            },
+            output: { ...H264_FULL_HD, details: videoFormatDetails({ codecProfile: 'H264_HIGH' }) },
+          },
+          reasons: ['VIDEO_CODEC_PROFILE_NOT_DECLARED'],
+        }),
+      ])
+      const { user } = renderWithProviders(
+        <Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />,
+      )
+      await showingVideo(STREAM_URL)
+
+      const track = await shownTrack(await openPlaybackData(user), 'Video')
+
+      expect(track.reasons).toEqual(['This device plays HEVC, but not the Main 10 profile.'])
+      expect(track.rows).toContainEqual(['Codec profile (changed)', 'Main 10', 'High'])
     })
 
     it('shouldNameAReasonThisAppDoesNotKnowUnderTheTitleWhenTheServerAddsOne', async () => {

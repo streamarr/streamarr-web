@@ -8,7 +8,15 @@ import type {
   VideoRange,
 } from '../graphql/generated/graphql'
 import { qualityLabel } from './qualityChoices'
-import { detailedHdrText, videoDetailsRows } from './playbackVideoDetails'
+import {
+  bitDepthText,
+  chromaText,
+  codecLevelText,
+  codecProfileText,
+  detailedHdrText,
+  dolbyVisionProfileText,
+  videoDetailsRows,
+} from './playbackVideoDetails'
 
 type Known<Value extends string> = Exclude<Value, '%future added value'>
 
@@ -64,22 +72,28 @@ const CHANNEL_LAYOUTS = new Map([
 const UNKNOWN_REASON = "The server gave a reason that's new to this app."
 
 /*
- * Each reason's sentence from streamarr-ux's PlaybackData.md. A reason about a value that the schema
- * does not send, such as a channel layout or a sample entry, names the property instead.
+ * Each reason's sentence from streamarr-ux's PlaybackData.md. A reason names the property in place of
+ * a value that is unknown, or that the schema does not send, such as a channel layout.
  */
 const REASONS: Record<Known<DecisionReason>, Reason> = {
   VIDEO_CODEC_NOT_DECLARED: video(
     ({ video }) => `This device can't play the video's codec (${codecText(video.source.codec)}).`,
   ),
-  VIDEO_CODEC_PROFILE_NOT_DECLARED: video(
-    ({ video }) =>
-      `This device plays ${codecText(video.source.codec)}, but not this video's profile.`,
-  ),
-  VIDEO_CODEC_LEVEL_NOT_DECLARED: video(
-    ({ video }) =>
-      `This device plays ${codecText(video.source.codec)}, but not this video's level.`,
-  ),
-  VIDEO_BIT_DEPTH_NOT_DECLARED: video(() => "This device can't play this video's bit depth."),
+  VIDEO_CODEC_PROFILE_NOT_DECLARED: video(({ video }) => {
+    const profile = codecProfileText(video.source.details)
+    const refused = profile === null ? "this video's profile" : `the ${profile} profile`
+    return `This device plays ${codecText(video.source.codec)}, but not ${refused}.`
+  }),
+  VIDEO_CODEC_LEVEL_NOT_DECLARED: video(({ video }) => {
+    const level = codecLevelText(video.source.details)
+    const refused = level === null ? "this video's level" : `level ${level}`
+    return `This device plays ${codecText(video.source.codec)}, but not ${refused}.`
+  }),
+  VIDEO_BIT_DEPTH_NOT_DECLARED: video(({ video }) => {
+    const bitDepth = bitDepthText(video.source.details)
+    const refused = bitDepth === null ? "this video's bit depth" : `${bitDepth} video`
+    return `This device can't play ${refused}.`
+  }),
   VIDEO_BIT_DEPTH_UNKNOWN: video(
     () => "The server couldn't read this video's bit depth, so it encodes it.",
   ),
@@ -99,7 +113,7 @@ const REASONS: Record<Known<DecisionReason>, Reason> = {
   ),
   DOLBY_VISION_NOT_DECLARED: video(
     ({ video }) =>
-      `This device can't play this video's Dolby Vision profile or level, so the server sends ${sentHdrText(video)}.`,
+      `This device can't play ${refusedDolbyVisionText(video)}, so the server sends ${sentHdrText(video)}.`,
   ),
   DOLBY_VISION_PROFILE_OR_LEVEL_UNKNOWN: video(
     ({ video }) =>
@@ -135,8 +149,8 @@ const REASONS: Record<Known<DecisionReason>, Reason> = {
     () => "The video stores its Dolby Vision data in a way that can't be copied into the stream.",
   ),
   H264_NOT_8_BIT_4_2_0: video(
-    () =>
-      "The server can't copy H.264 in this video's bit depth or color format into the stream, so it encodes the video.",
+    ({ video }) =>
+      `The server can't copy ${refusedH264Text(video)} into the stream, so it encodes the video.`,
   ),
   VIDEO_CHROMA_SUBSAMPLING_UNKNOWN: video(
     () => "The server couldn't read this video's color format, so it encodes it.",
@@ -397,10 +411,33 @@ export function channelsText(channels: number): string {
   return CHANNEL_LAYOUTS.get(channels) ?? `${channels} channels`
 }
 
+function refusedDolbyVisionText({ source: { details } }: VideoDelivery): string {
+  const profile = dolbyVisionProfileText(details)
+  // Dolby Vision has the levels 1 to 13. A file can state another number, which names no level.
+  const level = details?.dolbyVision.level ?? 0
+  if (profile === null || level < 1 || level > 13) {
+    return "this video's Dolby Vision profile or level"
+  }
+  return `Dolby Vision profile ${profile} at level ${level}`
+}
+
+// A copy takes 8-bit 4:2:0 alone, so only a value that differs from it explains the refusal.
+function refusedH264Text({ source: { details } }: VideoDelivery): string {
+  const bitDepth = bitDepthText(details)
+  const chroma = chromaText(details)
+  const refused = [bitDepth, chroma].filter((value) => value !== '8-bit' && value !== '4:2:0')
+  if (bitDepth === null || chroma === null || refused.length === 0) {
+    return "H.264 in this video's bit depth or color format"
+  }
+  return `${refused.join(' ').toLowerCase()} H.264`
+}
+
 // The output's HDR as a reason about Dolby Vision names it: a copy that keeps Dolby Vision under
 // another profile sends that profile, not the base.
 function sentHdrText({ output }: VideoDelivery): string {
-  return output.dolbyVision ? 'another Dolby Vision profile' : videoRangeText(output.videoRange)
+  if (!output.dolbyVision) return videoRangeText(output.videoRange)
+  const profile = dolbyVisionProfileText(output.details)
+  return profile === null ? 'another Dolby Vision profile' : `Dolby Vision profile ${profile}`
 }
 
 function optionalBitrateText({ bitrate }: { bitrate: number | null }): string {

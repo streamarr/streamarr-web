@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { BitstreamRewrite, VideoCodecProfile } from '../graphql/generated/graphql'
 import { playbackDecision } from '../test/playbackSession'
 import { videoRows } from './playbackDecisionText'
 import { videoFormatDetails } from '../test/videoFormatDetails'
@@ -43,8 +44,70 @@ describe('playback video details', () => {
     }
   })
 
+  it('shouldShowTheDolbyVisionLevelThatTheFileStatesWhenNoSuchLevelExists', () => {
+    const { video } = playbackDecision({ streamSessionId: 'stream-1' })
+    const { dolbyVision } = videoFormatDetails()
+    const details = videoFormatDetails({
+      dolbyVision: {
+        ...dolbyVision,
+        presence: 'PRESENT',
+        profile: 8,
+        level: 0,
+        baseLayerCompatibilityId: 1,
+      },
+    })
+
+    expect(videoRows({ ...video, source: { ...video.source, details } })).toContainEqual(
+      expect.objectContaining({ name: 'Dolby Vision profile', original: '8.1 · level 0' }),
+    )
+  })
+
+  // The server sends this rewrite, but the pinned schema does not list it yet.
+  it('shouldSayThatACopyAddedTheColorMatrixWhenTheServerNamesThatRewrite', () => {
+    const { video } = playbackDecision({ streamSessionId: 'stream-1' })
+    const details = videoFormatDetails({
+      bitstreamRewrites: ['NAME_ASSUMED_SOURCE_MATRIX' as BitstreamRewrite],
+    })
+
+    expect(videoRows({ ...video, output: { ...video.output, details } })).toContainEqual({
+      name: 'Bitstream changes',
+      original: 'None',
+      playing: 'Color matrix added',
+      changed: true,
+    })
+  })
+
+  // The names of streamarr-ux's PlaybackData.md, which a reason's sentence uses as well.
+  it.each<[VideoCodecProfile, string]>([
+    ['H264_CONSTRAINED_BASELINE', 'Constrained Baseline'],
+    ['H264_BASELINE', 'Baseline'],
+    ['H264_MAIN', 'Main'],
+    ['H264_EXTENDED', 'Extended'],
+    ['H264_HIGH', 'High'],
+    ['H264_HIGH_10', 'High 10'],
+    ['H264_HIGH_422', 'High 4:2:2'],
+    ['H264_HIGH_444_PREDICTIVE', 'High 4:4:4 Predictive'],
+    ['HEVC_MAIN', 'Main'],
+    ['HEVC_MAIN_10', 'Main 10'],
+    ['HEVC_MAIN_STILL_PICTURE', 'Main Still Picture'],
+    ['HEVC_FORMAT_RANGE_EXTENSIONS', 'Format Range Extensions'],
+    ['AV1_MAIN', 'Main'],
+    ['AV1_HIGH', 'High'],
+    ['AV1_PROFESSIONAL', 'Professional'],
+  ])('shouldNameTheCodecProfileWithoutTheCodecWhenTheServerSends(%s)', (codecProfile, name) => {
+    const { video } = playbackDecision({ streamSessionId: 'stream-1' })
+    const details = videoFormatDetails({ codecProfile })
+
+    expect(videoRows({ ...video, source: { ...video.source, details } })).toContainEqual({
+      name: 'Codec profile',
+      original: name,
+      playing: 'Unknown',
+      changed: true,
+    })
+  })
+
   it.each([
-    ['PQ', 'ABSENT', 'PQ HDR'],
+    ['PQ', 'ABSENT', 'HDR10'],
     ['PQ', 'PRESENT', 'HDR10+'],
     ['HLG', 'ABSENT', 'HLG'],
     ['SDR', 'ABSENT', 'SDR'],
