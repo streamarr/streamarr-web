@@ -423,12 +423,26 @@ describe('Picker', () => {
     const alex = await screen.findByRole('button', { name: /Alex/ })
 
     expect(screen.getByText('Cabin')).toBeVisible()
+    expect(screen.getByText('Cabin')).toHaveTextContent(/^Household: Cabin$/)
     expect(screen.queryByText('Smith Family')).not.toBeInTheDocument()
     expect(screen.queryByRole('radio')).not.toBeInTheDocument()
 
     await user.click(alex)
     await waitFor(() => expect(onProfileSelected).toHaveBeenCalledWith(TOKENS))
   })
+
+  it.each([{ deviceBound: true }, { deviceBound: false }])(
+    'shouldNameNoHouseholdWhenTheAccountMayUseOnlyOne(%o)',
+    async ({ deviceBound }) => {
+      server.use(
+        graphql.query('Me', () => HttpResponse.json({ data: { me: meFixture({ deviceBound }) } })),
+      )
+      renderWithProviders(<PickerHarness onProfileSelected={vi.fn()} />)
+
+      expect(await screen.findByRole('button', { name: /Alex/ })).toBeVisible()
+      expect(screen.queryByText('Smith Family')).not.toBeInTheDocument()
+    },
+  )
 
   it('shouldRetryLoadingProfilesAfterAFailure', async () => {
     server.use(graphql.query('Me', failsOnceThen({ me: meFixture() }).resolver))
