@@ -1,10 +1,10 @@
-query ShareOffers($householdId: ID!) {
+query PendingShareRequests($householdId: ID!) {
   householdShares(householdId: $householdId, statuses: [PENDING], first: 50) {
     edges {
       cursor
       orderKey
       node {
-        ...ShareOfferFields
+        ...ShareRequestFields
       }
     }
     pageInfo {
@@ -49,8 +49,8 @@ mutation LookUpShareCode($input: LookUpShareCodeInput!) {
   }
 }
 
-mutation OfferProfileShare($input: OfferProfileShareInput!) {
-  offerProfileShare(input: $input) {
+mutation RequestProfileShare($input: RequestProfileShareInput!) {
+  requestProfileShare(input: $input) {
     share {
       id
       status
@@ -79,8 +79,8 @@ mutation AcceptProfileShare($input: AcceptProfileShareInput!) {
   }
 }
 
-mutation RejectProfileShare($input: RejectProfileShareInput!) {
-  rejectProfileShare(input: $input) {
+mutation DeclineProfileShare($input: DeclineProfileShareInput!) {
+  declineProfileShare(input: $input) {
     share {
       id
       status
@@ -134,7 +134,7 @@ fragment SharedProfileFields on ProfileSummary {
 }
 
 # An offer as Share offers lists it.
-fragment ShareOfferFields on ProfileShare {
+fragment ShareRequestFields on ProfileShare {
   id
   profileId
   householdId
@@ -143,8 +143,8 @@ fragment ShareOfferFields on ProfileShare {
   profile {
     ...SharedProfileFields
   }
-  offeredByDisplayName
-  visitor
+  requestedByDisplayName
+  visitingProfile
 }
 
 # A share of the Account's Personal Profile as Sharing lists it.
@@ -156,7 +156,7 @@ fragment ProfileShareFields on ProfileShare {
   expiresAt
   endedAt
   invalidationReason
-  offeredByReader
+  requestedByReader
   household {
     id
     name
@@ -179,26 +179,29 @@ fragment SharePlacementFields on ProfileSharePlacement {
 subscription ProfileShareChanged {
   profileShareChanged {
     shareId
-    offersPlacement: householdSharesPlacement(statuses: [PENDING]) {
+    pendingShareRequestsPlacement: householdSharesPlacement(statuses: [PENDING]) {
       ...SharePlacementFields
     }
-    visitorsPlacement: householdSharesPlacement(statuses: [ACTIVE], visitorsOnly: true) {
+    visitingProfilesPlacement: householdSharesPlacement(
+      statuses: [ACTIVE]
+      visitingProfilesOnly: true
+    ) {
       ...SharePlacementFields
     }
     profileLivePlacement: profileSharesPlacement(statuses: [PENDING, ACTIVE]) {
       ...SharePlacementFields
     }
     profileEarlierPlacement: profileSharesPlacement(
-      statuses: [REJECTED, CANCELED, EXPIRED, INVALIDATED, ENDED]
+      statuses: [DECLINED, CANCELED, EXPIRED, INVALIDATED, ENDED]
     ) {
       ...SharePlacementFields
     }
     share {
       __typename
       ... on ProfileShare {
-        ...ShareOfferFields
+        ...ShareRequestFields
         ...ProfileShareFields
-        ...VisitorShareFields
+        ...VisitingProfileShareFields
       }
       ... on RemovedProfileShare {
         shareId

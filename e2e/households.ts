@@ -70,10 +70,13 @@ export async function serveHouseholds(
   }
   const answers: Record<string, () => object> = {
     Me: () => ({ me: me() }),
-    PendingOfferCount: () => ({
-      householdAdministration: { __typename: 'HouseholdAdministration', pendingOfferCount: 3 },
+    PendingShareRequestCount: () => ({
+      householdAdministration: {
+        __typename: 'HouseholdAdministration',
+        pendingShareRequestCount: 3,
+      },
     }),
-    ShareOffers: () => THREE_OFFERS,
+    PendingShareRequests: () => THREE_OFFERS,
     Notifications: () => offerToReview(),
     MarkNotificationsRead: () => ({
       markNotificationsRead: {
@@ -130,7 +133,7 @@ function offerToReview() {
           cursor: 'cursor-001',
           orderKey: 'key-001',
           node: {
-            __typename: 'ProfileShareOfferedNotification',
+            __typename: 'ProfileShareRequestedNotification',
             id: 'offer-of-mara',
             message: 'Review the request to share the Profile “Mara” with your Household.',
             latestEventAt: new Date(Date.now() - HOUR).toISOString(),

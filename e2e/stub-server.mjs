@@ -113,7 +113,7 @@ const managedProfiles = {
               __typename: 'ProfileAdministration',
               id: profile.id,
               name: profile.name,
-              linked: true,
+              personalProfile: true,
               restricted: false,
               household,
             },
@@ -607,14 +607,17 @@ function route(request, response, raw) {
     if (operationName === 'UnreadNotificationCount') {
       return json(response, 200, { data: { unreadNotificationCount: 0 } })
     }
-    if (operationName === 'PendingOfferCount') {
+    if (operationName === 'PendingShareRequestCount') {
       return json(response, 200, {
         data: {
-          householdAdministration: { __typename: 'HouseholdAdministration', pendingOfferCount: 0 },
+          householdAdministration: {
+            __typename: 'HouseholdAdministration',
+            pendingShareRequestCount: 0,
+          },
         },
       })
     }
-    if (operationName === 'ShareOffers') {
+    if (operationName === 'PendingShareRequests') {
       return json(response, 200, {
         data: {
           householdShares: {

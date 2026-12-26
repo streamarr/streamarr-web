@@ -3,7 +3,7 @@ import { useApolloClient, useMutation } from '@apollo/client/react'
 import { useEffect, useRef, useState, type ReactNode, type Ref, type SubmitEvent } from 'react'
 import {
   LookUpShareCodeDocument,
-  OfferProfileShareDocument,
+  RequestProfileShareDocument,
   ProfileSharePreviewDocument,
   type ProfileSharePreviewQuery,
 } from '../graphql/generated/graphql'
@@ -93,7 +93,7 @@ export function ShareForm({
 }>) {
   const client = useApolloClient()
   const [lookUp] = useMutation(LookUpShareCodeDocument)
-  const [offer] = useMutation(OfferProfileShareDocument)
+  const [offer] = useMutation(RequestProfileShareDocument)
   const [text, setText] = useState(codeFromLink ?? '')
   // The last code the server found, so that asking about it again costs no second attempt.
   const lookedUp = useRef<LookedUp | null>(null)
@@ -183,7 +183,7 @@ export function ShareForm({
       const { data } = await offer({
         variables: { input: { profileId: profile.id, shareCode: offered.code } },
       })
-      const errors = refusalsIn(data?.offerProfileShare)
+      const errors = refusalsIn(data?.requestProfileShare)
       if (errors.length > 0) {
         setSent(false)
         show(refusalOf(errors))

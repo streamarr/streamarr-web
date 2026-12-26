@@ -57,8 +57,8 @@ function offer({
     status: 'PENDING',
     expiresAt: inDays(7),
     profile: sharedProfile(`profile-${id}`, name),
-    offeredByDisplayName: offeredBy,
-    visitor: true,
+    requestedByDisplayName: offeredBy,
+    visitingProfile: true,
     ...overrides,
   }
 }
@@ -159,8 +159,8 @@ function visitorShare({
     status: 'ACTIVE',
     requiredByAccountMembership: false,
     profile: sharedProfile(`profile-${id}`, name),
-    offeredByDisplayName: offeredBy,
-    visitor: true,
+    requestedByDisplayName: offeredBy,
+    visitingProfile: true,
     ...overrides,
   }
 }
@@ -232,7 +232,7 @@ function profileShare({
     expiresAt: status === 'PENDING' ? inDays(6) : null,
     endedAt: null,
     invalidationReason: null,
-    offeredByReader: false,
+    requestedByReader: false,
     household: { __typename: 'HouseholdSummary', id: `household-${id}`, name: household },
     ...overrides,
   }
@@ -265,7 +265,7 @@ export const TWO_ACTIVE_SHARES = {
 
 /** A Household and a Profile that share nothing and wait for nothing. */
 export const NOTHING_SHARED = {
-  ShareOffers: NO_OFFERS,
+  PendingShareRequests: NO_OFFERS,
   SharedWithHousehold: NO_OFFERS,
   VisitorDevices: { householdDevices: connection('DeviceRegistrationConnection', []) },
   HouseholdShareCodes: NO_CODES,

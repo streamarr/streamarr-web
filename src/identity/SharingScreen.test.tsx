@@ -112,7 +112,7 @@ function me(usableHouseholds = [SMITH_FAMILY]) {
 
 const LIVE: readonly ProfileShareStatus[] = ['PENDING', 'ACTIVE']
 const OVER: readonly ProfileShareStatus[] = [
-  'REJECTED',
+  'DECLINED',
   'CANCELED',
   'EXPIRED',
   'INVALIDATED',
@@ -235,8 +235,8 @@ function serveReturnVisits(shares: ShareNode[]) {
 
 function offered() {
   return {
-    offerProfileShare: {
-      __typename: 'OfferProfileSharePayload',
+    requestProfileShare: {
+      __typename: 'RequestProfileSharePayload',
       share: { __typename: 'ProfileShare', id: SHARE_ID, status: 'PENDING' },
       userErrors: [],
     },
@@ -346,7 +346,7 @@ describe('Sharing', () => {
 
   it('shouldKeepEarlierOffersAndSharesOutOfTheListUntilAsked', async () => {
     serve([
-      share({ id: 'a', status: 'REJECTED' }),
+      share({ id: 'a', status: 'DECLINED' }),
       share({ id: 'b', status: 'EXPIRED' }),
       share({ id: 'c', status: 'CANCELED' }),
       share({ id: 'd', status: 'ENDED', endedAt: ENDED_AUG_20 }),
@@ -399,7 +399,7 @@ describe('Sharing', () => {
 
   it('shouldReadEarlierOffersAndSharesOnlyWhenThePersonOpensThem', async () => {
     const asked: ProfileSharesQueryVariables[] = []
-    const shares = [share({ status: 'ACTIVE' }), share({ id: 'declined', status: 'REJECTED' })]
+    const shares = [share({ status: 'ACTIVE' }), share({ id: 'declined', status: 'DECLINED' })]
     serve()
     server.use(
       graphql.query<ProfileSharesQuery, ProfileSharesQueryVariables>(
@@ -431,7 +431,7 @@ describe('Sharing', () => {
 
   it('shouldRetryEarlierOffersAndSharesInTheirPlaceWhenTheyFailToLoad', async () => {
     serve([share({ status: 'ACTIVE' })])
-    const over = failsOnceThen(sharesData([share({ id: 'declined', status: 'REJECTED' })]))
+    const over = failsOnceThen(sharesData([share({ id: 'declined', status: 'DECLINED' })]))
     const live = sharesData([share({ status: 'ACTIVE' })])
     server.use(
       graphql.query<GraphQLQuery, ProfileSharesQueryVariables>('ProfileShares', ({ variables }) =>
@@ -454,7 +454,7 @@ describe('Sharing', () => {
     const anHourAgo = new Date(Date.now() - DAY / 24).toISOString()
     // The server still lists the offer as waiting until it marks it expired.
     const live = sharesData([share({ expiresAt: anHourAgo })])
-    const over = failsOnceThen(sharesData([share({ id: 'declined', status: 'REJECTED' })]))
+    const over = failsOnceThen(sharesData([share({ id: 'declined', status: 'DECLINED' })]))
     serve()
     server.use(
       graphql.query<GraphQLQuery, ProfileSharesQueryVariables>('ProfileShares', ({ variables }) =>
@@ -477,7 +477,7 @@ describe('Sharing', () => {
   })
 
   it('shouldOfferToRetryEarlierOffersAndSharesAndKeepTheirRowsWhenTheirReadAfterACancelFails', async () => {
-    const declined = share({ id: 'declined', status: 'REJECTED' })
+    const declined = share({ id: 'declined', status: 'DECLINED' })
     const held = serveHeldShares([share(), declined])
     const earlierReads = { count: 0 }
     server.use(
@@ -1432,7 +1432,7 @@ describe('Sharing', () => {
     serve()
     const asked = serveShareCodeQuestions()
     server.use(
-      graphql.mutation('OfferProfileShare', () =>
+      graphql.mutation('RequestProfileShare', () =>
         HttpResponse.json({
           data: offerRefused('ShareCodeRefusedError', 'That share code does not work.'),
         }),
@@ -1527,7 +1527,9 @@ describe('Sharing', () => {
 
   it('shouldSayTheOfferWasSentWhenReadingTheSharesAgainFails', async () => {
     serveOneReadThenFail([])
-    server.use(graphql.mutation('OfferProfileShare', () => HttpResponse.json({ data: offered() })))
+    server.use(
+      graphql.mutation('RequestProfileShare', () => HttpResponse.json({ data: offered() })),
+    )
     const { user } = renderWithProviders(<SharingScreen />)
 
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
@@ -1542,7 +1544,9 @@ describe('Sharing', () => {
 
   it('shouldMoveFocusToTheHeadingAgainWhenASecondOfferBringsTheSameNotice', async () => {
     serve()
-    server.use(graphql.mutation('OfferProfileShare', () => HttpResponse.json({ data: offered() })))
+    server.use(
+      graphql.mutation('RequestProfileShare', () => HttpResponse.json({ data: offered() })),
+    )
     const { user } = renderWithProviders(<SharingScreen />)
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
     await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
@@ -1563,7 +1567,9 @@ describe('Sharing', () => {
 
   it('shouldWriteTheNoticeAnewWhenASecondOfferBringsTheSameWords', async () => {
     serve()
-    server.use(graphql.mutation('OfferProfileShare', () => HttpResponse.json({ data: offered() })))
+    server.use(
+      graphql.mutation('RequestProfileShare', () => HttpResponse.json({ data: offered() })),
+    )
     const { user } = renderWithProviders(<SharingScreen />)
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
     await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
@@ -1717,7 +1723,7 @@ describe('Sharing', () => {
     const shares = serveInTurn([], [share()])
     const asked = serveShareCodeQuestions()
     server.use(
-      graphql.mutation('OfferProfileShare', ({ variables }) => {
+      graphql.mutation('RequestProfileShare', ({ variables }) => {
         expect(variables).toEqual({ input: { profileId: PROFILE_ID, shareCode: SENT_SHARE_CODE } })
         return HttpResponse.json({ data: offered() })
       }),
@@ -1768,7 +1774,7 @@ describe('Sharing', () => {
   it('shouldReturnToTheCodeWithTheRefusalWhenTheOfferIsRefusedForItsCode', async () => {
     serve()
     server.use(
-      graphql.mutation('OfferProfileShare', () =>
+      graphql.mutation('RequestProfileShare', () =>
         HttpResponse.json({
           data: offerRefused('ShareCodeRefusedError', REWORDED_CODE_REFUSAL),
         }),
@@ -1861,7 +1867,7 @@ describe('Sharing', () => {
   it('shouldShowTheServersWordsAndKeepTheReviewWhenTheOfferIsRefused', async () => {
     serve()
     server.use(
-      graphql.mutation('OfferProfileShare', () =>
+      graphql.mutation('RequestProfileShare', () =>
         HttpResponse.json({
           data: offerRefused(
             'ProfileAlreadySharedError',
@@ -1885,7 +1891,7 @@ describe('Sharing', () => {
   it('shouldReportAnOfferTheServerRejectsInsteadOfSwallowingIt', async () => {
     serve()
     server.use(
-      graphql.mutation('OfferProfileShare', () =>
+      graphql.mutation('RequestProfileShare', () =>
         HttpResponse.json({
           errors: [{ message: 'forbidden', extensions: { code: 'FORBIDDEN' } }],
         }),
@@ -1932,8 +1938,8 @@ describe('Sharing', () => {
   it('shouldSayItCannotTellWhetherTheShareInvitationWasSentWhenTheAnswerSaysNothingOfTheOffer', async () => {
     serve()
     server.use(
-      graphql.mutation('OfferProfileShare', () =>
-        HttpResponse.json({ data: { offerProfileShare: null } }),
+      graphql.mutation('RequestProfileShare', () =>
+        HttpResponse.json({ data: { requestProfileShare: null } }),
       ),
     )
     const { user } = renderWithProviders(<SharingScreen />)
@@ -1980,7 +1986,7 @@ describe('Sharing', () => {
 
   it('shouldKeepSayingItCannotTellWhetherTheShareInvitationWasSentWhenTheSharesCannotBeReadAgain', async () => {
     const shares = serveInTurn([], serverFailure)
-    server.use(graphql.mutation('OfferProfileShare', networkFailure))
+    server.use(graphql.mutation('RequestProfileShare', networkFailure))
     const { user } = renderWithProviders(<SharingScreen />)
 
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
@@ -1992,7 +1998,7 @@ describe('Sharing', () => {
 
   it('shouldKeepTheReviewAndSaySharingCouldNotLoadWhenTheSharesCannotBeReadAfterTheAnswerIsLost', async () => {
     serveInTurn([], serverFailure)
-    server.use(graphql.mutation('OfferProfileShare', networkFailure))
+    server.use(graphql.mutation('RequestProfileShare', networkFailure))
     const { user } = renderWithProviders(<SharingScreen />)
 
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
@@ -2008,7 +2014,7 @@ describe('Sharing', () => {
 
   it('shouldKeepTheReviewWhenRetryReadsTheSharesAfterTheAnswerIsLost', async () => {
     const shares = serveInTurn([], serverFailure, [share()])
-    server.use(graphql.mutation('OfferProfileShare', networkFailure))
+    server.use(graphql.mutation('RequestProfileShare', networkFailure))
     const { user } = renderWithProviders(<SharingScreen />)
     await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
     await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
@@ -2201,8 +2207,8 @@ function refuseToEnd() {
 
 function offerRefused(typename: string, message: string) {
   return {
-    offerProfileShare: {
-      __typename: 'OfferProfileSharePayload',
+    requestProfileShare: {
+      __typename: 'RequestProfileSharePayload',
       share: null,
       userErrors: [{ __typename: typename, message }],
     },
@@ -2219,7 +2225,7 @@ function serveOffersWhoseAnswersAreLost({ makes }: { makes: ShareNode[] }) {
       onServer.reads += 1
       return HttpResponse.json({ data: sharesData(onServer.shares) })
     }),
-    graphql.mutation('OfferProfileShare', () => {
+    graphql.mutation('RequestProfileShare', () => {
       onServer.offers += 1
       if (onServer.offers === 1) onServer.shares = makes
       return networkFailure()
@@ -2456,7 +2462,7 @@ describe('Sharing as shares change elsewhere', () => {
   it('shouldMoveAShareToEarlierOffersAndSharesWhenItEndsElsewhere', async () => {
     const { socket, user } = await openWith([
       share({ status: 'ACTIVE' }),
-      share({ id: 'declined', status: 'REJECTED' }),
+      share({ id: 'declined', status: 'DECLINED' }),
     ])
     await user.click(screen.getByRole('button', { name: 'Earlier share requests' }))
     await screen.findByText('Declined')

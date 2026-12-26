@@ -29,7 +29,7 @@ const offers = (overrides: Partial<HouseholdShareList> = {}): HouseholdShareList
 const visitors = (overrides: Partial<HouseholdShareList> = {}): HouseholdShareList => ({
   householdId: HOUSEHOLD,
   statuses: ['ACTIVE'],
-  visitorsOnly: true,
+  visitingProfilesOnly: true,
   serverAdmin: false,
   ...overrides,
 })
@@ -39,21 +39,26 @@ describe('keepsInHouseholdShares', () => {
     ['an offer waiting for a decision', share(), offers(), true],
     ['an offer past its expiry', share({ expiresAt: A_MINUTE_AGO }), offers(), false],
     ['an offer accepted', share({ status: 'ACTIVE' }), offers(), false],
-    ['an offer declined', share({ status: 'REJECTED', ...OVER }), offers(), false],
+    ['an offer declined', share({ status: 'DECLINED', ...OVER }), offers(), false],
     ['an offer to another Household', share({ householdId: 'cabin' }), offers(), false],
     ['a visitor shared here', share({ status: 'ACTIVE' }), visitors(), true],
-    ["the Household's own Profile", share({ status: 'ACTIVE', visitor: false }), visitors(), false],
+    [
+      "the Household's own Profile",
+      share({ status: 'ACTIVE', visitingProfile: false }),
+      visitors(),
+      false,
+    ],
     ['a visitor whose share ended', share({ status: 'ENDED', ...OVER }), visitors(), false],
     [
       'a declined offer that a ServerAdmin lists',
-      share({ status: 'REJECTED' }),
-      offers({ statuses: ['REJECTED'], serverAdmin: true }),
+      share({ status: 'DECLINED' }),
+      offers({ statuses: ['DECLINED'], serverAdmin: true }),
       true,
     ],
     [
       'a declined offer that anyone else lists',
-      share({ status: 'REJECTED' }),
-      offers({ statuses: ['REJECTED'] }),
+      share({ status: 'DECLINED' }),
+      offers({ statuses: ['DECLINED'] }),
       false,
     ],
     [
@@ -97,8 +102,10 @@ describe('placedShare', () => {
   it('shouldCarryTheShareInItsEdgeWhenTheListHoldsIt', () => {
     const change = changed(share())
 
-    expect(placedShare(change, change.offersPlacement, { householdId: HOUSEHOLD })).toEqual({
-      ...change.offersPlacement,
+    expect(
+      placedShare(change, change.pendingShareRequestsPlacement, { householdId: HOUSEHOLD }),
+    ).toEqual({
+      ...change.pendingShareRequestsPlacement,
       node: change.share,
     })
   })
@@ -109,18 +116,20 @@ describe('placedShare', () => {
   ])('shouldNameTheRemovedShareWhenIt(%s)', (_, kept) => {
     const change = changed(kept)
 
-    expect(placedShare(change, change.offersPlacement, { householdId: HOUSEHOLD })).toEqual(
-      removedFromList(change.shareId),
-    )
+    expect(
+      placedShare(change, change.pendingShareRequestsPlacement, { householdId: HOUSEHOLD }),
+    ).toEqual(removedFromList(change.shareId))
   })
 
   it.each([
-    ['its place', { offersPlacement: null }],
+    ['its place', { pendingShareRequestsPlacement: null }],
     ['the share', { share: null }],
   ])('shouldChangeNothingWhenTheServerCouldNotRead(%s)', (_, unread) => {
     const change = { ...changed(share()), ...unread }
 
-    expect(placedShare(change, change.offersPlacement, { householdId: HOUSEHOLD })).toBeNull()
+    expect(
+      placedShare(change, change.pendingShareRequestsPlacement, { householdId: HOUSEHOLD }),
+    ).toBeNull()
   })
 
   it('shouldChangeNothingWhenALaterServerPlacesTheShareInAWayOfItsOwn', () => {
@@ -135,7 +144,7 @@ describe('placedShare', () => {
   ])('shouldChangeNothingWhenTheListIsOf(%s)', (_, list) => {
     const change = changed(share())
 
-    expect(placedShare(change, change.offersPlacement, list)).toBeNull()
+    expect(placedShare(change, change.pendingShareRequestsPlacement, list)).toBeNull()
   })
 })
 

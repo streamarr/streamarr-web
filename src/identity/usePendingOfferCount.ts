@@ -1,9 +1,9 @@
 import { useQuery } from '@apollo/client/react'
 import { useMemo } from 'react'
 import {
-  PendingOfferCountDocument,
-  PendingOfferCountChangedDocument,
-  type PendingOfferCountQuery,
+  PendingShareRequestCountDocument,
+  PendingShareRequestCountChangedDocument,
+  type PendingShareRequestCountQuery,
 } from '../graphql/generated/graphql'
 import { useLiveList } from '../graphql/liveList'
 import { useLiveChanges } from '../graphql/useLiveChanges'
@@ -18,29 +18,31 @@ export function usePendingOfferCount({
 }): number {
   const variables = useMemo(() => ({ householdId }), [householdId])
   const live = useLiveList({
-    query: PendingOfferCountDocument,
+    query: PendingShareRequestCountDocument,
     variables,
-    keyOf: () => 'pendingOfferCount',
+    keyOf: () => 'pendingShareRequestCount',
     apply: (_data, count: number) => counted(count),
     wholeAnswerFrom: counted,
   })
   useLiveChanges(
-    PendingOfferCountChangedDocument,
+    PendingShareRequestCountChangedDocument,
     ({ data }) => {
-      const count = data?.profileShareChanged?.pendingOfferCount
+      const count = data?.profileShareChanged?.pendingShareRequestCount
       if (typeof count === 'number') live.receive(count)
     },
     { skip, variables },
   )
-  const { data } = useQuery(PendingOfferCountDocument, {
+  const { data } = useQuery(PendingShareRequestCountDocument, {
     variables,
     skip,
     context: live.context,
     fetchPolicy: 'cache-and-network',
   })
-  return skip ? 0 : (data?.householdAdministration?.pendingOfferCount ?? 0)
+  return skip ? 0 : (data?.householdAdministration?.pendingShareRequestCount ?? 0)
 }
 
-function counted(pendingOfferCount: number): PendingOfferCountQuery {
-  return { householdAdministration: { __typename: 'HouseholdAdministration', pendingOfferCount } }
+function counted(pendingShareRequestCount: number): PendingShareRequestCountQuery {
+  return {
+    householdAdministration: { __typename: 'HouseholdAdministration', pendingShareRequestCount },
+  }
 }

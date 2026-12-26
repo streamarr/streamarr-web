@@ -143,7 +143,7 @@ function SharedProfiles({
     const prior = data?.householdShares.edges.find((edge) => edge.node.id === change.shareId)?.node
     // A cache read can complete before the page draws it.
     rememberPersonalShares(personalShares.current, data?.householdShares.edges)
-    const placed = placedShare(change, change.visitorsPlacement, variables)
+    const placed = placedShare(change, change.visitingProfilesPlacement, variables)
     if (placed) liveShares.receive(placed)
     if (!placed || !mayHoldTvs(change.share, household.id)) return
     const left = placed.__typename === 'RemovedFromList'
@@ -223,7 +223,7 @@ function SharedProfiles({
             markColor={profileColor(share.profile.id)}
             facts={profileFacts(
               share.profile,
-              share.offeredByDisplayName && `Shared by ${share.offeredByDisplayName}`,
+              share.requestedByDisplayName && `Shared by ${share.requestedByDisplayName}`,
             )}
           >
             {/* Account membership keeps this share, and the server refuses to end it. */}

@@ -22,7 +22,7 @@ interface Invitation {
 interface Share {
   household: string
   status: 'PENDING' | 'ACTIVE'
-  offeredByReader?: boolean
+  requestedByReader?: boolean
 }
 
 export const ALEX_MANAGES: Manager = {
@@ -106,7 +106,7 @@ export async function serveManagers(
     ProfileShares: () => ({
       profileShares: {
         __typename: 'ProfileShareConnection',
-        edges: state.shares.map(({ household, status, offeredByReader = false }) => ({
+        edges: state.shares.map(({ household, status, requestedByReader = false }) => ({
           __typename: 'ProfileShareEdge',
           cursor: household,
           orderKey: household,
@@ -119,15 +119,15 @@ export async function serveManagers(
             expiresAt: null,
             endedAt: null,
             invalidationReason: null,
-            offeredByReader,
+            requestedByReader,
             household: { __typename: 'HouseholdSummary', id: `id-${household}`, name: household },
           },
         })),
         pageInfo: { __typename: 'PageInfo', hasNextPage: false, endCursor: null },
       },
     }),
-    InviteProfileManager: ({ email }) => {
-      const invitation = invitationTo(email)
+    InviteProfileManager: ({ recipientEmail }) => {
+      const invitation = invitationTo(recipientEmail)
       state.invitations = [invitation, ...state.invitations]
       return {
         inviteProfileManager: {

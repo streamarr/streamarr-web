@@ -137,11 +137,11 @@ test('each count in the Profile menu is a number in a circle of one size', async
 }) => {
   await serveSharingPages(page, request, {
     UnreadNotificationCount: { unreadNotificationCount: 120 },
-    PendingOfferCount: {
+    PendingShareRequestCount: {
       householdAdministration: {
         __typename: 'HouseholdAdministration',
         householdId: 'household-1',
-        pendingOfferCount: 1,
+        pendingShareRequestCount: 1,
       },
     },
   })
@@ -193,7 +193,7 @@ function offerRequest({
     cursor: `cursor-${position}`,
     orderKey: `key-${position}`,
     node: {
-      __typename: 'ProfileShareOfferedNotification',
+      __typename: 'ProfileShareRequestedNotification',
       id,
       message,
       latestEventAt: new Date(Date.now() - at * HOUR).toISOString(),

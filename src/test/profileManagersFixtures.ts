@@ -118,7 +118,7 @@ export function profileManagerHandlers(state: ServedManagers) {
       'InviteProfileManager',
       ({ variables: { input } }) => {
         const id = String(input.profileId)
-        const email = input.email.trim()
+        const email = input.recipientEmail.trim()
         state.managerChanges.push(['invite', nameOf(id), email])
         const refusal =
           refusalFor(id) ??

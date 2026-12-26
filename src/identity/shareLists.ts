@@ -33,7 +33,7 @@ export interface HouseholdShareList {
   /** The statuses the list asks for; every status when left out or empty. */
   statuses?: readonly ProfileShareStatus[]
   /** Whether the list asks only for visitors: Profiles that belong to another Household. */
-  visitorsOnly?: boolean
+  visitingProfilesOnly?: boolean
   /** Whether the reader is a ServerAdmin, whose list holds a share at every status. */
   serverAdmin: boolean
 }
@@ -55,7 +55,7 @@ export function keepsInHouseholdShares(
 ): boolean {
   const status = statusAt(share, now)
   if (share.householdId !== list.householdId || !asksFor(list.statuses, status)) return false
-  if (list.visitorsOnly && share.visitor !== true) return false
+  if (list.visitingProfilesOnly && share.visitingProfile !== true) return false
   return list.serverAdmin || status === 'PENDING' || status === 'ACTIVE'
 }
 

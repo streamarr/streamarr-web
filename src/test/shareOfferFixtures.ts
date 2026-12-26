@@ -1,8 +1,8 @@
-import type { ShareOffersQuery } from '../graphql/generated/graphql'
+import type { PendingShareRequestsQuery } from '../graphql/generated/graphql'
 import { HOUSEHOLD_ID, PROFILE_ID } from './meFixture'
 import { IN_A_WEEK } from './shareChangeFixtures'
 
-type OfferFields = ShareOffersQuery['householdShares']['edges'][number]['node']
+type OfferFields = PendingShareRequestsQuery['householdShares']['edges'][number]['node']
 type OfferedProfile = NonNullable<OfferFields['profile']> & { __typename: 'ProfileSummary' }
 export type OfferNode = Omit<OfferFields, 'profile'> & {
   __typename: 'ProfileShare'
@@ -34,8 +34,8 @@ export function offer(overrides: Partial<OfferNode> = {}): OfferNode {
     // A week ahead, since the server lists an offer as waiting only before its expiry.
     expiresAt: IN_A_WEEK,
     profile: offeredProfile(),
-    offeredByDisplayName: 'Sam',
-    visitor: true,
+    requestedByDisplayName: 'Sam',
+    visitingProfile: true,
     ...overrides,
   }
 }

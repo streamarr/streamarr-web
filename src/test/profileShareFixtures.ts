@@ -19,7 +19,7 @@ export function share(overrides: Partial<ShareNode> = {}): ShareNode {
     expiresAt: null,
     endedAt: null,
     invalidationReason: null,
-    offeredByReader: false,
+    requestedByReader: false,
     household: { __typename: 'HouseholdSummary', ...CABIN },
     ...overrides,
   }

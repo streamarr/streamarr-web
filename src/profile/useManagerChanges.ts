@@ -45,7 +45,7 @@ export function useManagerChanges({
 
   /** Sends the invitation. Its code reaches only the caller. */
   async function send(email: string): Promise<InviteAnswer> {
-    const input: InviteProfileManagerInput = { profileId: profile.id, email }
+    const input: InviteProfileManagerInput = { profileId: profile.id, recipientEmail: email }
     const data = await sendBesideClient(client, InviteProfileManagerDocument, { input })
     const refusals = refusalsIn(data?.inviteProfileManager)
     const issued = data?.inviteProfileManager?.issued

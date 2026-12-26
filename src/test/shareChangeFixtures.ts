@@ -38,9 +38,9 @@ export function liveShare(overrides: Partial<LiveShareFixture> = {}): LiveShareF
       personalProfile: false,
       restricted: false,
     },
-    offeredByDisplayName: 'Sam',
-    offeredByReader: false,
-    visitor: true,
+    requestedByDisplayName: 'Sam',
+    requestedByReader: false,
+    visitingProfile: true,
     household: { __typename: 'HouseholdSummary', id: HOUSEHOLD_ID, name: 'Smith Family' },
     ...overrides,
   }
@@ -50,9 +50,9 @@ export function liveShare(overrides: Partial<LiveShareFixture> = {}): LiveShareF
 export const HIDDEN_ONCE_OVER = {
   expiresAt: null,
   profile: null,
-  visitor: null,
-  offeredByDisplayName: null,
-  offeredByReader: null,
+  visitingProfile: null,
+  requestedByDisplayName: null,
+  requestedByReader: null,
   household: null,
 } satisfies Partial<LiveShareFixture>
 
@@ -72,8 +72,10 @@ export function shareChanged(shareId: string, share: LiveShare | null) {
         __typename: 'ProfileShareChange',
         shareId,
         share: share ?? { __typename: 'RemovedProfileShare' as const, shareId },
-        offersPlacement: placement(pending),
-        visitorsPlacement: placement(share?.status === 'ACTIVE' && share.visitor === true),
+        pendingShareRequestsPlacement: placement(pending),
+        visitingProfilesPlacement: placement(
+          share?.status === 'ACTIVE' && share.visitingProfile === true,
+        ),
         profileLivePlacement: placement(live),
         // Whoever no longer sees the Profile has no list of what became of its shares.
         profileEarlierPlacement: placement(!live && share?.profile != null),

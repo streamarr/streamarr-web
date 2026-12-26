@@ -246,7 +246,7 @@ export function WhereShared({
                 expiresAt={share.expiresAt}
               >
                 {/* Whoever made a request may cancel it, and so may the person whose own Profile it is. */}
-                {(profile.own || share.offeredByReader) && (
+                {(profile.own || share.requestedByReader) && (
                   <DestructiveButton
                     inverted
                     ref={rowAction(share.id)}

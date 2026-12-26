@@ -127,7 +127,7 @@ function EarlierRows({
 /** What became of an offer or a share that is over. */
 function outcome(share: ProfileShareRow): string {
   switch (share.status) {
-    case 'REJECTED':
+    case 'DECLINED':
       return 'Declined'
     case 'ENDED':
       return share.endedAt

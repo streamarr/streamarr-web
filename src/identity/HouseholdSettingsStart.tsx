@@ -1,7 +1,7 @@
 import { useQuery } from '@apollo/client/react'
 import { Center, Loader } from '@mantine/core'
 import { Navigate } from '@tanstack/react-router'
-import { PendingOfferCountDocument } from '../graphql/generated/graphql'
+import { PendingShareRequestCountDocument } from '../graphql/generated/graphql'
 import { useMe } from './useMe'
 
 /**
@@ -12,7 +12,7 @@ export function HouseholdSettingsStart() {
   const me = useMe()
   const householdId = me.data?.me.household.id
   // The Profile menu keeps this count current, so the two never point at different pages.
-  const { data, loading } = useQuery(PendingOfferCountDocument, {
+  const { data, loading } = useQuery(PendingShareRequestCountDocument, {
     variables: { householdId: householdId ?? '' },
     skip: householdId === undefined,
   })
@@ -24,7 +24,7 @@ export function HouseholdSettingsStart() {
       </Center>
     )
   }
-  const pending = data?.householdAdministration?.pendingOfferCount ?? 0
+  const pending = data?.householdAdministration?.pendingShareRequestCount ?? 0
   return (
     <Navigate
       to={pending > 0 ? '/settings/household/offers' : '/settings/household/codes'}

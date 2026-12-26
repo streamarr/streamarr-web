@@ -3,8 +3,8 @@ import { useApolloClient, useMutation } from '@apollo/client/react'
 import { useEffect, useEffectEvent, useRef, useState, type Ref, type RefObject } from 'react'
 import {
   AcceptProfileShareDocument,
-  RejectProfileShareDocument,
-  ShareOffersDocument,
+  DeclineProfileShareDocument,
+  PendingShareRequestsDocument,
   type MeQuery,
 } from '../graphql/generated/graphql'
 import { readQueriesAgain, refetchAfterReadsInFlight } from '../graphql/readAgain'
@@ -98,7 +98,7 @@ function HouseholdOffers({
   )
   const client = useApolloClient()
   const [accept] = useMutation(AcceptProfileShareDocument)
-  const [decline] = useMutation(RejectProfileShareDocument)
+  const [decline] = useMutation(DeclineProfileShareDocument)
   // The offer whose decline waits for the admin's confirmation. The confirmation shows the offer as
   // the latest read lists it, and closes when that read no longer lists the offer.
   const [declining, setDeclining] = useState<PendingOffer | null>(null)
@@ -139,7 +139,7 @@ function HouseholdOffers({
       // A refused offer may have been decided or withdrawn elsewhere, so the list is read again. The
       // server may also have taken a decision whose answer was lost. In an outage, a failed read would
       // take the offers off the page, so that read keeps them.
-      await (answered ? readAgain() : readQueriesAgain(client, [ShareOffersDocument]))
+      await (answered ? readAgain() : readQueriesAgain(client, [PendingShareRequestsDocument]))
     } finally {
       setChanging(false)
     }
@@ -177,7 +177,7 @@ function HouseholdOffers({
     const payload =
       decision === 'accept'
         ? (await accept({ variables })).data?.acceptProfileShare
-        : (await decline({ variables })).data?.rejectProfileShare
+        : (await decline({ variables })).data?.declineProfileShare
     return { errors: refusalsIn<UserErrorLike>(payload), status: payload?.share?.status }
   }
 
@@ -259,7 +259,7 @@ function HouseholdOffers({
                   name={offer.profile.name}
                   facts={profileFacts(
                     offer.profile,
-                    offer.offeredByDisplayName && `Requested by ${offer.offeredByDisplayName}`,
+                    offer.requestedByDisplayName && `Requested by ${offer.requestedByDisplayName}`,
                   )}
                   expiresAt={offer.expiresAt}
                 >

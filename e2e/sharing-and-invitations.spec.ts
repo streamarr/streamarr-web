@@ -55,7 +55,7 @@ async function fixture(page: Page) {
     if (operationName === 'Libraries' || operationName === 'AdminLibraries')
       return reply({ libraries: [] })
     if (operationName === 'UnreadNotificationCount') return reply({ unreadNotificationCount: 0 })
-    if (operationName === 'ShareOffers')
+    if (operationName === 'PendingShareRequests')
       return reply({
         householdShares: {
           __typename: 'ProfileShareConnection',

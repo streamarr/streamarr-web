@@ -12,10 +12,13 @@ export const menuCountReads = [
   graphql.query('UnreadNotificationCount', () =>
     HttpResponse.json({ data: { unreadNotificationCount: 0 } }),
   ),
-  graphql.query('PendingOfferCount', () =>
+  graphql.query('PendingShareRequestCount', () =>
     HttpResponse.json({
       data: {
-        householdAdministration: { __typename: 'HouseholdAdministration', pendingOfferCount: 0 },
+        householdAdministration: {
+          __typename: 'HouseholdAdministration',
+          pendingShareRequestCount: 0,
+        },
       },
     }),
   ),
@@ -27,7 +30,7 @@ export function managedProfilesFixture(
     id: string
     name: string
     household: { id: string; name: string }
-    linked?: boolean
+    personalProfile?: boolean
     restricted?: boolean
   }[],
   { hasNextPage = false }: { hasNextPage?: boolean } = {},
@@ -37,14 +40,14 @@ export function managedProfilesFixture(
       __typename: 'Me',
       managedProfiles: {
         __typename: 'ManagedProfileConnection',
-        edges: profiles.map(({ id, name, household, linked, restricted = false }) => ({
+        edges: profiles.map(({ id, name, household, personalProfile, restricted = false }) => ({
           node: {
             __typename: 'ManagedProfile',
             profile: {
               __typename: 'ProfileAdministration',
               id,
               name,
-              linked: linked ?? id === PROFILE_ID,
+              personalProfile: personalProfile ?? id === PROFILE_ID,
               restricted,
               household: { __typename: 'HouseholdSummary', ...household },
             },

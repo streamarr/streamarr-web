@@ -8,7 +8,7 @@ import type {
 import type { serveGraphqlSocket } from './graphqlSocket'
 
 export type NotificationFixture = NonNullable<NotificationEdgeFieldsFragment['node']>
-type OfferNode = Extract<NotificationFixture, { __typename: 'ProfileShareOfferedNotification' }>
+type OfferNode = Extract<NotificationFixture, { __typename: 'ProfileShareRequestedNotification' }>
 type InvitationNode = Extract<
   NotificationFixture,
   { __typename: 'ProfileManagerInvitationReceivedNotification' }
@@ -25,7 +25,7 @@ export function hoursAgo(hours: number): string {
 /** An offer of Alex to the reader's Household that waits for a decision, unread. */
 export function offerNotification(overrides: Partial<OfferNode> = {}): OfferNode {
   return {
-    __typename: 'ProfileShareOfferedNotification',
+    __typename: 'ProfileShareRequestedNotification',
     id: 'offer-of-alex',
     message: 'Review the request to share the Profile “Alex” with your Household.',
     latestEventAt: hoursAgo(1),

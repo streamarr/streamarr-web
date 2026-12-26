@@ -1,13 +1,13 @@
-query PendingOfferCount($householdId: ID!) {
+query PendingShareRequestCount($householdId: ID!) {
   householdAdministration(householdId: $householdId) {
     __typename
-    pendingOfferCount
+    pendingShareRequestCount
   }
 }
 
-subscription PendingOfferCountChanged($householdId: ID!) {
+subscription PendingShareRequestCountChanged($householdId: ID!) {
   profileShareChanged {
     __typename
-    pendingOfferCount(householdId: $householdId)
+    pendingShareRequestCount(householdId: $householdId)
   }
 }

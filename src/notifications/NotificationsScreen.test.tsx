@@ -431,7 +431,7 @@ describe('Reading Notifications', () => {
 
   it('shouldMarkOnlyTheOpenedRequestReadWhenTheReaderChoosesReview', async () => {
     server.use(
-      graphql.query('ShareOffers', () =>
+      graphql.query('PendingShareRequests', () =>
         HttpResponse.json({
           data: {
             householdShares: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } },

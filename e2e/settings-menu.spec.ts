@@ -9,7 +9,7 @@ test.beforeEach(async ({ page, request }) => {
   await request.post(`${STUB_URL}/api/auth/refresh`)
   await page.route('**/graphql', async (route) => {
     const { operationName } = route.request().postDataJSON() as { operationName?: string }
-    if (operationName !== 'ShareOffers') return route.fallback()
+    if (operationName !== 'PendingShareRequests') return route.fallback()
     return route.fulfill({
       json: {
         data: {

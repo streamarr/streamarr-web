@@ -218,7 +218,7 @@ describe('The Household in the Profile menu', () => {
   it('shouldGoOnWithTheProfileChosenThereWhenSettingsShowTheOneThatThePersonLeaves', async () => {
     const session = serveHouseholdSession({ watchingAs: 'p-leo' })
     const managed = [
-      { id: 'p-alex', name: 'Alex', household: SMITH_FAMILY, linked: true },
+      { id: 'p-alex', name: 'Alex', household: SMITH_FAMILY, personalProfile: true },
       { id: 'p-leo', name: 'Leo', household: SMITH_FAMILY },
       { id: 'p-mara', name: 'Mara', household: CABIN },
     ]

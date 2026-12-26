@@ -416,7 +416,7 @@ describe('The unread count in the Profile menu', () => {
         reads.unread += 1
         return HttpResponse.json({ data: { unreadNotificationCount: 3 } })
       }),
-      graphql.query('PendingOfferCount', () => {
+      graphql.query('PendingShareRequestCount', () => {
         reads.offers += 1
         return HttpResponse.json({ data: pendingCountData(1) })
       }),
@@ -435,7 +435,7 @@ it('shouldAskForNothingOfTheAccountBeforeAfterAnotherOneSignsIn', async () => {
   const asked: unknown[] = []
   const next = heldAnswer({ me: meFixture({ scope: 'profile', householdRole: 'MEMBER' }) })
   server.use(
-    graphql.query('PendingOfferCount', ({ variables }) => {
+    graphql.query('PendingShareRequestCount', ({ variables }) => {
       asked.push(variables)
       return HttpResponse.json({ data: pendingCountData(1) })
     }),
@@ -458,20 +458,24 @@ it('shouldAskForNothingOfTheAccountBeforeAfterAnotherOneSignsIn', async () => {
   await screen.findByRole('button', { name: /^Profile menu/ })
 
   expect(asked).toEqual([])
-  expect(socket.isLive('PendingOfferCountChanged')).toBe(false)
+  expect(socket.isLive('PendingShareRequestCountChanged')).toBe(false)
 })
 
-function pendingCountData(pendingOfferCount: number) {
-  return { householdAdministration: { __typename: 'HouseholdAdministration', pendingOfferCount } }
+function pendingCountData(pendingShareRequestCount: number) {
+  return {
+    householdAdministration: { __typename: 'HouseholdAdministration', pendingShareRequestCount },
+  }
 }
 
-function pendingCountChanged(pendingOfferCount: number) {
-  return { data: { profileShareChanged: { __typename: 'ProfileShareChange', pendingOfferCount } } }
+function pendingCountChanged(pendingShareRequestCount: number) {
+  return {
+    data: { profileShareChanged: { __typename: 'ProfileShareChange', pendingShareRequestCount } },
+  }
 }
 
 async function followingPendingCount(socket: ReturnType<typeof serveGraphqlSocket>) {
-  await waitFor(() => expect(socket.isLive('PendingOfferCountChanged')).toBe(true))
-  expect(socket.state.variables.get('PendingOfferCountChanged')).toEqual({
+  await waitFor(() => expect(socket.isLive('PendingShareRequestCountChanged')).toBe(true))
+  expect(socket.state.variables.get('PendingShareRequestCountChanged')).toEqual({
     householdId: HOUSEHOLD_ID,
   })
 }
@@ -481,18 +485,18 @@ describe('The count of offers waiting in the Profile menu', () => {
     serveHome()
     let offerReads = 0
     server.use(
-      graphql.query('PendingOfferCount', ({ variables }) => {
+      graphql.query('PendingShareRequestCount', ({ variables }) => {
         expect(variables).toEqual({ householdId: HOUSEHOLD_ID })
         return HttpResponse.json({
           data: {
             householdAdministration: {
               __typename: 'HouseholdAdministration',
-              pendingOfferCount: 120,
+              pendingShareRequestCount: 120,
             },
           },
         })
       }),
-      graphql.query('ShareOffers', () => {
+      graphql.query('PendingShareRequests', () => {
         offerReads += 1
         return HttpResponse.json({ data: offersData([offer()]) })
       }),
@@ -517,12 +521,14 @@ describe('The count of offers waiting in the Profile menu', () => {
   function serveWaitingOffers(offers: OfferNode[]) {
     const held = { offers, reads: 0 }
     server.use(
-      graphql.query('PendingOfferCount', ({ variables }) => {
+      graphql.query('PendingShareRequestCount', ({ variables }) => {
         expect(variables).toEqual({ householdId: HOUSEHOLD_ID })
         held.reads += 1
         return HttpResponse.json({ data: pendingCountData(held.offers.length) })
       }),
-      graphql.query('ShareOffers', () => HttpResponse.json({ data: offersData(held.offers) })),
+      graphql.query('PendingShareRequests', () =>
+        HttpResponse.json({ data: offersData(held.offers) }),
+      ),
     )
     return held
   }
@@ -534,11 +540,11 @@ describe('The count of offers waiting in the Profile menu', () => {
     await menu.findByRole('button', { name: 'Smith Family settings, 1 pending share request' })
     await followingPendingCount(socket)
 
-    socket.publish('PendingOfferCountChanged', pendingCountChanged(120))
+    socket.publish('PendingShareRequestCountChanged', pendingCountChanged(120))
     await menu.findByRole('button', { name: 'Smith Family settings, 99+ pending share requests' })
-    socket.publish('PendingOfferCountChanged', pendingCountChanged(51))
+    socket.publish('PendingShareRequestCountChanged', pendingCountChanged(51))
     await menu.findByRole('button', { name: 'Smith Family settings, 51 pending share requests' })
-    socket.publish('PendingOfferCountChanged', pendingCountChanged(0))
+    socket.publish('PendingShareRequestCountChanged', pendingCountChanged(0))
 
     expect(await menu.findByRole('button', { name: 'Smith Family settings' })).toHaveTextContent(
       /^Smith Family settings$/,
@@ -562,12 +568,12 @@ describe('The count of offers waiting in the Profile menu', () => {
       },
       after.answer,
     )
-    server.use(graphql.query('PendingOfferCount', reads.resolver))
+    server.use(graphql.query('PendingShareRequestCount', reads.resolver))
     const menu = await openTheProfileMenu()
     await followingPendingCount(socket)
     await comeBackOnlineUntil(reads, 2)
 
-    socket.publish('PendingOfferCountChanged', pendingCountChanged(51))
+    socket.publish('PendingShareRequestCountChanged', pendingCountChanged(51))
     await menu.findByRole('button', { name: 'Smith Family settings, 51 pending share requests' })
     onItsWay.resolve()
     await comeBackOnlineUntil(reads, 3)
@@ -581,17 +587,17 @@ describe('The count of offers waiting in the Profile menu', () => {
   it('shouldKeepTheLastWaitingCountWhenTheChangedCountHasAnError', async () => {
     const { socket } = serveHome()
     const reads = readsThatCanBeHeld(() => pendingCountData(1))
-    server.use(graphql.query('PendingOfferCount', reads.resolver))
+    server.use(graphql.query('PendingShareRequestCount', reads.resolver))
     const menu = await openTheProfileMenu()
     await menu.findByRole('button', { name: 'Smith Family settings, 1 pending share request' })
     await followingPendingCount(socket)
     const read = reads.holdNext()
     onTestFinished(read.release)
 
-    socket.publish('PendingOfferCountChanged', {
+    socket.publish('PendingShareRequestCountChanged', {
       data: { profileShareChanged: null },
       errors: [
-        { message: 'Count unavailable', path: ['profileShareChanged', 'pendingOfferCount'] },
+        { message: 'Count unavailable', path: ['profileShareChanged', 'pendingShareRequestCount'] },
       ],
     })
     await read.arrived
@@ -646,11 +652,11 @@ describe('The count of offers waiting in the Profile menu', () => {
 
     held.offers = [offerOfLeo(), offer()]
     socket.publish('ProfileShareChanged', shareChanged(LEO_OFFER, liveShare(offerOfLeo())))
-    socket.publish('PendingOfferCountChanged', pendingCountChanged(held.offers.length))
+    socket.publish('PendingShareRequestCountChanged', pendingCountChanged(held.offers.length))
     await menu.findByRole('button', { name: 'Smith Family settings, 2 pending share requests' })
     held.offers = [offerOfLeo()]
     socket.publish('ProfileShareChanged', shareChanged(OFFER_ID, liveShare({ status: 'ACTIVE' })))
-    socket.publish('PendingOfferCountChanged', pendingCountChanged(held.offers.length))
+    socket.publish('PendingShareRequestCountChanged', pendingCountChanged(held.offers.length))
 
     await menu.findByRole('button', { name: 'Smith Family settings, 1 pending share request' })
   })
@@ -667,7 +673,7 @@ describe('The count of offers waiting in the Profile menu', () => {
       socket.state.subscribes.filter((name) => name === operation).length
     const before = {
       unread: subscribesTo('NotificationsChanged'),
-      waiting: subscribesTo('PendingOfferCountChanged'),
+      waiting: subscribesTo('PendingShareRequestCountChanged'),
     }
     server.use(
       // Only a read sent after the menu has subscribed again counts what it missed.
@@ -675,8 +681,8 @@ describe('The count of offers waiting in the Profile menu', () => {
         const missed = subscribesTo('NotificationsChanged') > before.unread
         return HttpResponse.json({ data: { unreadNotificationCount: missed ? 4 : 3 } })
       }),
-      graphql.query('PendingOfferCount', () => {
-        const missed = subscribesTo('PendingOfferCountChanged') > before.waiting
+      graphql.query('PendingShareRequestCount', () => {
+        const missed = subscribesTo('PendingShareRequestCountChanged') > before.waiting
         return HttpResponse.json({ data: pendingCountData(missed ? 2 : 1) })
       }),
     )
@@ -686,7 +692,7 @@ describe('The count of offers waiting in the Profile menu', () => {
       extensions: { code: 'SUBSCRIPTION_OVERFLOW' },
     }
     socket.reject('NotificationsChanged', overflow)
-    socket.reject('PendingOfferCountChanged', overflow)
+    socket.reject('PendingShareRequestCountChanged', overflow)
 
     await menu.findByRole(
       'button',
@@ -706,7 +712,7 @@ describe('The count of offers waiting in the Profile menu', () => {
 
     held.offers = []
     socket.publish('ProfileShareChanged', shareChanged(OFFER_ID, liveShare({ status: 'ACTIVE' })))
-    socket.publish('PendingOfferCountChanged', pendingCountChanged(held.offers.length))
+    socket.publish('PendingShareRequestCountChanged', pendingCountChanged(held.offers.length))
     await user.click(screen.getByRole('button', { name: /^Profile menu/ }))
 
     const menu = within(await screen.findByTestId('profile-menu'))
@@ -721,7 +727,7 @@ describe('The count of offers waiting in the Profile menu', () => {
     const reads = readsThatCanBeHeld(() => pendingCountData(held.offers.length))
     const counted = { calls: 0 }
     server.use(
-      graphql.query('PendingOfferCount', () => {
+      graphql.query('PendingShareRequestCount', () => {
         counted.calls += 1
         return reads.resolver()
       }),
@@ -740,7 +746,7 @@ describe('The count of offers waiting in the Profile menu', () => {
 
     held.offers = []
     socket.publish('ProfileShareChanged', shareChanged(OFFER_ID, liveShare({ status: 'ACTIVE' })))
-    socket.publish('PendingOfferCountChanged', pendingCountChanged(held.offers.length))
+    socket.publish('PendingShareRequestCountChanged', pendingCountChanged(held.offers.length))
     await screen.findByRole('button', { name: 'Profile menu (Owner)' })
     // Holding the next read keeps it from bringing the answer without the offer on its own.
     const next = reads.holdNext()
@@ -764,7 +770,7 @@ describe('The count of offers waiting in the Profile menu', () => {
       () => HttpResponse.json({ errors: [{ message: 'The offers could not be read.' }] }),
       later.answer,
     )
-    server.use(graphql.query('PendingOfferCount', reads.resolver))
+    server.use(graphql.query('PendingShareRequestCount', reads.resolver))
     const menu = await openTheProfileMenu()
 
     // The next read goes out only once the failed one has settled.
@@ -792,7 +798,7 @@ describe('The count of offers waiting in the Profile menu', () => {
 
     expect(menu.queryByRole('button', { name: /^Smith Family settings/ })).not.toBeInTheDocument()
     expect(held.reads).toBe(0)
-    expect(socket.isLive('PendingOfferCountChanged')).toBe(false)
+    expect(socket.isLive('PendingShareRequestCountChanged')).toBe(false)
     expect(socket.isLive('ProfileShareChanged')).toBe(false)
   })
 })
@@ -813,7 +819,9 @@ describe('The dot on the Profile menu', () => {
   it('shouldMarkTheAvatarWhenOffersWait', async () => {
     serveHome()
     server.use(
-      graphql.query('PendingOfferCount', () => HttpResponse.json({ data: pendingCountData(1) })),
+      graphql.query('PendingShareRequestCount', () =>
+        HttpResponse.json({ data: pendingCountData(1) }),
+      ),
     )
 
     renderAppAt('/')

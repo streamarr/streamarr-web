@@ -1,7 +1,10 @@
 import type { WatchQueryFetchPolicy } from '@apollo/client'
 import { useQuery } from '@apollo/client/react'
 import { useState } from 'react'
-import { ShareOffersDocument, type ShareOffersQuery } from '../graphql/generated/graphql'
+import {
+  PendingShareRequestsDocument,
+  type PendingShareRequestsQuery,
+} from '../graphql/generated/graphql'
 import { useLiveList } from '../graphql/liveList'
 import {
   createShareListUpdater,
@@ -13,7 +16,7 @@ import {
 import { useNow } from './useNow'
 import { useShareChanges } from './useShareChanges'
 
-type ListedOffer = ShareOffersQuery['householdShares']['edges'][number]['node']
+type ListedOffer = PendingShareRequestsQuery['householdShares']['edges'][number]['node']
 type OfferedProfile = NonNullable<ListedOffer['profile']>
 /** An offer as the page lists it: one whose Profile the server names. */
 export type PendingOffer = ListedOffer & { profile: OfferedProfile }
@@ -30,7 +33,7 @@ export function useWaitingOffers(
   const variables = { householdId }
   const [applyChange] = useState(createShareListUpdater)
   const liveOffers = useLiveList({
-    query: ShareOffersDocument,
+    query: PendingShareRequestsDocument,
     variables,
     keyOf: placedShareId,
     apply: (data, placed: PlacedShare) => {
@@ -40,12 +43,12 @@ export function useWaitingOffers(
   })
   useShareChanges(
     (change) => {
-      const placed = placedShare(change, change.offersPlacement, variables)
+      const placed = placedShare(change, change.pendingShareRequestsPlacement, variables)
       if (placed) liveOffers.receive(placed)
     },
     { skip },
   )
-  const query = useQuery(ShareOffersDocument, {
+  const query = useQuery(PendingShareRequestsDocument, {
     variables,
     fetchPolicy,
     context: liveOffers.context,

@@ -43,7 +43,7 @@ describe('Household settings in the Profile menu', () => {
     expect(menu.queryByText(/^Admin of/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Profile menu (Alex)' })).toBeVisible()
     await waitFor(() => expect(session.socket.isLive('NotificationsChanged')).toBe(true))
-    expect(session.socket.isLive('PendingOfferCountChanged')).toBe(false)
+    expect(session.socket.isLive('PendingShareRequestCountChanged')).toBe(false)
     expect(session.offerCounts).toBe(0)
   })
 })

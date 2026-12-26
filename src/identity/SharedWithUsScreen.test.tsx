@@ -81,8 +81,8 @@ function share(overrides: Partial<ShareNode> = {}): ShareNode {
     status: 'ACTIVE',
     requiredByAccountMembership: false,
     profile: sharedProfile(),
-    offeredByDisplayName: 'Sam',
-    visitor: true,
+    requestedByDisplayName: 'Sam',
+    visitingProfile: true,
     ...overrides,
   }
 }
@@ -400,7 +400,7 @@ describe('What is shared with the Household', () => {
       share({
         id: 'b',
         profile: sharedProfile({ id: 'robin', name: 'Robin' }),
-        offeredByDisplayName: null,
+        requestedByDisplayName: null,
       }),
       share({ id: 'c', profile: null }),
     ])
@@ -1197,7 +1197,11 @@ describe('What is shared with the Household as shares change elsewhere', () => {
       data: {
         profileShareChanged: {
           ...event.data.profileShareChanged,
-          visitorsPlacement: { __typename: 'ProfileShareEdge', cursor: changed.id, orderKey },
+          visitingProfilesPlacement: {
+            __typename: 'ProfileShareEdge',
+            cursor: changed.id,
+            orderKey,
+          },
         },
       },
     }
@@ -1681,7 +1685,7 @@ describe('What is shared with the Household as shares change elsewhere', () => {
       'ProfileShareChanged',
       shareChanged(
         'own',
-        liveShare({ id: 'own', profileId: 'own', visitor: false, status: 'ACTIVE' }),
+        liveShare({ id: 'own', profileId: 'own', visitingProfile: false, status: 'ACTIVE' }),
       ),
     )
     socket.publish('ProfileShareChanged', shareChanged(robin.id, robin))

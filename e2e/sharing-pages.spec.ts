@@ -97,7 +97,7 @@ test('each share offer puts its decisions below the offer at phone width', async
   page,
   request,
 }) => {
-  await serveSharingPages(page, request, { ShareOffers: THREE_OFFERS })
+  await serveSharingPages(page, request, { PendingShareRequests: THREE_OFFERS })
   await page.goto('/settings/household/offers')
 
   await expectEachActionBelowItsText(page.getByRole('listitem'))
@@ -157,7 +157,7 @@ test('a pending share request is a blue card led by the name of the Profile', as
   page,
   request,
 }) => {
-  await serveSharingPages(page, request, { ShareOffers: THREE_OFFERS })
+  await serveSharingPages(page, request, { PendingShareRequests: THREE_OFFERS })
   await page.goto('/settings/household/offers')
   const card = page.getByRole('listitem').first()
   const name = card.getByText('Mara', { exact: true })
@@ -190,7 +190,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     page,
     request,
   }) => {
-    await serveSharingPages(page, request, { ShareOffers: THREE_OFFERS })
+    await serveSharingPages(page, request, { PendingShareRequests: THREE_OFFERS })
     await page.emulateMedia({ colorScheme })
     await page.goto('/settings/household/offers')
     const card = page.getByRole('listitem').first()
@@ -364,12 +364,12 @@ for (const { path, name, before, confirm } of [
   }) => {
     await serveSharingPages(page, request, {
       ProfileShares: alexsShares,
-      ShareOffers: THREE_OFFERS,
+      PendingShareRequests: THREE_OFFERS,
     })
     // The change is never answered, so the buttons of the page stay disabled.
     await page.route('**/graphql', (route) => {
       const { operationName } = route.request().postDataJSON() as { operationName?: string }
-      if (/^(Cancel|Reject)ProfileShare$/.test(operationName ?? '')) return undefined
+      if (/^(Cancel|Decline)ProfileShare$/.test(operationName ?? '')) return undefined
       return route.fallback()
     })
     const action = page.getByRole('button', { name })
@@ -434,7 +434,7 @@ test('a hover moves the fill of a main button, on the page and on the blue card,
 }) => {
   await serveSharingPages(page, request, {
     HouseholdShareCodes: THREE_CODES,
-    ShareOffers: THREE_OFFERS,
+    PendingShareRequests: THREE_OFFERS,
   })
   await page.goto('/settings/household/codes')
   const issue = page.getByRole('button', { name: 'Issue a share code' })

@@ -22,7 +22,7 @@ export type ProfileShareRow = ProfileSharesQuery['profileShares']['edges'][numbe
 const LIVE_STATUSES: readonly ProfileShareStatus[] = ['PENDING', 'ACTIVE']
 /** The offers and shares that are over. */
 const OVER_STATUSES: readonly ProfileShareStatus[] = [
-  'REJECTED',
+  'DECLINED',
   'CANCELED',
   'EXPIRED',
   'INVALIDATED',

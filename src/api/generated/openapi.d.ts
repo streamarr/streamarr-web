@@ -610,6 +610,7 @@ export interface components {
             /** @enum {string} */
             householdRole?: "ADMIN" | "MEMBER";
             householdsLosingProfileAccess?: string[];
+            householdsToRequestAgain?: string[];
             /** Format: int32 */
             maximumAllowedRatingAge?: number | null;
             /** @enum {string} */
@@ -617,7 +618,6 @@ export interface components {
             /** @enum {string} */
             profileKind?: "KID" | "ADULT";
             profileName?: string;
-            profileShareOfferTargets?: string[];
             recipientEmail?: string;
             remainingManagers?: string[];
         };

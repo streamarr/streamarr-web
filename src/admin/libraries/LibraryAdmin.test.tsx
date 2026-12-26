@@ -1083,7 +1083,7 @@ describe('library administration', () => {
         'LibraryRemoved',
         'LibraryStatusChanged',
         'NotificationsChanged',
-        'PendingOfferCountChanged',
+        'PendingShareRequestCountChanged',
       ]),
     )
     expect(state.socket.state.connections).toBe(1)

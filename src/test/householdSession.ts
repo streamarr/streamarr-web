@@ -84,15 +84,18 @@ export function serveHouseholdSession({
     graphql.query('Me', () => HttpResponse.json({ data: { me: me() } })),
     needsProfile('Libraries', () => ({ libraries: [] })),
     needsProfile('Home', () => ({ continueWatching: watchingConnection([]), libraries: [] })),
-    graphql.query('PendingOfferCount', () => {
+    graphql.query('PendingShareRequestCount', () => {
       session.offerCounts += 1
       return HttpResponse.json({
         data: {
-          householdAdministration: { __typename: 'HouseholdAdministration', pendingOfferCount: 1 },
+          householdAdministration: {
+            __typename: 'HouseholdAdministration',
+            pendingShareRequestCount: 1,
+          },
         },
       })
     }),
-    graphql.query('ShareOffers', () =>
+    graphql.query('PendingShareRequests', () =>
       HttpResponse.json({
         data: {
           householdShares: {
