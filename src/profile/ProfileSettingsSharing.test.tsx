@@ -588,13 +588,16 @@ describe('a share code that the person typed and did not send', () => {
     const openMenu = async ({ user }: ReturnType<typeof renderAppAt>) =>
       user.click(await screen.findByRole('button', { name: /^Profile menu/ }))
 
-    async function typeHalfACode() {
-      const session = serveHouseholdSession({ alex: { pinConfigured: true } })
+    async function typeHalfACode(watchingAs: 'p-alex' | 'p-leo' = 'p-alex') {
+      const session = serveHouseholdSession({ alex: { pinConfigured: true }, watchingAs })
       serveShares()
       server.use(
         graphql.query('ManagedProfiles', () =>
           HttpResponse.json({
-            data: managedProfilesFixture([{ ...ALEX, id: 'p-alex', linked: true }]),
+            data: managedProfilesFixture([
+              { ...ALEX, id: 'p-alex', linked: true },
+              { ...ROBIN, id: 'p-leo', name: 'Leo' },
+            ]),
           }),
         ),
         http.post('/api/auth/refresh/revoke', () => new HttpResponse(null, { status: 204 })),
@@ -628,6 +631,16 @@ describe('a share code that the person typed and did not send', () => {
 
       expect(await pinOfAlex()).toBeVisible()
       expect(session.requests).toEqual(['select-household Cabin'])
+    })
+
+    it('shouldAskForThePinWithoutAQuestionWhenThePersonSwitchesTheProfile', async () => {
+      const { app } = await typeHalfACode('p-leo')
+      await openMenu(app)
+
+      await app.user.click(screen.getByRole('button', { name: /^Alex/ }))
+
+      expect(await pinOfAlex()).toBeVisible()
+      expect(screen.queryByRole('dialog', QUESTION)).not.toBeInTheDocument()
     })
   })
 })

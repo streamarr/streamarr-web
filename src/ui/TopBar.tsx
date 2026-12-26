@@ -93,7 +93,7 @@ function AccountMenu({ me, toSignIn }: Readonly<{ me: Me; toSignIn: () => void }
       onNotifications={() => navigate({ to: '/notifications' })}
       onPinRequired={(profileId) => {
         const search = { profile: profileId, ...backTo(router.state.location.href) }
-        return navigate({ to: '/select-profile', search })
+        return navigate({ to: '/select-profile', search, ...AFTER_SESSION_CHANGE })
       }}
       onSignedOut={toSignIn}
       onUnauthenticated={signInAgain}
