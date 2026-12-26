@@ -384,7 +384,8 @@ describe('the open list of a Profile’s managers', () => {
   it('shouldStayWhenAReadFromBeforeThePersonManagedTheProfileAgainAnswersLate', async () => {
     const { changes, socket, state } = await follow(ROBIN)
     const reads = readsThatCanBeHeld(() => ({ ...managedProfilesFixture(state.managed) }))
-    server.use(graphql.query('ManagedProfiles', reads.resolver))
+    const answers = vi.fn(reads.resolver)
+    server.use(graphql.query('ManagedProfiles', answers))
     const read = reads.holdNext()
     state.managed = [ALEX, SAM]
     act(() => socket.publish('NotificationsChanged', notificationsChanged([removalNews()])))
@@ -394,8 +395,10 @@ describe('the open list of a Profile’s managers', () => {
 
     changes.manager(managerEdge(ALEX_MANAGES))
     await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Kim']))
+    await waitFor(() => expect(answers).toHaveResolvedTimes(1))
     const seen = textsThatAppear()
     read.release()
+    await waitFor(() => expect(answers).toHaveResolvedTimes(2))
 
     changes.manager(managerEdge(JO_MANAGES))
     await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Jo', 'Kim']))
