@@ -82,15 +82,20 @@ export function Picker({
     setFailure(refusalMessage(error, fallback))
   }
 
-  // The gate shows its own refusals; only a dead session is taken off its hands.
-  async function select(request: () => Promise<AuthTokens>) {
+  // The gate shows its own refusals; only a dead session is taken off its hands. The browser's Back
+  // leaves the gate while its PIN is on its way, so that choice counts for the grid as well.
+  async function unlock(profileId: string, pin: string) {
+    if (choosing) return
+    setBusy(profileId)
     try {
-      onProfileSelected(await request())
+      onProfileSelected(await selectProfile(profileId, pin))
     } catch (error) {
       if (!isSessionRefusal(error)) {
         throw error
       }
       onUnauthenticated()
+    } finally {
+      setBusy(null)
     }
   }
 
@@ -120,7 +125,7 @@ export function Picker({
         profileName={gated.name}
         paletteIndex={profiles.findIndex((profile) => profile.id === gated.id)}
         onSwitchProfile={onPinDismissed}
-        onSubmit={(pin: string) => select(() => selectProfile(gated.id, pin))}
+        onSubmit={(pin) => unlock(gated.id, pin)}
       />
     )
   }

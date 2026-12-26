@@ -66,7 +66,12 @@ describe('Picker', () => {
               profiles: [
                 profileFixture(),
                 profileFixture({ id: 'p-mara', name: 'Mara', personal: false }),
-                profileFixture({ id: 'p-toni', name: 'Toni', pinConfigured: true }),
+                profileFixture({
+                  id: 'p-toni',
+                  name: 'Toni',
+                  personal: false,
+                  pinConfigured: true,
+                }),
               ],
               usableHouseholds: [
                 { id: HOUSEHOLD_ID, name: 'Smith Family', membership: true },
