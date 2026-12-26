@@ -6,7 +6,6 @@ import type { MeQuery } from '../graphql/generated/graphql'
 import { useHouseholdSwitch } from '../identity/useHouseholdSwitch'
 import { useMe } from '../identity/useMe'
 import { useLibraries } from '../media/useLibraries'
-import { followedTo } from '../profile/useFollowWatchedProfile'
 import { Lockup } from './Lockup'
 import { useMenuCounts } from './MenuCountsProvider'
 import { ProfileMenu } from './ProfileMenu'
@@ -92,8 +91,8 @@ function AccountMenu({ me, toSignIn }: Readonly<{ me: Me; toSignIn: () => void }
       onHouseholdSettings={() => navigate({ to: '/settings/household' })}
       onNotifications={() => navigate({ to: '/notifications' })}
       onPinRequired={(profileId) => {
-        const page = followedTo(router.state.location.href, me.selectedProfile?.id, profileId)
-        return navigate({ to: '/select-profile', search: { profile: profileId, ...backTo(page) } })
+        const search = { profile: profileId, ...backTo(router.state.location.href) }
+        return navigate({ to: '/select-profile', search })
       }}
       onSignedOut={toSignIn}
       onUnauthenticated={signInAgain}

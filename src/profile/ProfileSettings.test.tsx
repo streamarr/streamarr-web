@@ -9,6 +9,7 @@ import {
   comeBackOnline,
   comeBackOnlineUntil,
   networkFailure,
+  PROFILE_REQUIRED,
   refusedWith,
 } from '../test/graphqlResponses'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
@@ -23,6 +24,7 @@ import { meFixture, profileFixture } from '../test/meFixture'
 import { renderAppAt } from '../test/render'
 import { deferred } from '../test/deferred'
 import { managedProfilesFixture, server } from '../test/server'
+import { signIn } from '../test/signIn'
 import { ALEX, ROBIN, SAM, serveSettingsProfiles, type TestProfile } from '../test/settingsProfiles'
 
 const LANGUAGES = '/settings/profile/languages'
@@ -687,10 +689,8 @@ describe('a switch of the watched Profile while Profile settings are open', () =
     expect(screen.queryByText(/^You (no longer|don't) manage/)).not.toBeInTheDocument()
   })
 
-  it.each([
-    ['goes on with the next one', ALEX, "Robin's languages", ROBIN],
-    ['stays with another one', SAM, "Sam's languages", SAM],
-  ])('shouldComeBackFromThePinToAPageThat(%s)', async (_, shown, title, after) => {
+  /** Alex watches, and Robin asks for a PIN; the server selects whichever of them is chosen. */
+  function serveRobinBehindAPin() {
     const state = serveSettingsProfiles()
     server.use(
       graphql.query('Me', () =>
@@ -711,11 +711,19 @@ describe('a switch of the watched Profile while Profile settings are open', () =
           },
         }),
       ),
-      http.post('/api/auth/select-profile', () => {
-        state.watching = ROBIN
+      http.post('/api/auth/select-profile', async ({ request }) => {
+        const { profileId } = (await request.json()) as { profileId: string }
+        state.watching = profileId === ROBIN.id ? ROBIN : ALEX
         return HttpResponse.json({ accessTokenExpiresAt: hoursAgo(-1), scope: 'profile' })
       }),
     )
+  }
+
+  it.each([
+    ['goes on with the next one', ALEX, "Robin's languages", ROBIN],
+    ['stays with another one', SAM, "Sam's languages", SAM],
+  ])('shouldComeBackFromThePinToAPageThat(%s)', async (_, shown, title, after) => {
+    serveRobinBehindAPin()
     const { router, user } = renderAppAt(languagesOf(shown))
     await heading(shown === ALEX ? 'Your languages' : "Sam's languages")
 
@@ -725,7 +733,64 @@ describe('a switch of the watched Profile while Profile settings are open', () =
     await user.click(screen.getByRole('button', { name: 'Unlock' }))
 
     expect(await heading(title)).toBeVisible()
-    expect(router.state.location.href).toBe(languagesOf(after))
+    await waitFor(() => expect(router.state.location.href).toBe(languagesOf(after)))
+  })
+
+  it('shouldGoOnWithTheNextOneWhenThePersonReloadsThePageThatAsksForThePin', async () => {
+    serveRobinBehindAPin()
+    const search = new URLSearchParams({ profile: ROBIN.id, redirect: languagesOf(ALEX) })
+    const { router, user } = renderAppAt(`/select-profile?${search.toString()}`)
+
+    await user.type(await screen.findByLabelText('PIN'), '4242')
+    await user.click(screen.getByRole('button', { name: 'Unlock' }))
+
+    expect(await heading("Robin's languages")).toBeVisible()
+    expect(router.state.location.href).toBe(languagesOf(ROBIN))
+  })
+
+  it('shouldComeBackToTheSamePageWhenThePersonLeavesThePinAndGoesOnAsBefore', async () => {
+    serveRobinBehindAPin()
+    const { router, user } = renderAppAt(languagesOf(ALEX))
+    await heading('Your languages')
+    await user.click(screen.getByRole('button', { name: /^Profile menu/ }))
+    await user.click(await screen.findByRole('button', { name: 'Robin (PIN protected)' }))
+
+    await user.click(await screen.findByRole('button', { name: 'Switch Profile' }))
+    await user.click(await screen.findByRole('button', { name: 'Alex' }))
+
+    expect(await heading('Your languages')).toBeVisible()
+    expect(router.state.location.href).toBe(languagesOf(ALEX))
+  })
+
+  it('shouldStayWithTheAddressedProfileWhenThePersonPicksAnotherOneAfterANewSignIn', async () => {
+    const state = serveSettingsProfiles({ watching: ROBIN })
+    server.use(
+      graphql.query('Libraries', () =>
+        HttpResponse.json(state.watching ? { data: { libraries: [] } } : PROFILE_REQUIRED),
+      ),
+      http.post('/api/auth/refresh/revoke', () => new HttpResponse(null, { status: 204 })),
+      http.post('/api/auth/login', () => {
+        state.watching = null
+        return HttpResponse.json({ accessTokenExpiresAt: hoursAgo(-1), scope: 'account' })
+      }),
+      http.post('/api/auth/select-profile', () => {
+        state.watching = ALEX
+        return HttpResponse.json({ accessTokenExpiresAt: hoursAgo(-1), scope: 'profile' })
+      }),
+    )
+    const { router, user } = renderAppAt(languagesOf(ROBIN))
+    await heading("Robin's languages")
+    await user.click(screen.getByRole('button', { name: /^Profile menu/ }))
+    await user.click(await screen.findByRole('button', { name: 'Sign out' }))
+    await screen.findByRole('heading', { name: 'Sign in' })
+    await act(() => router.navigate({ to: '/login', search: { redirect: languagesOf(ROBIN) } }))
+    await signIn(user)
+
+    await user.click(await screen.findByRole('button', { name: 'Alex' }))
+
+    await screen.findByRole('button', { name: 'Profile menu (Alex)' })
+    expect(await heading("Robin's languages")).toBeVisible()
+    expect(router.state.location.href).toBe(languagesOf(ROBIN))
   })
 
   it('shouldStayWithTheChosenProfileWhenItIsAnotherThanTheOneThatThePersonLeaves', async () => {

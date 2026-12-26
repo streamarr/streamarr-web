@@ -70,7 +70,8 @@ function RootLayout() {
   if (current !== known) setKnown(current)
   const pathname = useLocation({ select: (location) => location.pathname })
   const { subscriptions } = Route.useRouteContext()
-  useFollowWatchedProfile(profileId, signedIn)
+  // The answer before this one can be of the sign-in before this one.
+  useFollowWatchedProfile(me.data?.me.selectedProfile?.id, signedIn)
   return (
     <AmbientThemeProvider>
       <SwitchFocusProvider pathname={pathname}>

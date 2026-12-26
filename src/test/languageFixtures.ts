@@ -60,11 +60,15 @@ export function languageSettingsFixture({
   managed?: boolean
   saved?: ProfileLanguagePreferencesFieldsFragment
 } = {}): LanguageSettingsQuery {
+  const preferencesOfTheSelected = () => {
+    if (!selectedId) return null
+    return selectedId === profileId ? saved : profileLanguagesFixture()
+  }
   return {
     me: {
       __typename: 'Me',
       selectedProfile: selectedId ? { __typename: 'SelectableProfile', id: selectedId } : null,
-      languagePreferences: selectedId === profileId ? saved : null,
+      languagePreferences: preferencesOfTheSelected(),
     },
     profileAdministration: managed
       ? {
