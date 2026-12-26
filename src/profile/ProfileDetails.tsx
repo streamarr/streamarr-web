@@ -79,7 +79,7 @@ export function ProfileDetails({
       current = false
     }
   }, [disagree, query.error])
-  const { notice, count, heading, announce, dismiss } = usePageNotice()
+  const { notice, count, about, heading, announce, settle, dismiss } = usePageNotice()
   useLandingNotice(announce)
   useEndOfRight(profile, query.data && details, manages, announce)
   const content = useFocusFallback(heading)
@@ -108,7 +108,14 @@ export function ProfileDetails({
           details={details}
           readManagedAgain={readManagedAgain}
           onChanged={announce}
-          forManagers={{ ownHousehold, sayOnLeaving, linkSource, heading }}
+          forManagers={{
+            ownHousehold,
+            sayOnLeaving,
+            linkSource,
+            about,
+            onSettled: settle,
+            heading,
+          }}
         />
       )}
     </div>
@@ -129,7 +136,7 @@ function Settings({
   /** What only the settings of a manager need. */
   forManagers: Pick<
     ComponentProps<typeof ManagerSettings>,
-    'ownHousehold' | 'sayOnLeaving' | 'linkSource' | 'heading'
+    'ownHousehold' | 'sayOnLeaving' | 'linkSource' | 'about' | 'onSettled' | 'heading'
   >
 }>) {
   const changes = useProfileChanges(profile, readManagedAgain)

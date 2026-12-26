@@ -454,6 +454,21 @@ describe('what the person is doing when a change arrives', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('shouldTakeAwayTheNoticeThatAManagerLeftOnceTheyManageTheProfileAgain', async () => {
+    const { changes, user } = await follow(ALEX, { managers: [ALEX_OWNS, KIM_MANAGES] })
+    await user.click(screen.getByRole('button', { name: 'Remove Kim' }))
+    await screen.findByRole('dialog')
+    changes.manager(removedFromList(KIM_MANAGES.accountId))
+    await status('Kim no longer manages your Profile.')
+
+    changes.manager(managerEdge(KIM_MANAGES))
+
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Kim']))
+    await waitFor(() =>
+      expect(screen.queryByText('Kim no longer manages your Profile.')).not.toBeInTheDocument(),
+    )
+  })
+
   it('shouldSayInAnOpenQuestionWhatIsStillCanceledWithTheManager', async () => {
     const { changes, user } = await follow(ALEX, {
       managers: [ALEX_OWNS, KIM_MANAGES],

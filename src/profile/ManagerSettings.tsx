@@ -25,6 +25,8 @@ export function ManagerSettings({
   sayOnLeaving,
   linkSource,
   onChanged,
+  about,
+  onSettled,
   heading,
 }: Readonly<{
   profile: SettingsProfile
@@ -33,6 +35,9 @@ export function ManagerSettings({
   sayOnLeaving: (text: string) => void
   linkSource: LinkSource
   onChanged: ReturnType<typeof usePageNotice>['announce']
+  /** What the page's notice is about, and how it takes its last words or goes. */
+  about: string | undefined
+  onSettled: ReturnType<typeof usePageNotice>['settle']
   heading: RefObject<HTMLHeadingElement | null>
 }>) {
   const client = useApolloClient()
@@ -70,6 +75,8 @@ export function ManagerSettings({
         readManagedAgain={readManagedAgain}
         linkSource={linkSource}
         onChanged={onChanged}
+        about={about}
+        onSettled={onSettled}
         heading={heading}
       />
       {deletable && managers && (shares.shares || !!shares.error) && (
