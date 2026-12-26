@@ -1,66 +1,62 @@
 .appearance {
-  margin: var(--spacing-6) var(--spacing-10);
-  padding: 0;
-  border: none;
-  min-width: 0;
-
-  & legend {
-    padding: 0;
-    margin-bottom: var(--spacing-6);
-    font-size: var(--font-size-label);
-    color: var(--text-secondary);
-  }
-}
-
-.options {
   display: flex;
-  background: var(--surface-panel);
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 2px;
+  border: 0;
   border-radius: var(--radius-md);
-  padding: var(--spacing-4);
-  gap: var(--spacing-4);
+  background: var(--surface-panel);
 
   & label {
     position: relative;
-    flex: 1;
+    display: block;
   }
 
   & input {
     position: absolute;
     inset: 0;
-    margin: 0;
     width: 100%;
     height: 100%;
+    margin: 0;
     opacity: 0;
     cursor: pointer;
   }
+}
 
-  & span {
-    display: block;
-    text-align: center;
-    padding: var(--spacing-8) 0;
-    border-radius: var(--radius-sm);
+.glyph {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 26px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+
+  @media (pointer: coarse) {
+    width: 44px;
+    height: 44px;
+  }
+
+  input:hover + & {
     color: var(--text-primary);
-    font-size: var(--font-size-body);
-    font-weight: var(--font-weight-medium);
   }
 
-  & input:hover + span {
-    background: var(--surface-panel-strong);
+  input:checked + & {
+    background: var(--surface-panel-heavy);
+    color: var(--indicator-active-track);
   }
 
-  & input:checked + span {
-    background: var(--selection-active);
-    color: var(--text-on-selection);
-  }
-
-  & input:focus-visible + span {
+  input:focus-visible + & {
     outline: 2px solid var(--indicator-active-track);
     outline-offset: 2px;
   }
 
+  /* Forced colours would draw all three alike. */
   @media (forced-colors: active) {
-    & input:checked + span {
-      text-decoration: underline;
+    input:checked + & {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
     }
   }
 }

@@ -1,0 +1,61 @@
+.choice {
+  composes: row from './ProfileMenu.module.css';
+}
+
+/* Named with its row, because the shared row's own style can come later in the page. */
+.choice.current {
+  /* The standard grey reaches only 4.40:1 on this row in the dark appearance. */
+  --text-secondary: light-dark(var(--color-ink-60), var(--color-alpha-60));
+  background: var(--surface-panel);
+}
+
+.choice:is(:disabled, [aria-disabled='true']) {
+  cursor: default;
+}
+
+/* Only a locked Profile reads dimmed; the current row is no choice, but it is what is selected. */
+.choice:disabled:not(.current) {
+  color: var(--text-secondary);
+}
+
+.initials {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-label);
+  font-weight: var(--font-weight-semibold);
+}
+
+.onColor {
+  color: var(--color-white);
+}
+
+.onGrey {
+  background: var(--surface-panel-heavy);
+  color: var(--text-primary);
+}
+
+.words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.name {
+  font-size: var(--font-size-emphasis);
+  font-weight: var(--font-weight-semibold);
+}
+
+.detail {
+  color: var(--text-secondary);
+  font-size: var(--font-size-label);
+}
+
+.choice .check {
+  margin-left: auto;
+  color: var(--indicator-active-track);
+}

@@ -2,6 +2,7 @@ import { Link, useLocation, useNavigate } from '@tanstack/react-router'
 import { useSignInAgain } from '../auth/useSignInAgain'
 import { useSignOut } from '../auth/useSignOut'
 import type { MeQuery } from '../graphql/generated/graphql'
+import { useHouseholdSwitch } from '../identity/useHouseholdSwitch'
 import { useMe } from '../identity/useMe'
 import { useLibraries } from '../media/useLibraries'
 import { Lockup } from './Lockup'
@@ -74,6 +75,7 @@ function AccountTrail() {
 function AccountMenu({ me, toSignIn }: Readonly<{ me: Me; toSignIn: () => void }>) {
   const navigate = useNavigate()
   const signInAgain = useSignInAgain()
+  const switchHousehold = useHouseholdSwitch(me)
   const { unreadNotifications, waitingOffers } = useMenuCounts()
 
   return (
@@ -81,6 +83,7 @@ function AccountMenu({ me, toSignIn }: Readonly<{ me: Me; toSignIn: () => void }
       me={me}
       unreadNotifications={unreadNotifications}
       waitingOffers={waitingOffers}
+      onHouseholdChosen={switchHousehold}
       onServerSettings={() => navigate({ to: '/settings/server/libraries' })}
       onProfileSettings={() => navigate({ to: '/settings/profile/languages' })}
       onHouseholdSettings={() => navigate({ to: '/settings/household' })}

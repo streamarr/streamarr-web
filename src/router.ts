@@ -1,6 +1,7 @@
 import type { ApolloClient } from '@apollo/client'
 import { createRouter, type RouterHistory } from '@tanstack/react-router'
 import { inactiveRenewalBridge, type RenewalBridge } from './auth/renewalBridge'
+import { backTo } from './auth/resume'
 import { createSessionStore, probeSession } from './auth/session'
 import { type AuthRoute, createApolloClient } from './graphql/client'
 import { createSubscriptionTransport } from './graphql/subscriptionTransport'
@@ -47,7 +48,7 @@ export function createAppRouter({
       const { pathname, href } = router.latestLocation
       // The picker already knows whose PIN it asks for and where it leads.
       if (pathname === route) return
-      void router.navigate({ to: route, search: href === '/' ? {} : { redirect: href } })
+      void router.navigate({ to: route, search: backTo(href) })
       return
     }
     // An eviction ends the socket with the session. Recording it stops the guard from waving a
