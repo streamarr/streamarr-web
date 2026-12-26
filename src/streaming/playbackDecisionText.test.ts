@@ -394,10 +394,16 @@ describe('playbackDecisionText', () => {
       "This device can't play Dolby Vision profile 7 at level 6, so the server sends HDR10.",
     ],
     [
-      'Dolby Vision 8.1',
+      'the lowest Dolby Vision level',
       'DOLBY_VISION_NOT_DECLARED',
-      { dolbyVision: dolbyVision({ profile: 8, level: 9, baseLayerCompatibilityId: 1 }) },
-      "This device can't play Dolby Vision profile 8.1 at level 9, so the server sends HDR10.",
+      { dolbyVision: dolbyVision({ profile: 8, level: 1, baseLayerCompatibilityId: 1 }) },
+      "This device can't play Dolby Vision profile 8.1 at level 1, so the server sends HDR10.",
+    ],
+    [
+      'the highest Dolby Vision level',
+      'DOLBY_VISION_NOT_DECLARED',
+      { dolbyVision: dolbyVision({ profile: 8, level: 13, baseLayerCompatibilityId: 1 }) },
+      "This device can't play Dolby Vision profile 8.1 at level 13, so the server sends HDR10.",
     ],
   ])('shouldNameTheRefusedValueWhenTheServerSends(%s)', (_sent, reason, details, sentence) => {
     expect(reasonsOf([reason], { decision: withSourceDetails(details) }).video).toEqual([sentence])
@@ -432,6 +438,18 @@ describe('playbackDecisionText', () => {
       'a Dolby Vision level without a profile',
       'DOLBY_VISION_NOT_DECLARED',
       { dolbyVision: dolbyVision({ level: 6 }) },
+      "This device can't play this video's Dolby Vision profile or level, so the server sends HDR10.",
+    ],
+    [
+      'a Dolby Vision level below the lowest',
+      'DOLBY_VISION_NOT_DECLARED',
+      { dolbyVision: dolbyVision({ profile: 8, level: 0, baseLayerCompatibilityId: 1 }) },
+      "This device can't play this video's Dolby Vision profile or level, so the server sends HDR10.",
+    ],
+    [
+      'a Dolby Vision level above the highest',
+      'DOLBY_VISION_NOT_DECLARED',
+      { dolbyVision: dolbyVision({ profile: 8, level: 14, baseLayerCompatibilityId: 1 }) },
       "This device can't play this video's Dolby Vision profile or level, so the server sends HDR10.",
     ],
   ])('shouldNameThePropertyAloneWhenTheServerSends(%s)', (_sent, reason, details, sentence) => {

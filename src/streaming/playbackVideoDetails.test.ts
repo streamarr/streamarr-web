@@ -44,6 +44,24 @@ describe('playback video details', () => {
     }
   })
 
+  it('shouldShowTheDolbyVisionLevelThatTheFileStatesWhenNoSuchLevelExists', () => {
+    const { video } = playbackDecision({ streamSessionId: 'stream-1' })
+    const { dolbyVision } = videoFormatDetails()
+    const details = videoFormatDetails({
+      dolbyVision: {
+        ...dolbyVision,
+        presence: 'PRESENT',
+        profile: 8,
+        level: 0,
+        baseLayerCompatibilityId: 1,
+      },
+    })
+
+    expect(videoRows({ ...video, source: { ...video.source, details } })).toContainEqual(
+      expect.objectContaining({ name: 'Dolby Vision profile', original: '8.1 · level 0' }),
+    )
+  })
+
   // The names of streamarr-ux's PlaybackData.md, which a reason's sentence uses as well.
   it.each<[VideoCodecProfile, string]>([
     ['H264_CONSTRAINED_BASELINE', 'Constrained Baseline'],

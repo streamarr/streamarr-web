@@ -413,8 +413,11 @@ export function channelsText(channels: number): string {
 
 function refusedDolbyVisionText({ source: { details } }: VideoDelivery): string {
   const profile = dolbyVisionProfileText(details)
-  const level = details?.dolbyVision.level ?? null
-  if (profile === null || level === null) return "this video's Dolby Vision profile or level"
+  // Dolby Vision has the levels 1 to 13. A file can state another number, which names no level.
+  const level = details?.dolbyVision.level ?? 0
+  if (profile === null || level < 1 || level > 13) {
+    return "this video's Dolby Vision profile or level"
+  }
   return `Dolby Vision profile ${profile} at level ${level}`
 }
 
