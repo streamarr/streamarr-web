@@ -24,7 +24,7 @@ import { statusAt } from './shareLists'
 import { profileFacts, UPDATE_FAILED_MESSAGE } from './shareText'
 import { readMeAgain, useMe } from './useMe'
 import { useNow } from './useNow'
-import { useWaitingOffers, type PendingOffer } from './useWaitingOffers'
+import { useWaitingOffers, type PendingOffer } from './usePendingShareRequests'
 
 type Household = MeQuery['me']['household']
 type Decision = 'accept' | 'decline'

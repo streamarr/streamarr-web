@@ -33,7 +33,7 @@ import {
   offeredProfile,
   offersData,
   type OfferNode,
-} from '../test/shareOfferFixtures'
+} from '../test/shareRequestFixtures'
 
 /** Home, with nothing to show, for `me`; the unread count answers `unread`. */
 function serveHome(me: MeFixture = meFixture(), unread = 0) {

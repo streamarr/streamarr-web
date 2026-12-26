@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import type { MeQuery } from '../graphql/generated/graphql'
 import { canManageHousehold } from '../identity/householdAccess'
-import { usePendingOfferCount } from '../identity/usePendingOfferCount'
+import { usePendingOfferCount } from '../identity/usePendingShareRequestCount'
 import { canReadNotifications } from '../notifications/notificationAccess'
 import { useUnreadNotificationCount } from '../notifications/useUnreadNotificationCount'
 

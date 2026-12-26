@@ -35,7 +35,7 @@ import {
   offeredProfile,
   offersData,
   type OfferNode,
-} from '../test/shareOfferFixtures'
+} from '../test/shareRequestFixtures'
 import {
   followingShareChanges,
   HIDDEN_ONCE_OVER,
