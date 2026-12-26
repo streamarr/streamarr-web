@@ -93,7 +93,7 @@ test('two people who manage a Profile see what the other one changes', async ({
   // The button that has focus leaves with its row, and the link stops working.
   await button(page, 'Cancel invitation to max@example.com').focus()
   state.decline('invitation-to-max@example.com')
-  await expect(page.getByText(/^Your invitation to max@example.com no longer waits/)).toBeFocused()
+  await expect(page.getByText(/^This invitation to max@example.com no longer waits/)).toBeFocused()
   await expect(button(page, 'Copy link')).toBeHidden()
   await button(page, 'Done').click()
   await button(page, 'Cancel invitation to lee@example.com').focus()

@@ -143,7 +143,7 @@ describe('canceling an invitation to manage a Profile', () => {
 
     comeBackOnline()
 
-    await status('Your invitation to jo@example.com no longer waits for an answer.')
+    await status('That invitation to jo@example.com no longer waits for an answer.')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })

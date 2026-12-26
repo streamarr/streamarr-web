@@ -38,8 +38,8 @@ export function ManagerSettings({
   // Only the list of managed Profiles tells whether the Profile is someone's Personal Profile, which
   // is deleted only with its Account.
   const deletable = profile.managed === true && !profile.personal
-  // The server names the managers only to one of them, so a list without the reader says that the
-  // reader no longer manages the Profile. It says nothing of the other managers.
+  // The server names the managers only to one of them and to a ServerAdmin, so a list without the
+  // reader says that the reader no longer manages the Profile, and nothing of the other managers.
   const ended =
     managers !== null && !people.moreManagers && !managers.some((manager) => manager.reader)
   const right = useProfileRight(profile.id, readManagedAgain)

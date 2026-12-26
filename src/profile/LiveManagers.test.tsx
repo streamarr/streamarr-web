@@ -359,7 +359,7 @@ describe('what the person is doing when a change arrives', () => {
 
     changes.invitation(removedFromList(TO_JO.id))
 
-    await status('Your invitation to jo@example.com no longer waits for an answer.')
+    await status('That invitation to jo@example.com no longer waits for an answer.')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await waitFor(async () => expect(await heading('Robin')).toHaveFocus())
   })
@@ -435,7 +435,7 @@ describe('what the person is doing when a change arrives', () => {
 
     expect(
       await screen.findByText(
-        'Your invitation to jo@example.com no longer waits for an answer, so its link no longer works.',
+        'This invitation to jo@example.com no longer waits for an answer, so its link no longer works.',
       ),
     ).toBeVisible()
     expect(screen.queryByText(new RegExp(INVITATION_CODE))).not.toBeInTheDocument()

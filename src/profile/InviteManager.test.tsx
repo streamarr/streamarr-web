@@ -226,7 +226,7 @@ describe('inviting a manager', () => {
     // For a reader whose focus is elsewhere, as on Done.
     expect(screen.getByText(/^If jo@example\.com belongs/)).toHaveAttribute('aria-live', 'polite')
     const ended = await screen.findByText(
-      'Your invitation to jo@example.com no longer waits for an answer, so its link no longer works.',
+      'This invitation to jo@example.com no longer waits for an answer, so its link no longer works.',
     )
     expect(ended).toBeVisible()
     await waitFor(() => expect(ended).toHaveFocus())

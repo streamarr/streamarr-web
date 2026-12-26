@@ -72,7 +72,7 @@ export function IssuedManagerInvitation({
       <p ref={said} tabIndex={-1} className={styles.said} aria-live="polite">
         {waits
           ? `If ${email} belongs to an Account on this server that may manage ${theProfile(profile)}, that person has your invitation in Notifications now.`
-          : `Your invitation to ${email} no longer waits for an answer, so its link no longer works.`}
+          : `This invitation to ${email} no longer waits for an answer, so its link no longer works.`}
       </p>
       {waits && (
         <>
