@@ -118,6 +118,7 @@ export function ProfileMenu({
   }
 
   async function switchTo(profile: SelectableProfile) {
+    switchFocus?.expect('profile-menu')
     if (profile.pinConfigured) {
       close()
       onPinRequired(profile.id)
@@ -125,7 +126,6 @@ export function ProfileMenu({
     }
     setBusy(true)
     setFailure(null)
-    switchFocus?.expect('profile-menu')
     try {
       await selectProfile(profile.id)
       close()

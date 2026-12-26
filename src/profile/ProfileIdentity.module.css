@@ -25,12 +25,20 @@
   min-width: 0;
 }
 
-.line {
-  color: var(--text-secondary);
+.facts {
+  display: flex;
+  flex-direction: column;
+  color: var(--profile-facts, var(--text-secondary));
   font-size: var(--font-size-label);
   font-weight: var(--font-weight-regular);
   line-height: 1.4;
   overflow-wrap: anywhere;
+
+  & svg {
+    display: inline-block;
+    margin-right: var(--spacing-4);
+    vertical-align: -2px;
+  }
 }
 
 /* The reader's own Profile says so at full strength; what is true of the others is quiet. */
@@ -39,16 +47,9 @@
   font-weight: var(--font-weight-medium);
 }
 
-.watching {
-  white-space: nowrap;
-
-  & > svg {
-    margin-right: var(--spacing-4);
-    vertical-align: -2px;
-  }
-}
-
+/* The page's heading, wide enough for what is true of the Profile to share one line. */
 .heading.heading {
+  flex-wrap: nowrap;
   justify-content: flex-start;
   gap: var(--spacing-14);
 
@@ -58,7 +59,9 @@
     overflow-wrap: anywhere;
   }
 
-  & .line {
+  & .facts {
+    flex-flow: row wrap;
+    column-gap: var(--spacing-14);
     font-size: var(--font-size-body);
   }
 }

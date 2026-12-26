@@ -3,6 +3,12 @@ import { useApolloClient } from '@apollo/client/react'
 import { useRouter } from '@tanstack/react-router'
 import { useEffect, useEffectEvent } from 'react'
 
+interface LiveOptions {
+  skip?: boolean
+  /** Whether the session follows the operation already, so that this follower can't miss a change. */
+  followed?: boolean
+}
+
 /** One delivery of a subscription: its data, and the errors that came with it. */
 export interface LiveResult<TData> {
   data: TData | undefined
@@ -17,12 +23,12 @@ export interface LiveResult<TData> {
 export function useLiveChanges<TData, TVariables extends OperationVariables>(
   document: TypedDocumentNode<TData, TVariables>,
   onResult: (result: LiveResult<TData>) => void,
-  options: { skip?: boolean; variables: TVariables },
+  options: LiveOptions & { variables: TVariables },
 ): void
 export function useLiveChanges<TData>(
   document: TypedDocumentNode<TData, Record<string, never>>,
   onResult: (result: LiveResult<TData>) => void,
-  options?: { skip?: boolean },
+  options?: LiveOptions,
 ): void
 export function useLiveChanges<
   TData,
@@ -30,7 +36,7 @@ export function useLiveChanges<
 >(
   document: TypedDocumentNode<TData, TVariables>,
   onResult: (result: LiveResult<TData>) => void,
-  { skip = false, variables }: { skip?: boolean; variables?: TVariables } = {},
+  { skip = false, followed = false, variables }: LiveOptions & { variables?: TVariables } = {},
 ) {
   const client = useApolloClient()
   // The router's own context, which a page reaches before its route has matched.
@@ -53,11 +59,11 @@ export function useLiveChanges<
         deliver({ data, error })
       })
     // An open socket reports nothing for a new operation on its own.
-    void subscriptions.reportMissedChangesOnceSubscribed()
+    if (!followed) void subscriptions.reportMissedChangesOnceSubscribed()
     return () => {
       stopped = true
       // A remount that subscribes before this task runs joins the same operation.
       setTimeout(() => subscription.unsubscribe())
     }
-  }, [client, subscriptions, document, skip, variables])
+  }, [client, subscriptions, document, skip, followed, variables])
 }

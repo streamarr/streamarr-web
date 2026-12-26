@@ -1,11 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
-import { HttpResponse, http } from 'msw'
+import { graphql, HttpResponse, http } from 'msw'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { deferred } from '../test/deferred'
+import { answerWith } from '../test/graphqlResponses'
 import { CABIN, serveHouseholdSession, SMITH_FAMILY } from '../test/householdSession'
+import { languageSettingsFixture } from '../test/languageFixtures'
+import { answerNotification, notificationsPage } from '../test/notificationFixtures'
 import { renderAppAt } from '../test/render'
-import { server } from '../test/server'
+import { managedProfilesFixture, server } from '../test/server'
 
 const LODGE = { id: '66666666-6666-6666-6666-666666666666', name: 'Lodge' }
 const OFFERS = '/settings/household/offers'
@@ -181,6 +184,22 @@ describe('The Household in the Profile menu', () => {
     await waitFor(async () => expect(await chip()).toHaveFocus())
   })
 
+  it('shouldGiveTheFocusBackToTheMenuWhenAProfileFromItAsksForThePin', async () => {
+    const session = serveHouseholdSession({ watchingIn: CABIN, mara: { pinConfigured: true } })
+    const news = answerNotification()
+    server.use(graphql.query('Notifications', answerWith(notificationsPage([news]))))
+    const { user } = renderAppAt('/notifications')
+    const menu = await openTheMenu(user)
+
+    await user.click(menu.getByRole('button', { name: 'Mara (PIN protected)' }))
+    await user.type(await screen.findByLabelText('PIN'), '4242')
+    await user.click(screen.getByRole('button', { name: 'Unlock' }))
+
+    expect(await screen.findByText(news.message)).toBeVisible()
+    expect(session.profileId).toBe('p-mara')
+    await waitFor(async () => expect(await chip()).toHaveFocus())
+  })
+
   it('shouldOpenTheHouseholdsPickerWhenTheProfileIsNotSharedThere', async () => {
     const session = serveHouseholdSession({ watchingAs: 'p-leo' })
     const { user, visited, alerts } = renderAndFollow()
@@ -194,6 +213,31 @@ describe('The Household in the Profile menu', () => {
     expect(session.requests).toEqual(['select-household Cabin', 'select-profile p-leo'])
     expect(visited).toEqual(['/select-profile'])
     expect(alerts).toEqual([])
+  })
+
+  it('shouldGoOnWithTheProfileChosenThereWhenSettingsShowTheOneThatThePersonLeaves', async () => {
+    const session = serveHouseholdSession({ watchingAs: 'p-leo' })
+    const managed = [
+      { id: 'p-alex', name: 'Alex', household: SMITH_FAMILY, linked: true },
+      { id: 'p-leo', name: 'Leo', household: SMITH_FAMILY },
+      { id: 'p-mara', name: 'Mara', household: CABIN },
+    ]
+    server.use(
+      graphql.query('ManagedProfiles', answerWith(managedProfilesFixture(managed))),
+      graphql.query('LanguageSettings', ({ variables }) => {
+        const profileId = String(variables.profileId)
+        const selectedId = session.profileId
+        return HttpResponse.json({ data: languageSettingsFixture({ profileId, selectedId }) })
+      }),
+    )
+    const { user, router } = renderAppAt('/settings/profile/languages?profile=p-leo')
+    const households = await openTheHouseholds(user)
+
+    await user.click(households.getByRole('button', { name: 'Cabin' }))
+    await user.click(await screen.findByRole('button', { name: 'Mara' }))
+
+    expect(await screen.findByRole('heading', { name: "Mara's languages" })).toBeVisible()
+    expect(router.state.location.href).toBe('/settings/profile/languages?profile=p-mara')
   })
 
   it('shouldSayWhyInTheMenuAndChangeNothingWhenTheServerRefusesTheHousehold', async () => {
