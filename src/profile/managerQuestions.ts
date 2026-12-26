@@ -78,7 +78,7 @@ function canceledRequests(profile: SettingsProfile, { requests }: Waiting): stri
     return [
       `Any request of yours to share ${theProfile(profile)} that still waits is canceled too.`,
     ]
-  const households = householdsOf(requests.filter(({ offeredByReader }) => offeredByReader))
+  const households = householdsOf(requests.filter(({ requestedByReader }) => requestedByReader))
   if (households.length === 0) return []
   const all = NAMES.format(households)
   if (households.length === 1)
@@ -100,7 +100,7 @@ function requestsPerhapsOf(
     return [
       `Any request of ${name}'s to share ${theProfile(profile)} that still waits is canceled too.`,
     ]
-  const households = householdsOf(requests.filter(({ offeredByReader }) => !offeredByReader))
+  const households = householdsOf(requests.filter(({ requestedByReader }) => !requestedByReader))
   if (households.length === 0) return []
   const all = NAMES.format(households)
   if (households.length === 1)

@@ -1,0 +1,13 @@
+query PendingShareRequestCount($householdId: ID!) {
+  householdAdministration(householdId: $householdId) {
+    __typename
+    pendingShareRequestCount
+  }
+}
+
+subscription PendingShareRequestCountChanged($householdId: ID!) {
+  profileShareChanged {
+    __typename
+    pendingShareRequestCount(householdId: $householdId)
+  }
+}

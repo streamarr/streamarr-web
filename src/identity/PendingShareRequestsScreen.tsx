@@ -3,8 +3,8 @@ import { useApolloClient, useMutation } from '@apollo/client/react'
 import { useEffect, useEffectEvent, useRef, useState, type Ref, type RefObject } from 'react'
 import {
   AcceptProfileShareDocument,
-  RejectProfileShareDocument,
-  ShareOffersDocument,
+  DeclineProfileShareDocument,
+  PendingShareRequestsDocument,
   type MeQuery,
 } from '../graphql/generated/graphql'
 import { readQueriesAgain, refetchAfterReadsInFlight } from '../graphql/readAgain'
@@ -24,15 +24,15 @@ import { statusAt } from './shareLists'
 import { profileFacts, UPDATE_FAILED_MESSAGE } from './shareText'
 import { readMeAgain, useMe } from './useMe'
 import { useNow } from './useNow'
-import { useWaitingOffers, type PendingOffer } from './useWaitingOffers'
+import { usePendingShareRequests, type PendingShareRequest } from './usePendingShareRequests'
 
 type Household = MeQuery['me']['household']
 type Decision = 'accept' | 'decline'
 
 const NO_LONGER_WAITING = 'That request is no longer pending.'
 
-/** The offers of Profiles to the Account's Household, which its admins accept or decline. */
-export function ShareOffersScreen() {
+/** The share requests to the Account's Household, which its admins accept or decline. */
+export function PendingShareRequestsScreen() {
   const { notice, count, heading, announce, dismiss } = usePageNotice()
   const liveList = useFocusFallback(heading)
 
@@ -46,12 +46,12 @@ export function ShareOffersScreen() {
       <PageNotice count={count} onDismiss={dismiss}>
         {notice}
       </PageNotice>
-      <ShareOffersContent onDecided={announce} liveList={liveList} heading={heading} />
+      <PendingShareRequestsContent onDecided={announce} liveList={liveList} heading={heading} />
     </>
   )
 }
 
-function ShareOffersContent({
+function PendingShareRequestsContent({
   onDecided,
   liveList,
   heading,
@@ -63,13 +63,13 @@ function ShareOffersContent({
   const me = useMe()
 
   if (me.loading && !me.data) {
-    return <ShareOffersLoading />
+    return <PendingShareRequestsLoading />
   }
   if (me.error || !me.data) {
-    return <ShareOffersUnavailable error={me.error} onRetry={me.refetch} />
+    return <PendingShareRequestsUnavailable error={me.error} onRetry={me.refetch} />
   }
   return (
-    <HouseholdOffers
+    <HouseholdShareRequests
       household={me.data.me.household}
       onDecided={onDecided}
       liveList={liveList}
@@ -78,7 +78,7 @@ function ShareOffersContent({
   )
 }
 
-function HouseholdOffers({
+function HouseholdShareRequests({
   household,
   onDecided,
   liveList,
@@ -86,34 +86,36 @@ function HouseholdOffers({
 }: Readonly<{
   household: Household
   onDecided: (notice: string) => void
-  /** The container of the offers, where focus that a change takes away returns to the heading. */
+  /** The list's container, where focus that a change takes away returns to the heading. */
   liveList: Ref<HTMLDivElement>
-  /** Takes focus when a refused decline closes because its offer, and so its button, is gone. */
+  /** Takes focus when a refused decline closes because its share request and button are gone. */
   heading: RefObject<HTMLElement | null>
 }>) {
-  // Offers arrive, expire and are withdrawn elsewhere, so a visit shows only the server's answer.
-  const { query, offers } = useWaitingOffers(
+  // Share requests arrive and end elsewhere, so a visit shows only the server's answer.
+  const { query, shareRequests } = usePendingShareRequests(
     { householdId: household.id },
     { fetchPolicy: 'network-only' },
   )
   const client = useApolloClient()
   const [accept] = useMutation(AcceptProfileShareDocument)
-  const [decline] = useMutation(RejectProfileShareDocument)
-  // The offer whose decline waits for the admin's confirmation. The confirmation shows the offer as
-  // the latest read lists it, and closes when that read no longer lists the offer.
-  const [declining, setDeclining] = useState<PendingOffer | null>(null)
-  // The offer whose decision is on its way; no other decision starts until it lands.
+  const [decline] = useMutation(DeclineProfileShareDocument)
+  // The share request whose decline waits for the admin's confirmation. The confirmation shows it
+  // as the latest read lists it, and closes once it can no longer be pending.
+  const [declining, setDeclining] = useState<PendingShareRequest | null>(null)
+  // The share request whose decision is on its way; no other decision starts until it lands.
   const [deciding, setDeciding] = useState<string | null>(null)
-  // Whether a decision, or the read of the offers that follows it, is on its way. No other decision
+  // Whether a decision, or the read of the list that follows it, is on its way. No other decision
   // is sent until that read answers: a read sent before one decision could otherwise answer after a
-  // second decision and bring back the second offer.
+  // second decision and bring back the second share request.
   const [changing, setChanging] = useState(false)
-  const [refusal, setRefusal] = useState<(Refusal & { offer: PendingOffer }) | null>(null)
+  const [refusal, setRefusal] = useState<(Refusal & { shareRequest: PendingShareRequest }) | null>(
+    null,
+  )
   /** The Accept that the admin pressed, until its decision and the read after it are over. */
   const pressed = useRef<HTMLButtonElement | null>(null)
 
   // Accept works again after a refusal, and takes back the focus that it gave up, unless the admin
-  // has moved on. An Accept whose offer is gone leaves the focus to the page's heading.
+  // has moved on. An Accept whose share request is gone leaves the focus to the page's heading.
   useEffect(() => {
     if (changing) return
     if (document.activeElement === document.body) pressed.current?.focus()
@@ -126,86 +128,90 @@ function HouseholdOffers({
 
   /**
    * Sends the decision. A refusal shows the server's words, in the confirmation while one is open
-   * and above the offers otherwise. Either way the offers are then read again.
+   * and above the list otherwise. Either way the list is then read again.
    */
-  async function decide(offer: PendingOffer, decision: Decision) {
+  async function decide(shareRequest: PendingShareRequest, decision: Decision) {
     setRefusal(null)
-    setDeciding(offer.id)
+    setDeciding(shareRequest.id)
     setChanging(true)
     try {
-      const answered = await sendAndSettle(offer, decision)
+      const answered = await sendAndSettle(shareRequest, decision)
       setDeciding(null)
       if (decision === 'accept') readMeAgain(client)
-      // A refused offer may have been decided or withdrawn elsewhere, so the list is read again. The
-      // server may also have taken a decision whose answer was lost. In an outage, a failed read would
-      // take the offers off the page, so that read keeps them.
-      await (answered ? readAgain() : readQueriesAgain(client, [ShareOffersDocument]))
+      // The list is read again: after a refusal, others may have decided or canceled the share
+      // request, and the server may have taken a decision whose answer was lost. When no answer
+      // came, a failed read keeps the list on the page.
+      await (answered ? readAgain() : readQueriesAgain(client, [PendingShareRequestsDocument]))
     } finally {
       setChanging(false)
     }
   }
 
   /** Settles the decision by the server's answer; false when the request got no answer. */
-  async function sendAndSettle(offer: PendingOffer, decision: Decision): Promise<boolean> {
+  async function sendAndSettle(
+    shareRequest: PendingShareRequest,
+    decision: Decision,
+  ): Promise<boolean> {
     try {
-      const { errors, status } = await send(offer, decision)
+      const { errors, status } = await send(shareRequest, decision)
       if (errors.length > 0) {
         const words = errors.map(userErrorMessage).join(' ')
-        setRefusal({ offer, words, byServer: true })
+        setRefusal({ shareRequest, words, byServer: true })
         return true
       }
       setDeclining(null)
-      // An offer whose time ran out as the decision arrived is over, whatever the admin chose.
+      // A share request that ran out as the decision arrived is over, whatever the admin chose.
       if (status === 'EXPIRED') {
         onDecided(NO_LONGER_WAITING)
         return true
       }
       onDecided(
         decision === 'accept'
-          ? `${offeredProfile(offer)} is now shared with ${household.name}.`
-          : `You declined the request to share ${offeredProfile(offer)}.`,
+          ? `${requestedProfile(shareRequest)} is now shared with ${household.name}.`
+          : `You declined the request to share ${requestedProfile(shareRequest)}.`,
       )
       return true
     } catch (error) {
-      setRefusal({ offer, ...refusalOfFailure(error, UPDATE_FAILED_MESSAGE) })
+      setRefusal({ shareRequest, ...refusalOfFailure(error, UPDATE_FAILED_MESSAGE) })
       return false
     }
   }
 
-  async function send(offer: PendingOffer, decision: Decision) {
-    const variables = { input: { shareId: offer.id } }
+  async function send(shareRequest: PendingShareRequest, decision: Decision) {
+    const variables = { input: { shareId: shareRequest.id } }
     const payload =
       decision === 'accept'
         ? (await accept({ variables })).data?.acceptProfileShare
-        : (await decline({ variables })).data?.rejectProfileShare
+        : (await decline({ variables })).data?.declineProfileShare
     return { errors: refusalsIn<UserErrorLike>(payload), status: payload?.share?.status }
   }
 
   // Ending the share later is easy, so accepting asks nothing.
-  function acceptNow(offer: PendingOffer, button: HTMLButtonElement) {
+  function acceptNow(shareRequest: PendingShareRequest, button: HTMLButtonElement) {
     // Browsers differ in where the focus goes when its button is disabled, so the button lets go.
     button.blur()
     pressed.current = button
-    void decide(offer, 'accept')
+    void decide(shareRequest, 'accept')
   }
 
-  function askToDecline(offer: PendingOffer) {
+  function askToDecline(shareRequest: PendingShareRequest) {
     setRefusal(null)
-    setDeclining(offer)
+    setDeclining(shareRequest)
   }
 
-  // The offer that the confirmation, or what the page says of the last decision, is about.
-  const about = declining ?? refusal?.offer ?? null
+  // The share request that the confirmation, or what the page says of the last decision, is about.
+  const about = declining ?? refusal?.shareRequest ?? null
   const now = useNow([about?.expiresAt ?? null])
-  const listed = offers.some((offer) => offer.id === about?.id)
-  // While the list goes on past what it shows, an offer that is missing from it can still wait,
-  // until its time runs out.
+  const listed = shareRequests.some((shareRequest) => shareRequest.id === about?.id)
+  // While the list goes on past what it shows, a share request that is missing from it can still
+  // wait, until its time runs out.
   const mayWaitFurtherDown =
     about !== null &&
     (query.data?.householdShares.pageInfo.hasNextPage ?? false) &&
     statusAt(about, now) === 'PENDING'
   const confirming =
-    offers.find((offer) => offer.id === declining?.id) ?? (mayWaitFurtherDown ? declining : null)
+    shareRequests.find((shareRequest) => shareRequest.id === declining?.id) ??
+    (mayWaitFurtherDown ? declining : null)
   const gone =
     about !== null &&
     deciding === null &&
@@ -213,9 +219,9 @@ function HouseholdOffers({
     !query.error &&
     !listed &&
     !mayWaitFurtherDown
-  // An offer that leaves the list while its confirmation is open, or after the answer to a decision
-  // was lost, is no longer the admin's to decide, so the page says so. After the server refused the
-  // decision, its words say it already.
+  // A share request that leaves the list while its confirmation is open, or after the answer to a
+  // decision was lost, is no longer the admin's to decide, so the page says so. After the server
+  // refused the decision, its words say it already.
   const refused = refusal?.byServer ?? false
   const [left, setLeft] = useState<{ refused: boolean } | null>(null)
   if (gone && (declining || !refused)) {
@@ -231,10 +237,10 @@ function HouseholdOffers({
   }, [left, heading])
 
   if (query.loading && !query.data) {
-    return <ShareOffersLoading />
+    return <PendingShareRequestsLoading />
   }
   if (query.error || !query.data) {
-    return <ShareOffersUnavailable error={query.error} onRetry={readAgain} />
+    return <PendingShareRequestsUnavailable error={query.error} onRetry={readAgain} />
   }
 
   return (
@@ -245,38 +251,39 @@ function HouseholdOffers({
         </p>
       )}
       <div ref={liveList}>
-        {offers.length === 0 ? (
-          <EmptyState page icon="share-offers">
+        {shareRequests.length === 0 ? (
+          <EmptyState page icon="share-requests">
             No pending share requests.
           </EmptyState>
         ) : (
           <div className={`${settingsStyles.formPanel} ${styles.section}`}>
             <ul className={styles.rows}>
-              {offers.map((offer) => (
+              {shareRequests.map((shareRequest) => (
                 <ShareCard
-                  key={offer.id}
+                  key={shareRequest.id}
                   pending
-                  name={offer.profile.name}
+                  name={shareRequest.profile.name}
                   facts={profileFacts(
-                    offer.profile,
-                    offer.offeredByDisplayName && `Requested by ${offer.offeredByDisplayName}`,
+                    shareRequest.profile,
+                    shareRequest.requestedByDisplayName &&
+                      `Requested by ${shareRequest.requestedByDisplayName}`,
                   )}
-                  expiresAt={offer.expiresAt}
+                  expiresAt={shareRequest.expiresAt}
                 >
                   <span className={styles.actions}>
                     <Button
                       variant="filled"
-                      aria-label={`Accept ${offeredProfile(offer)}`}
+                      aria-label={`Accept ${requestedProfile(shareRequest)}`}
                       disabled={changing}
-                      onClick={(event) => acceptNow(offer, event.currentTarget)}
+                      onClick={(event) => acceptNow(shareRequest, event.currentTarget)}
                     >
                       Accept
                     </Button>
                     <DestructiveButton
                       inverted
-                      aria-label={`Decline ${offeredProfile(offer)}`}
+                      aria-label={`Decline ${requestedProfile(shareRequest)}`}
                       disabled={deciding !== null}
-                      onClick={() => askToDecline(offer)}
+                      onClick={() => askToDecline(shareRequest)}
                     >
                       Decline
                     </DestructiveButton>
@@ -287,10 +294,10 @@ function HouseholdOffers({
           </div>
         )}
       </div>
-      {/* A declined offer spent its share code, which stays spent: asking again takes a new one. */}
+      {/* A share code that a share request spent stays spent: asking again takes a new one. */}
       <ConfirmDialog
         opened={confirming !== null}
-        title={confirming ? `Decline ${offeredProfile(confirming)}?` : ''}
+        title={confirming ? `Decline ${requestedProfile(confirming)}?` : ''}
         body={`Whoever asked needs a new share code from ${household.name} to ask again.`}
         confirmLabel="Decline"
         destructive
@@ -299,7 +306,7 @@ function HouseholdOffers({
         disabled={changing}
         error={refusal?.words}
         onClose={() => {
-          // The button that asked went with its offer.
+          // The button that asked went with its share request.
           if (!listed) heading.current?.focus()
           setDeclining(null)
           setRefusal(null)
@@ -312,11 +319,11 @@ function HouseholdOffers({
   )
 }
 
-function offeredProfile(offer: PendingOffer): string {
-  return `${offer.profile.name}'s Profile`
+function requestedProfile(shareRequest: PendingShareRequest): string {
+  return `${shareRequest.profile.name}'s Profile`
 }
 
-function ShareOffersLoading() {
+function PendingShareRequestsLoading() {
   return (
     <Center h={200}>
       <Loader role="status" aria-label="Loading pending share requests" />
@@ -324,7 +331,7 @@ function ShareOffersLoading() {
   )
 }
 
-function ShareOffersUnavailable({
+function PendingShareRequestsUnavailable({
   error,
   onRetry,
 }: Readonly<{ error: unknown; onRetry: () => unknown }>) {

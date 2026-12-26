@@ -54,7 +54,7 @@ const INTO_SMITH_FAMILY = share({
 describe('what keeps a Profile from being deleted', () => {
   it('shouldSayWhatThePersonMustEndFirstAndLeadThere', async () => {
     const state = serveSettingsProfiles()
-    state.shares.set(ROBIN.id, [INTO_SMITH_FAMILY, share({ offeredByReader: true })])
+    state.shares.set(ROBIN.id, [INTO_SMITH_FAMILY, share({ requestedByReader: true })])
     state.invitations = [managerInvitation()]
     const { router, user } = renderAppAt(detailsOf(ROBIN))
 
@@ -113,7 +113,7 @@ describe('what keeps a Profile from being deleted', () => {
   })
 
   it('shouldNotBeOfferedForAPersonalProfile', async () => {
-    const state = serveSettingsProfiles({ managed: [ALEX, { ...SAM, linked: true }] })
+    const state = serveSettingsProfiles({ managed: [ALEX, { ...SAM, personalProfile: true }] })
     const { router } = renderAppAt(detailsOf(ALEX))
     await within(await screen.findByRole('region', { name: 'Managers' })).findByText('You')
     expect(screen.queryByRole('region', { name: 'Delete Profile' })).not.toBeInTheDocument()

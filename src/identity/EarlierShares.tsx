@@ -9,8 +9,8 @@ import type { ProfileShareRow } from './useShareList'
 const DAY = new Intl.DateTimeFormat('en', { dateStyle: 'medium' })
 
 /**
- * The offers and shares of a Profile that are over, closed until asked for, and read when first
- * asked for: they say what happened, and nothing can be done with them.
+ * The share requests and shares of a Profile that are over, closed until asked for, and read when
+ * first asked for: they say what happened, and nothing can be done with them.
  */
 export function EarlierShares({
   open,
@@ -74,8 +74,8 @@ function EarlierList({
   onRetry: () => unknown
   householdName: (householdId: string) => string
 }>) {
-  // The rows a failed read leaves can be only some of them: an offer whose time ran out on this
-  // page, or the list from before the read. So the failure and Retry show above them.
+  // The rows a failed read leaves can be only some of them: a share request whose time ran out on
+  // this page, or the list from before the read. So the failure and Retry show above them.
   if (failure) {
     return (
       <div id={id} className={styles.earlier}>
@@ -124,11 +124,9 @@ function EarlierRows({
   )
 }
 
-/** What became of an offer or a share that is over. */
+/** What became of a share request or a share that is over. */
 function outcome(share: ProfileShareRow): string {
   switch (share.status) {
-    case 'REJECTED':
-      return 'Declined'
     case 'ENDED':
       return share.endedAt
         ? `Shared until ${DAY.format(new Date(share.endedAt))}`

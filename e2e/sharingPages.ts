@@ -38,15 +38,15 @@ function connection<Node extends { id: string }>(typename: string, nodes: Node[]
   }
 }
 
-function offer({
+function shareRequest({
   id,
   name,
-  offeredBy,
+  requestedBy,
   overrides = {},
 }: {
   id: string
   name: string
-  offeredBy: string
+  requestedBy: string
   overrides?: object
 }) {
   return {
@@ -57,36 +57,41 @@ function offer({
     status: 'PENDING',
     expiresAt: inDays(7),
     profile: sharedProfile(`profile-${id}`, name),
-    offeredByDisplayName: offeredBy,
-    visitor: true,
+    requestedByDisplayName: requestedBy,
+    visitingProfile: true,
     ...overrides,
   }
 }
 
-export const THREE_OFFERS = {
+export const THREE_SHARE_REQUESTS = {
   householdShares: connection('ProfileShareConnection', [
-    offer({
+    shareRequest({
       id: 'mara',
       name: 'Mara',
-      offeredBy: 'Sam',
+      requestedBy: 'Sam',
       overrides: {
         profile: sharedProfile('profile-mara', 'Mara', { personalProfile: true }),
       },
     }),
-    offer({
+    shareRequest({
       id: 'leo',
       name: 'Leo',
-      offeredBy: 'Mara',
+      requestedBy: 'Mara',
       overrides: {
         expiresAt: inDays(3),
         profile: sharedProfile('profile-leo', 'Leo', { kind: 'KID', restricted: true }),
       },
     }),
-    offer({ id: 'alex', name: 'Alex', offeredBy: 'Leo', overrides: { expiresAt: inDays(1) } }),
+    shareRequest({
+      id: 'alex',
+      name: 'Alex',
+      requestedBy: 'Leo',
+      overrides: { expiresAt: inDays(1) },
+    }),
   ]),
 }
 
-const NO_OFFERS = { householdShares: connection('ProfileShareConnection', []) }
+const NO_HOUSEHOLD_SHARES = { householdShares: connection('ProfileShareConnection', []) }
 
 function shareCode(id: string, issuedBy: string | null, daysLeft: number) {
   return {
@@ -140,15 +145,15 @@ export function codeIssueAnswers() {
   }
 }
 
-function visitorShare({
+function visitingProfileShare({
   id,
   name,
-  offeredBy,
+  requestedBy,
   overrides = {},
 }: {
   id: string
   name: string
-  offeredBy: string
+  requestedBy: string
   overrides?: object
 }) {
   return {
@@ -159,26 +164,26 @@ function visitorShare({
     status: 'ACTIVE',
     requiredByAccountMembership: false,
     profile: sharedProfile(`profile-${id}`, name),
-    offeredByDisplayName: offeredBy,
-    visitor: true,
+    requestedByDisplayName: requestedBy,
+    visitingProfile: true,
     ...overrides,
   }
 }
 
 export const SHARED_WITH_US = {
   householdShares: connection('ProfileShareConnection', [
-    visitorShare({
+    visitingProfileShare({
       id: 'mara',
       name: 'Mara',
-      offeredBy: 'Sam',
+      requestedBy: 'Sam',
       overrides: {
         profile: sharedProfile('profile-mara', 'Mara', { personalProfile: true }),
       },
     }),
-    visitorShare({
+    visitingProfileShare({
       id: 'leo',
       name: 'Leo',
-      offeredBy: 'Mara',
+      requestedBy: 'Mara',
       overrides: {
         profile: sharedProfile('profile-leo', 'Leo', { kind: 'KID', restricted: true }),
       },
@@ -189,10 +194,10 @@ export const SHARED_WITH_US = {
 /** A Profile shared with us by an Account's membership, which no admin can stop. */
 export const SHARED_BY_MEMBERSHIP = {
   householdShares: connection('ProfileShareConnection', [
-    visitorShare({
+    visitingProfileShare({
       id: 'mara',
       name: 'Mara',
-      offeredBy: 'Sam',
+      requestedBy: 'Sam',
       overrides: { requiredByAccountMembership: true },
     }),
   ]),
@@ -232,13 +237,13 @@ function profileShare({
     expiresAt: status === 'PENDING' ? inDays(6) : null,
     endedAt: null,
     invalidationReason: null,
-    offeredByReader: false,
+    requestedByReader: false,
     household: { __typename: 'HouseholdSummary', id: `household-${id}`, name: household },
     ...overrides,
   }
 }
 
-/** Where Alex's Profile is shared: with Cabin, and offered to Lake House. */
+/** Alex's Profile is shared with Cabin, and a request to share it with Lake House is pending. */
 export function alexsShares(variables: Record<string, unknown>) {
   const statuses = [variables.statuses].flat()
   const shares = [
@@ -265,8 +270,8 @@ export const TWO_ACTIVE_SHARES = {
 
 /** A Household and a Profile that share nothing and wait for nothing. */
 export const NOTHING_SHARED = {
-  ShareOffers: NO_OFFERS,
-  SharedWithHousehold: NO_OFFERS,
+  PendingShareRequests: NO_HOUSEHOLD_SHARES,
+  SharedWithHousehold: NO_HOUSEHOLD_SHARES,
   VisitorDevices: { householdDevices: connection('DeviceRegistrationConnection', []) },
   HouseholdShareCodes: NO_CODES,
   ProfileShares: { profileShares: connection('ProfileShareConnection', []) },

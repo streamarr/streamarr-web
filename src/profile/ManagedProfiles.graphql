@@ -10,7 +10,7 @@ query ManagedProfiles($after: String) {
             __typename
             id
             name
-            linked
+            personalProfile
             restricted
             household {
               __typename

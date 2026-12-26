@@ -15,7 +15,7 @@ export function invitationPreviewFixture(
     expiresAt: '2026-08-27T12:00:00Z',
     remainingManagers: [],
     householdsLosingProfileAccess: [],
-    profileShareOfferTargets: [],
+    householdsToRequestAgain: [],
     ...overrides,
   }
 }

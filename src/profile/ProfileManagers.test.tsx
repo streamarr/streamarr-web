@@ -63,7 +63,7 @@ describe('who manages a Profile', () => {
   })
 
   it('shouldSayWhoseOwnAccountAManagerIs', async () => {
-    const state = serveSettingsProfiles({ managed: [ALEX, { ...SAM, linked: true }] })
+    const state = serveSettingsProfiles({ managed: [ALEX, { ...SAM, personalProfile: true }] })
     state.managers.set(SAM.id, [SAM_MANAGES, ALEX_MANAGES])
     renderAppAt(detailsOf(SAM))
 

@@ -58,7 +58,7 @@ function activeShare(
 
 function waitingRequest(share: ProfileShareRow, profile: SettingsProfile): Obstacle {
   const waits = `request to share ${theProfile(profile)} with ${nameOf(share)} waits for an answer.`
-  if (share.offeredByReader)
+  if (share.requestedByReader)
     return {
       id: share.id,
       says: `Your ${waits}`,

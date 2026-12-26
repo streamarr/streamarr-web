@@ -4,16 +4,16 @@ import type { NotificationFieldsFragment } from '../graphql/generated/graphql'
 type OpenableRequest = Extract<
   NotificationFieldsFragment,
   {
-    __typename: 'ProfileShareOfferedNotification' | 'ProfileManagerInvitationReceivedNotification'
+    __typename: 'ProfileShareRequestedNotification' | 'ProfileManagerInvitationReceivedNotification'
   }
 >
 
-/** Whether `notification` is a Request that this client opens: an offer or an invitation. */
+/** Whether this client opens the Request `notification`: about a share request or an invitation. */
 export function isOpenableRequest(
   notification: NotificationFieldsFragment,
 ): notification is OpenableRequest {
   return (
-    notification.__typename === 'ProfileShareOfferedNotification' ||
+    notification.__typename === 'ProfileShareRequestedNotification' ||
     notification.__typename === 'ProfileManagerInvitationReceivedNotification'
   )
 }

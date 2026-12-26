@@ -32,7 +32,7 @@ export function refusedShareCodeFixture({
   }
 }
 
-/** What offering the Profile with the code would do there. */
+/** What sharing the Profile with the code would do there. */
 export function sharePreviewFixture(
   overrides: { wouldLock?: boolean; nameConflict?: boolean } = {},
 ) {

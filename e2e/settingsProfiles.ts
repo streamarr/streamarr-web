@@ -88,7 +88,7 @@ export async function serveSettingsProfiles(
           __typename: 'ProfileAdministration',
           id,
           name,
-          linked: id === ALEX.id,
+          personalProfile: id === ALEX.id,
           restricted: false,
           household: household(belongsTo),
         },

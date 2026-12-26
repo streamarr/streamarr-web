@@ -21,8 +21,8 @@ function sectionsOf(household: string): readonly SettingsSection[] {
       region: 'Share codes',
     },
     {
-      to: '/settings/household/offers',
-      icon: 'share-offers',
+      to: '/settings/household/pending-share-requests',
+      icon: 'share-requests',
       label: 'Pending share requests',
       region: 'Pending share requests',
     },

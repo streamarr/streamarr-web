@@ -18,11 +18,11 @@ import {
 
 export type ProfileShareRow = ProfileSharesQuery['profileShares']['edges'][number]['node']
 
-/** Where the Profile is offered or shared now. */
+/** The pending share requests and the active shares. */
 const LIVE_STATUSES: readonly ProfileShareStatus[] = ['PENDING', 'ACTIVE']
-/** The offers and shares that are over. */
+/** The share requests and shares that are over. */
 const OVER_STATUSES: readonly ProfileShareStatus[] = [
-  'REJECTED',
+  'DECLINED',
   'CANCELED',
   'EXPIRED',
   'INVALIDATED',
@@ -46,7 +46,7 @@ export function useShareList(profileId: string, kind: 'live' | 'earlier', skip: 
       return { ...data, profileShares: { ...data.profileShares, edges } }
     },
   })
-  // Offers are accepted, declined and expire elsewhere, so a visit shows only the server's answer.
+  // Share requests are answered and expire elsewhere, so a visit shows only the server's answer.
   const query = useQuery(ProfileSharesDocument, {
     variables,
     fetchPolicy: 'network-only',
@@ -70,8 +70,8 @@ export function isLive(share: ProfileShareRow): boolean {
 }
 
 // A Personal Profile is always shared with its Account's own Household. That is no news to the
-// person themselves, and tells a manager where the Profile belongs. An offer whose time runs out is
-// over at `now`, as the query would count it.
+// person themselves, and tells a manager where the Profile belongs. A share request whose time
+// runs out is over at `now`, as the query would count it.
 export function listedShares(
   data: ProfileSharesQuery,
   profile: SettingsProfile,

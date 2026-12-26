@@ -758,7 +758,7 @@ describe('sharing and invitation settings', () => {
     expect(await shareCodeLifetimeField()).toHaveValue('7')
   })
 
-  it('shouldShowHowLongAnInvitationOrAnOfferWaitsInDaysWhenItIsAWholeNumberOfDays', async () => {
+  it('shouldShowHowLongAnInvitationOrAShareRequestWaitsInDaysWhenItIsAWholeNumberOfDays', async () => {
     serve({ invitationLifetime: invitationLifetimeFixture({ hours: 72 }) })
     renderAppAt(SHARING)
     expect(await invitationLifetimeField()).toHaveValue('3')
@@ -766,7 +766,7 @@ describe('sharing and invitation settings', () => {
     expect(saveInvitationLifetime()).toBeDisabled()
   })
 
-  it('shouldSaveHowLongAnInvitationOrAnOfferWaitsInHoursWhenAdminCountsItInHours', async () => {
+  it('shouldSaveHowLongAnInvitationOrAShareRequestWaitsInHoursWhenAdminCountsItInHours', async () => {
     const state = serve()
     const { user } = renderAppAt(SHARING)
     const field = await invitationLifetimeField()

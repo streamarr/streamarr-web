@@ -54,7 +54,7 @@ const INVITATION_LIFETIME: SettingWords = {
     `Saved. An invitation or a share request waits ${amountOf(hours, HOURS_OR_DAYS)}.`,
 }
 
-/** The server-wide rules for share codes, invitations and offers, which a ServerAdmin sets. */
+/** The server-wide rules for share codes, invitations and share requests, set by a ServerAdmin. */
 export function SharingAndInvitationSettings() {
   const { notice, count, heading, announce, dismiss } = usePageNotice()
   // A save leaves the page as it was, so its notice keeps focus where the admin is.
@@ -67,8 +67,8 @@ export function SharingAndInvitationSettings() {
           <h1 ref={heading} tabIndex={-1}>
             Sharing and invitations
           </h1>
-          {/* The server reads a lifetime and the limit when it issues a code, an invitation or an
-              offer. */}
+          {/* The server reads a lifetime and the limit when it issues a code or an invitation, or
+              takes a share request. */}
           <p className={sectionStyles.fact}>A change applies to what is issued after it.</p>
         </div>
       </div>
@@ -144,7 +144,7 @@ function ShareCodeLifetime({ onSaved }: Readonly<{ onSaved: OnSaved }>) {
   )
 }
 
-// An Account invitation, a manager invitation and an offer of a Profile all wait this long.
+// An Account invitation, a manager invitation and a share request all wait this long.
 function InvitationLifetime({ onSaved }: Readonly<{ onSaved: OnSaved }>) {
   const query = useQuery(InvitationLifetimeSettingDocument, READ)
   const [change, { loading: saving }] = useMutation(ChangeInvitationLifetimeDocument)

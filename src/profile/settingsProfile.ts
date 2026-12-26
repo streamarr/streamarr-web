@@ -77,7 +77,7 @@ export function settingsProfiles(
         managed: managed && administered !== undefined,
         belongsTo: household && household.id !== me.household.id ? household.name : null,
         householdId: household?.id ?? null,
-        personal: id === own?.id || (administered?.linked ?? false),
+        personal: id === own?.id || (administered?.personalProfile ?? false),
         restricted: administered?.restricted ?? false,
         lockedIn: selectable.some((each) => each.id === id && each.locked)
           ? me.contextHousehold.name

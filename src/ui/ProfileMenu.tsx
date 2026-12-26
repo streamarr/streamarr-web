@@ -34,7 +34,7 @@ export function ProfileMenu({
   onHouseholdSettings,
   onNotifications,
   unreadNotifications = 0,
-  waitingOffers = 0,
+  pendingShareRequests = 0,
 }: Readonly<{
   me: Me
   /** Switches to another Household; resolves to the refusal to show, or to null once it is done. */
@@ -52,8 +52,8 @@ export function ProfileMenu({
   onNotifications?: () => void
   /** How many of the Account's Notifications are unread, counted after their entry. */
   unreadNotifications?: number
-  /** How many offers wait for the Household's decision, counted after Household settings. */
-  waitingOffers?: number
+  /** How many share requests wait for the Household's answer, counted after Household settings. */
+  pendingShareRequests?: number
 }>) {
   const { selectProfile } = useAuth()
   const signOut = useSignOut(onSignedOut)
@@ -101,7 +101,7 @@ export function ProfileMenu({
   const householdSettings = canManageHousehold(me) ? onHouseholdSettings : undefined
   const notifications = canReadNotifications(me) ? onNotifications : undefined
   const hasCount =
-    (householdSettings !== undefined && waitingOffers > 0) ||
+    (householdSettings !== undefined && pendingShareRequests > 0) ||
     (notifications !== undefined && unreadNotifications > 0)
 
   // Closing from inside the panel (Escape, a choice) must not drop focus on <body>.
@@ -214,7 +214,7 @@ export function ProfileMenu({
                 <MenuEntry
                   icon="settings"
                   label={`${me.household.name} settings`}
-                  count={{ value: waitingOffers, words: offersWaiting }}
+                  count={{ value: pendingShareRequests, words: pendingShareRequestsText }}
                   onChoose={closeThen(householdSettings)}
                 />
               )
@@ -281,7 +281,7 @@ function MenuEntry({
   )
 }
 
-function offersWaiting(text: string): string {
+function pendingShareRequestsText(text: string): string {
   return text === '1' ? '1 pending share request' : `${text} pending share requests`
 }
 
