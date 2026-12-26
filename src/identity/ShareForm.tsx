@@ -115,7 +115,7 @@ export function ShareForm({
 
   // The code step starts in its field, and the review in its question, so a reader hears it.
   useEffect(() => {
-    ;(reviewing ? question : field).current?.focus()
+    focusUnlessAsked(reviewing ? question.current : field.current)
   }, [reviewing])
 
   useEffect(() => {
@@ -241,7 +241,7 @@ export function ShareForm({
     onCodeFromLinkLeft()
     refusals.current += 1
     setFieldError({ reason, count: refusals.current })
-    field.current?.focus()
+    focusUnlessAsked(field.current)
   }
 
   function submit(event: SubmitEvent) {
@@ -336,6 +336,12 @@ function ReviewWarning({ children }: Readonly<{ children: ReactNode }>) {
       <span>{children}</span>
     </p>
   )
+}
+
+/** Moves focus into the form, unless a question is open: an answer can arrive while it waits. */
+function focusUnlessAsked(target: HTMLElement | null) {
+  if (document.activeElement?.closest('[role=dialog]')) return
+  target?.focus()
 }
 
 function refusalOf(errors: readonly UserErrorLike[]): Answer {

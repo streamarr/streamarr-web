@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { ProfileSharesQueryVariables } from '../graphql/generated/graphql'
 import {
   comeBackOnline,
+  heldAnswer,
   networkFailure,
   PROFILE_REQUIRED,
   refusedWith,
@@ -14,7 +15,13 @@ import { share, sharesData, type ShareNode } from '../test/profileShareFixtures'
 import { renderAppAt } from '../test/render'
 import { managedProfilesFixture, server } from '../test/server'
 import { ALEX, ROBIN, SAM, serveSettingsProfiles, type TestProfile } from '../test/settingsProfiles'
-import { serveShareCodeQuestions, SHARE_CODE } from '../test/shareCodeFixtures'
+import {
+  refusedShareCodeFixture,
+  serveShareCodeQuestions,
+  SHARE_CODE,
+  SHARE_CODE_REFUSED,
+  shareCodeLookUpFixture,
+} from '../test/shareCodeFixtures'
 
 const SHARING = '/settings/profile/sharing'
 const sharingOf = ({ id }: TestProfile) => `${SHARING}?profile=${id}`
@@ -652,6 +659,42 @@ describe('a share code that the person typed and did not send', () => {
     await waitFor(() => expect(field).toHaveFocus())
     expect(router.state.location.search).toEqual({ profile: ROBIN.id })
   })
+
+  it.each([
+    [
+      'the review',
+      shareCodeLookUpFixture(),
+      { role: 'heading', name: "Share Robin's Profile with Cabin?" },
+    ],
+    [
+      'a refusal',
+      refusedShareCodeFixture(),
+      {
+        role: 'textbox',
+        name: 'Share code from the other Household',
+        description: new RegExp(SHARE_CODE_REFUSED),
+      },
+    ],
+  ])(
+    'shouldLeaveFocusInTheQuestionWhenTheServerAnswersAboutTheCodeWith(%s)',
+    async (_what, answer, { role, ...shown }) => {
+      const { user } = await typeACode()
+      const lookUp = heldAnswer(answer)
+      server.use(graphql.mutation('LookUpShareCode', lookUp.answer))
+      await user.keyboard('{Enter}')
+      await user.click(screen.getByRole('link', { name: 'Languages' }))
+      const question = await screen.findByRole('dialog', QUESTION)
+      const keepEditing = within(question).getByRole('button', { name: 'Keep editing' })
+      await waitFor(() => expect(keepEditing).toHaveFocus())
+
+      lookUp.release()
+      const next = await screen.findByRole(role, { ...shown, hidden: true })
+
+      expect(keepEditing).toHaveFocus()
+      await user.click(keepEditing)
+      await waitFor(() => expect(next).toHaveFocus())
+    },
+  )
 
   it('shouldNotHoldThePersonBackWhenTheSessionHasLostItsProfile', async () => {
     const { router } = await typeACode()
