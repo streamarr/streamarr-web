@@ -1,5 +1,11 @@
+import { useApolloClient } from '@apollo/client/react'
 import { useEffect, useEffectEvent, type RefObject } from 'react'
-import type { MeQuery } from '../graphql/generated/graphql'
+import {
+  ProfileManagersDocument,
+  ProfileSharesDocument,
+  type MeQuery,
+} from '../graphql/generated/graphql'
+import { readQueriesAgain } from '../graphql/readAgain'
 import type { usePageNotice } from '../ui/usePageNotice'
 import { DeleteProfileSetting } from './DeleteProfileSetting'
 import { deletionObstacles } from './deletionObstacles'
@@ -29,7 +35,14 @@ export function ManagerSettings({
   onChanged: ReturnType<typeof usePageNotice>['announce']
   heading: RefObject<HTMLHeadingElement | null>
 }>) {
-  const people = useProfileManagers(profile.id)
+  const client = useApolloClient()
+  const right = useProfileRight(profile.id, readManagedAgain)
+  const people = useProfileManagers(profile.id, {
+    onManagesAgain: () => {
+      right.readAgain()
+      void readQueriesAgain(client, [ProfileManagersDocument, ProfileSharesDocument])
+    },
+  })
   const shares = useLiveShares(profile)
   const deleteWith = useProfileDeletion(profile, readManagedAgain, () =>
     sayOnLeaving(`You deleted ${theProfile(profile)}.`),
@@ -42,7 +55,6 @@ export function ManagerSettings({
   // reader says that the reader no longer manages the Profile, and nothing of the other managers.
   const ended =
     managers !== null && !people.moreManagers && !managers.some((manager) => manager.reader)
-  const right = useProfileRight(profile.id, readManagedAgain)
   const end = useEffectEvent(right.end)
   useEffect(() => {
     if (ended) end()

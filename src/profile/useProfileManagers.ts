@@ -6,7 +6,7 @@ import {
   ProfileManagersDocument,
 } from '../graphql/generated/graphql'
 import { useLiveList } from '../graphql/liveList'
-import { readQueriesAgain, refetchAfterReadsInFlight } from '../graphql/readAgain'
+import { refetchAfterReadsInFlight } from '../graphql/readAgain'
 import { responsePathHasError } from '../graphql/responseErrors'
 import { useLiveChanges } from '../graphql/useLiveChanges'
 import { useNow } from '../identity/useNow'
@@ -33,7 +33,15 @@ export interface ProfilePeople {
  * Who manages a Profile, and the invitations to manage it that wait for an answer, as each changes
  * on the server.
  */
-export function useProfileManagers(profileId: string): ProfilePeople {
+export function useProfileManagers(
+  profileId: string,
+  {
+    onManagesAgain,
+  }: {
+    /** The person manages the Profile again, and nothing told of the changes in between. */
+    onManagesAgain: () => void
+  },
+): ProfilePeople {
   const client = useApolloClient()
   const variables = useMemo(() => ({ profileId }), [profileId])
   const [applyChange] = useState(createManagerListsUpdater)
@@ -50,9 +58,7 @@ export function useProfileManagers(profileId: string): ProfilePeople {
       const placement = readablePlacement(data?.[field]?.placement, error, field)
       if (!placement) return
       lists.receive({ list: 'managers', placement })
-      // The person manages the Profile again, and nothing told of the changes in between.
-      if (placement.__typename === 'ProfileManagerEdge' && placement.node.reader)
-        void readQueriesAgain(client, [ProfileManagersDocument])
+      if (placement.__typename === 'ProfileManagerEdge' && placement.node.reader) onManagesAgain()
     },
     { variables },
   )

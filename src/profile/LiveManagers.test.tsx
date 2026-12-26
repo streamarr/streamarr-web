@@ -15,9 +15,11 @@ import {
   profileManagersData,
   type ManagerNode,
 } from '../test/profileManagersFixtures'
+import { notificationEdge, notificationsChanged } from '../test/notificationFixtures'
+import { share, type ShareNode } from '../test/profileShareFixtures'
 import { removedFromList } from '../test/removedFromList'
 import { renderAppAt } from '../test/render'
-import { server } from '../test/server'
+import { managedProfilesFixture, server } from '../test/server'
 import {
   ALEX,
   failReadsOfTheRight,
@@ -52,6 +54,19 @@ const TO_LEE = managerInvitation({
   inviterDisplayName: 'Kim',
 })
 
+/** The news that somebody ended the person's management of Robin's Profile. */
+const removalNews = () =>
+  notificationEdge(
+    {
+      __typename: 'ProfileManagementRemovedNotification',
+      id: 'no-longer-robin',
+      message: 'You no longer manage “Robin”.',
+      latestEventAt: new Date().toISOString(),
+      unread: true,
+    },
+    1,
+  )
+
 /** Notes the whole text of the page each time it changes, from now on. */
 function textsThatAppear() {
   const texts: string[] = []
@@ -71,12 +86,14 @@ async function follow(
     invitations = [],
     moreManagers = false,
     managedListFails = false,
+    shares = [],
     options,
   }: {
     managers?: ManagerNode[]
     invitations?: (typeof TO_JO)[]
     moreManagers?: boolean
     managedListFails?: boolean
+    shares?: ShareNode[]
     options?: Parameters<typeof serveSettingsProfiles>[0]
   } = {},
 ) {
@@ -84,6 +101,7 @@ async function follow(
   const state = serveSettingsProfiles(options)
   state.managers.set(profile.id, managers)
   state.moreManagers = moreManagers
+  state.shares.set(profile.id, shares)
   if (managedListFails) server.use(graphql.query('ManagedProfiles', networkFailure))
   state.invitations = invitations.map((each) => ({ ...each, profileId: profile.id }))
   const page = renderAppAt(detailsOf(profile))
@@ -349,6 +367,40 @@ describe('the open list of a Profile’s managers', () => {
     changes.manager(managerEdge(ALEX_MANAGES))
 
     await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Jo']))
+  })
+
+  it('shouldReadWhereTheProfileIsSharedAgainOnceThePersonManagesTheProfileAgain', async () => {
+    const request = share({ requestedByReader: true })
+    const { changes, state } = await follow(ROBIN, { shares: [request] })
+    const waits = /^Your request to share Robin's Profile with Cabin waits/
+    expect(await screen.findByText(waits)).toBeVisible()
+    state.shares.set(ROBIN.id, [])
+
+    changes.manager(managerEdge(ALEX_MANAGES))
+
+    await waitFor(() => expect(screen.queryByText(waits)).not.toBeInTheDocument())
+  })
+
+  it('shouldStayWhenAReadFromBeforeThePersonManagedTheProfileAgainAnswersLate', async () => {
+    const { changes, socket, state } = await follow(ROBIN)
+    const reads = readsThatCanBeHeld(() => ({ ...managedProfilesFixture(state.managed) }))
+    server.use(graphql.query('ManagedProfiles', reads.resolver))
+    const read = reads.holdNext()
+    state.managed = [ALEX, SAM]
+    act(() => socket.publish('NotificationsChanged', notificationsChanged([removalNews()])))
+    await read.arrived
+    state.managed = [ALEX, ROBIN, SAM]
+    state.managers.set(ROBIN.id, [ALEX_MANAGES, KIM_MANAGES])
+
+    changes.manager(managerEdge(ALEX_MANAGES))
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Kim']))
+    const seen = textsThatAppear()
+    read.release()
+
+    changes.manager(managerEdge(JO_MANAGES))
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Jo', 'Kim']))
+    expect(await heading('Robin')).toBeVisible()
+    expect(seen().filter((text) => text.includes('You no longer manage Robin.'))).toEqual([])
   })
 })
 
