@@ -280,6 +280,27 @@ describe('inviting a manager', () => {
     expect(screen.queryByText(LINK)).not.toBeInTheDocument()
   })
 
+  it('shouldLeaveFocusInAQuestionThatIsOpenWhenTheLinkShows', async () => {
+    serveSettingsProfiles()
+    const { user } = renderAppAt(detailsOf(ROBIN))
+    await within(await row()).findByText('You')
+    const held = deferred()
+    server.use(
+      graphql.query('ProfileManagers', async () => {
+        await held.promise
+        return undefined
+      }),
+    )
+    await invite(user, 'jo@example.com')
+    await press(user, 'Cancel invitation to jo@example.com')
+    const goBack = await screen.findByRole('button', { name: 'Go back' })
+    await waitFor(() => expect(goBack).toHaveFocus())
+    held.resolve()
+
+    await screen.findByText(LINK)
+    expect(goBack).toHaveFocus()
+  })
+
   it('shouldSayOnlyThatNothingIsConfirmedWhenNoReadFollowsTheLostAnswer', async () => {
     serveSettingsProfiles()
     const { user } = renderAppAt(detailsOf(ROBIN))
@@ -325,11 +346,13 @@ describe('inviting a manager', () => {
 
   it('shouldNotSayThatAnInvitationWasNeverSentWhenItsAnswerIsLost', async () => {
     serveSettingsProfiles()
-    server.use(graphql.mutation('InviteProfileManager', networkFailure))
+    server.use(graphql.mutation('InviteProfileManager', networkFailure, { once: true }))
     const { user } = renderAppAt(detailsOf(ROBIN))
     await invite(user, 'jo@example.com')
-    await screen.findByRole('alert')
-    await user.type(field(), 'x{Backspace}')
+    await screen.findByText(/^Couldn't confirm/)
+    await user.clear(field())
+    await user.type(field(), 'jo{Enter}')
+    await screen.findByText('Enter a valid email address.')
 
     await user.click(screen.getByRole('link', { name: 'Languages' }))
 

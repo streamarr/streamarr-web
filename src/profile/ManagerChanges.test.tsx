@@ -232,6 +232,25 @@ describe('removing a manager', () => {
     expect(await heading('Robin')).toBeVisible()
   })
 
+  it('shouldTakeTheManagerAndTheirInvitationsOutAlsoWhenTheListCannotBeReadAfterIt', async () => {
+    const state = serveSettingsProfiles()
+    state.managers.set(ALEX.id, [ALEX_OWNS, KIM_MANAGES])
+    state.invitations = [
+      { ...TO_LEE, profileId: ALEX.id },
+      managerInvitation({ profileId: ALEX.id }),
+    ]
+    const { user } = renderAppAt(detailsOf(ALEX))
+    const question = await askToRemoveKim(user)
+    server.use(graphql.query('ProfileManagers', networkFailure))
+
+    await answer(user, question, 'Remove')
+
+    await screen.findByText("Couldn't load who manages your Profile.")
+    expect(within(await row()).queryByText('Kim')).not.toBeInTheDocument()
+    expect(within(await row()).queryByText('lee@example.com')).not.toBeInTheDocument()
+    expect(within(await row()).getByText('jo@example.com')).toBeVisible()
+  })
+
   it('shouldBelongToThePersonWhoseOwnProfileItIs', async () => {
     const state = serveSettingsProfiles()
     state.managers.set(ROBIN.id, [ALEX_MANAGES, KIM_MANAGES])

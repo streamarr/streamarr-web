@@ -51,9 +51,10 @@ export function IssuedManagerInvitation({
   const ended = held.status !== undefined && held.status !== 'PENDING'
   const waits = !ended && (listed || !wasListed)
 
-  // It takes the place of the form, so a reader hears what came of that.
+  // It takes the place of the form and of its focus, so a reader hears what came of that. A person
+  // who has gone on to a question about the invitation stays there.
   useEffect(() => {
-    said.current?.focus()
+    if (document.activeElement === document.body) said.current?.focus()
   }, [])
 
   async function copy() {

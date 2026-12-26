@@ -21,7 +21,7 @@ export function InviteManagerForm({
 }>) {
   const [typed, setTyped] = useState('')
   const [failure, setFailure] = useState<string | null>(null)
-  // Whether the server may have made the invitation, though its answer was lost.
+  // Whether the server may have made an invitation whose answer was lost.
   const [lost, setLost] = useState(false)
   const [sending, setSending] = useState(false)
   const field = useRef<HTMLInputElement>(null)
@@ -41,7 +41,7 @@ export function InviteManagerForm({
       return
     }
     setFailure(answer.words)
-    setLost(answer.lost)
+    if (answer.lost) setLost(true)
     returnFocus(field.current.form, field.current)
   }
 

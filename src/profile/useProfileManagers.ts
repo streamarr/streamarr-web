@@ -42,12 +42,14 @@ export function useProfileManagers(profileId: string): ProfilePeople {
     { skip: !canReadNotifications(session), followed: true },
   )
   // Both change elsewhere, so a visit shows only the server's answer.
-  const query = useQuery(ProfileManagersDocument, {
-    variables: { profileId },
-    fetchPolicy: 'network-only',
-  })
-  // A failed read empties `data`, and the last answer stays beside the failure.
-  const data = query.data ?? query.previousData
+  const variables = { profileId }
+  const query = useQuery(ProfileManagersDocument, { variables, fetchPolicy: 'network-only' })
+  // A failed read can empty `data`, and the last answer stays beside the failure.
+  const answer = query.data ?? query.previousData
+  // By then the client may have changed what it holds, which the failed query doesn't show.
+  const held =
+    query.error && answer && client.readQuery({ query: ProfileManagersDocument, variables })
+  const data = held || answer
   const invited = data?.pendingManagerInvitationsForProfile.edges.map(({ node }) => node) ?? []
   const now = useNow(invited.map(({ expiresAt }) => expiresAt))
 

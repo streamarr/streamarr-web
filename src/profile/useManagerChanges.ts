@@ -86,7 +86,9 @@ export function useManagerChanges({
         const input = { profileId: profile.id, accountId }
         const mutation = RemoveProfileManagerDocument
         const { data } = await client.mutate({ mutation, variables: { input } })
-        return refusalsIn(data?.removeProfileManager)
+        const refusals = refusalsIn(data?.removeProfileManager)
+        if (refusals.length === 0) unlistManager(client.cache, profile.id, accountId)
+        return refusals
       }),
     stop: () =>
       change(async () => {
@@ -116,6 +118,25 @@ export function useManagerChanges({
       }
     },
   }
+}
+
+/** Takes a removed manager, and what the server canceled with them, out of the client's lists. */
+function unlistManager(cache: ApolloCache, profileId: string, accountId: string) {
+  cache.updateQuery({ query: ProfileManagersDocument, variables: { profileId } }, (held) => {
+    if (!held) return held
+    const { profileManagers: managers, pendingManagerInvitationsForProfile: waiting } = held
+    return {
+      ...held,
+      profileManagers: {
+        ...managers,
+        edges: managers.edges.filter(({ node }) => node.accountId !== accountId),
+      },
+      pendingManagerInvitationsForProfile: {
+        ...waiting,
+        edges: waiting.edges.filter(({ node }) => node.inviterAccountId !== accountId),
+      },
+    }
+  })
 }
 
 /**
