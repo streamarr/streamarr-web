@@ -809,7 +809,37 @@ describe('Older Notifications', () => {
     ])
   })
 
+  it('shouldAskFromTheNewEndWhenTheOlderPageOfAnEarlierEndFailedFirst', async () => {
+    const { after, failure } = await openAListThatEndsElsewhereWhileAnOlderPageIsOnItsWay()
+    const answered = answerDelivered('Notifications')
+    failure.resolve()
+    await answered
+    await expect(screen.findByRole('alert', {}, { timeout: 200 })).rejects.toThrow()
+
+    await reachTheEndOfTheList()
+
+    expect(await screen.findByText('“Cabin” accepted the Profile “Leo”.')).toBeVisible()
+    expect(after).toHaveLength(2)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('shouldSayNothingOfAnOlderPageThatFailsOnceTheListEndsElsewhere', async () => {
+    const { failure } = await openAListThatEndsElsewhereWhileAnOlderPageIsOnItsWay()
+
+    await reachTheEndOfTheList()
+    await screen.findByText('“Cabin” accepted the Profile “Leo”.')
+    const answered = answerDelivered('Notifications')
+    failure.resolve()
+    await answered
+
+    await expect(screen.findByRole('alert', {}, { timeout: 200 })).rejects.toThrow()
+  })
+
+  /**
+   * Opens the page and asks for the older page, which then fails once `failure` resolves. Before it
+   * does, more arrived than one page holds, so the list starts anew and ends after Ana's news.
+   */
+  async function openAListThatEndsElsewhereWhileAnOlderPageIsOnItsWay() {
     serve()
     const failure = deferred()
     onTestFinished(failure.resolve)
@@ -830,19 +860,11 @@ describe('Older Notifications', () => {
     await screen.findByText('“Cabin” accepted the Profile “Alex”.')
     await reachTheEndOfTheList()
     await waitFor(() => expect(after).toHaveLength(1))
-    // More arrived than one page holds, so the list starts anew and ends after Ana's news.
     newest.page = notificationsPage([answerAbout('Ana')], { from: 0, hasNextPage: true })
     comeBackOnline()
     await waitFor(() => expect(lines()).toHaveLength(1))
-
-    await reachTheEndOfTheList()
-    await screen.findByText('“Cabin” accepted the Profile “Leo”.')
-    const answered = answerDelivered('Notifications')
-    failure.resolve()
-    await answered
-
-    await expect(screen.findByRole('alert', {}, { timeout: 200 })).rejects.toThrow()
-  })
+    return { after, failure }
+  }
 
   it('shouldShowOnlyTheNewestPageWhenThePersonReturns', async () => {
     serve()
