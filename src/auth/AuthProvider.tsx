@@ -14,7 +14,12 @@ import {
   type LoginInput,
   type SetupInput,
 } from './api'
-import { beginIdentitySwitch, holdOperations } from '../graphql/client'
+import {
+  beginIdentitySwitch,
+  holdOperations,
+  OperationOfEarlierIdentityError,
+  watchCurrentIdentity,
+} from '../graphql/client'
 import type { SubscriptionTransport } from '../graphql/subscriptionTransport'
 import { postCsrfTokenToServiceWorker } from './csrf'
 import { isSessionRefusal } from './refusals'
@@ -210,8 +215,15 @@ export function AuthProvider({
   )
   // The identity stays, so what the client holds of it stays too.
   const confirmPassword = useCallback(
-    (password: string) => apiConfirmPassword(password).then(adopt),
-    [adopt],
+    async (password: string) => {
+      const isCurrent = watchCurrentIdentity(apollo)
+      const tokens = await apiConfirmPassword(password, { mayResend: isCurrent }).finally(() => {
+        // Neither answer is about whoever has signed out, or in, since.
+        if (!isCurrent()) throw new OperationOfEarlierIdentityError()
+      })
+      return adopt(tokens)
+    },
+    [adopt, apollo],
   )
   const logout = useCallback(async () => {
     sessionStore.markAnonymous()

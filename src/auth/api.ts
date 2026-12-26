@@ -89,8 +89,11 @@ export function selectProfile(
 }
 
 // Some changes need a password confirmed a short time ago; the answer renews the session with that.
-export function confirmPassword(password: string): Promise<AuthTokens> {
-  return postJson<AuthTokens>('/api/auth/reauth', { password } satisfies ReauthRequest)
+export function confirmPassword(
+  password: string,
+  options: RequestOptions = {},
+): Promise<AuthTokens> {
+  return postJson<AuthTokens>('/api/auth/reauth', { password } satisfies ReauthRequest, options)
 }
 
 export async function logout(): Promise<void> {

@@ -54,8 +54,14 @@ function LoginHarness() {
 
 function PasswordHarness() {
   const auth = useAuth()
+  const [refusal, setRefusal] = useState<string | null>(null)
+  const confirm = () =>
+    auth.confirmPassword('correct password').catch((error: Error) => setRefusal(error.name))
   return (
-    <button onClick={() => void auth.confirmPassword('correct password')}>Confirm password</button>
+    <>
+      <button onClick={() => void confirm()}>Confirm password</button>
+      {refusal && <p>{refusal}</p>}
+    </>
   )
 }
 
@@ -159,6 +165,51 @@ describe('AuthProvider renewal', () => {
     )
     expect(sent).toEqual([{ password: 'correct password' }])
     expect(client.readQuery({ query: MeDocument })?.me.displayName).toBe('Owner')
+  })
+
+  it.each([
+    ['confirms the password', () => HttpResponse.json(TOKENS)],
+    [
+      'asks for the CSRF token again',
+      () => HttpResponse.json({ code: CSRF_REJECTION_CODE }, { status: 403 }),
+    ],
+    [
+      'says that the session has ended',
+      () => HttpResponse.json({ code: 'SESSION_REVOKED' }, { status: 401 }),
+    ],
+  ])('shouldHeedNoAnswerThat(%s)AfterTheSignOut', async (_, answer) => {
+    const held = deferred()
+    let asked = 0
+    server.use(
+      http.post('/api/auth/reauth', async () => {
+        asked += 1
+        await held.promise
+        return answer()
+      }),
+      http.post('/api/auth/refresh/revoke', () => new HttpResponse(null, { status: 204 })),
+    )
+    const renewal = { adoptExpiry: vi.fn(), refreshNow: vi.fn(), stop: vi.fn() }
+    const session = createSessionStore(async () => 'anonymous')
+    render(
+      <ApolloProvider client={createApolloClient(() => {})}>
+        <AuthProvider sessionStore={session} renewal={renewal} subscriptions={subscriptionsFake()}>
+          <PasswordHarness />
+          <LogoutHarness />
+        </AuthProvider>
+      </ApolloProvider>,
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Confirm password' }))
+    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    await waitFor(() => expect(renewal.stop).toHaveBeenCalled())
+
+    held.resolve()
+
+    // Not the server's refusal, which would send the person who signs in next to sign in again.
+    expect(await screen.findByText('OperationOfEarlierIdentityError')).toBeVisible()
+    expect(asked).toBe(1)
+    expect(renewal.adoptExpiry).not.toHaveBeenCalled()
+    expect(await session.ensure()).toBe('anonymous')
   })
 
   it('shouldStopRenewalAfterLogoutCompletes', async () => {
