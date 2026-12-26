@@ -74,13 +74,13 @@
   flex-direction: column;
   gap: var(--spacing-4);
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .name {
   font-size: var(--font-size-title);
   font-weight: var(--font-weight-semibold);
   line-height: 1.25;
-  overflow-wrap: anywhere;
 }
 
 .facts {

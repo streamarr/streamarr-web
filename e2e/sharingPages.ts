@@ -247,6 +247,13 @@ export function alexsShares(variables: Record<string, unknown>) {
   return { profileShares: connection('ProfileShareConnection', shares) }
 }
 
+/** A request to a Household whose name has no place to break, as the server allows. */
+export const LONG_NAMED_REQUEST = {
+  profileShares: connection('ProfileShareConnection', [
+    profileShare({ id: 'long', household: 'W'.repeat(40), status: 'PENDING' }),
+  ]),
+}
+
 /** Alex's Profile shared with two Households, with no request pending. */
 export const TWO_ACTIVE_SHARES = {
   profileShares: connection('ProfileShareConnection', [

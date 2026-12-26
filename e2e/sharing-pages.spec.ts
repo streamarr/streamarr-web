@@ -2,11 +2,13 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { expectHoverMovesTheFill } from './actionButton'
 import { paintedText, textContrast } from './contrast'
 import { expectEmptyState } from './emptyState'
+import { expectNothingCutOff } from './nothingCutOff'
 import {
   alexsShares,
   BOTH_WARNINGS,
   CODE_FOUND,
   codeIssueAnswers,
+  LONG_NAMED_REQUEST,
   NOTHING_SHARED,
   serveSharingPages,
   SHARE_CODE,
@@ -100,6 +102,16 @@ test('each share offer puts its decisions below the offer at phone width', async
 
   await expectEachActionBelowItsText(page.getByRole('listitem'))
   await expectNoSidewaysScroll(page)
+})
+
+test('a card holds a Household name that has no place to break', async ({ page, request }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await serveSharingPages(page, request, { ProfileShares: LONG_NAMED_REQUEST })
+  await page.goto('/settings/profile/sharing')
+  const card = page.getByRole('listitem').filter({ hasText: 'Waiting for an admin of' })
+  await expect(card).toBeVisible()
+
+  await expectNothingCutOff(page, card)
 })
 
 // A page that lists nothing else says so in a panel of its own; a section says so in its place.
