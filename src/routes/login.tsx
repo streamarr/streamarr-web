@@ -22,10 +22,11 @@ function Login() {
   const navigate = useNavigate()
   const { redirect } = Route.useSearch()
 
-  // An interrupted destination wins; otherwise route by what the tokens can already do.
+  // An interrupted destination wins; otherwise route by what the tokens can already do. It takes
+  // this page's place, because this page's address holds any code that the destination carries.
   function onAuthenticated(tokens: AuthTokens) {
     if (redirect) {
-      router.history.push(redirect)
+      router.history.replace(redirect)
       return
     }
     void navigate({ to: tokens.scope === 'profile' ? '/' : '/select-profile' })
