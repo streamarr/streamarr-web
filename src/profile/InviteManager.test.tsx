@@ -3,10 +3,10 @@ import { graphql, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { deferred } from '../test/deferred'
 import {
+  answerDelivered,
   comeBackOnline,
   networkFailure,
   serverFailure,
-  answerDelivered,
 } from '../test/graphqlResponses'
 import { INVITATION_CODE, managerInvitation } from '../test/profileManagersFixtures'
 import { renderAppAt } from '../test/render'
@@ -299,6 +299,43 @@ describe('inviting a manager', () => {
 
     await screen.findByText(LINK)
     expect(goBack).toHaveFocus()
+  })
+
+  it('shouldShowNothingOfALateAnswerOnAnotherProfile', async () => {
+    const state = serveSettingsProfiles()
+    const held = deferred()
+    server.use(
+      graphql.mutation(
+        'InviteProfileManager',
+        async () => {
+          await held.promise
+          return undefined
+        },
+        { once: true },
+      ),
+    )
+    // Alex's settings have loaded before, so nothing of them waits when the page comes back.
+    const { router, user } = renderAppAt(detailsOf(ALEX))
+    await within(await row()).findByText('You')
+    await act(() => router.navigate({ href: detailsOf(ROBIN) }))
+    await screen.findByRole('heading', { level: 1, name: 'Robin' })
+    await within(await row()).findByText('You')
+    await invite(user, 'jo@example.com')
+
+    await act(() => router.navigate({ href: detailsOf(ALEX) }))
+    await screen.findByRole('heading', { level: 1, name: 'Alex' })
+    await within(await row()).findByText('You')
+    const answered = answerDelivered('InviteProfileManager')
+    held.resolve()
+    await answered
+
+    // The button works once the page has settled, also after the late answer.
+    await press(user, 'Invite a manager')
+    expect(field()).toHaveValue('')
+    expect(field()).toHaveFocus()
+    expect(screen.queryByText(LINK)).not.toBeInTheDocument()
+    expect(within(await row()).queryByText('jo@example.com')).not.toBeInTheDocument()
+    expect(state.managerChanges).toEqual([['invite', 'Robin', 'jo@example.com']])
   })
 
   it('shouldSayOnlyThatNothingIsConfirmedWhenNoReadFollowsTheLostAnswer', async () => {

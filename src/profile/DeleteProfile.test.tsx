@@ -259,11 +259,14 @@ describe('deleting a Profile', () => {
     const question = await askToDelete(user)
     state.managers.set(ROBIN.id, [ALEX_MANAGES, KIM_MANAGES])
 
-    await user.type(field(), `${PASSWORD}{Enter}`)
+    await user.type(field(), PASSWORD)
+    await confirm(user, question)
 
     expect(await within(question).findByRole('alert')).toHaveTextContent(
       'Deletion needs an unlinked, unshared Profile with you as its only manager and no invitation to manage it waiting.',
     )
+    // The password was right, so the field isn't what the person must change.
+    expect(within(question).getByRole('button', { name: 'Cancel' })).toHaveFocus()
     await user.click(within(question).getByRole('button', { name: 'Cancel' }))
     expect(await obstacles()).toEqual([
       "Kim also manages Robin's Profile. Kim must stop managing it first.",

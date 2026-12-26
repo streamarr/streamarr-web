@@ -131,7 +131,7 @@ function DeleteProfileQuestion({
     if (!field.current) return
     setPending(false)
     setFailure(why)
-    field.current.focus()
+    if (why?.ofPassword) field.current.focus()
   }
 
   return (
