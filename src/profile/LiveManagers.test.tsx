@@ -34,15 +34,16 @@ const row = () => screen.findByRole('region', { name: 'Managers' })
 const heading = (name: string) => screen.findByRole('heading', { level: 1, name })
 const status = (text: string) =>
   waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(text))
-/** The name or email on each card in the row, from the top. */
+const PEOPLE = ['Alex', 'Jo', 'Kim', 'Robin', 'Zoe', 'jo@example.com', 'lee@example.com']
+/** Whom each card in the row is about, from the top. */
 const listed = async () =>
   within(await row())
     .queryAllByRole('listitem')
-    .map((card) => card.querySelector('[aria-hidden]')?.nextElementSibling?.firstElementChild)
-    .map((name) => name?.textContent)
+    .map((card) => PEOPLE.find((name) => within(card).queryByText(name)))
 
 const ALEX_OWNS: ManagerNode = { ...ALEX_MANAGES, source: 'DERIVED' }
 const JO_MANAGES: ManagerNode = { ...KIM_MANAGES, accountId: 'account-of-jo', displayName: 'Jo' }
+const ZOE_MANAGES: ManagerNode = { ...KIM_MANAGES, accountId: 'account-of-zoe', displayName: 'Zoe' }
 const TO_JO = managerInvitation()
 const TO_LEE = managerInvitation({
   id: 'invitation-to-lee',
@@ -50,6 +51,17 @@ const TO_LEE = managerInvitation({
   inviterAccountId: KIM_MANAGES.accountId,
   inviterDisplayName: 'Kim',
 })
+
+/** Notes the whole text of the page each time it changes, from now on. */
+function textsThatAppear() {
+  const texts: string[] = []
+  const observer = new MutationObserver(() => texts.push(document.body.textContent))
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+  return () => {
+    observer.disconnect()
+    return texts
+  }
+}
 
 /** Opens a Profile's settings, and waits until the page follows its managers and has read them. */
 async function follow(
@@ -183,8 +195,9 @@ describe('the open list of a Profile’s managers', () => {
       managers: [ALEX_MANAGES, KIM_MANAGES],
       invitations: [TO_JO],
     })
+    // Zoe became a manager before the read, and shows that its answer has arrived.
     const reads = readsThatCanBeHeld(() =>
-      profileManagersData([ALEX_MANAGES, KIM_MANAGES], state.invitations),
+      profileManagersData([ALEX_MANAGES, KIM_MANAGES, ZOE_MANAGES], state.invitations),
     )
     server.use(graphql.query('ProfileManagers', reads.resolver))
     const read = reads.holdNext()
@@ -197,8 +210,8 @@ describe('the open list of a Profile’s managers', () => {
     read.release()
 
     // The answer to that read lacks both changes.
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(await listed()).toEqual(['Alex', 'lee@example.com', 'jo@example.com'])
+    await waitFor(async () => expect(await listed()).toContain('Zoe'))
+    expect(await listed()).toEqual(['Alex', 'Zoe', 'lee@example.com', 'jo@example.com'])
   })
 
   it('shouldTakeAnInvitationThatArrivedOutWhenItsTimeRunsOut', async () => {
@@ -488,7 +501,7 @@ describe('what the person is doing when a change arrives', () => {
     await ofSam.followed()
     await waitFor(() => expect(state.managersRead).toHaveLength(4))
 
-    await waitFor(() => expect(changes.isFollowed()).toBe(false))
+    await changes.abandoned()
     ofSam.manager(managerEdge(KIM_MANAGES))
     await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Kim']))
   })
@@ -501,22 +514,22 @@ describe('what the person is doing when a change arrives', () => {
     }
     await choose('Sam, Belongs to Cabin')
     await heading('Sam')
-    await waitFor(() => expect(changes.isFollowed()).toBe(false))
-    const reads = readsThatCanBeHeld(() => profileManagersData([ALEX_MANAGES, KIM_MANAGES], []))
+    await changes.abandoned()
+    const reads = readsThatCanBeHeld(() => profileManagersData([ALEX_MANAGES], []))
     server.use(graphql.query('ProfileManagers', reads.resolver))
     const read = reads.holdNext()
+    const seen = textsThatAppear()
 
     await choose('Robin')
     await heading('Robin')
     await changes.followed()
     await read.arrived
     changes.manager(managerEdge(KIM_MANAGES))
-
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    // What the page held before may be long out of date.
-    expect(await listed()).toEqual([])
     read.release()
+
     await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Kim']))
+    // What the page held before may be long out of date.
+    expect(seen().filter((text) => text.includes('jo@example.com'))).toEqual([])
   })
 })
 
@@ -534,17 +547,12 @@ describe('the end of the person’s own management while its list is open', () =
     state.managed = [ALEX, SAM]
     failReadsOfTheRight()
     // A screen reader hears a notice also when another one follows it at once.
-    const said = new Set<string | null>()
-    const noted = new MutationObserver(() => {
-      said.add(document.querySelector('[role=status]')?.textContent ?? null)
-    })
-    noted.observe(document.body, { childList: true, subtree: true, characterData: true })
+    const seen = textsThatAppear()
 
     comeBackOnline()
 
     await status('You no longer manage Robin.')
-    noted.disconnect()
-    expect([...said].filter((words) => words?.includes('waits for an answer'))).toEqual([])
+    expect(seen().filter((text) => text.includes('no longer waits for an answer'))).toEqual([])
     expect(screen.queryByRole('region', { name: 'Managers' })).not.toBeInTheDocument()
   })
 
@@ -565,7 +573,7 @@ describe('the end of the person’s own management while its list is open', () =
   it('shouldSaySoOnceWhenTheChangeComesBeforeTheAnswerToTheirOwnRequest', async () => {
     const { changes, state, user } = await follow(ROBIN, {
       managers: [ALEX_MANAGES, KIM_MANAGES],
-      options: { authority: { serverAdmin: true } },
+      options: { authority: { serverAdmin: true }, watching: ROBIN },
     })
     const answer = deferred()
     server.use(
@@ -582,10 +590,14 @@ describe('the end of the person’s own management while its list is open', () =
     changes.manager(removedFromList(ALEX_MANAGES.accountId))
 
     await status('You no longer manage Robin.')
-    expect(await heading('Alex')).toBeVisible()
+    expect(await screen.findByText("Robin's managers change these settings.")).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Dismiss notification' }))
+    const readAfterTheAnswer = vi.fn(networkFailure)
+    server.use(graphql.query('ManagedProfiles', readAfterTheAnswer))
     answer.resolve()
-    await waitFor(() => expect(state.managerChanges).toEqual([['stop', 'Robin']]))
-    await status('You no longer manage Robin.')
+    await waitFor(() => expect(readAfterTheAnswer).toHaveBeenCalled())
+    expect(state.managerChanges).toEqual([['stop', 'Robin']])
+    expect(screen.queryByText('You no longer manage Robin.')).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })
@@ -597,7 +609,7 @@ describe('a list of managers with more of them than the page has read', () => {
       moreManagers: true,
     })
 
-    changes.manager(managerEdge({ ...JO_MANAGES, accountId: 'zoe', displayName: 'Zoe' }))
+    changes.manager(managerEdge(ZOE_MANAGES))
     changes.manager(managerEdge(JO_MANAGES))
 
     await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Jo', 'Kim']))

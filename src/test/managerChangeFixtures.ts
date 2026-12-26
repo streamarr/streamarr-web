@@ -36,13 +36,16 @@ export function managerChangesOf(
         { profileId },
       ),
     )
-  const isFollowed = () =>
-    socket.isLive('ProfileManagerChanged', { profileId }) &&
-    socket.isLive('ManagerInvitationChanged', { profileId })
+  const followed = () =>
+    ['ProfileManagerChanged', 'ManagerInvitationChanged'].filter((operation) =>
+      socket.isLive(operation, { profileId }),
+    )
 
   return {
-    isFollowed,
-    followed: () => waitFor(() => expect(isFollowed()).toBe(true)),
+    isFollowed: () => followed().length === 2,
+    followed: () => waitFor(() => expect(followed()).toHaveLength(2)),
+    /** Waits until the page follows neither of them any more. */
+    abandoned: () => waitFor(() => expect(followed()).toEqual([])),
     manager: (placement: ManagerPlacement) =>
       publish('ProfileManagerChanged', 'profileManagerChanged', placement),
     invitation: (placement: InvitationPlacement) =>
