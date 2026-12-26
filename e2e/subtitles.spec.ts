@@ -198,6 +198,26 @@ test('the rendition that the stream session starts with shows its cues, and the 
   await expect(page.getByRole('menuitemradio', { checked: true })).toHaveText('English')
 })
 
+// Firefox leaves a row that takes the focus where it is while a line of it is in sight.
+test('in a short window the Subtitles picker opens with its whole marked row in sight', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 800, height: 290 })
+  await openPlayer(page, request, {
+    mode: 'ALWAYS',
+    startingSubtitleRendition: { name: 'English', language: 'en' },
+  })
+  await expect.poll(() => shownCues(page)).toEqual(['Full English line'])
+
+  // By key: Firefox lays its own picture-in-picture button over the chip in a window this short.
+  await page.getByRole('button', { name: 'Subtitles: English' }).press('Enter')
+
+  const marked = page.getByRole('menuitemradio', { checked: true })
+  await expect(marked).toHaveText('English')
+  await expect(marked).toBeInViewport({ ratio: 0.98 })
+})
+
 // Each switch of a text track's mode away from `disabled` and back, as `label: mode`, in order.
 async function recordTextTrackModes(page: Page) {
   await page.addInitScript(() => {

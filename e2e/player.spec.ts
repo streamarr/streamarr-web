@@ -1169,9 +1169,62 @@ test('on a phone the message above the menu stays while the pointer moves onto i
   await expect(message).toBeVisible()
 })
 
+test('on a phone the message above the menu stays while the pointer moves along the top of the menu before it moves up onto it', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 375, height: 667 })
+  await openPlayerShowingMedia(page, request)
+  const chip = await startOriginalWithAnEncode(page)
+  await chip.click()
+  const menu = page.getByRole('menu', { name: 'Quality' })
+  const symbol = headingCaution(page, ORIGINAL_EXPLANATION)
+  await symbol.hover()
+  const message = shownMessage(menu, ORIGINAL_EXPLANATION)
+  const start = (await symbol.boundingBox()) as Box
+  const end = (await message.boundingBox()) as Box
+  const alongTheTop = (await popoverPlacement(menu)).top + 8
+  const farther = end.x + end.width * 0.75
+
+  await page.mouse.move(start.x + start.width / 2, alongTheTop, { steps: 5 })
+  await page.mouse.move(farther, alongTheTop, { steps: 10 })
+  await page.mouse.move(farther, end.y + end.height / 2, { steps: 10 })
+
+  await expect(message).toBeVisible()
+})
+
 // WCAG 2.2 asks a pointer target for 24px. A touch screen gives the caution the 44px of the mark.
-// Returns what a press lands on a quarter pixel inside each edge of a square that size, centred on
-// the glyph, so a target half a pixel short misses: the top, right, bottom and left edge, in order.
+// Returns the points a quarter pixel inside each edge of a square that size, centred on the glyph,
+// so a target half a pixel short misses: the top, right, bottom and left edge, in order.
+async function edgesOfTheTargetAround(caution: Locator, size: number): Promise<Point[]> {
+  const glyph = (await caution.locator('svg').boundingBox()) as Box
+  const centre = { x: glyph.x + glyph.width / 2, y: glyph.y + glyph.height / 2 }
+  const reach = size / 2 - 0.25
+  return [
+    { x: centre.x, y: centre.y - reach },
+    { x: centre.x + reach, y: centre.y },
+    { x: centre.x, y: centre.y + reach },
+    { x: centre.x - reach, y: centre.y },
+  ]
+}
+
+interface Point {
+  x: number
+  y: number
+}
+
+// What a press on each of the points lands on.
+async function pressesAt(page: Page, points: Point[]): Promise<(string | null)[]> {
+  return page.evaluate(
+    (points) =>
+      points.map(({ x, y }) => {
+        const pressed = document.elementFromPoint(x, y)?.closest('button')
+        return pressed?.getAttribute('aria-label') ?? pressed?.textContent ?? null
+      }),
+    points,
+  )
+}
+
 async function pressesAtTheEdgesOfTheCautionInTheHeading(
   page: Page,
   { request, size }: { request: APIRequestContext; size: number },
@@ -1179,25 +1232,8 @@ async function pressesAtTheEdgesOfTheCautionInTheHeading(
   await openPlayerShowingMedia(page, request)
   const chip = await startOriginalWithAnEncode(page)
   await chip.click()
-  const glyph = (await headingCaution(page, ORIGINAL_EXPLANATION)
-    .locator('svg')
-    .boundingBox()) as Box
-  const centre = { x: glyph.x + glyph.width / 2, y: glyph.y + glyph.height / 2 }
-  const reach = size / 2 - 0.25
-  const edges = [
-    { x: centre.x, y: centre.y - reach },
-    { x: centre.x + reach, y: centre.y },
-    { x: centre.x, y: centre.y + reach },
-    { x: centre.x - reach, y: centre.y },
-  ]
-  return page.evaluate(
-    (points) =>
-      points.map(({ x, y }) => {
-        const pressed = document.elementFromPoint(x, y)?.closest('button')
-        return pressed?.getAttribute('aria-label') ?? pressed?.textContent ?? null
-      }),
-    edges,
-  )
+  const caution = headingCaution(page, ORIGINAL_EXPLANATION)
+  return pressesAt(page, await edgesOfTheTargetAround(caution, size))
 }
 
 test("a press anywhere in a 24px square on the caution in the Quality menu's heading lands on the caution", async ({
@@ -1217,6 +1253,24 @@ test.describe('with a touch screen', () => {
     request,
   }) => {
     const pressed = await pressesAtTheEdgesOfTheCautionInTheHeading(page, { request, size: 44 })
+
+    expect(pressed).toEqual(Array(4).fill(ORIGINAL_EXPLANATION))
+  })
+
+  test('on a phone a tap anywhere in that square still lands on the caution while its message shows above the menu', async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 667 })
+    await openPlayerShowingMedia(page, request)
+    const chip = await startOriginalWithAnEncode(page)
+    await chip.tap()
+    const menu = page.getByRole('menu', { name: 'Quality' })
+    const caution = headingCaution(page, ORIGINAL_EXPLANATION)
+    await caution.tap()
+    await expect(shownMessage(menu, ORIGINAL_EXPLANATION)).toBeVisible()
+
+    const pressed = await pressesAt(page, await edgesOfTheTargetAround(caution, 44))
 
     expect(pressed).toEqual(Array(4).fill(ORIGINAL_EXPLANATION))
   })
@@ -1315,6 +1369,154 @@ test('on a small phone held sideways the Quality menu shows its whole selected r
   const selected = menu.getByRole('menuitemradio', { checked: true })
   await expect(selected).toHaveText('720p')
   expect(await shownShareOf(selected)).toBe(1)
+})
+
+// The viewer picks a replacement audio track and the server refuses with `refusal`, so the Audio chip
+// carries the caution and the track named `playing` plays on. Returns the chip.
+async function playOnAfterARefusedAudioTrack(
+  page: Page,
+  { request, multivariant, playing, refusal }: RefusedAudioTrack,
+): Promise<Locator> {
+  const commentary = { position: 3, name: 'Commentary', language: 'en', mediaEndSeconds: 7200 }
+  const playbackSession = playbackSessionStreaming({ replacementAudioTracks: [commentary] })
+  await routePlayer(page, request, {
+    multivariant,
+    operations: {
+      CreatePlaybackSession: { createPlaybackSession: { playbackSession, userErrors: [] } },
+      SwitchPlaybackAudioTrack: {
+        switchPlaybackAudioTrack: {
+          playbackSession,
+          userErrors: [{ __typename: 'PlaybackInvalidSpecificationError', message: refusal }],
+        },
+      },
+    },
+  })
+  await page.goto(PLAYER_PATH)
+  await expect(page.getByRole('slider', { name: 'Seek' })).toHaveAttribute('aria-disabled', 'false')
+  const chip = page.getByRole('button', { name: `Audio: ${playing}` })
+  await chip.click()
+  await page.getByRole('menuitemradio', { name: 'Commentary', exact: true }).click()
+  await expect(chip).toHaveAccessibleDescription(refusal)
+  return chip
+}
+
+interface RefusedAudioTrack {
+  request: APIRequestContext
+  multivariant: string
+  playing: string
+  refusal: string
+}
+
+interface OpenedByTouch {
+  name: string
+  chip: Locator
+  message: string
+  selected: string
+}
+
+// The viewer opens the menu `name` from its chip, then taps the caution in its heading.
+async function expectTheMessageAboveAWholeSelectedRow(
+  page: Page,
+  { name, chip, message, selected }: OpenedByTouch,
+): Promise<void> {
+  await chip.tap()
+  const menu = page.getByRole('menu', { name })
+  await headingCaution(page, message).tap()
+
+  const shown = shownMessage(menu, message)
+  await expect(shown).toBeInViewport({ ratio: 1 })
+  const messageBox = (await shown.boundingBox()) as Box
+  expect(messageBox.y + messageBox.height).toBeLessThanOrEqual((await popoverPlacement(menu)).top)
+  const row = menu.getByRole('menuitemradio', { checked: true })
+  await expect(row).toHaveText(selected)
+  // The browser rounds the menu's scroll position, which can hide up to half a pixel of the row.
+  expect(await shownShareOf(row)).toBeGreaterThan(0.98)
+}
+
+// A track name that takes two lines in the menu, on a track that is not the first.
+const A_LONG_AUDIO_NAME = 'Français, avec le commentaire de la réalisatrice'
+const MULTIVARIANT_PLAYING_A_LONG_AUDIO_NAME = MULTIVARIANT_WITH_TRACKS.replace(
+  'LANGUAGE="en",DEFAULT=YES',
+  'LANGUAGE="en",DEFAULT=NO',
+).replace(
+  'NAME="Français",LANGUAGE="fr",DEFAULT=NO',
+  `NAME="${A_LONG_AUDIO_NAME}",LANGUAGE="fr",DEFAULT=YES`,
+)
+
+test.describe('on a small touch screen held sideways', () => {
+  test.use({ hasTouch: true })
+
+  test('a tap on the caution in the Quality menu shows a message of three lines, and the whole selected row stays in sight', async ({
+    page,
+    request,
+  }) => {
+    await openPlayerShowingMedia(page, request)
+    const chip = await play720pConverted(page)
+    await pause(page)
+    await page.setViewportSize({ width: 568, height: 320 })
+
+    await expectTheMessageAboveAWholeSelectedRow(page, {
+      name: 'Quality',
+      chip,
+      message: FIXED_QUALITY_EXPLANATION,
+      selected: '720p',
+    })
+  })
+
+  test("a screen too low for the message and a row keeps the Quality menu's heading and its message on screen", async ({
+    page,
+    request,
+  }) => {
+    await openPlayerShowingMedia(page, request)
+    const chip = await play720pConverted(page)
+    await pause(page)
+    await page.setViewportSize({ width: 568, height: 228 })
+
+    await chip.tap()
+
+    const caution = headingCaution(page, FIXED_QUALITY_EXPLANATION)
+    await expect(caution).toBeInViewport({ ratio: 1 })
+    await caution.tap()
+    const menu = page.getByRole('menu', { name: 'Quality' })
+    // The edge of the screen cuts the message's padding here, which is 11% of its height.
+    await expect(shownMessage(menu, FIXED_QUALITY_EXPLANATION)).toBeInViewport({ ratio: 0.85 })
+  })
+
+  for (const { shows, multivariant, playing, refusal } of [
+    {
+      shows: 'a message of three lines',
+      multivariant: MULTIVARIANT_WITH_TRACKS,
+      playing: 'English',
+      refusal:
+        "This video can't be played right now. Ask your server admin to check the server logs.",
+    },
+    {
+      shows: 'a message above a track name of two lines',
+      multivariant: MULTIVARIANT_PLAYING_A_LONG_AUDIO_NAME,
+      playing: A_LONG_AUDIO_NAME,
+      refusal: 'Every transcode slot is busy. Try again in a moment.',
+    },
+  ]) {
+    test(`a tap on the caution in the Audio menu shows ${shows}, and the whole selected row stays in sight`, async ({
+      page,
+      request,
+    }) => {
+      const chip = await playOnAfterARefusedAudioTrack(page, {
+        request,
+        multivariant,
+        playing,
+        refusal,
+      })
+      await page.setViewportSize({ width: 568, height: 320 })
+
+      await expectTheMessageAboveAWholeSelectedRow(page, {
+        name: 'Audio',
+        chip,
+        message: refusal,
+        selected: playing,
+      })
+    })
+  }
 })
 
 // The symbol is judged by the pixels the browser paints. At two device pixels to a CSS pixel its
