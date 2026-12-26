@@ -55,12 +55,11 @@ async function fixture(page: Page) {
     if (operationName === 'Libraries' || operationName === 'AdminLibraries')
       return reply({ libraries: [] })
     if (operationName === 'UnreadNotificationCount') return reply({ unreadNotificationCount: 0 })
-    if (operationName === 'PendingShareRequests')
+    if (operationName === 'PendingShareRequestCount')
       return reply({
-        householdShares: {
-          __typename: 'ProfileShareConnection',
-          edges: [],
-          pageInfo: { hasNextPage: false, endCursor: null },
+        householdAdministration: {
+          __typename: 'HouseholdAdministration',
+          pendingShareRequestCount: 0,
         },
       })
     if (operationName === 'ShareCodeLimitSetting')

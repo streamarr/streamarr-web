@@ -140,7 +140,6 @@ test('each count in the Profile menu is a number in a circle of one size', async
     PendingShareRequestCount: {
       householdAdministration: {
         __typename: 'HouseholdAdministration',
-        householdId: 'household-1',
         pendingShareRequestCount: 1,
       },
     },

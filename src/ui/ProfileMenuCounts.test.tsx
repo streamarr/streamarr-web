@@ -790,12 +790,12 @@ describe('The count of pending share requests in the Profile menu', () => {
     )
   })
 
-  it('shouldShowNoWaitingCountAndNoErrorWhenTheShareRequestsCannotBeRead', async () => {
+  it('shouldShowNoWaitingCountAndNoErrorWhenTheCountCannotBeRead', async () => {
     serveHome()
     const later = heldAnswer(pendingCountData(1))
     onTestFinished(later.release)
     const reads = answersInTurn(
-      () => HttpResponse.json({ errors: [{ message: 'The share requests could not be read.' }] }),
+      () => HttpResponse.json({ errors: [{ message: 'The count could not be read.' }] }),
       later.answer,
     )
     server.use(graphql.query('PendingShareRequestCount', reads.resolver))
@@ -808,7 +808,7 @@ describe('The count of pending share requests in the Profile menu', () => {
       /^Smith Family settings$/,
     )
     expect(within(screen.getByRole('banner')).queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.queryByText('The share requests could not be read.')).not.toBeInTheDocument()
+    expect(screen.queryByText('The count could not be read.')).not.toBeInTheDocument()
     later.release()
     await menu.findByRole('button', { name: 'Smith Family settings, 1 pending share request' })
   })
@@ -816,7 +816,7 @@ describe('The count of pending share requests in the Profile menu', () => {
   it.each([
     ['a member of the Household', meFixture({ householdRole: 'MEMBER' })],
     ['a session bound to a TV', meFixture({ deviceBound: true })],
-  ])('shouldReadNoShareRequestsWhenTheSessionIsThatOf %s', async (_, me) => {
+  ])('shouldNotCountShareRequestsWhenTheSessionIsThatOf %s', async (_, me) => {
     const { socket } = serveHome(me)
     const held = servePendingShareRequests([shareRequest()])
 

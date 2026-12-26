@@ -324,7 +324,7 @@ export function WhereShared({
           if (ending) void endShare(ending)
         }}
       />
-      {/* The share request spent its share code for good: asking again takes a new one. */}
+      {/* A share code that a share request spent stays spent: asking again takes a new one. */}
       <ConfirmDialog
         opened={canceling !== null}
         title={`Cancel the request to ${canceling ? householdName(canceling.householdId) : ''}?`}

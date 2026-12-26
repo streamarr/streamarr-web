@@ -100,7 +100,7 @@ function HouseholdShareRequests({
   const [accept] = useMutation(AcceptProfileShareDocument)
   const [decline] = useMutation(DeclineProfileShareDocument)
   // The share request whose decline waits for the admin's confirmation. The confirmation shows it
-  // as the latest read lists it, and closes when that read no longer lists it.
+  // as the latest read lists it, and closes once it can no longer be pending.
   const [declining, setDeclining] = useState<PendingShareRequest | null>(null)
   // The share request whose decision is on its way; no other decision starts until it lands.
   const [deciding, setDeciding] = useState<string | null>(null)
@@ -138,9 +138,9 @@ function HouseholdShareRequests({
       const answered = await sendAndSettle(shareRequest, decision)
       setDeciding(null)
       if (decision === 'accept') readMeAgain(client)
-      // Someone else may have decided or withdrawn a refused share request, so the list is read
-      // again. The server may also have taken a decision whose answer was lost. In an outage, a
-      // failed read would take the list off the page, so that read keeps it.
+      // The list is read again: after a refusal, others may have decided or canceled the share
+      // request, and the server may have taken a decision whose answer was lost. When no answer
+      // came, a failed read keeps the list on the page.
       await (answered ? readAgain() : readQueriesAgain(client, [PendingShareRequestsDocument]))
     } finally {
       setChanging(false)
@@ -294,7 +294,7 @@ function HouseholdShareRequests({
           </div>
         )}
       </div>
-      {/* A declined share request spent its share code for good: asking again takes a new one. */}
+      {/* A share code that a share request spent stays spent: asking again takes a new one. */}
       <ConfirmDialog
         opened={confirming !== null}
         title={confirming ? `Decline ${requestedProfile(confirming)}?` : ''}

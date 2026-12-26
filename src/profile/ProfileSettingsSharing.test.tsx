@@ -194,7 +194,8 @@ describe('Sharing the chosen Profile', () => {
     ).not.toBeInTheDocument()
   })
 
-  // Only the Account whose unrestricted Personal Profile it is may request to share it (ADR 0024).
+  // Only its own Account or a ServerAdmin may request to share an unrestricted Personal Profile
+  // (ADR 0024).
   it('shouldNotOfferToShareSomeoneElsesUnrestrictedPersonalProfile', async () => {
     serveSettingsProfiles({ managed: [ALEX, { ...SAM, personalProfile: true }] })
     serveShares()
@@ -268,7 +269,7 @@ describe('Sharing without the right to it', () => {
     expect(screen.queryByRole('link', { name: 'Sharing' })).not.toBeInTheDocument()
   })
 
-  it('shouldGiveWayWhenTheServerRefusesAShareRequestForAProfileThatTheAccountNoLongerManages', async () => {
+  it('shouldGiveWayWhenTheServerPreviewsNoShareOfAProfileThatTheAccountNoLongerManages', async () => {
     const state = serveSettingsProfiles()
     serveShares()
     serveShareCodeQuestions({ preview: { profileSharePreview: null } })

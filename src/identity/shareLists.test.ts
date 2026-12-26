@@ -66,7 +66,7 @@ describe('keepsInHouseholdShares', () => {
       true,
     ],
     [
-      'a declined share request that anyone else lists',
+      'a declined share request that anyone else asks for',
       share({ status: 'DECLINED' }),
       shareRequests({ statuses: ['DECLINED'] }),
       false,

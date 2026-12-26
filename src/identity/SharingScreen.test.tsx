@@ -452,7 +452,7 @@ describe('Sharing', () => {
 
   it('shouldOfferToRetryEarlierShareRequestsBesideAShareRequestWhoseTimeRanOutWhenTheirReadFails', async () => {
     const anHourAgo = new Date(Date.now() - DAY / 24).toISOString()
-    // The server still lists the share request as waiting until it marks it expired.
+    // A list from before the share request ran out still shows it as pending.
     const live = sharesData([share({ expiresAt: anHourAgo })])
     const over = failsOnceThen(sharesData([share({ id: 'declined', status: 'DECLINED' })]))
     serve()
@@ -1052,7 +1052,7 @@ describe('Sharing', () => {
     expect(within(dialog).getByRole('button', { name: 'Stop sharing' })).toBeEnabled()
   })
 
-  it('shouldNotSayTheInvitationWasCanceledWhenTheAnswerSaysNothingOfTheCancel', async () => {
+  it('shouldNotSayTheShareRequestWasCanceledWhenTheAnswerSaysNothingOfTheCancel', async () => {
     serve([share()])
     server.use(
       graphql.mutation('CancelProfileShare', () =>
@@ -2043,7 +2043,7 @@ describe('Sharing', () => {
     expect(asked.previews).toHaveLength(1)
   })
 
-  it('shouldKeepTheShareRequestBeingTypedWhileSharingIsReadAgain', async () => {
+  it('shouldKeepTheShareCodeBeingTypedWhileSharingIsReadAgain', async () => {
     const account = answersThenHolds({ me: me() }, { me: me() })
     const shares = answersThenHolds(sharesData(), sharesData([share()]))
     server.use(
@@ -2066,7 +2066,7 @@ describe('Sharing', () => {
     expect(target).toHaveValue('abc')
   })
 
-  it('shouldKeepTheShareRequestBeingTypedWhenReadingSharingAgainFails', async () => {
+  it('shouldKeepTheShareCodeBeingTypedWhenReadingSharingAgainFails', async () => {
     const fresh = heldAnswer(sharesData([share()]))
     const shares = answersInTurn(answerWith(sharesData()), serverFailure, fresh.answer)
     server.use(

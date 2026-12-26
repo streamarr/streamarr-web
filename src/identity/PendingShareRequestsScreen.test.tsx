@@ -420,8 +420,7 @@ describe('Pending share requests', () => {
     serve()
     const fresh = heldAnswer(shareRequestsData([]))
     const listed = answerWith(shareRequestsData([shareRequest()]))
-    // The Profile menu's count reads the pending share requests too, so the visit opens with two
-    // reads.
+    // The list is read again once the page follows its changes, so the visit opens with two reads.
     const shareRequests = answersInTurn(listed, listed, serverFailure, fresh.answer)
     server.use(graphql.query('PendingShareRequests', shareRequests.resolver))
     renderAppAt(PENDING_SHARE_REQUESTS)
@@ -1068,7 +1067,7 @@ describe('Pending share requests', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(await screen.findByText('No pending share requests.')).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1, name: 'Pending share requests' })).toHaveFocus()
-    expect(screen.queryByRole('button', { name: /reject/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Decline/ })).not.toBeInTheDocument()
   })
   it('shouldKeepTheConfirmationOpenWithTheServersWordsAndReadTheShareRequestsAgainWhenDecliningIsRefused', async () => {
     const held = serveShareRequests([shareRequest()])
@@ -1336,7 +1335,7 @@ describe('Pending share requests as they change elsewhere', () => {
     return { socket, ...rendered }
   }
 
-  function requestedProfileNames() {
+  function acceptButtonNames() {
     return screen
       .getAllByRole('button', { name: /^Accept / })
       .map((accept) => accept.getAttribute('aria-label'))
@@ -1348,7 +1347,7 @@ describe('Pending share requests as they change elsewhere', () => {
     socket.publish('ProfileShareChanged', shareChanged(robin.id, robin))
 
     await waitFor(() =>
-      expect(requestedProfileNames()).toEqual(["Accept Robin's Profile", "Accept Alex's Profile"]),
+      expect(acceptButtonNames()).toEqual(["Accept Robin's Profile", "Accept Alex's Profile"]),
     )
   })
 
@@ -1363,7 +1362,7 @@ describe('Pending share requests as they change elsewhere', () => {
     expect(await screen.findByText('No pending share requests.')).toBeVisible()
   })
 
-  it('shouldTakeOutAShareRequestWhenItsRequesterWithdrawsIt', async () => {
+  it('shouldTakeOutAShareRequestWhenItIsCanceledElsewhere', async () => {
     const { socket } = await openWithAShareRequestForAlex()
 
     socket.publish(
@@ -1384,7 +1383,7 @@ describe('Pending share requests as they change elsewhere', () => {
     socket.publish('ProfileShareChanged', shareChanged(robin.id, robin))
 
     await waitFor(() =>
-      expect(requestedProfileNames()).toEqual(["Accept Robin's Profile", "Accept Alex's Profile"]),
+      expect(acceptButtonNames()).toEqual(["Accept Robin's Profile", "Accept Alex's Profile"]),
     )
   })
 
@@ -1442,7 +1441,7 @@ describe('Pending share requests as they change elsewhere', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Pending share requests' })).toHaveFocus()
   })
 
-  it('shouldCloseTheDeclineConfirmationAndSaySoWhenTheShareRequestIsWithdrawnElsewhereMeanwhile', async () => {
+  it('shouldCloseTheDeclineConfirmationAndSaySoWhenTheShareRequestIsCanceledElsewhereMeanwhile', async () => {
     const { socket, user } = await openWithAShareRequestForAlex()
     await user.click(screen.getByRole('button', { name: "Decline Alex's Profile" }))
 
@@ -1501,10 +1500,7 @@ describe('Pending share requests as they change elsewhere', () => {
 
     await waitFor(
       () =>
-        expect(requestedProfileNames()).toEqual([
-          "Accept Robin's Profile",
-          "Accept Alex's Profile",
-        ]),
+        expect(acceptButtonNames()).toEqual(["Accept Robin's Profile", "Accept Alex's Profile"]),
       {
         timeout: SOCKET_RECONNECT_DEADLINE_MS,
       },
@@ -1513,7 +1509,7 @@ describe('Pending share requests as they change elsewhere', () => {
       'ProfileShareChanged',
       shareChanged(SHARE_REQUEST_ID, liveShare({ status: 'ACTIVE' })),
     )
-    await waitFor(() => expect(requestedProfileNames()).toEqual(["Accept Robin's Profile"]))
+    await waitFor(() => expect(acceptButtonNames()).toEqual(["Accept Robin's Profile"]))
   })
 
   describe('while a read of the share requests is on its way', () => {
@@ -1556,7 +1552,7 @@ describe('Pending share requests as they change elsewhere', () => {
       release()
 
       await screen.findByRole('button', { name: "Accept Mara's Profile" })
-      expect(requestedProfileNames()).toEqual([
+      expect(acceptButtonNames()).toEqual([
         "Accept Leo's Profile",
         "Accept Mara's Profile",
         "Accept Alex's Profile",
@@ -1577,7 +1573,7 @@ describe('Pending share requests as they change elsewhere', () => {
       release()
 
       await screen.findByRole('button', { name: "Accept Mara's Profile" })
-      expect(requestedProfileNames()).toEqual([
+      expect(acceptButtonNames()).toEqual([
         "Accept Leo's Profile",
         "Accept Mara's Profile",
         "Accept Alex's Profile",
@@ -1600,7 +1596,7 @@ describe('Pending share requests as they change elsewhere', () => {
       release()
 
       await screen.findByRole('button', { name: "Accept Mara's Profile" })
-      expect(requestedProfileNames()).toEqual(["Accept Mara's Profile"])
+      expect(acceptButtonNames()).toEqual(["Accept Mara's Profile"])
     })
   })
 })

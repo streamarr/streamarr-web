@@ -35,7 +35,7 @@ interface Review {
   effects: Effects
 }
 
-/** What the server said of a code: a request to review, a code that does not work, or its words. */
+/** What became of a code: the share to review, a refusal or a failure in words, or no preview. */
 type Answer =
   | { kind: 'review'; review: Review }
   | { kind: 'refused'; message: string }
