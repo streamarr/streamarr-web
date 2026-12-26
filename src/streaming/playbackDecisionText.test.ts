@@ -7,6 +7,7 @@ import type {
   VideoRange,
 } from '../graphql/generated/graphql'
 import { playbackDecision } from '../test/playbackSession'
+import { videoFormatDetails } from '../test/videoFormatDetails'
 import { audioRows, deliveryText, placedReasons, videoRows } from './playbackDecisionText'
 
 type AudioDelivery = NonNullable<PlaybackDecisionFieldsFragment['audio']>
@@ -54,6 +55,20 @@ function reasonsOf(
   }: { decision?: PlaybackDecisionFieldsFragment; requestedChoice?: VideoQuality | null } = {},
 ) {
   return placedReasons({ decision: { ...decision, reasons }, requestedChoice })
+}
+
+type VideoDetails = ReturnType<typeof videoFormatDetails>
+
+const withSourceDetails = (details: Partial<VideoDetails>): PlaybackDecisionFieldsFragment => {
+  const { video } = ENCODED_FOR_1080P
+  return {
+    ...ENCODED_FOR_1080P,
+    video: { ...video, source: { ...video.source, details: videoFormatDetails(details) } },
+  }
+}
+
+function dolbyVision(overrides: Partial<VideoDetails['dolbyVision']>): VideoDetails['dolbyVision'] {
+  return { ...videoFormatDetails().dolbyVision, presence: 'PRESENT', ...overrides }
 }
 
 describe('playbackDecisionText', () => {
@@ -319,6 +334,124 @@ describe('playbackDecisionText', () => {
     expect(reasonsOf([reason])).toEqual({ stream: [], video: [], audio: [], [track]: [sentence] })
   })
 
+  it.each<[string, DecisionReason, Partial<VideoDetails>, string]>([
+    [
+      'Main 10',
+      'VIDEO_CODEC_PROFILE_NOT_DECLARED',
+      { codecProfile: 'HEVC_MAIN_10' },
+      'This device plays HEVC, but not the Main 10 profile.',
+    ],
+    [
+      'level 6.1',
+      'VIDEO_CODEC_LEVEL_NOT_DECLARED',
+      { codecLevel: 61 },
+      'This device plays HEVC, but not level 6.1.',
+    ],
+    [
+      'level 4',
+      'VIDEO_CODEC_LEVEL_NOT_DECLARED',
+      { codecLevel: 40 },
+      'This device plays HEVC, but not level 4.',
+    ],
+    [
+      '10-bit',
+      'VIDEO_BIT_DEPTH_NOT_DECLARED',
+      { bitDepth: 10 },
+      "This device can't play 10-bit video.",
+    ],
+    [
+      'Dolby Vision 7',
+      'DOLBY_VISION_NOT_DECLARED',
+      { dolbyVision: dolbyVision({ profile: 7, level: 6, baseLayerCompatibilityId: 6 }) },
+      "This device can't play Dolby Vision profile 7 at level 6, so the server sends HDR10.",
+    ],
+    [
+      'Dolby Vision 8.1',
+      'DOLBY_VISION_NOT_DECLARED',
+      { dolbyVision: dolbyVision({ profile: 8, level: 9, baseLayerCompatibilityId: 1 }) },
+      "This device can't play Dolby Vision profile 8.1 at level 9, so the server sends HDR10.",
+    ],
+    [
+      '10-bit 4:2:0',
+      'H264_NOT_8_BIT_4_2_0',
+      { bitDepth: 10, chromaSubsampling: 'CHROMA_420' },
+      "The server can't copy 10-bit H.264 into the stream, so it encodes the video.",
+    ],
+    [
+      '8-bit 4:2:2',
+      'H264_NOT_8_BIT_4_2_0',
+      { bitDepth: 8, chromaSubsampling: 'CHROMA_422' },
+      "The server can't copy 4:2:2 H.264 into the stream, so it encodes the video.",
+    ],
+    [
+      '10-bit 4:2:2',
+      'H264_NOT_8_BIT_4_2_0',
+      { bitDepth: 10, chromaSubsampling: 'CHROMA_422' },
+      "The server can't copy 10-bit 4:2:2 H.264 into the stream, so it encodes the video.",
+    ],
+    [
+      '8-bit monochrome',
+      'H264_NOT_8_BIT_4_2_0',
+      { bitDepth: 8, chromaSubsampling: 'MONOCHROME' },
+      "The server can't copy monochrome H.264 into the stream, so it encodes the video.",
+    ],
+  ])('shouldNameTheRefusedValueWhenTheServerSends(%s)', (_sent, reason, details, sentence) => {
+    expect(reasonsOf([reason], { decision: withSourceDetails(details) }).video).toEqual([sentence])
+  })
+
+  it.each<[string, DecisionReason, Partial<VideoDetails>, string]>([
+    [
+      'a profile this app does not know',
+      'VIDEO_CODEC_PROFILE_NOT_DECLARED',
+      { codecProfile: '%future added value' },
+      "This device plays HEVC, but not this video's profile.",
+    ],
+    [
+      'no codec level',
+      'VIDEO_CODEC_LEVEL_NOT_DECLARED',
+      { codecProfile: 'HEVC_MAIN_10' },
+      "This device plays HEVC, but not this video's level.",
+    ],
+    [
+      'no bit depth',
+      'VIDEO_BIT_DEPTH_NOT_DECLARED',
+      { codecProfile: 'HEVC_MAIN_10' },
+      "This device can't play this video's bit depth.",
+    ],
+    [
+      'a Dolby Vision profile without a level',
+      'DOLBY_VISION_NOT_DECLARED',
+      { dolbyVision: dolbyVision({ profile: 7 }) },
+      "This device can't play this video's Dolby Vision profile or level, so the server sends HDR10.",
+    ],
+    [
+      'a Dolby Vision level without a profile',
+      'DOLBY_VISION_NOT_DECLARED',
+      { dolbyVision: dolbyVision({ level: 6 }) },
+      "This device can't play this video's Dolby Vision profile or level, so the server sends HDR10.",
+    ],
+    [
+      '8-bit 4:2:0',
+      'H264_NOT_8_BIT_4_2_0',
+      { bitDepth: 8, chromaSubsampling: 'CHROMA_420' },
+      "The server can't copy H.264 in this video's bit depth or color format into the stream, so it encodes the video.",
+    ],
+    [
+      'a bit depth without a color format',
+      'H264_NOT_8_BIT_4_2_0',
+      { bitDepth: 10 },
+      "The server can't copy H.264 in this video's bit depth or color format into the stream, so it encodes the video.",
+    ],
+    [
+      'a color format without a bit depth',
+      'H264_NOT_8_BIT_4_2_0',
+      { chromaSubsampling: 'CHROMA_422' },
+      "The server can't copy H.264 in this video's bit depth or color format into the stream, so it encodes the video.",
+    ],
+  ])('shouldNameThePropertyAloneWhenTheServerSends(%s)', (_sent, reason, details, sentence) => {
+    expect(reasonsOf([reason], { decision: withSourceDetails(details) }).video).toEqual([sentence])
+  })
+
   it('shouldNameTheChosenSizeFromTheOutputWhenTheChoiceNamesNoSize', () => {
     expect(reasonsOf(['PICTURE_ABOVE_VIEWER_LIMIT'], { requestedChoice: 'AUTO' }).video).toEqual([
       'You chose Auto, so the server scales this 3840×2160 video down to 1080p.',
@@ -397,6 +530,28 @@ describe('playbackDecisionText', () => {
     ).toEqual([
       "This device can't play this video's Dolby Vision profile or level, so the server sends another Dolby Vision profile.",
       "The server couldn't read this video's Dolby Vision profile or level, so it sends another Dolby Vision profile.",
+    ])
+  })
+
+  it('shouldNameTheDolbyVisionProfileThatTheServerSendsWhenTheOutputNamesIt', () => {
+    const { video, ...decision } = withSourceDetails({
+      dolbyVision: dolbyVision({ profile: 7, level: 6, baseLayerCompatibilityId: 6 }),
+    })
+    const details = videoFormatDetails({
+      dolbyVision: dolbyVision({ profile: 8, level: 6, baseLayerCompatibilityId: 1 }),
+    })
+    const converted = {
+      ...decision,
+      video: { ...video, output: { ...video.output, dolbyVision: true, details } },
+    }
+
+    expect(
+      reasonsOf(['DOLBY_VISION_NOT_DECLARED', 'DOLBY_VISION_PROFILE_OR_LEVEL_UNKNOWN'], {
+        decision: converted,
+      }).video,
+    ).toEqual([
+      "This device can't play Dolby Vision profile 7 at level 6, so the server sends Dolby Vision profile 8.1.",
+      "The server couldn't read this video's Dolby Vision profile or level, so it sends Dolby Vision profile 8.1.",
     ])
   })
 
