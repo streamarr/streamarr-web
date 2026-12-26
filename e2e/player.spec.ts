@@ -158,6 +158,7 @@ const PLAYER_OPERATIONS: Record<string, unknown> = {
         requestedChoice: 'AUTO',
         playbackChoice: 'AUTO',
         formatChange: null,
+        formatChangeCause: null,
         trackSwitchFailure: null,
         audioSelection: null,
         offeredChoices: ['ORIGINAL', 'AUTO', 'HIGH_720P', 'MEDIUM_480P', 'LOW_360P'],
@@ -863,18 +864,22 @@ const ORIGINAL_EXPLANATION =
 const FIXED_QUALITY_EXPLANATION =
   "This video couldn't play in its original form at this quality, so a converted version is playing."
 
+const UPLOAD_LIMIT_EXPLANATION =
+  "This video couldn't play in HDR within the server's configured upload limit of 10,000 Mb/s, so it's playing in SDR."
+
 // What the server answers a pick of `quality` with: a playback session that plays `playbackChoice`
-// after `formatChange`, if any.
+// after `formatChange`, if any, and what caused that, if the server names it.
 interface AnsweredPick {
   quality: string
   playbackChoice: string
   formatChange: string | null
+  formatChangeCause?: { internetUploadMegabitsPerSecond: number }
 }
 
 // Every destruction is acknowledged by its own ID, so a later pick can start.
 async function answerPick(
   page: Page,
-  { quality, playbackChoice, formatChange }: AnsweredPick,
+  { quality, playbackChoice, formatChange, formatChangeCause }: AnsweredPick,
 ): Promise<void> {
   await page.route('**/graphql*', async (route) => {
     const body = route.request().postDataJSON() as {
@@ -907,6 +912,7 @@ async function answerPick(
               requestedChoice: quality,
               playbackChoice,
               formatChange,
+              formatChangeCause: formatChangeCause ?? null,
               trackSwitchFailure: null,
               audioSelection: null,
             },
@@ -1265,8 +1271,8 @@ async function shownShareOf(row: Locator): Promise<number> {
   })
 }
 
-// After the viewer picks 720p, a converted version plays at 720p, so the Quality chip carries the
-// caution whose message is the longest. Returns the chip.
+// After the viewer picks 720p, a converted version plays at 720p, so the Quality chip carries a
+// caution with a long message. Returns the chip.
 async function play720pConverted(page: Page): Promise<Locator> {
   await answerPick(page, {
     quality: 'HIGH_720P',
@@ -1295,6 +1301,40 @@ test('in a short window the Quality menu that carries a caution shows its whole 
     checked: true,
   })
   await expect(selected).toHaveText('720p')
+  expect(await shownShareOf(selected)).toBe(1)
+})
+
+// The upload limit's message is the longest of the cautions on the Quality control.
+test('on a small phone held sideways the message about the upload limit shows whole above the Quality menu and its selected row', async ({
+  page,
+  request,
+}) => {
+  await openPlayerShowingMedia(page, request)
+  await play720pConverted(page)
+  await answerPick(page, {
+    quality: 'AUTO',
+    playbackChoice: 'AUTO',
+    formatChange: 'HDR_NOT_KEPT',
+    formatChangeCause: { internetUploadMegabitsPerSecond: 10_000 },
+  })
+  await page.getByRole('button', { name: /^Quality/ }).click()
+  await page.getByRole('menuitemradio', { name: 'Auto', exact: true }).click()
+  const chip = page.getByRole('button', { name: /^Quality: Auto/ })
+  await expect(chip).toHaveAccessibleDescription(UPLOAD_LIMIT_EXPLANATION)
+  await pause(page)
+  await page.setViewportSize({ width: 568, height: 320 })
+
+  await chip.click()
+  await headingCaution(page, UPLOAD_LIMIT_EXPLANATION).hover()
+
+  const menu = page.getByRole('menu', { name: 'Quality' })
+  const message = shownMessage(menu, UPLOAD_LIMIT_EXPLANATION)
+  await expect(message).toBeInViewport({ ratio: 1 })
+  const menuBox = (await menu.boundingBox()) as Box
+  const messageBox = (await message.boundingBox()) as Box
+  expect(messageBox.y + messageBox.height).toBeLessThanOrEqual(menuBox.y)
+  const selected = menu.getByRole('menuitemradio', { checked: true })
+  await expect(selected).toHaveText('Auto')
   expect(await shownShareOf(selected)).toBe(1)
 })
 

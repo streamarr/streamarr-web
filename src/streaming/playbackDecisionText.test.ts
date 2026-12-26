@@ -73,7 +73,7 @@ describe('playbackDecisionText', () => {
     expect(reasonsOf([reason])[track]).toEqual([text])
   })
 
-  // Every DecisionReason in the schema's order, each with its sentence from streamarr/streamarr-ux#21.
+  // Every DecisionReason in the schema's order, each with its sentence from streamarr-ux's PlaybackData.md.
   it.each<[DecisionReason, 'video' | 'audio' | 'stream', string]>([
     ['VIDEO_CODEC_NOT_DECLARED', 'video', "This device can't play the video's codec (HEVC)."],
     [
@@ -129,6 +129,11 @@ describe('playbackDecisionText', () => {
       'BITRATE_ABOVE_VIEWER_LIMIT',
       'video',
       'You chose 1080p, so the server re-encodes this 61.2 Mb/s video to fit your choice.',
+    ],
+    [
+      'BITRATE_ABOVE_UPLOAD_BUDGET',
+      'video',
+      "This 61.2 Mb/s video doesn't fit within the server's configured upload limit, so the server encodes it.",
     ],
     [
       'SOURCE_INTERLACED',
@@ -275,6 +280,11 @@ describe('playbackDecisionText', () => {
       'This device shows these subtitles only in a stream, so the server streams the video.',
     ],
     [
+      'IMAGE_SUBTITLE_BURNED_IN',
+      'stream',
+      'These subtitles are images, so the server draws them into the video.',
+    ],
+    [
       'DIRECT_PLAY_FAILED',
       'stream',
       'Direct play failed, so the server streams the video instead.',
@@ -283,7 +293,7 @@ describe('playbackDecisionText', () => {
     [
       'ENCODE_FAILED',
       'stream',
-      'The encode failed, so the server encodes the video in another codec.',
+      'The encode failed, so the server encodes the video in another format.',
     ],
     [
       'DOLBY_VISION_COPY_FAILED',
@@ -294,6 +304,16 @@ describe('playbackDecisionText', () => {
       'HARDWARE_ENCODER_FAILED',
       'stream',
       'The hardware encoder failed, so the server encodes the video in software.',
+    ],
+    [
+      'COPIED_AUDIO_WITHOUT_SAMPLES',
+      'stream',
+      'The copied audio had no sound, so the server restarted the stream without copying it.',
+    ],
+    [
+      'LOWER_VARIANT_FAILED',
+      'stream',
+      'A lower quality of this video failed, so the server restarted the stream without it.',
     ],
   ])('shouldPlaceAndNameTheReasonWhenTheServerNames(%s)', (reason, track, sentence) => {
     expect(reasonsOf([reason])).toEqual({ stream: [], video: [], audio: [], [track]: [sentence] })
@@ -347,6 +367,7 @@ describe('playbackDecisionText', () => {
         [
           'VIDEO_FRAME_RATE_NOT_DECLARED',
           'BITRATE_ABOVE_VIEWER_LIMIT',
+          'BITRATE_ABOVE_UPLOAD_BUDGET',
           'AUDIO_LOWERED_FOR_BITRATE_LIMIT',
         ],
         { decision },
@@ -356,8 +377,9 @@ describe('playbackDecisionText', () => {
       video: [
         "This device can't play this video's frame rate.",
         'You chose 1080p, so the server re-encodes this video to fit your choice.',
+        "This video doesn't fit within the server's configured upload limit, so the server encodes it.",
       ],
-      audio: ['You chose 1080p, so the server lowers the audio to fit your choice.'],
+      audio: ["You chose 1080p, so the server lowers the audio's bitrate to fit your choice."],
     })
   })
 
@@ -415,6 +437,39 @@ describe('playbackDecisionText', () => {
     expect(
       reasonsOf(['VIDEO_CODEC_PROFILE_NOT_DECLARED', 'VIDEO_BIT_DEPTH_NOT_DECLARED']).video,
     ).toEqual(["This device plays HEVC, but not this video's profile."])
+  })
+
+  it('shouldSayThatTheServerCopiesTheVideoWhenACopyFollowsAFailedEncode', () => {
+    const { video } = ENCODED_FOR_1080P
+    const decision = {
+      ...ENCODED_FOR_1080P,
+      video: { ...video, delivery: 'COPY' as const, output: video.source },
+    }
+
+    expect(reasonsOf(['ENCODE_FAILED'], { decision })).toEqual({
+      stream: ['The encode failed, so the server copies the video instead.'],
+      video: [],
+      audio: [],
+    })
+  })
+
+  it('shouldNameOnlyTheOlderServerVersionWhenItAlsoLeftOutThePictureDetails', () => {
+    expect(reasonsOf(['VIDEO_SOURCE_NOT_COPYABLE', 'VIDEO_PROPERTIES_NOT_PROBED']).video).toEqual([
+      'An older server version read this video, so the server encodes it until it reads it again.',
+    ])
+  })
+
+  it('shouldSayOnceThatAReasonIsNewWhenTheServerAddsSeveral', () => {
+    expect(
+      reasonsOf([
+        'A_REASON_ADDED_LATER' as DecisionReason,
+        'COPY_FAILED',
+        'ANOTHER_REASON_ADDED_LATER' as DecisionReason,
+      ]).stream,
+    ).toEqual([
+      "The server gave a reason that's new to this app.",
+      'The copy failed, so the server encodes the video instead.',
+    ])
   })
 
   it('shouldNameAReasonThisAppDoesNotKnowOnTheStreamLineWhenTheServerAddsOne', () => {

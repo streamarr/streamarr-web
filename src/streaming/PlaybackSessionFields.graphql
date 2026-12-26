@@ -10,6 +10,9 @@ fragment PlaybackSessionFields on PlaybackSession {
   requestedChoice
   playbackChoice
   formatChange
+  formatChangeCause {
+    internetUploadMegabitsPerSecond
+  }
   trackSwitchFailure {
     track
     message

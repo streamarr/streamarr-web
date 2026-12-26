@@ -40,8 +40,7 @@ interface ReasonFacts {
 type AudioReasonFacts = ReasonFacts & { audio: AudioDelivery }
 
 type Reason =
-  | { place: 'stream'; text: string }
-  | { place: 'video'; text: (facts: ReasonFacts) => string }
+  | { place: 'stream' | 'video'; text: (facts: ReasonFacts) => string }
   | { place: 'audio'; text: (facts: AudioReasonFacts) => string }
 
 export const UNKNOWN = 'Unknown'
@@ -65,8 +64,8 @@ const CHANNEL_LAYOUTS = new Map([
 const UNKNOWN_REASON = "The server gave a reason that's new to this app."
 
 /*
- * Each reason's sentence from streamarr/streamarr-ux#21. A reason about a value that the schema does
- * not send, such as a codec profile, bit depth or channel layout, names the property instead.
+ * Each reason's sentence from streamarr-ux's PlaybackData.md. A reason about a value that the schema
+ * does not send, such as a channel layout or a sample entry, names the property instead.
  */
 const REASONS: Record<Known<DecisionReason>, Reason> = {
   VIDEO_CODEC_NOT_DECLARED: video(
@@ -118,6 +117,11 @@ const REASONS: Record<Known<DecisionReason>, Reason> = {
     const { bitrate } = video.source
     const source = bitrate === null ? 'this video' : `this ${bitrateText(bitrate)} video`
     return `${chosenText(choice)}, so the server re-encodes ${source} to fit ${chooserText(choice)} choice.`
+  }),
+  BITRATE_ABOVE_UPLOAD_BUDGET: video(({ video }) => {
+    const { bitrate } = video.source
+    const source = bitrate === null ? 'This video' : `This ${bitrateText(bitrate)} video`
+    return `${source} doesn't fit within the server's configured upload limit, so the server encodes it.`
   }),
   SOURCE_INTERLACED: video(() => 'The video is interlaced, and streaming needs progressive video.'),
   VIDEO_PROPERTIES_NOT_PROBED: video(
@@ -197,7 +201,8 @@ const REASONS: Record<Known<DecisionReason>, Reason> = {
   ),
   AUDIO_LOWERED_FOR_BITRATE_LIMIT: audio(({ audio, choice }) => {
     const { bitrate } = audio.output
-    const lowered = bitrate === null ? 'the audio' : `the audio to ${bitrateText(bitrate)}`
+    const lowered =
+      bitrate === null ? "the audio's bitrate" : `the audio to ${bitrateText(bitrate)}`
     return `${chosenText(choice)}, so the server lowers ${lowered} to fit ${chooserText(choice)} choice.`
   }),
   SOURCE_CONTAINER_UNKNOWN: stream(
@@ -219,17 +224,27 @@ const REASONS: Record<Known<DecisionReason>, Reason> = {
   DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN: stream(
     'This device shows these subtitles only in a stream, so the server streams the video.',
   ),
-  // streamarr-ux has no sentence for these yet.
-  IMAGE_SUBTITLE_BURNED_IN: stream(UNKNOWN_REASON),
-  COPIED_AUDIO_WITHOUT_SAMPLES: stream(UNKNOWN_REASON),
+  IMAGE_SUBTITLE_BURNED_IN: stream(
+    'These subtitles are images, so the server draws them into the video.',
+  ),
   DIRECT_PLAY_FAILED: stream('Direct play failed, so the server streams the video instead.'),
   COPY_FAILED: stream('The copy failed, so the server encodes the video instead.'),
-  ENCODE_FAILED: stream('The encode failed, so the server encodes the video in another codec.'),
+  ENCODE_FAILED: stream(({ video }) =>
+    video.delivery === 'COPY'
+      ? 'The encode failed, so the server copies the video instead.'
+      : 'The encode failed, so the server encodes the video in another format.',
+  ),
   DOLBY_VISION_COPY_FAILED: stream(
     'The Dolby Vision copy failed, so the server sends the video without Dolby Vision.',
   ),
   HARDWARE_ENCODER_FAILED: stream(
     'The hardware encoder failed, so the server encodes the video in software.',
+  ),
+  COPIED_AUDIO_WITHOUT_SAMPLES: stream(
+    'The copied audio had no sound, so the server restarted the stream without copying it.',
+  ),
+  LOWER_VARIANT_FAILED: stream(
+    'A lower quality of this video failed, so the server restarted the stream without it.',
   ),
   START_TIME_CORRECTION_UNKNOWN: video(
     () => "The server couldn't read the start time needed to copy this video, so it encodes it.",
@@ -238,6 +253,13 @@ const REASONS: Record<Known<DecisionReason>, Reason> = {
     () => 'The video ends early, so the server holds its last frame to the end.',
   ),
   AUDIO_ENDS_EARLY: audio(() => 'The audio ends early, so the server adds silence to the end.'),
+}
+
+// Each reason that is left out beside the one that explains it: a codec profile also sets the bit
+// depth, and an older server version read no picture details.
+const EXPLAINED_BY: Partial<Record<DecisionReason, Known<DecisionReason>>> = {
+  VIDEO_BIT_DEPTH_NOT_DECLARED: 'VIDEO_CODEC_PROFILE_NOT_DECLARED',
+  VIDEO_SOURCE_NOT_COPYABLE: 'VIDEO_PROPERTIES_NOT_PROBED',
 }
 
 const CODECS = new Map([
@@ -271,8 +293,8 @@ function audio(text: (facts: AudioReasonFacts) => string): Reason {
   return { place: 'audio', text }
 }
 
-function stream(text: string): Reason {
-  return { place: 'stream', text }
+function stream(text: string | ((facts: ReasonFacts) => string)): Reason {
+  return { place: 'stream', text: typeof text === 'string' ? () => text : text }
 }
 
 function isKnown<Value extends string, Entry>(
@@ -293,8 +315,8 @@ export function videoRangeText(range: VideoRange): string {
 
 /**
  * The sentence for each reason of a decision, placed under the track it changed, or on the stream's
- * line for a failure before this format attempt and a reason this app does not know. A profile that
- * this device does not play also sets the bit depth, so the bit depth's reason is left out beside it.
+ * line for a failure before this format attempt and a reason this app does not know. A reason that
+ * another one of the decision explains is left out.
  */
 export function placedReasons({
   decision,
@@ -306,15 +328,16 @@ export function placedReasons({
   const placed: PlacedReasons = { stream: [], video: [], audio: [] }
   const named = new Set(decision.reasons)
   for (const name of named) {
-    if (name === 'VIDEO_BIT_DEPTH_NOT_DECLARED' && named.has('VIDEO_CODEC_PROFILE_NOT_DECLARED')) {
-      continue
-    }
+    const explanation = EXPLAINED_BY[name]
+    if (explanation && named.has(explanation)) continue
     const reason: Reason = isKnown(REASONS, name) ? REASONS[name] : stream(UNKNOWN_REASON)
+    const facts = { video: decision.video, choice: requestedChoice }
     if (reason.place === 'stream') {
-      placed.stream.push(reason.text)
+      const sentence = reason.text(facts)
+      // Several reasons that this app does not know share one sentence.
+      if (!placed.stream.includes(sentence)) placed.stream.push(sentence)
       continue
     }
-    const facts = { video: decision.video, choice: requestedChoice }
     if (reason.place === 'video') {
       placed.video.push(reason.text(facts))
       continue

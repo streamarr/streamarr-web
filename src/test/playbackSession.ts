@@ -22,7 +22,7 @@ export type DirectPlayAudioTrack = DirectPlayStreamSession['audioTracks'][number
 /** The fields that say which playback choice was asked for, which plays, and why they differ. */
 export type PlaybackChoices = Pick<
   PlaybackSessionFieldsFragment,
-  'requestedChoice' | 'playbackChoice' | 'formatChange' | 'offeredChoices'
+  'requestedChoice' | 'playbackChoice' | 'formatChange' | 'formatChangeCause' | 'offeredChoices'
 >
 
 /** The image subtitle tracks that a playback session lists for its file. */
@@ -129,6 +129,7 @@ function readyOn({
     requestedChoice: 'AUTO',
     playbackChoice: 'AUTO',
     formatChange: null,
+    formatChangeCause: null,
     trackSwitchFailure: null,
     audioSelection: null,
     offeredChoices: OFFERED_FOR_FULL_HD,
