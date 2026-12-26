@@ -802,6 +802,28 @@ describe('Share codes', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/^Couldn't withdraw the share code\.$/)
   })
 
+  it('shouldSayThatTheCodeNoLongerWorksWhenItRunsOutAfterItsWithdrawalAndTheReadAfterItAreLost', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
+    onTestFinished(() => void vi.useRealTimers())
+    serve([liveCode({ expiresAt: new Date(Date.now() + HOUR).toISOString() })])
+    server.use(
+      graphql.mutation('WithdrawShareCode', () => {
+        server.use(graphql.query('HouseholdShareCodes', networkFailure))
+        return networkFailure()
+      }),
+    )
+    const { user } = renderAppAt(CODES)
+    await user.click(await screen.findByRole('button', { name: 'Withdraw' }))
+    expect(await screen.findByText("Couldn't withdraw the share code.")).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Withdraw' })).toBeEnabled())
+
+    await act(() => vi.advanceTimersByTimeAsync(HOUR))
+
+    expect(await screen.findByText(/^No live share codes\./)).toBeVisible()
+    expect(screen.queryByText("Couldn't withdraw the share code.")).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('That share code no longer works.')
+  })
+
   it('shouldNotSayACodeNoLongerWorksWhenTheAdminIssuesOneAfterALostWithdrawal', async () => {
     const other = liveCode({ id: ANOTHER_CODE_ID, issuedByDisplayName: 'Ana' })
     serve()
