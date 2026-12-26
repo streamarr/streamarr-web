@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useRef, useState, type SubmitEvent } from 'r
 import type { Refusal } from '../graphql/requestErrors'
 import settingsStyles from '../styles/settings.module.css'
 import { DiscardQuestion } from '../ui/DiscardQuestion'
+import { nameLengthError } from '../ui/nameLength'
 import { ProfileSetting } from './ProfileSetting'
 import { theProfile, TheProfile, type SettingsProfile } from './settingsProfile'
 import { returnFocus, useRowEditor } from './useRowEditor'
@@ -86,7 +87,10 @@ function NameForm({
   const field = useRef<HTMLInputElement>(null)
   // The server takes the spaces around a name off, so the name is compared and sent without them.
   const next = typed.trim()
-  const changed = next !== '' && next !== profile.name
+  // A stored name can have spaces around it, so an untouched field may differ from it without them.
+  const changed = typed !== profile.name && next !== '' && next !== profile.name
+  // A Profile keeps a longer name that it already has.
+  const tooLong = changed ? nameLengthError(next) : null
   const made = unconfirmed !== null && unconfirmed.name === profile.name
   const finish = useEffectEvent(() => {
     if (unconfirmed) onFoundRenamed(unconfirmed.name, unconfirmed.before)
@@ -97,7 +101,7 @@ function NameForm({
 
   async function submit(event: SubmitEvent) {
     event.preventDefault()
-    if (!changed || saving) return
+    if (!changed || tooLong || saving) return
     setFailure(null)
     setUnconfirmed(null)
     setSaving(true)
@@ -131,8 +135,8 @@ function NameForm({
         autoFocus
         autoComplete="off"
         spellCheck={false}
-        error={failure}
-        // A refusal after Enter leaves focus in the field, so nothing would read it out.
+        error={tooLong ?? failure}
+        // Focus stays in the field while typing and after Enter, so nothing would read an error out.
         errorProps={{ role: 'alert' }}
         onChange={(event) => {
           setDraft(event.currentTarget.value)
@@ -141,7 +145,7 @@ function NameForm({
         }}
       />
       <div className={settingsStyles.formActions}>
-        <Button type="submit" loading={saving} disabled={!changed}>
+        <Button type="submit" loading={saving} disabled={!changed || tooLong !== null}>
           Save
         </Button>
         <Button variant="default" disabled={saving} onClick={onCancel}>

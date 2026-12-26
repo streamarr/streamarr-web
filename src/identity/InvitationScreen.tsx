@@ -22,6 +22,7 @@ import {
 import { useAuth } from '../auth/AuthProvider'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { DestructiveButton } from '../ui/DestructiveButton'
+import { nameLengthError } from '../ui/nameLength'
 import { enumLabel } from './enumLabel'
 import styles from './Invitation.module.css'
 
@@ -150,13 +151,14 @@ function InvitationReview({
   const [failure, setFailure] = useState<string | null>(null)
   const [accepting, setAccepting] = useState(false)
   const [declining, setDeclining] = useState(false)
+  const nameError = nameLengthError(displayName)
 
   async function accept(event: React.SubmitEvent) {
     event.preventDefault()
     setFailure(null)
     setAccepting(true)
     try {
-      onAccepted(await acceptInvitation({ code, displayName, password }))
+      onAccepted(await acceptInvitation({ code, displayName: displayName.trim(), password }))
     } catch (error) {
       setFailure(refusalMessage(error))
     } finally {
@@ -193,6 +195,9 @@ function InvitationReview({
           label="Your name"
           value={displayName}
           onChange={(event) => setDisplayName(event.currentTarget.value)}
+          error={nameError}
+          // Focus stays in the field, so nothing would read the error out.
+          errorProps={{ role: 'alert' }}
           autoFocus
           required
         />
@@ -210,7 +215,11 @@ function InvitationReview({
           required
         />
         <Group>
-          <Button type="submit" loading={accepting} disabled={confirm !== password}>
+          <Button
+            type="submit"
+            loading={accepting}
+            disabled={confirm !== password || nameError !== null}
+          >
             Create my account
           </Button>
           <DestructiveButton onClick={() => setDeclining(true)} disabled={accepting}>

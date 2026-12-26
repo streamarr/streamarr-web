@@ -1,6 +1,7 @@
 import { Alert, Button, PasswordInput, Stack, Text, TextInput } from '@mantine/core'
 import { useState } from 'react'
 import { AuthTitle } from '../ui/AuthShell'
+import { nameLengthError } from '../ui/nameLength'
 import { AuthApiError, type AuthTokens } from './api'
 import { useAuth } from './AuthProvider'
 import { CSRF_REJECTION_MESSAGE, isCsrfRejection } from './csrf'
@@ -35,12 +36,29 @@ export function SetupForm({
     required: true,
   })
 
+  const bindName = (key: 'displayName' | 'householdName' | 'profileName') => ({
+    ...bind(key),
+    error: nameLengthError(fields[key]),
+    // Focus stays in the field, so nothing would read the error out.
+    errorProps: { role: 'alert' },
+  })
+  const nameTooLong = [fields.displayName, fields.householdName, fields.profileName].some(
+    (name) => nameLengthError(name) !== null,
+  )
+
   async function onSubmit(event: React.SubmitEvent) {
     event.preventDefault()
     setError(null)
     setSubmitting(true)
     try {
-      onAuthenticated(await setup(fields))
+      onAuthenticated(
+        await setup({
+          ...fields,
+          displayName: fields.displayName.trim(),
+          householdName: fields.householdName.trim(),
+          profileName: fields.profileName.trim(),
+        }),
+      )
     } catch (setupError) {
       setError(refusalMessage(setupError))
     } finally {
@@ -61,11 +79,11 @@ export function SetupForm({
           </Alert>
         )}
         <TextInput label="Email" type="email" autoComplete="username" {...bind('email')} />
-        <TextInput label="Display name" {...bind('displayName')} />
+        <TextInput label="Display name" {...bindName('displayName')} />
         <PasswordInput label="Password" autoComplete="new-password" {...bind('password')} />
-        <TextInput label="Household name" {...bind('householdName')} />
-        <TextInput label="Profile name" {...bind('profileName')} />
-        <Button type="submit" loading={submitting}>
+        <TextInput label="Household name" {...bindName('householdName')} />
+        <TextInput label="Profile name" {...bindName('profileName')} />
+        <Button type="submit" loading={submitting} disabled={nameTooLong}>
           Create account
         </Button>
       </Stack>

@@ -10,6 +10,7 @@ import { InvitationScreen } from './InvitationScreen'
 
 const CODE = 'pub-1234.super-secret'
 const PREVIEW = invitationPreviewFixture()
+const TOO_LONG = 'This name is too long. It can have at most 100 characters.'
 const TOKENS = { accessTokenExpiresAt: '2026-08-20T12:10:00Z', scope: 'account' }
 
 function serverKnowsTheCode(preview = PREVIEW) {
@@ -19,6 +20,36 @@ function serverKnowsTheCode(preview = PREVIEW) {
       return HttpResponse.json(preview)
     }),
   )
+}
+
+/** Has the server accept the invitation, and records the name of each new account, in order. */
+function serverAcceptsTheInvitation() {
+  const names: string[] = []
+  server.use(
+    http.post<never, { displayName: string }>(
+      '/api/auth/invitation/accept',
+      async ({ request }) => {
+        names.push((await request.json()).displayName)
+        return HttpResponse.json(TOKENS, { status: 201 })
+      },
+    ),
+  )
+  return names
+}
+
+async function reviewTheInvitation() {
+  serverKnowsTheCode()
+  const onAccepted = vi.fn()
+  const { user } = renderWithProviders(<InvitationScreen onAccepted={onAccepted} />)
+  await user.type(screen.getByLabelText(/^invitation code/i), CODE)
+  await user.click(screen.getByRole('button', { name: 'Look up invitation' }))
+  await screen.findByRole('heading', { name: 'Create your account' })
+  return { user, onAccepted }
+}
+
+async function choosePassword(user: UserEvent) {
+  await user.type(screen.getByLabelText(/^choose a password/i), 'a strong passphrase')
+  await user.type(screen.getByLabelText(/^confirm password/i), 'a strong passphrase')
 }
 
 /** Answers each decline with `answer`, and records the codes, in order. */
@@ -77,6 +108,45 @@ describe('InvitationScreen', () => {
     await user.click(screen.getByRole('button', { name: 'Create my account' }))
 
     await waitFor(() => expect(onAccepted).toHaveBeenCalledWith(TOKENS))
+  })
+
+  it('shouldKeepAPastedNameWholeAndSayThatItIsTooLongWhenItHasMoreThan100Characters', async () => {
+    const accepted = serverAcceptsTheInvitation()
+    const { user } = await reviewTheInvitation()
+    await choosePassword(user)
+    const field = screen.getByRole('textbox', { name: 'Your name' })
+    const create = screen.getByRole('button', { name: 'Create my account' })
+
+    await user.click(field)
+    await user.paste('N'.repeat(101))
+
+    expect(field).toHaveValue('N'.repeat(101))
+    expect(field).toHaveAccessibleDescription(TOO_LONG)
+    expect(screen.getByRole('alert')).toHaveTextContent(TOO_LONG)
+    expect(create).toBeDisabled()
+    await user.keyboard('{Enter}')
+    expect(accepted).toEqual([])
+
+    await user.keyboard('{Backspace}')
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(create).toBeEnabled()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(accepted).toEqual(['N'.repeat(100)]))
+  })
+
+  it('shouldSendANameOf100CharactersWithoutTheSpacesAroundIt', async () => {
+    const longest = '\u{1F98A}'.repeat(100)
+    const accepted = serverAcceptsTheInvitation()
+    const { user, onAccepted } = await reviewTheInvitation()
+    await choosePassword(user)
+
+    await user.click(screen.getByRole('textbox', { name: 'Your name' }))
+    await user.paste(`  ${longest} `)
+    await user.click(screen.getByRole('button', { name: 'Create my account' }))
+
+    await waitFor(() => expect(onAccepted).toHaveBeenCalledWith(TOKENS))
+    expect(accepted).toEqual([longest])
   })
 
   it('shouldSayHowThePersonSignsInAndWhenToAcceptByInTheirOwnTimeWhenAnInvitationIsReviewed', async () => {
