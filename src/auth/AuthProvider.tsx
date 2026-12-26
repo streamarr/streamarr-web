@@ -61,7 +61,8 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 
 // The answer to a switch that a sign-in or a sign-out overtook. The page that waited for it has
 // closed, and what it would do next, as opening a page or sign-in, would happen to someone else.
-const NEVER = new Promise<never>(() => {})
+// Each switch gets its own, which is forgotten with the page; one for all would keep every page.
+const noAnswer = () => new Promise<never>(() => {})
 
 export function AuthProvider({
   sessionStore,
@@ -155,7 +156,7 @@ export function AuthProvider({
           },
         })
       } catch (error) {
-        if (identitySwitch.isOutdated()) return NEVER
+        if (identitySwitch.isOutdated()) return noAnswer()
         if (error instanceof AuthApiError && !switched) {
           identitySwitch.failed()
           throw error
@@ -165,7 +166,7 @@ export function AuthProvider({
         await forgetEarlierIdentity()
         throw error
       }
-      if (identitySwitch.isOutdated()) return NEVER
+      if (identitySwitch.isOutdated()) return noAnswer()
       identitySwitch.succeeded()
       try {
         adopt(tokens)
