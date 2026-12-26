@@ -131,6 +131,7 @@ export function ProfileManagersSetting({
                   key={manager.accountId}
                   profile={profile}
                   manager={manager}
+                  mayRemove={reader?.source === 'DERIVED'}
                   onAsk={asked.ask}
                 />
               ))}
@@ -173,17 +174,29 @@ type Ask = (change: ManagerChange) => void
 function ManagerCard({
   profile,
   manager,
+  mayRemove,
   onAsk,
-}: Readonly<{ profile: SettingsProfile; manager: Manager; onAsk: Ask }>) {
+}: Readonly<{
+  profile: SettingsProfile
+  manager: Manager
+  /** Whether the Profile is the reader's own, whose Account removes other managers. */
+  mayRemove: boolean
+  onAsk: Ask
+}>) {
   return (
     <ShareCard name={manager.displayName} facts={factsAbout(manager, profile)}>
-      {actionOn(manager, profile, onAsk)}
+      {actionOn(manager, profile, mayRemove, onAsk)}
     </ShareCard>
   )
 }
 
 /** What the reader may do about a manager, or null. */
-function actionOn(manager: Manager, profile: SettingsProfile, onAsk: Ask): ReactNode {
+function actionOn(
+  manager: Manager,
+  profile: SettingsProfile,
+  mayRemove: boolean,
+  onAsk: Ask,
+): ReactNode {
   const { accountId: id, displayName, reader, source } = manager
   // The Account whose own Profile it is manages it for as long as that is so.
   if (source !== 'DIRECT') return null
@@ -196,8 +209,7 @@ function actionOn(manager: Manager, profile: SettingsProfile, onAsk: Ask): React
         Stop managing
       </DestructiveButton>
     )
-  // Only that Account removes other managers.
-  if (!profile.own) return null
+  if (!mayRemove) return null
   return (
     <DestructiveButton
       aria-label={`Remove ${displayName}`}

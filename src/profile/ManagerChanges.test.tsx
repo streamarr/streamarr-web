@@ -260,6 +260,15 @@ describe('removing a manager', () => {
     expect(screen.queryByRole('button', { name: 'Remove Kim' })).not.toBeInTheDocument()
   })
 
+  // The session names at most 100 Profiles to watch as, and the person's own can be past them.
+  it('shouldBelongToThatPersonAlsoWhenTheirProfileIsNotAmongThoseToWatchAs', async () => {
+    const state = serveSettingsProfiles({ watching: ROBIN, selectable: [ROBIN] })
+    state.managers.set(ALEX.id, [ALEX_OWNS, KIM_MANAGES])
+    renderAppAt(detailsOf(ALEX))
+
+    expect(await screen.findByRole('button', { name: 'Remove Kim' })).toBeVisible()
+  })
+
   it('shouldCloseTheQuestionWhenTheManagerLeavesMeanwhile', async () => {
     const state = serveSettingsProfiles()
     state.managers.set(ALEX.id, [ALEX_OWNS, KIM_MANAGES])
