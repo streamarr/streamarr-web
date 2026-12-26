@@ -9,7 +9,7 @@ import {
 import { isForbidden } from '../graphql/errorRouting'
 import { refusalOfFailure, type Refusal } from '../graphql/requestErrors'
 import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
-import { theProfile, TheProfile, type SettingsProfile } from '../profile/settingsProfile'
+import { mayShare, theProfile, TheProfile, type SettingsProfile } from '../profile/settingsProfile'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { DestructiveButton } from '../ui/DestructiveButton'
 import { EmptyState } from '../ui/EmptyState'
@@ -287,8 +287,7 @@ export function WhereShared({
           )
         })}
       </ul>
-      {/* Someone else's unrestricted Personal Profile is shared only by its own Account. */}
-      {profile.managed && (profile.own || !profile.personal || profile.restricted) && (
+      {mayShare(profile) && (
         <ShareWithAnotherHousehold
           profile={profile}
           readAgain={readAgain}

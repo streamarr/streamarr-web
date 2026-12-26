@@ -2,7 +2,12 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import { delay, graphql, http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import type { ProfileSharesQueryVariables } from '../graphql/generated/graphql'
-import { comeBackOnline, networkFailure, refusedWith } from '../test/graphqlResponses'
+import {
+  comeBackOnline,
+  networkFailure,
+  PROFILE_REQUIRED,
+  refusedWith,
+} from '../test/graphqlResponses'
 import { serveHouseholdSession } from '../test/householdSession'
 import { HOUSEHOLD_ID } from '../test/meFixture'
 import { share, sharesData, type ShareNode } from '../test/profileShareFixtures'
@@ -433,6 +438,66 @@ describe('the share code that a link carries', () => {
 
     await noticed(ASK_A_MANAGER)
     expect(router.state.location.href).toBe(`/settings/profile/languages?profile=${ROBIN.id}`)
+  })
+
+  // Someone who has just signed in watches as nobody, and the top bar's reads open the picker.
+  describe('before the person has picked a Profile', () => {
+    function serveUntilOneIsPicked(options: Parameters<typeof serveSettingsProfiles>[0]) {
+      const state = serveSettingsProfiles({ ...options, watching: null })
+      const { codes } = serveShares()
+      server.use(
+        graphql.query('Libraries', () =>
+          HttpResponse.json(state.watching ? { data: { libraries: [] } } : PROFILE_REQUIRED),
+        ),
+        http.post('/api/auth/select-profile', async ({ request }) => {
+          const { profileId } = (await request.json()) as { profileId: string }
+          state.watching = [ALEX, ROBIN].find(({ id }) => id === profileId) ?? null
+          return HttpResponse.json({
+            accessTokenExpiresAt: '2026-08-05T12:00:00Z',
+            scope: 'profile',
+          })
+        }),
+      )
+      return codes
+    }
+
+    it('shouldBeForTheOneThatThePersonPicks', async () => {
+      const codes = serveUntilOneIsPicked({})
+      const { router, user } = renderAppAt(LINK)
+
+      await user.click(await screen.findByRole('button', { name: 'Robin' }))
+
+      expect(
+        await screen.findByRole('heading', { name: "Share Robin's Profile with Cabin?" }),
+      ).toBeVisible()
+      expect(codes.lookUps).toHaveLength(1)
+      await waitFor(() => expect(router.state.location.search).toEqual({ profile: ROBIN.id }))
+      expect(router.history).toHaveLength(1)
+    })
+
+    it('shouldTellAPersonWhoMayNotShareWhoCanOpenTheLink', async () => {
+      const codes = serveUntilOneIsPicked({ managed: [] })
+      const { user } = renderAppAt(LINK)
+
+      await user.click(await screen.findByRole('button', { name: 'Alex' }))
+
+      expect(await heading('Your languages')).toBeVisible()
+      await noticed(ASK_A_MANAGER)
+      expect(codes.lookUps).toEqual([])
+    })
+  })
+
+  // Managing Sam's Personal Profile doesn't let anyone but Sam share it while it is unrestricted.
+  it('shouldBeForThePersonsOwnProfileWhenTheWatchedOneIsNotTheirsToShare', async () => {
+    const sam = { ...SAM, linked: true }
+    serveSettingsProfiles({ managed: [ALEX, sam], watching: sam, selectable: [ALEX, sam] })
+    serveShares()
+    const { router } = renderAppAt(LINK)
+
+    expect(
+      await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' }),
+    ).toBeVisible()
+    await waitFor(() => expect(router.state.location.search).toEqual({ profile: ALEX.id }))
   })
 
   it('shouldSayNothingOfALinkWhenThePersonOpensSharingWithoutACode', async () => {

@@ -48,7 +48,8 @@ export function createAppRouter({
       const { pathname, href } = router.latestLocation
       // The picker already knows whose PIN it asks for and where it leads.
       if (pathname === route) return
-      void router.navigate({ to: route, search: backTo(href) })
+      // It takes the place of the page, which takes its place again: Back leads past both.
+      void router.navigate({ to: route, search: backTo(href), replace: true })
       return
     }
     // An eviction ends the socket with the session. Recording it stops the guard from waving a

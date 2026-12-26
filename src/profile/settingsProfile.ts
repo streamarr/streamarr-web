@@ -92,3 +92,9 @@ export function hasSharing({ managed, own }: SettingsProfile): boolean | null {
   // The list only confirms that the Account manages its own Profile, unless that is supervised.
   return managed ?? (own ? true : null)
 }
+
+/** Whether the Account may ask another Household to take a Profile; null until that is known. */
+export function mayShare({ managed, own, personal, restricted }: SettingsProfile): boolean | null {
+  // Someone else's unrestricted Personal Profile is shared only by its own Account.
+  return managed && (own || !personal || restricted)
+}
