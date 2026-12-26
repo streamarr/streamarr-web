@@ -107,6 +107,12 @@ function menuRow(name: string): HTMLElement {
   return row
 }
 
+function expectWholeRowInTheMenu(row: HTMLElement) {
+  const { top, bottom } = row.getBoundingClientRect()
+  expect(top).toBeGreaterThanOrEqual(0)
+  expect(bottom).toBeLessThanOrEqual(screen.getByRole('menu').getBoundingClientRect().bottom)
+}
+
 function picker(): HTMLElement {
   const surface = screen.getByRole('menu').parentElement
   assert(surface, 'the menu has no picker around it')
@@ -455,12 +461,13 @@ describe('LanguageTabs', () => {
   it('shouldShowTheWholeChosenRowWhenThePickerLacksLessHeightForItThanTheGapAtTheScreensEdge', async () => {
     serveLanguageTabs()
     layOutPicker({ tabsTop: 20, screenHeight: 200 })
+    scrollToRowsAsABrowserDoes()
     const { user } = renderWithProviders(<LanguageTabs item={SERIES} />)
 
     await user.click(await tab('Default audio'))
 
     expect(picker()).toHaveStyle({ maxHeight: '87px' })
-    expect(screen.getByRole('menu').getBoundingClientRect().height).toBe(38)
+    expectWholeRowInTheMenu(menuRow('From Profile · English'))
   })
 
   it('shouldEndThePickerAtTheScreensEdgeWhenItLacksMoreHeightForItsChosenRowThanTheGapThere', async () => {
@@ -485,9 +492,7 @@ describe('LanguageTabs', () => {
 
     const chosen = menuRow('English')
     expect(chosen).toHaveFocus()
-    const { top, bottom } = chosen.getBoundingClientRect()
-    expect(top).toBeGreaterThanOrEqual(0)
-    expect(bottom).toBeLessThanOrEqual(screen.getByRole('menu').getBoundingClientRect().bottom)
+    expectWholeRowInTheMenu(chosen)
   })
 
   // Safari centers such a row when it takes the focus.
