@@ -293,7 +293,7 @@ describe('playbackDecisionText', () => {
     [
       'ENCODE_FAILED',
       'stream',
-      'The encode failed, so the server encodes the video in another codec.',
+      'The encode failed, so the server encodes the video in another format.',
     ],
     [
       'DOLBY_VISION_COPY_FAILED',
@@ -437,6 +437,20 @@ describe('playbackDecisionText', () => {
     expect(
       reasonsOf(['VIDEO_CODEC_PROFILE_NOT_DECLARED', 'VIDEO_BIT_DEPTH_NOT_DECLARED']).video,
     ).toEqual(["This device plays HEVC, but not this video's profile."])
+  })
+
+  it('shouldSayThatTheServerCopiesTheVideoWhenACopyFollowsAFailedEncode', () => {
+    const { video } = ENCODED_FOR_1080P
+    const decision = {
+      ...ENCODED_FOR_1080P,
+      video: { ...video, delivery: 'COPY' as const, output: video.source },
+    }
+
+    expect(reasonsOf(['ENCODE_FAILED'], { decision })).toEqual({
+      stream: ['The encode failed, so the server copies the video instead.'],
+      video: [],
+      audio: [],
+    })
   })
 
   it('shouldNameOnlyTheOlderServerVersionWhenItAlsoLeftOutThePictureDetails', () => {

@@ -229,7 +229,11 @@ const REASONS: Record<Known<DecisionReason>, Reason> = {
   ),
   DIRECT_PLAY_FAILED: stream('Direct play failed, so the server streams the video instead.'),
   COPY_FAILED: stream('The copy failed, so the server encodes the video instead.'),
-  ENCODE_FAILED: stream('The encode failed, so the server encodes the video in another codec.'),
+  ENCODE_FAILED: stream(({ video }) =>
+    video.delivery === 'COPY'
+      ? 'The encode failed, so the server copies the video instead.'
+      : 'The encode failed, so the server encodes the video in another format.',
+  ),
   DOLBY_VISION_COPY_FAILED: stream(
     'The Dolby Vision copy failed, so the server sends the video without Dolby Vision.',
   ),
