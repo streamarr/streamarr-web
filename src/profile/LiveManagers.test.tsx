@@ -115,11 +115,11 @@ async function follow(
   return { ...page, socket, state, changes }
 }
 
-describe('the open list of a Profile’s managers', () => {
-  afterEach(() => {
-    vi.useRealTimers()
-  })
+afterEach(() => {
+  vi.useRealTimers()
+})
 
+describe('the open list of a Profile’s managers', () => {
   it('shouldShowWhatChangedBeforeThePageFollowedTheChanges', async () => {
     const socket = serveGraphqlSocket()
     const state = serveSettingsProfiles()
