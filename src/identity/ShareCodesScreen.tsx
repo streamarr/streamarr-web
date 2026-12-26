@@ -212,7 +212,9 @@ function HouseholdShareCodes({
     withdrawFailure !== null &&
     !withdrawFailure.byServer &&
     query.data !== undefined &&
-    !query.data.householdShareCodes.edges.some(({ node }) => node.id === withdrawFailure.codeId)
+    !query.data.householdShareCodes.edges.some(
+      ({ node }) => node.id === withdrawFailure.codeId && node.status === 'LIVE',
+    )
   ) {
     const { codeId } = withdrawFailure
     setGone({ codeId })
