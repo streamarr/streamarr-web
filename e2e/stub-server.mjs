@@ -15,7 +15,8 @@ let away = false
 // Set by a spec: as on the server, a sign-in then leaves the Profile to choose.
 let signInLeavesProfileToChoose = false
 let profileSelected = true
-// Set by a spec: GraphQL requests wait here until the session ends, which then refuses them.
+// Set by a spec: two GraphQL requests wait here until the session ends, which then refuses them. A
+// browser opens at most six connections to a server, and the sign-out needs one to end the session.
 let heldRequests = null
 let destroyedPlaybackSessions = []
 let publicLoginLimitUsedUp = false
@@ -484,7 +485,10 @@ function route(request, response, raw) {
     away = false
     return json(response, 200, {})
   }
-  if (request.method === 'POST' && pathname === '/__test/hold-requests-until-the-session-ends') {
+  if (
+    request.method === 'POST' &&
+    pathname === '/__test/hold-two-requests-until-the-session-ends'
+  ) {
     heldRequests ??= []
     return json(response, 200, {})
   }
@@ -518,7 +522,7 @@ function route(request, response, raw) {
     if (request.method === 'DELETE') destroyedPlaybackSessions = []
     return json(response, 200, { destroyedPlaybackSessions })
   }
-  if (heldRequests && request.method === 'POST' && pathname === '/graphql') {
+  if (heldRequests?.length < 2 && request.method === 'POST' && pathname === '/graphql') {
     heldRequests.push(() => route(request, response, raw))
     return
   }

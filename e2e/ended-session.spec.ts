@@ -20,7 +20,7 @@ test('sign-in opens once and leads back to the page when several requests are re
   const address = new URL(page.url())
   const refusals = await refuseTogetherWhenTheSessionEnds(page, request)
   await page.evaluate(() => window.dispatchEvent(new Event('online')))
-  await expectSeveralHeld(request)
+  await expectBothHeld(request)
 
   await request.post(`${STUB_URL}/__test/end-session`)
 
@@ -40,15 +40,37 @@ test('a sign-out leaves no way back when the requests that the page sends beside
   page,
   request,
 }) => {
+  const openSignIn = await holdTheSignInPage(page)
+  await page.reload()
+  await expect(page.getByText('Nothing to watch yet.')).toBeVisible()
   const refusals = await refuseTogetherWhenTheSessionEnds(page, request)
 
   await signOut(page)
+  await refusals.several()
+  const signInPage = page.getByRole('heading', { name: 'Sign in' })
+  await expect(signInPage).toBeHidden()
+  openSignIn()
 
+  await expect(signInPage).toBeVisible()
   await refusals.settled()
   expect(refusals.opened).toEqual(['/login'])
 })
 
-/** Lets the stub hold the page's requests, and notes what the page does once they are refused. */
+/**
+ * Lets the sign-in page load only once the returned function runs, as over a slow connection. Until
+ * then the page before it stays open. The browser cancels a page's requests as soon as it closes.
+ */
+async function holdTheSignInPage(page: Page) {
+  let open = () => {}
+  const opened = new Promise<void>((resolve) => (open = resolve))
+  await page.route(/\/routes\/login\.tsx\?/, async (route) => {
+    await opened
+    await route.continue()
+  })
+  return open
+}
+
+/** Lets the stub hold two of the page's requests, and notes what the page does once refused. */
 async function refuseTogetherWhenTheSessionEnds(page: Page, request: APIRequestContext) {
   const opened: string[] = []
   const underway = new Set<Request>()
@@ -65,10 +87,12 @@ async function refuseTogetherWhenTheSessionEnds(page: Page, request: APIRequestC
     const { pathname, search } = new URL(frame.url())
     opened.push(`${pathname}${search}`)
   })
-  await request.post(`${STUB_URL}/__test/hold-requests-until-the-session-ends`)
+  await request.post(`${STUB_URL}/__test/hold-two-requests-until-the-session-ends`)
   return {
     /** Each address that the page has opened since. */
     opened,
+    /** Waits until the page has received at least two refusals. */
+    several: () => expect.poll(() => refused).toBeGreaterThan(1),
     /** Waits until no request is under way, and the page has acted on every refusal. */
     settled: async () => {
       await expect.poll(() => underway.size).toBe(0)
@@ -78,11 +102,11 @@ async function refuseTogetherWhenTheSessionEnds(page: Page, request: APIRequestC
   }
 }
 
-async function expectSeveralHeld(request: APIRequestContext) {
+async function expectBothHeld(request: APIRequestContext) {
   await expect
     .poll(async () => {
       const report = await request.get(`${STUB_URL}/__test/held-requests`)
       return ((await report.json()) as { held: number }).held
     })
-    .toBeGreaterThan(1)
+    .toBe(2)
 }
