@@ -777,6 +777,68 @@ describe('Pending share requests', () => {
     expect(screen.getByRole('button', { name: "Accept Mara's Profile" })).toBeEnabled()
   })
 
+  it('shouldMoveFocusToTheHeadingWhenTheAdminClosesTheConfirmationOfAnOfferThatIsNoLongerShown', async () => {
+    serveOffers([offer()])
+    const { user } = renderAppAt(OFFERS)
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
+    server.use(graphql.query('ShareOffers', answerWith(firstOfMany([offerOfMara()]))))
+    comeBackOnline()
+    await screen.findByRole('button', { name: "Accept Mara's Profile", hidden: true })
+
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'Pending share requests' }),
+      ).toHaveFocus(),
+    )
+  })
+
+  it('shouldNotAskAgainAboutARefusedOfferOnceTheListHasMoreThanItShows', async () => {
+    const held = serveOffers([offer()])
+    server.use(
+      graphql.mutation('RejectProfileShare', () => {
+        held.offers = []
+        return HttpResponse.json({ data: { rejectProfileShare: notPendingPayload() } })
+      }),
+    )
+    const { user } = renderAppAt(OFFERS)
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
+    await screen.findByText('No pending share requests.')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    server.use(graphql.query('ShareOffers', answerWith(firstOfMany([offerOfMara()]))))
+
+    comeBackOnline()
+
+    expect(await screen.findByRole('button', { name: "Accept Mara's Profile" })).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('shouldSettleALostAcceptWhenTheOfferRunsOutInAListThatHasMoreThanItShows', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
+    onTestFinished(() => void vi.useRealTimers())
+    const alexs = offer({ expiresAt: new Date(Date.now() + HOUR).toISOString() })
+    serve()
+    const reads = { offers: [offerOfMara(), alexs] }
+    server.use(
+      graphql.query('ShareOffers', () => HttpResponse.json({ data: firstOfMany(reads.offers) })),
+      graphql.mutation('AcceptProfileShare', () => {
+        reads.offers = [offerOfMara()]
+        return networkFailure()
+      }),
+    )
+    const { user } = renderAppAt(OFFERS)
+    await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
+    expect(await screen.findByText("Couldn't update sharing.")).toBeVisible()
+
+    await act(() => vi.advanceTimersByTimeAsync(HOUR))
+
+    await noticed('That request is no longer pending.')
+    expect(screen.queryByText("Couldn't update sharing.")).not.toBeInTheDocument()
+  })
+
   it('shouldTakeTheServersWordsAwayWhenTheAdminClosesTheConfirmation', async () => {
     serve([offer()])
     refuseToDecline()

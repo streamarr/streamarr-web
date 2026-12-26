@@ -108,7 +108,7 @@ function HouseholdOffers({
   // is sent until that read answers: a read sent before one decision could otherwise answer after a
   // second decision and bring back the second offer.
   const [changing, setChanging] = useState(false)
-  const [refusal, setRefusal] = useState<(Refusal & { offerId: string }) | null>(null)
+  const [refusal, setRefusal] = useState<(Refusal & { offer: PendingOffer }) | null>(null)
   /** The Accept that the admin pressed, until its decision and the read after it are over. */
   const pressed = useRef<HTMLButtonElement | null>(null)
 
@@ -151,7 +151,7 @@ function HouseholdOffers({
       const { errors, status } = await send(offer, decision)
       if (errors.length > 0) {
         const words = errors.map(userErrorMessage).join(' ')
-        setRefusal({ offerId: offer.id, words, byServer: true })
+        setRefusal({ offer, words, byServer: true })
         return true
       }
       setDeclining(null)
@@ -167,7 +167,7 @@ function HouseholdOffers({
       )
       return true
     } catch (error) {
-      setRefusal({ offerId: offer.id, ...refusalOfFailure(error, UPDATE_FAILED_MESSAGE) })
+      setRefusal({ offer, ...refusalOfFailure(error, UPDATE_FAILED_MESSAGE) })
       return false
     }
   }
@@ -183,8 +183,6 @@ function HouseholdOffers({
 
   // Ending the share later is easy, so accepting asks nothing.
   function acceptNow(offer: PendingOffer, button: HTMLButtonElement) {
-    // A decline that the server refused can still wait here for an offer that is gone.
-    setDeclining(null)
     // Browsers differ in where the focus goes when its button is disabled, so the button lets go.
     button.blur()
     pressed.current = button
@@ -196,43 +194,41 @@ function HouseholdOffers({
     setDeclining(offer)
   }
 
-  const now = useNow([declining?.expiresAt ?? null])
+  // The offer that the confirmation, or what the page says of the last decision, is about.
+  const about = declining ?? refusal?.offer ?? null
+  const now = useNow([about?.expiresAt ?? null])
+  const listed = offers.some((offer) => offer.id === about?.id)
   // While the list goes on past what it shows, an offer that is missing from it can still wait,
   // until its time runs out.
   const mayWaitFurtherDown =
+    about !== null &&
     (query.data?.householdShares.pageInfo.hasNextPage ?? false) &&
-    (declining === null || statusAt(declining, now) === 'PENDING')
+    statusAt(about, now) === 'PENDING'
   const confirming =
     offers.find((offer) => offer.id === declining?.id) ?? (mayWaitFurtherDown ? declining : null)
-  // An offer that leaves the list while its confirmation is open, or after the answer to a decision
-  // was lost, is no longer the admin's to decide, so the page says so. An offer that leaves while
-  // their own decision is on its way, or after the server refused it, is that decision's to report.
-  const open = declining?.id ?? refusal?.offerId ?? null
   const gone =
-    open !== null &&
+    about !== null &&
     deciding === null &&
-    !refusal?.byServer &&
     query.data !== undefined &&
     !query.error &&
-    !mayWaitFurtherDown &&
-    !offers.some((offer) => offer.id === open)
-  // The last offer that left the list so, until the page says it.
-  const [left, setLeft] = useState<{ offerId: string } | null>(null)
-  if (gone) {
-    setLeft({ offerId: open })
+    !listed &&
+    !mayWaitFurtherDown
+  // An offer that leaves the list while its confirmation is open, or after the answer to a decision
+  // was lost, is no longer the admin's to decide, so the page says so. After the server refused the
+  // decision, its words say it already.
+  const refused = refusal?.byServer ?? false
+  const [left, setLeft] = useState<{ refused: boolean } | null>(null)
+  if (gone && (declining || !refused)) {
+    setLeft({ refused })
     setDeclining(null)
-    setRefusal(null)
+    if (!refused) setRefusal(null)
   }
   const sayGone = useEffectEvent(() => onDecided(NO_LONGER_WAITING))
 
   useEffect(() => {
-    if (left) sayGone()
-  }, [left])
-
-  const refusedAndGone = declining !== null && confirming === null && refusal !== null
-  useEffect(() => {
-    if (refusedAndGone) heading.current?.focus()
-  }, [refusedAndGone, heading])
+    if (left?.refused) heading.current?.focus()
+    else if (left) sayGone()
+  }, [left, heading])
 
   if (query.loading && !query.data) {
     return <ShareOffersLoading />
@@ -303,6 +299,8 @@ function HouseholdOffers({
         disabled={changing}
         error={refusal?.words}
         onClose={() => {
+          // The button that asked went with its offer.
+          if (!listed) heading.current?.focus()
           setDeclining(null)
           setRefusal(null)
         }}
