@@ -1,11 +1,19 @@
 import { graphql, HttpResponse } from 'msw'
 import type {
+  CancelManagerInvitationMutation,
+  CancelManagerInvitationMutationVariables,
   InviteProfileManagerMutation,
   InviteProfileManagerMutationVariables,
   ManagerInvitationFieldsFragment,
   ProfileManagersQuery,
   ProfileManagersQueryVariables,
+  ProfileSharesQueryVariables,
+  RelinquishProfileManagementMutation,
+  RelinquishProfileManagementMutationVariables,
+  RemoveProfileManagerMutation,
+  RemoveProfileManagerMutationVariables,
 } from '../graphql/generated/graphql'
+import { sharesData, type ShareNode } from './profileShareFixtures'
 import type { TestProfile } from './settingsProfiles'
 
 export type ManagerNode = ProfileManagersQuery['profileManagers']['edges'][number]['node']
@@ -54,8 +62,12 @@ export interface ServedManagers {
   managers: Map<string, ManagerNode[]>
   /** The invitations that wait, newest first. */
   invitations: ManagerInvitationFieldsFragment[]
+  /** Where each Profile is shared or offered, by its id; nowhere where nothing is set. */
+  shares: Map<string, ShareNode[]>
   /** Each change of the managers that reached the server, with the Profile that it names. */
   managerChanges: string[][]
+  /** Why the server refuses that a manager leaves, or null when the Profile doesn't need them. */
+  managerNeeded: string | null
 }
 
 /** The code of every invitation that these handlers issue. */
@@ -138,6 +150,105 @@ export function profileManagerHandlers(state: ServedManagers) {
               userErrors: [],
             },
           },
+        })
+      },
+    ),
+    graphql.mutation<CancelManagerInvitationMutation, CancelManagerInvitationMutationVariables>(
+      'CancelManagerInvitation',
+      ({ variables: { input } }) => {
+        const canceled = state.invitations.find(({ id }) => id === input.invitationId)
+        state.managerChanges.push([
+          'cancel',
+          canceled?.recipientEmail ?? String(input.invitationId),
+        ])
+        if (!canceled) {
+          return HttpResponse.json({
+            data: {
+              cancelManagerInvitation: {
+                invitation: null,
+                userErrors: [
+                  {
+                    __typename: 'InvitationNotPendingError',
+                    message: 'That invitation no longer waits for an answer.',
+                  },
+                ],
+              },
+            },
+          })
+        }
+        state.invitations = state.invitations.filter((each) => each !== canceled)
+        return HttpResponse.json({
+          data: {
+            cancelManagerInvitation: {
+              invitation: { ...canceled, status: 'CANCELED' },
+              userErrors: [],
+            },
+          },
+        })
+      },
+    ),
+    graphql.mutation<RemoveProfileManagerMutation, RemoveProfileManagerMutationVariables>(
+      'RemoveProfileManager',
+      ({ variables: { input } }) => {
+        const id = String(input.profileId)
+        const removed = managersOf(id).find(({ accountId }) => accountId === input.accountId)
+        state.managerChanges.push(['remove', nameOf(id), removed?.displayName ?? 'nobody'])
+        const refusal =
+          refusalFor(id) ??
+          (removed
+            ? null
+            : {
+                __typename: 'NotAManagerError' as const,
+                message: 'That Account does not manage the Profile.',
+              })
+        if (!refusal) {
+          state.managers.set(
+            id,
+            managersOf(id).filter((each) => each !== removed),
+          )
+          state.invitations = state.invitations.filter(
+            ({ inviterAccountId }) => inviterAccountId !== removed?.accountId,
+          )
+        }
+        return HttpResponse.json({
+          data: {
+            removeProfileManager: refusal
+              ? { profileId: null, userErrors: [refusal] }
+              : { profileId: id, userErrors: [] },
+          },
+        })
+      },
+    ),
+    graphql.mutation<
+      RelinquishProfileManagementMutation,
+      RelinquishProfileManagementMutationVariables
+    >('RelinquishProfileManagement', ({ variables: { input } }) => {
+      const id = String(input.profileId)
+      state.managerChanges.push(['stop', nameOf(id)])
+      const refusal = manages(id)
+        ? state.managerNeeded && {
+            __typename: 'ProfileRequiresEligibleManagerError' as const,
+            message: state.managerNeeded,
+          }
+        : {
+            __typename: 'ManagementAlreadyRemovedError' as const,
+            message: 'You no longer manage that Profile.',
+          }
+      if (!refusal) state.managed = state.managed.filter((each) => each.id !== id)
+      return HttpResponse.json({
+        data: {
+          relinquishProfileManagement: refusal
+            ? { profileId: null, userErrors: [refusal] }
+            : { profileId: id, userErrors: [] },
+        },
+      })
+    }),
+    graphql.query<object, ProfileSharesQueryVariables>(
+      'ProfileShares',
+      ({ variables: { profileId } }) => {
+        const id = String(profileId)
+        return HttpResponse.json({
+          data: sharesData(manages(id) ? (state.shares.get(id) ?? []) : []),
         })
       },
     ),

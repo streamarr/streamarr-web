@@ -24,7 +24,8 @@ export function ConfirmDialog({
 }: Readonly<{
   opened: boolean
   title: string
-  body: string
+  /** What follows from the action, in one paragraph or several. */
+  body: string | readonly string[]
   confirmLabel: string
   /** Names the button that leaves without confirming: "Cancel", unless the action itself cancels. */
   dismissLabel?: string
@@ -71,7 +72,11 @@ export function ConfirmDialog({
         body: styles.body,
       }}
     >
-      <p className={styles.consequence}>{body}</p>
+      {[body].flat().map((consequence) => (
+        <p key={consequence} className={styles.consequence}>
+          {consequence}
+        </p>
+      ))}
       {/* Mounted before the request starts, so the change of text is what gets announced. */}
       <output className={styles.status}>{pending ? 'Working…' : ''}</output>
       {error && (

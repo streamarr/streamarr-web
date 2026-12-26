@@ -1,6 +1,6 @@
 import { useApolloClient, useQuery } from '@apollo/client/react'
 import { Center, Loader } from '@mantine/core'
-import { useEffect, useEffectEvent, useRef } from 'react'
+import { useEffect, useEffectEvent, useRef, type RefObject } from 'react'
 import {
   ProfileDetailsDocument,
   type ProfileAuthority,
@@ -102,6 +102,7 @@ export function ProfileDetails({
           readManagedAgain={readManagedAgain}
           linkSource={linkSource}
           onChanged={announce}
+          heading={heading}
         />
       )}
     </div>
@@ -114,12 +115,14 @@ function Settings({
   readManagedAgain,
   linkSource,
   onChanged,
+  heading,
 }: Readonly<{
   profile: SettingsProfile
   details: ProfileDetailsFieldsFragment | null
   readManagedAgain: () => Promise<void>
   linkSource: LinkSource
   onChanged: ReturnType<typeof usePageNotice>['announce']
+  heading: RefObject<HTMLHeadingElement | null>
 }>) {
   const changes = useProfileChanges(profile, readManagedAgain)
   const editable = !!details?.readerAuthority
@@ -147,6 +150,7 @@ function Settings({
           readManagedAgain={readManagedAgain}
           linkSource={linkSource}
           onChanged={onChanged}
+          heading={heading}
         />
       )}
       {details && !editable && (

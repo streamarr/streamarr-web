@@ -58,3 +58,41 @@ mutation InviteProfileManager($input: InviteProfileManagerInput!) {
     }
   }
 }
+
+mutation CancelManagerInvitation($input: CancelManagerInvitationInput!) {
+  cancelManagerInvitation(input: $input) {
+    invitation {
+      ...ManagerInvitationFields
+    }
+    userErrors {
+      __typename
+      ... on MutationError {
+        message
+      }
+    }
+  }
+}
+
+mutation RemoveProfileManager($input: RemoveProfileManagerInput!) {
+  removeProfileManager(input: $input) {
+    profileId
+    userErrors {
+      __typename
+      ... on MutationError {
+        message
+      }
+    }
+  }
+}
+
+mutation RelinquishProfileManagement($input: RelinquishProfileManagementInput!) {
+  relinquishProfileManagement(input: $input) {
+    profileId
+    userErrors {
+      __typename
+      ... on MutationError {
+        message
+      }
+    }
+  }
+}

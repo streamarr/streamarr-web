@@ -1,14 +1,26 @@
 import { Button, Center, Loader } from '@mantine/core'
-import { useState } from 'react'
+import { useState, type ReactNode, type RefObject } from 'react'
+import { ProfileManagersDocument, ProfileSharesDocument } from '../graphql/generated/graphql'
 import { requestFailureMessage } from '../graphql/requestErrors'
 import sharingStyles from '../identity/Sharing.module.css'
 import { ShareCard } from '../identity/ShareCard'
+import { useConfirmedChange } from '../identity/useConfirmedChange'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { DestructiveButton } from '../ui/DestructiveButton'
 import { FailureRow } from '../ui/Failure'
 import type { usePageNotice } from '../ui/usePageNotice'
 import { InviteManagerForm } from './InviteManagerForm'
 import { IssuedManagerInvitation, type LinkSource } from './IssuedManagerInvitation'
+import {
+  doneNotice,
+  goneNotice,
+  questionOf,
+  unconfirmedNotice,
+  type ManagerChange,
+} from './managerQuestions'
 import { ProfileSetting } from './ProfileSetting'
 import { theProfile, whose, type SettingsProfile } from './settingsProfile'
+import { useLiveShares } from './useLiveShares'
 import { useManagerChanges, type IssuedInvitation } from './useManagerChanges'
 import { useProfileManagers, type Manager, type WaitingInvitation } from './useProfileManagers'
 import { useRowEditor } from './useRowEditor'
@@ -22,15 +34,41 @@ export function ProfileManagersSetting({
   readManagedAgain,
   linkSource,
   onChanged,
+  heading,
 }: Readonly<{
   profile: SettingsProfile
   readManagedAgain: () => Promise<void>
   linkSource: LinkSource
   onChanged: Announce
+  /** Takes focus when the person leaves a question whose row is gone. */
+  heading: RefObject<HTMLHeadingElement | null>
 }>) {
   const { managers, invitations, error, readAgain } = useProfileManagers(profile.id)
+  const { shares: requests } = useLiveShares(profile)
   const reader = managers?.find((manager) => manager.reader)
   const changes = useManagerChanges({ profile, readManagedAgain, readListsAgain: readAgain })
+  const asked = useConfirmedChange<ManagerChange>({
+    send: (change) => {
+      if (change.kind === 'cancel') return changes.cancel(change.id)
+      return change.kind === 'remove' ? changes.remove(change.id) : changes.stop()
+    },
+    // The requests of a manager who leaves are canceled too.
+    listsToReadAgain: [ProfileManagersDocument, ProfileSharesDocument],
+    onDone: (change) => {
+      const notice = doneNotice(change, profile)
+      if (notice === null) changes.end()
+      else onChanged(notice)
+    },
+    listed:
+      error || !managers
+        ? undefined
+        : [...managers.map(({ accountId }) => ({ id: accountId })), ...invitations],
+    hasMore: false,
+    onGone: (change) => onChanged(goneNotice(change, profile)),
+    heading,
+    unconfirmed: unconfirmedNotice,
+  })
+  const question = asked.pending && questionOf(asked.pending, profile, { invitations, requests })
   const editor = useRowEditor<'invite'>()
   const [issued, setIssued] = useState<IssuedInvitation | null>(null)
 
@@ -86,17 +124,37 @@ export function ProfileManagersSetting({
           {managers && (
             <ul className={sharingStyles.rows}>
               {managers.map((manager) => (
-                <ManagerCard key={manager.accountId} profile={profile} manager={manager} />
+                <ManagerCard
+                  key={manager.accountId}
+                  profile={profile}
+                  manager={manager}
+                  onAsk={asked.ask}
+                />
               ))}
               {invitations.map((invitation) => (
                 <InvitationCard
                   key={invitation.id}
                   invitation={invitation}
                   sentByReader={invitation.inviterAccountId === reader?.accountId}
+                  onAsk={asked.ask}
                 />
               ))}
             </ul>
           )}
+          <ConfirmDialog
+            opened={question !== null}
+            title={question?.title ?? ''}
+            body={question?.body ?? ''}
+            confirmLabel={question?.confirmLabel ?? ''}
+            dismissLabel={question?.dismissLabel}
+            destructive
+            icon={null}
+            pending={asked.sending}
+            disabled={asked.changing}
+            error={asked.refusal}
+            onClose={asked.close}
+            onConfirm={asked.confirmPending}
+          />
         </>
       }
     >
@@ -107,11 +165,44 @@ export function ProfileManagersSetting({
   )
 }
 
+type Ask = (change: ManagerChange) => void
+
 function ManagerCard({
   profile,
   manager,
-}: Readonly<{ profile: SettingsProfile; manager: Manager }>) {
-  return <ShareCard name={manager.displayName} facts={factsAbout(manager, profile)} />
+  onAsk,
+}: Readonly<{ profile: SettingsProfile; manager: Manager; onAsk: Ask }>) {
+  return (
+    <ShareCard name={manager.displayName} facts={factsAbout(manager, profile)}>
+      {actionOn(manager, profile, onAsk)}
+    </ShareCard>
+  )
+}
+
+/** What the reader may do about a manager, or null. */
+function actionOn(manager: Manager, profile: SettingsProfile, onAsk: Ask): ReactNode {
+  const { accountId: id, displayName, reader, source } = manager
+  // The Account whose own Profile it is manages it for as long as that is so.
+  if (source !== 'DIRECT') return null
+  if (reader)
+    return (
+      <DestructiveButton
+        aria-label={`Stop managing ${theProfile(profile)}`}
+        onClick={() => onAsk({ kind: 'stop', id })}
+      >
+        Stop managing
+      </DestructiveButton>
+    )
+  // Only that Account removes other managers.
+  if (!profile.own) return null
+  return (
+    <DestructiveButton
+      aria-label={`Remove ${displayName}`}
+      onClick={() => onAsk({ kind: 'remove', id, manager })}
+    >
+      Remove
+    </DestructiveButton>
+  )
 }
 
 function factsAbout(manager: Manager, profile: SettingsProfile): string[] {
@@ -122,14 +213,26 @@ function factsAbout(manager: Manager, profile: SettingsProfile): string[] {
 function InvitationCard({
   invitation,
   sentByReader,
-}: Readonly<{ invitation: WaitingInvitation; sentByReader: boolean }>) {
+  onAsk,
+}: Readonly<{ invitation: WaitingInvitation; sentByReader: boolean; onAsk: Ask }>) {
+  const { id, recipientEmail, expiresAt } = invitation
   const inviter = sentByReader ? 'You' : invitation.inviterDisplayName
   return (
     <ShareCard
       pending
-      name={invitation.recipientEmail}
+      name={recipientEmail}
       facts={[`${inviter} invited this person`, 'Waiting for an answer']}
-      expiresAt={invitation.expiresAt}
-    />
+      expiresAt={expiresAt}
+    >
+      {sentByReader && (
+        <DestructiveButton
+          inverted
+          aria-label={`Cancel invitation to ${recipientEmail}`}
+          onClick={() => onAsk({ kind: 'cancel', id, invitation })}
+        >
+          Cancel invitation
+        </DestructiveButton>
+      )}
+    </ShareCard>
   )
 }

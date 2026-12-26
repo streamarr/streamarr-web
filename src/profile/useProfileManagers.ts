@@ -45,7 +45,10 @@ export function useProfileManagers(profileId: string) {
   return {
     /** The managers in the server's order, or null until they have been read. */
     managers: data?.profileManagers.edges.map(({ node }) => node) ?? null,
-    invitations: invited.filter(({ expiresAt }) => Date.parse(expiresAt) > now.getTime()),
+    invitations: invited.filter(
+      // The answer to a cancel says so before the list is read again.
+      ({ status, expiresAt }) => status === 'PENDING' && Date.parse(expiresAt) > now.getTime(),
+    ),
     error: query.error,
     readAgain: () => refetchAfterReadsInFlight(query.observable),
   }

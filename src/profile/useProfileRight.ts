@@ -26,11 +26,18 @@ export function useProfileRight(
   readManagedAgain: () => Promise<void>,
 ) {
   const client = useApolloClient()
+  // The top bar and the Profile picker read the same Profile from the session's own answer.
+  function readAgain() {
+    void readQueriesAgain(client, [ProfileDetailsDocument, MeDocument])
+    void readManagedAgain()
+  }
+
   return {
-    // The top bar and the Profile picker read the same Profile from the session's own answer.
-    readAgain: () => {
-      void readQueriesAgain(client, [ProfileDetailsDocument, MeDocument])
-      void readManagedAgain()
+    readAgain,
+    /** Sets the Profile aside once the Account has given up its management. */
+    end: () => {
+      setAside(client.cache, profileId)
+      readAgain()
     },
     /** Sets the Profile aside when one of `refusals` says that the Account may no longer change it. */
     heed: (refusals: readonly Refusal[]) => {
@@ -41,14 +48,14 @@ export function useProfileRight(
 }
 
 /**
- * Sets aside what the client knows of a Profile that the Account may no longer change. The refusal
- * says it, so the page doesn't wait for the reads that follow, which can fail.
+ * Sets aside what the client knows of a Profile that the Account may no longer change. The server's
+ * answer says it, so the page doesn't wait for the reads that follow, which can fail.
  */
-function setAside(cache: ApolloCache, profileId: string, { reason }: Refusal) {
+function setAside(cache: ApolloCache, profileId: string, refusal?: Refusal) {
   cache.updateQuery({ query: ProfileDetailsDocument, variables: { profileId } }, (held) => ({
     // An admin still reads a Profile that is no longer restricted.
     profileAdministration:
-      reason === 'NOT_RESTRICTED' && held?.profileAdministration
+      refusal?.reason === 'NOT_RESTRICTED' && held?.profileAdministration
         ? { ...held.profileAdministration, restricted: false, readerAuthority: null }
         : null,
   }))
