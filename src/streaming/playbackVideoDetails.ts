@@ -98,7 +98,7 @@ function light(value: number | null | undefined): string {
 export function detailedHdrText(details: NonNullable<Details>): string {
   if (details.dolbyVision.presence === 'PRESENT') return 'Dolby Vision'
   if (details.hdr10Plus === 'PRESENT') return 'HDR10+'
-  return named({ SDR: 'SDR', PQ: 'PQ HDR', HLG: 'HLG' }, details.compatibleBase)
+  return named({ SDR: 'SDR', PQ: 'HDR10', HLG: 'HLG' }, details.compatibleBase)
 }
 
 /** Compare only facts the server supplies; these are not observations of the display. */

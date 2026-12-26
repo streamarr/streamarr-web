@@ -92,7 +92,7 @@ describe('playback video details', () => {
   })
 
   it.each([
-    ['PQ', 'ABSENT', 'PQ HDR'],
+    ['PQ', 'ABSENT', 'HDR10'],
     ['PQ', 'PRESENT', 'HDR10+'],
     ['HLG', 'ABSENT', 'HLG'],
     ['SDR', 'ABSENT', 'SDR'],
