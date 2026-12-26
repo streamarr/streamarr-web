@@ -15,7 +15,7 @@ import { deferred } from '../test/deferred'
 import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { HttpResponse, graphql, http } from 'msw'
-import { StrictMode, useEffect, useState } from 'react'
+import { type ComponentProps, StrictMode, useEffect, useState } from 'react'
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type FakeHlsTrack, hls, resetFakeHls } from '../test/fakeHls'
 import {
@@ -53,6 +53,7 @@ import type {
   ClientCapabilityDeclarationInput,
   CreatePlaybackSessionInput,
   DecisionReason,
+  NetworkRoute,
   PlaybackDecisionFieldsFragment,
   PlaybackFormatChange,
   PlaybackSessionFieldsFragment,
@@ -73,10 +74,18 @@ import type {
   VideoRange,
 } from '../graphql/generated/graphql'
 import type { PlaybackPlatform } from './playbackCapabilities'
-import { Player } from './Player'
+import { Player as RoutedPlayer } from './Player'
 import type { LayerSubtitle, SessionSubtitles, SubtitleLayer } from './subtitleLayer'
 
 vi.mock('hls.js', async () => (await import('../test/fakeHls')).hlsModule)
+
+// Every test plays over the internet unless it names the route the page reached the server by.
+function Player({
+  networkRoute = 'INTERNET',
+  ...props
+}: Omit<ComponentProps<typeof RoutedPlayer>, 'networkRoute'> & { networkRoute?: NetworkRoute }) {
+  return <RoutedPlayer networkRoute={networkRoute} {...props} />
+}
 
 const withoutDecodingInfo = () => playbackPlatformFixture()
 // WebKit lists a direct-played file's audio tracks on the element and switches between them.
@@ -208,6 +217,7 @@ function servePlaybackChoices({
   sourceRange,
   videoRange = () => 'SDR',
   refuse = () => null,
+  onCreate = () => {},
 }: {
   playing?: (requested: VideoQuality) => VideoQuality
   formatChange?: (
@@ -219,12 +229,14 @@ function servePlaybackChoices({
   sourceRange?: VideoRange
   videoRange?: (options: StreamingOptionsInput) => VideoRange
   refuse?: (creation: number) => SessionRefusal | null
+  onCreate?: (input: CreatePlaybackSessionInput) => void
 } = {}): string[] {
   const log: string[] = []
   server.use(
     graphql.mutation('CreatePlaybackSession', ({ variables }) => {
-      const { options, startPositionSeconds } = (variables as { input: CreatePlaybackSessionInput })
-        .input
+      const { input } = variables as { input: CreatePlaybackSessionInput }
+      const { options, startPositionSeconds } = input
+      onCreate(input)
       const startsAt = startPositionSeconds == null ? '' : ` at ${startPositionSeconds}`
       const range = options?.dynamicRange ? ` ${options.dynamicRange}` : ''
       log.push(`create ${options?.quality ?? 'without a choice'}${range}${startsAt}`)
@@ -1513,6 +1525,7 @@ describe('Player', () => {
           mediaFileId: 'abcd',
           capabilities: { ...MINIMAL_DECLARATION, subtitleLayerFormats: [] },
           options: { quality: 'AUTO' },
+          networkRoute: 'INTERNET',
         },
       },
     ])
@@ -3687,6 +3700,7 @@ describe('Player', () => {
         mediaFileId: 'abcd',
         capabilities: { ...MINIMAL_DECLARATION, subtitleLayerFormats: [] },
         options: { quality: 'AUTO' },
+        networkRoute: 'INTERNET',
       },
     })
   })
@@ -9163,6 +9177,24 @@ describe('Player', () => {
   })
 
   describe('quality', () => {
+    it('shouldSendTheNetworkRouteItIsGivenWhenEachPlaybackSessionStarts', async () => {
+      const routes: NetworkRoute[] = []
+      servePlaybackChoices({ onCreate: (input) => routes.push(input.networkRoute) })
+      const { user } = renderWithProviders(
+        <Player
+          networkRoute="LOCAL_NETWORK"
+          playbackPlatform={withoutDecodingInfo}
+          mediaFileId="abcd"
+        />,
+      )
+      await showingVideo(choiceStreamUrl(1))
+
+      await pickQuality(user, '720p')
+      await showingVideo(choiceStreamUrl(2))
+
+      expect(routes).toEqual(['LOCAL_NETWORK', 'LOCAL_NETWORK'])
+    })
+
     it('shouldStartInAutoWhenThePlayerOpens', async () => {
       const log = servePlaybackChoices()
 

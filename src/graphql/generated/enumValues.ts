@@ -822,6 +822,27 @@ export const MetadataPresence = {
 } as const;
 
 export type MetadataPresence = typeof MetadataPresence[keyof typeof MetadataPresence];
+/**
+ * How the client says it reached the server. The server never classifies a viewer by IP address; it takes the
+ * client's word. The route decides only whether the playback session's stream sessions count against the upload
+ * budget. A false claim keeps a stream session out of the budget and grants no access.
+ */
+export const NetworkRoute = {
+  /**
+   * Every other route, including loopback (a tunnel can forward a loopback port), a public hostname, a tunnel,
+   * carrier-grade NAT (100.64.0.0/10, which includes Tailscale), Tailscale's IPv6 prefix fd7a:115c:a1e0::/48,
+   * and hairpin NAT through a public name. The stream sessions count against the upload budget.
+   */
+  Internet: 'INTERNET',
+  /**
+   * The client reached the server through a private address (RFC 1918, IPv4 or IPv6 link-local, or IPv6 unique
+   * local fd00::/8 outside Tailscale's fd7a:115c:a1e0::/48), a .local or .home.arpa name (RFC 8375), or local
+   * discovery. The stream sessions never count against the upload budget.
+   */
+  LocalNetwork: 'LOCAL_NETWORK'
+} as const;
+
+export type NetworkRoute = typeof NetworkRoute[keyof typeof NetworkRoute];
 export const OrderMediaBy = {
   Added: 'ADDED',
   LastWatched: 'LAST_WATCHED',
@@ -1043,6 +1064,19 @@ export const TranscodeMode = {
 } as const;
 
 export type TranscodeMode = typeof TranscodeMode[keyof typeof TranscodeMode];
+/** Whether a stream session counts against the upload budget, and why it does not. */
+export const UploadBudgetUse = {
+  /** No ServerAdmin has set an internet upload speed, so no stream session counts. */
+  BudgetOff: 'BUDGET_OFF',
+  /** The stream session is active, its client reached the server over the internet, and it counts. */
+  Counted: 'COUNTED',
+  /** The client attested that it reached the server over the local network, so the stream session never counts. */
+  LocalNetworkAttested: 'LOCAL_NETWORK_ATTESTED',
+  /** The stream session is suspended and sends nothing. */
+  Suspended: 'SUSPENDED'
+} as const;
+
+export type UploadBudgetUse = typeof UploadBudgetUse[keyof typeof UploadBudgetUse];
 /** A video codec family that a client can declare. */
 export const VideoCodecFamily = {
   Av1: 'AV1',

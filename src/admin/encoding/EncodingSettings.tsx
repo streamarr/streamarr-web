@@ -13,6 +13,7 @@ import { userErrorMessage } from '../../graphql/userErrors'
 import { FailureRow } from '../../ui/Failure'
 import styles from '../../styles/settings.module.css'
 import { IdleSegmentRetentionSettings } from './IdleSegmentRetentionSettings'
+import { UploadBudgetSettings } from './UploadBudgetSettings'
 
 type KnownChoice = Exclude<EncoderPresetChoice, '%future added value'>
 
@@ -105,6 +106,9 @@ export function EncodingSettings() {
         </div>
         <div className={styles.settingRow}>
           <IdleSegmentRetentionSettings />
+        </div>
+        <div className={styles.settingRow}>
+          <UploadBudgetSettings />
         </div>
       </div>
     </>

@@ -47,6 +47,20 @@ function serve(setting = SAVED_ONE_HOUR) {
         },
       }),
     ),
+    graphql.query('UploadBudgetSetting', () =>
+      HttpResponse.json({
+        data: {
+          uploadBudgetSetting: {
+            __typename: 'UploadBudgetSetting',
+            internetUploadMegabitsPerSecond: null,
+            streamSharePercent: 80,
+            streamShareMegabitsPerSecond: null,
+            minimumInternetUploadMegabitsPerSecond: 1,
+            maximumInternetUploadMegabitsPerSecond: 10_000,
+          },
+        },
+      }),
+    ),
     graphql.query<IdleSegmentRetentionSettingQuery>('IdleSegmentRetentionSetting', () => {
       state.reads++
       return HttpResponse.json({ data: { idleSegmentRetentionSetting: state.setting } })

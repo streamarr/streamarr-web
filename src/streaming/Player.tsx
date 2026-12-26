@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import {
   CreatePlaybackSessionDocument,
   type Language,
+  type NetworkRoute,
   type VideoQuality,
 } from '../graphql/generated/graphql'
 import { languageOfTrack } from '../languages/languages'
@@ -291,6 +292,7 @@ export function Player({
   mediaTitle,
   playbackPlatform,
   subtitleLayer,
+  networkRoute,
 }: Readonly<{
   mediaFileId: string
   startPositionSeconds?: number
@@ -301,6 +303,8 @@ export function Player({
   playbackPlatform: (video: HTMLVideoElement) => PlaybackPlatform
   /** Draws the subtitles in the formats it lists; without one, each shows as its WebVTT rendition. */
   subtitleLayer?: SubtitleLayer
+  /** How the page reached the server, which every playback session it starts attests. */
+  networkRoute: NetworkRoute
 }>) {
   const playerRef = useRef<HTMLElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -508,6 +512,7 @@ export function Player({
                 dynamicRange: choice.dynamicRange,
                 audioLanguage: audioLanguageFrom(playingAudioLanguage.current, choice.start),
               },
+              networkRoute,
             },
           },
         })
@@ -558,6 +563,7 @@ export function Player({
     createPlaybackSession,
     client,
     playbackPlatform,
+    networkRoute,
     choice,
     followPlaybackSession,
     failAudioSwitch,
