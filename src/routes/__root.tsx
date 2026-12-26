@@ -93,8 +93,10 @@ function RootLayout() {
 function ExpiredSignIn() {
   const { session, signInAgain } = Route.useRouteContext()
   const expired = useSyncExternalStore(session.onExpiryChange, session.isExpired)
+  const signedIn = useSignedInPageIsOpen()
   const player = usePlayerIsOpen()
-  return <ExpiredSignInToast shown={expired && !player} onSignInAgain={signInAgain} />
+  const shown = expired && signedIn && !player
+  return <ExpiredSignInToast shown={shown} onSignInAgain={signInAgain} />
 }
 
 // 'success', not just present: the match exists (with a 'pending' status) the instant the path

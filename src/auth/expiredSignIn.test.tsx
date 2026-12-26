@@ -226,6 +226,29 @@ describe('an expired sign-in', () => {
     expect(screen.queryByRole('button', { name: /^Profile menu \(Sam\)/ })).not.toBeInTheDocument()
   })
 
+  it.each([
+    { page: '/invite', title: 'Create your account' },
+    { page: '/reset', title: 'Choose a new password' },
+  ])('shouldSayNothingOn $page, which anyone may open', async ({ page, title }) => {
+    const signedIn = serveOnePerson()
+    const { router } = openApp(page)
+    await screen.findByRole('heading', { name: title })
+    await act(() => router.navigate({ to: SHARING }))
+    await screen.findByRole('button', { name: 'Share with another Household' })
+    signedIn.state = 'expired'
+    comeBackOnline()
+    await screen.findByText(EXPIRED)
+
+    act(() => router.history.back())
+
+    expect(await screen.findByRole('heading', { name: title })).toBeVisible()
+    expect(screen.queryByText(EXPIRED)).not.toBeInTheDocument()
+
+    act(() => router.history.forward())
+
+    expect(await screen.findByText(EXPIRED)).toBeVisible()
+  })
+
   it('shouldLeaveThePlayerClearAndSaySoOnThePageAfterIt', async () => {
     const signedIn = serveOnePerson()
     const { router } = openApp('/play/file-1')
