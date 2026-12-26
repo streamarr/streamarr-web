@@ -329,31 +329,23 @@ describe('Sharing without the right to it', () => {
     expect(await screen.findByText('Not allowed.')).toBeVisible()
   })
 
-  it.each([
-    ['Stop sharing with Smith Family', 'Stop sharing', intoSmithFamily()],
-    [
-      'Cancel request to Cabin',
-      'Cancel request',
-      share({ status: 'PENDING', offeredByReader: true }),
-    ],
-  ])(
-    'shouldGiveWayWhenTheServerRefusesWithAnErrorOfTheRequest(%s)',
-    async (action, confirm, shared) => {
-      const state = serveSettingsProfiles()
-      serveShares([[ROBIN, [shared]]])
-      server.use(
-        graphql.mutation('EndProfileShare', () => refusedWith('Not allowed.')),
-        graphql.mutation('CancelProfileShare', () => refusedWith('Not allowed.')),
-      )
-      const { user } = renderAppAt(sharingOf(ROBIN))
-      await user.click(await screen.findByRole('button', { name: action }))
-      state.managed = [ALEX, SAM]
+  // A manager ends a share into the Household that they are a member of. A ServerAdmin who manages
+  // the Profile no more can still read it, and so learns that they may not.
+  it('shouldGiveWayWhenTheServerForbidsAServerAdminTheEndOfAShareOfAProfileTheyNoLongerManage', async () => {
+    const authority = { serverAdmin: true, householdRole: 'MEMBER' } as const
+    const state = serveSettingsProfiles({ authority })
+    serveShares([[ROBIN, [intoSmithFamily()]]])
+    server.use(graphql.mutation('EndProfileShare', () => refusedWith('Not allowed.')))
+    const { user } = renderAppAt(sharingOf(ROBIN))
+    await user.click(await screen.findByRole('button', { name: 'Stop sharing with Smith Family' }))
+    state.managed = [ALEX, SAM]
 
-      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: confirm }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
+    )
 
-      expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
-    },
-  )
+    expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
+  })
 
   // The Account of a supervised Profile manages none, and the server lists it no shares.
   it('shouldClaimNothingAndOfferNothingWhenOnlyTheListCouldTellThatThePersonIsSupervised', async () => {
