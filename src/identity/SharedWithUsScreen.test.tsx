@@ -1331,6 +1331,22 @@ describe('Shared with us as shares change elsewhere', () => {
     expect(await screen.findByRole('button', { name: 'Unlink Attic TV' })).toBeVisible()
   })
 
+  // The two lists are read apart, so the one of the Profiles can know of the move first.
+  it('shouldShowTheTvsOfANewVisitorWhenAReadListedTheirProfileBeforeTheTvs', async () => {
+    const profile = sharedProfile({ personalProfile: true })
+    const tvs: DeviceNode[] = []
+    const { socket } = await openWithAShareOfAlex(tvs, share({ profile }))
+    expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
+    tvs.push(device({ displayName: 'Attic TV' }))
+
+    socket.publish(
+      'ProfileShareChanged',
+      shareChanged(SHARE_ID, liveShare({ status: 'ACTIVE', profile })),
+    )
+
+    expect(await screen.findByRole('button', { name: 'Unlink Attic TV' })).toBeVisible()
+  })
+
   it('shouldKeepEveryLoadedTvWhenARequestWaitsForADecision', async () => {
     const socket = serve([share()])
     const reads = { first: 0 }

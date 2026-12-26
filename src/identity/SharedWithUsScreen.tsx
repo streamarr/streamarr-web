@@ -141,7 +141,6 @@ function SharedProfiles({
     if (placed) liveShares.receive(placed)
     if (!placed || !mayHoldTvs(change.share, household.id)) return
     const left = placed.__typename === 'RemovedFromList'
-    if (!left && prior) return
     const wasPersonal = left && personalShares.current.delete(change.shareId)
     // An ended share hides its Profile facts, so an unseen one may have unlinked visitor TVs too.
     const profile = prior?.profile ?? profileOf(change.share)
