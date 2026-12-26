@@ -87,7 +87,7 @@ test('the link opens the invitation without its code, and the keyboard accepts i
 
   // Accept gives up its focus while it waits, and takes it back when the answer is lost.
   const loseTheAnswer = (route: Route) =>
-    route.request().postData()?.includes('AcceptManagerInvitation')
+    /(Accept|Decline)ManagerInvitation/.test(route.request().postData() ?? '')
       ? route.abort()
       : route.fallback()
   await page.route('**/graphql', loseTheAnswer)
@@ -97,7 +97,18 @@ test('the link opens the invitation without its code, and the keyboard accepts i
     "Couldn't confirm that you accepted the invitation. Try again.",
   )
   await expect(button(page, 'Accept')).toBeFocused()
+  // So does the question, whose way out is its first button.
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  const question = page.getByRole('dialog')
+  await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(question.getByRole('alert')).toBeVisible()
+  await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await page.keyboard.press('Enter')
   await page.unroute('**/graphql', loseTheAnswer)
+  await button(page, 'Accept').focus()
   await page.keyboard.press('Enter')
   await expect(
     page.getByText("You accepted the invitation to manage Robin's Profile."),

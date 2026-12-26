@@ -1,5 +1,5 @@
 import { Modal } from '@mantine/core'
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Icon } from './Icon'
 import type { IconName } from './Icon'
 import { DestructiveButton } from './DestructiveButton'
@@ -46,6 +46,13 @@ export function ConfirmDialog({
   /** What the person must fill in before they confirm. Its `data-autofocus` takes focus first. */
   children?: ReactNode
 }>) {
+  const dismiss = useRef<HTMLButtonElement>(null)
+  // The confirm button gives up its focus while the request is on its way. After a refusal the
+  // dialog's way out takes it, or the page behind would.
+  useEffect(() => {
+    if (!pending && document.activeElement === document.body) dismiss.current?.focus()
+  }, [pending])
+
   const content = (
     <>
       {icon && <Icon name={icon} size={16} />}
@@ -91,6 +98,7 @@ export function ConfirmDialog({
       )}
       <div className={styles.actions}>
         <button
+          ref={dismiss}
           type="button"
           className={styles.cancel}
           onClick={onClose}
