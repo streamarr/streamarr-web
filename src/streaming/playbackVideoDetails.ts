@@ -1,7 +1,7 @@
 import type { VideoFormatFieldsFragment } from '../graphql/generated/graphql'
 import type { TrackRow } from './playbackDecisionText'
 
-type Details = NonNullable<VideoFormatFieldsFragment['details']>
+type Details = VideoFormatFieldsFragment['details']
 const UNKNOWN = 'Unknown'
 const PROFILES = new Set([
   'H264_CONSTRAINED_BASELINE',
@@ -35,28 +35,58 @@ const REWRITES: Record<string, string> = {
   NORMALIZE_DOLBY_VISION_RECORD: 'Dolby Vision record normalized',
 }
 
+function nameIn(names: Record<string, string>, value: string | null | undefined): string | null {
+  return value && Object.hasOwn(names, value) ? names[value] : null
+}
+
 function named(names: Record<string, string>, value: string | null | undefined): string {
-  return value && Object.hasOwn(names, value) ? names[value] : UNKNOWN
+  return nameIn(names, value) ?? UNKNOWN
 }
 
 function presence(value: string | undefined): string {
   return named({ PRESENT: 'Present', ABSENT: 'Absent' }, value)
 }
 
-function profile(details: Details | null | undefined): string {
+/*
+ * Each value as a reason's sentence and the details table write it, and null when the server does not
+ * know it or this app has no name for it.
+ */
+
+export function codecProfileText(details: Details): string | null {
+  const profile = details?.codecProfile
+  return profile && PROFILES.has(profile) ? profile.replaceAll('_', ' ') : null
+}
+
+export function codecLevelText(details: Details): string | null {
+  return details?.codecLevel == null ? null : String(details.codecLevel / 10)
+}
+
+export function bitDepthText(details: Details): string | null {
+  return details?.bitDepth == null ? null : `${details.bitDepth}-bit`
+}
+
+export function chromaText(details: Details): string | null {
+  return nameIn(CHROMA, details?.chromaSubsampling)
+}
+
+export function dolbyVisionProfileText(details: Details): string | null {
   const dolby = details?.dolbyVision
-  if (dolby?.presence === 'ABSENT') return 'None'
-  if (dolby?.presence !== 'PRESENT') return UNKNOWN
-  const { profile, level, baseLayerCompatibilityId } = dolby
-  if (profile === null) return UNKNOWN
+  if (dolby?.presence !== 'PRESENT' || dolby.profile === null) return null
+  const { profile, baseLayerCompatibilityId } = dolby
   const suffix =
     (profile === 8 || profile === 10) && baseLayerCompatibilityId !== null
       ? `.${baseLayerCompatibilityId}`
       : ''
-  return `${profile}${suffix} · level ${level ?? UNKNOWN}`
+  return `${profile}${suffix}`
 }
 
-function mastering(details: Details | null | undefined): string {
+function dolbyVisionRowText(details: Details): string {
+  if (details?.dolbyVision.presence === 'ABSENT') return 'None'
+  const profile = dolbyVisionProfileText(details)
+  return profile === null ? UNKNOWN : `${profile} · level ${details?.dolbyVision.level ?? UNKNOWN}`
+}
+
+function mastering(details: Details): string {
   const display = details?.masteringDisplay
   return display ? `${display.minLuminance}–${display.maxLuminance} nits` : UNKNOWN
 }
@@ -65,7 +95,7 @@ function light(value: number | null | undefined): string {
   return value ? `${value} nits` : UNKNOWN
 }
 
-export function detailedHdrText(details: Details): string {
+export function detailedHdrText(details: NonNullable<Details>): string {
   if (details.dolbyVision.presence === 'PRESENT') return 'Dolby Vision'
   if (details.hdr10Plus === 'PRESENT') return 'HDR10+'
   return named({ SDR: 'SDR', PQ: 'PQ HDR', HLG: 'HLG' }, details.compatibleBase)
@@ -77,30 +107,22 @@ export function videoDetailsRows(
   output: VideoFormatFieldsFragment,
 ): TrackRow[] {
   if (!source.details && !output.details) return []
-  const row = (name: string, text: (details: Details | null | undefined) => string): TrackRow => {
+  const row = (name: string, text: (details: Details) => string): TrackRow => {
     const original = text(source.details)
     const playing = text(output.details)
     return { name, original, playing, changed: original !== playing }
   }
   const rows = [
-    row('Codec profile', (details) =>
-      details?.codecProfile && PROFILES.has(details.codecProfile)
-        ? details.codecProfile.replaceAll('_', ' ')
-        : UNKNOWN,
-    ),
-    row('Codec level', (details) =>
-      details?.codecLevel == null ? UNKNOWN : String(details.codecLevel / 10),
-    ),
-    row('Bit depth', (details) =>
-      details?.bitDepth == null ? UNKNOWN : `${details.bitDepth}-bit`,
-    ),
-    row('Chroma', (details) => named(CHROMA, details?.chromaSubsampling)),
+    row('Codec profile', (details) => codecProfileText(details) ?? UNKNOWN),
+    row('Codec level', (details) => codecLevelText(details) ?? UNKNOWN),
+    row('Bit depth', (details) => bitDepthText(details) ?? UNKNOWN),
+    row('Chroma', (details) => chromaText(details) ?? UNKNOWN),
     row('HDR base', (details) => named(BASES, details?.compatibleBase)),
     row('HDR10+', (details) => presence(details?.hdr10Plus)),
   ]
   if ([source, output].some((format) => format.details?.dolbyVision.presence === 'PRESENT')) {
     rows.push(
-      row('Dolby Vision profile', profile),
+      row('Dolby Vision profile', dolbyVisionRowText),
       row('Enhancement layer', (details) => {
         if (details?.dolbyVision.presence === 'ABSENT') return 'None'
         return named(
