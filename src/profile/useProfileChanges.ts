@@ -10,7 +10,7 @@ import {
   type ProfileManagersOnlyReason,
 } from '../graphql/generated/graphql'
 import { readQueriesAgain } from '../graphql/readAgain'
-import { requestFailureMessage } from '../graphql/requestErrors'
+import { isAnswerLost, requestFailureMessage } from '../graphql/requestErrors'
 import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import { theProfile, type SettingsProfile } from './settingsProfile'
 import { dropManagedProfile } from './useManagedProfiles'
@@ -62,7 +62,8 @@ export function useProfileChanges(
       readAgain()
       return refusal ? wordsFor(refusal) : null
     } catch (error) {
-      if (isForbidden(error)) readAgain()
+      // The server may have made the change, or refused it because the right has ended.
+      if (isAnswerLost(error) || isForbidden(error)) readAgain()
       return requestFailureMessage(error, unconfirmed)
     }
   }

@@ -11,6 +11,7 @@ import {
   networkFailure,
   refusedWith,
   serverFailure,
+  sessionEnded,
 } from '../test/graphqlResponses'
 import { renderAppAt } from '../test/render'
 import { managedProfilesFixture, server } from '../test/server'
@@ -161,6 +162,70 @@ describe('renaming a Profile', () => {
     await user.click(save())
     await status("You renamed Robin's Profile to Robbie.")
     expect(state.detailChanges).toEqual([['name', 'Robin', 'Robbie']])
+  })
+
+  it.each([
+    [ROBIN, "Robin's Profile is called Robbie now."],
+    [ALEX, 'Your Profile is called Robbie now.'],
+  ])('shouldFindOutThatTheNameWasSavedWhenOnlyTheAnswerIsLost', async (profile, notice) => {
+    const state = serveSettingsProfiles({ managed: [ALEX, ROBIN] })
+    server.use(
+      graphql.mutation('RenameProfile', () => {
+        state.managed = state.managed.map((each) =>
+          each.id === profile.id ? { ...each, name: 'Robbie' } : each,
+        )
+        return networkFailure()
+      }),
+    )
+    const { user } = renderAppAt(detailsOf(profile))
+
+    await type(user, 'Robbie{Enter}')
+
+    await status(notice)
+    expect(await heading('Robbie')).toBeVisible()
+    expect(screen.queryByRole('textbox', { name: 'Name' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Change name' })).toHaveFocus()
+  })
+
+  it('shouldForgetTheLostAnswerOnceThePersonSavesAgain', async () => {
+    const state = serveSettingsProfiles()
+    server.use(graphql.mutation('RenameProfile', networkFailure, { once: true }))
+    const { user } = renderAppAt(detailsOf(ROBIN))
+    await type(user, 'Robbie{Enter}')
+    await screen.findByRole('alert')
+    const answer = deferred()
+    server.use(
+      graphql.mutation('RenameProfile', async () => {
+        state.managed = [ALEX, { ...ROBIN, name: 'Robbie' }]
+        await answer.promise
+        return undefined
+      }),
+    )
+
+    await user.click(save())
+    comeBackOnline()
+    expect(await heading('Robbie')).toBeVisible()
+    expect(field()).toHaveAttribute('readonly')
+    answer.resolve()
+
+    await status("You renamed Robin's Profile to Robbie.")
+  })
+
+  it('shouldReadNothingMoreOnceTheSessionHasEnded', async () => {
+    serveSettingsProfiles()
+    const { router, user } = renderAppAt(detailsOf(ROBIN))
+    await type(user, 'Robbie')
+    const reads = answersInTurn(sessionEnded)
+    server.use(
+      graphql.mutation('RenameProfile', sessionEnded),
+      graphql.query('ProfileDetails', reads.resolver),
+    )
+
+    await user.type(field(), '{Enter}')
+
+    await screen.findByRole('button', { name: 'Sign in' })
+    expect(router.state.location.search).toEqual({ redirect: detailsOf(ROBIN) })
+    expect(reads.calls).toBe(0)
   })
 
   it('shouldSendOneChangeAndTakeNoOtherWhileTheAnswerIsOnItsWay', async () => {

@@ -1,9 +1,9 @@
 import { Button, TextInput } from '@mantine/core'
-import { useRef, useState, type SubmitEvent } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type SubmitEvent } from 'react'
 import settingsStyles from '../styles/settings.module.css'
 import { DiscardQuestion } from '../ui/DiscardQuestion'
 import { ProfileSetting } from './ProfileSetting'
-import { theProfile, type SettingsProfile } from './settingsProfile'
+import { theProfile, TheProfile, type SettingsProfile } from './settingsProfile'
 import { returnFocus, useRowEditor } from './useRowEditor'
 import styles from './ProfileDetails.module.css'
 
@@ -47,6 +47,10 @@ export function ProfileNameSetting({
           editor.close()
           onChanged(`You renamed ${theProfile(profile)} to ${renamed}.`)
         }}
+        onFoundRenamed={(renamed, before) => {
+          editor.close()
+          onChanged(`${TheProfile(before)} is called ${renamed} now.`)
+        }}
         onCancel={() => editor.close()}
       />
     </ProfileSetting>
@@ -57,11 +61,14 @@ function NameForm({
   profile,
   rename,
   onRenamed,
+  onFoundRenamed,
   onCancel,
 }: Readonly<{
   profile: SettingsProfile
   rename: (name: string) => Promise<string | null>
   onRenamed: (name: string) => void
+  /** Called when a later answer has the name whose change failed, with the Profile from before. */
+  onFoundRenamed: (name: string, before: SettingsProfile) => void
   onCancel: () => void
 }>) {
   // Null until the person types, so that an untouched field follows a rename made elsewhere.
@@ -69,15 +76,27 @@ function NameForm({
   const typed = draft ?? profile.name
   const [failure, setFailure] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  // A name that wasn't saved as far as the page knows. A later answer can show that the Profile has it.
+  const [unconfirmed, setUnconfirmed] = useState<{ name: string; before: SettingsProfile } | null>(
+    null,
+  )
   const field = useRef<HTMLInputElement>(null)
   // The server takes the spaces around a name off, so the name is compared and sent without them.
   const next = typed.trim()
   const changed = next !== '' && next !== profile.name
+  const made = unconfirmed !== null && unconfirmed.name === profile.name
+  const finish = useEffectEvent(() => {
+    if (unconfirmed) onFoundRenamed(unconfirmed.name, unconfirmed.before)
+  })
+  useEffect(() => {
+    if (made) finish()
+  }, [made])
 
   async function submit(event: SubmitEvent) {
     event.preventDefault()
     if (!changed || saving) return
     setFailure(null)
+    setUnconfirmed(null)
     setSaving(true)
     const reason = await rename(next)
     // The form is gone once the right to change the Profile ends, and the page has said so.
@@ -88,6 +107,7 @@ function NameForm({
       return
     }
     setFailure(reason)
+    setUnconfirmed({ name: next, before: profile })
     returnFocus(field.current.form, field.current)
   }
 
@@ -113,6 +133,7 @@ function NameForm({
         onChange={(event) => {
           setDraft(event.currentTarget.value)
           setFailure(null)
+          setUnconfirmed(null)
         }}
       />
       <div className={settingsStyles.formActions}>
