@@ -983,6 +983,27 @@ describe('Share codes', () => {
     expect(screen.queryByRole('button', { name: /^Withdraw/ })).not.toBeInTheDocument()
   })
 
+  // A screen reader hears a change of a live region, and not one that arrives with its words.
+  it('shouldSayTheEndOfTheCodeInALiveRegionThatHeldTheCode', async () => {
+    serve()
+    serveIssue()
+    let status: ShareCodeNode['status'] = 'LIVE'
+    server.use(
+      graphql.query('IssuedShareCodeStatus', () =>
+        HttpResponse.json({ data: { shareCode: liveCode({ status }) } }),
+      ),
+    )
+    const { user } = renderAppAt(CODES)
+    await issue(user)
+    const shown = screen.getByText(SHARE_CODE)
+    expect(shown).toHaveAttribute('aria-live', 'polite')
+    status = 'SPENT'
+
+    comeBackOnline()
+
+    await waitFor(() => expect(shown).toHaveTextContent(/^Someone used this share code/))
+  })
+
   it('shouldFocusTheExplanationWhenTheCodeEndsWhileACopyActionHasFocus', async () => {
     serve()
     serveIssue()

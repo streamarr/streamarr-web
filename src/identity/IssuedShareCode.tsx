@@ -75,7 +75,7 @@ export function IssuedShareCode({
         className={live ? styles.code : styles.once}
         tabIndex={-1}
         aria-describedby={live ? sentence : undefined}
-        role={live ? undefined : 'status'}
+        aria-live="polite"
       >
         {live ? code : endedCodeMessage(status)}
       </p>
