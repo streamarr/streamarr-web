@@ -165,7 +165,7 @@ export function CaretPopover<Id>({
   }, [anchorRef, explainedIndex, explanation, placement])
 
   useEffect(() => {
-    focusCheckedOrNearestRow(menuRef.current, 0)
+    checkedOrNearestRow(menuRef.current, 0)?.focus()
   }, [])
 
   // Removing the focused row drops focus to the body without a focusin, so nothing else notices.
@@ -176,7 +176,7 @@ export function CaretPopover<Id>({
       return
     }
     movingFocusItself.current = true
-    focusCheckedOrNearestRow(menuRef.current, lost.index)
+    checkedOrNearestRow(menuRef.current, lost.index)?.focus()
     movingFocusItself.current = false
   })
 
@@ -427,7 +427,7 @@ export function CaretPopover<Id>({
       returnToAnchor()
       return
     }
-    focusCheckedOrNearestRow(menuRef.current, focusedRow.current?.index ?? 0)
+    checkedOrNearestRow(menuRef.current, focusedRow.current?.index ?? 0)?.focus()
   }
 
   return (
@@ -624,14 +624,13 @@ function rowsOf(menu: HTMLElement | null): HTMLElement[] {
   )
 }
 
-function focusCheckedOrNearestRow(menu: HTMLElement | null, index: number) {
+function checkedOrNearestRow(menu: HTMLElement | null, index: number): HTMLElement | undefined {
   const rows = rowsOf(menu)
   const checked = rows.find(
     (row) =>
       row.getAttribute('role') === 'menuitemradio' && row.getAttribute('aria-checked') === 'true',
   )
-  const target = checked ?? rows.at(Math.min(index, rows.length - 1))
-  target?.focus()
+  return checked ?? rows.at(Math.min(index, rows.length - 1))
 }
 
 /** Moves focus between a menu's rows with the arrow keys, Home and End. */
