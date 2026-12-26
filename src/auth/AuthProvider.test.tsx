@@ -52,6 +52,13 @@ function LoginHarness() {
   )
 }
 
+function PasswordHarness() {
+  const auth = useAuth()
+  return (
+    <button onClick={() => void auth.confirmPassword('correct password')}>Confirm password</button>
+  )
+}
+
 function LogoutHarness() {
   const auth = useAuth()
   return <button onClick={() => void auth.logout().catch(() => {})}>Sign out</button>
@@ -123,6 +130,35 @@ describe('AuthProvider renewal', () => {
     await waitFor(() => {
       expect(renewal.adoptExpiry).toHaveBeenCalledWith(TOKENS.accessTokenExpiresAt)
     })
+  })
+
+  it('shouldAdoptTheSessionOfAConfirmedPasswordAndKeepWhatIsCached', async () => {
+    const sent: unknown[] = []
+    server.use(
+      http.post('/api/auth/reauth', async ({ request }) => {
+        sent.push(await request.json())
+        return HttpResponse.json(TOKENS)
+      }),
+    )
+    const renewal = { adoptExpiry: vi.fn(), refreshNow: vi.fn(), stop: vi.fn() }
+    const session = createSessionStore(async () => 'authenticated')
+    const client = createApolloClient(() => {})
+    client.writeQuery({ query: MeDocument, data: { me: meFixture() } })
+    render(
+      <ApolloProvider client={client}>
+        <AuthProvider sessionStore={session} renewal={renewal} subscriptions={subscriptionsFake()}>
+          <PasswordHarness />
+        </AuthProvider>
+      </ApolloProvider>,
+    )
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Confirm password' }))
+
+    await waitFor(() =>
+      expect(renewal.adoptExpiry).toHaveBeenCalledWith(TOKENS.accessTokenExpiresAt),
+    )
+    expect(sent).toEqual([{ password: 'correct password' }])
+    expect(client.readQuery({ query: MeDocument })?.me.displayName).toBe('Owner')
   })
 
   it('shouldStopRenewalAfterLogoutCompletes', async () => {

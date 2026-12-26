@@ -89,6 +89,7 @@ export function serveSettingsProfiles({
     shares: new Map() as ServedManagers['shares'],
     managerChanges: [] as string[][],
     managerNeeded: null as string | null,
+    passwordConfirmed: false,
     pagesAsked: [] as (string | null)[],
     sent: [] as [string, Language[]][],
     languages: new Map(languages.map(([{ id }, language]) => [id, [language]])),

@@ -1,7 +1,9 @@
-import { graphql, HttpResponse } from 'msw'
+import { graphql, http, HttpResponse } from 'msw'
 import type {
   CancelManagerInvitationMutation,
   CancelManagerInvitationMutationVariables,
+  DeleteProfileMutation,
+  DeleteProfileMutationVariables,
   InviteProfileManagerMutation,
   InviteProfileManagerMutationVariables,
   ManagerInvitationFieldsFragment,
@@ -68,7 +70,12 @@ export interface ServedManagers {
   managerChanges: string[][]
   /** Why the server refuses that a manager leaves, or null when the Profile doesn't need them. */
   managerNeeded: string | null
+  /** Whether the person has confirmed their password, as the deletion of a Profile needs. */
+  passwordConfirmed: boolean
 }
+
+/** The password of Alex's Account. */
+export const PASSWORD = 'correct horse battery'
 
 /** The code of every invitation that these handlers issue. */
 export const INVITATION_CODE = 'mgr-4f9c2d7e81'
@@ -249,6 +256,54 @@ export function profileManagerHandlers(state: ServedManagers) {
         const id = String(profileId)
         return HttpResponse.json({
           data: sharesData(manages(id) ? (state.shares.get(id) ?? []) : []),
+        })
+      },
+    ),
+    http.post('/api/auth/reauth', async ({ request }) => {
+      const { password } = (await request.json()) as { password: string }
+      if (password !== PASSWORD) {
+        return HttpResponse.json(
+          { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password.' },
+          { status: 401 },
+        )
+      }
+      state.passwordConfirmed = true
+      return HttpResponse.json({
+        accessTokenExpiresAt: new Date(Date.now() + DAY / 24).toISOString(),
+        scope: 'profile',
+      })
+    }),
+    graphql.mutation<DeleteProfileMutation, DeleteProfileMutationVariables>(
+      'DeleteProfile',
+      ({ variables: { input } }) => {
+        const id = String(input.profileId)
+        state.managerChanges.push(['delete', nameOf(id)])
+        const kept =
+          (state.shares.get(id) ?? []).length > 0 ||
+          managersOf(id).length > 1 ||
+          state.invitations.some(({ profileId }) => profileId === id)
+        const refusal =
+          refusalFor(id) ??
+          (state.passwordConfirmed
+            ? null
+            : {
+                __typename: 'ReauthenticationRequiredError' as const,
+                message: 'Confirm your password before retrying this action.',
+              }) ??
+          (kept
+            ? {
+                __typename: 'ProfileNotDeletableError' as const,
+                message:
+                  'Deletion needs an unlinked, unshared Profile with you as its only manager and no invitation to manage it waiting.',
+              }
+            : null)
+        if (!refusal) state.managed = state.managed.filter((each) => each.id !== id)
+        return HttpResponse.json({
+          data: {
+            deleteProfile: refusal
+              ? { deletedProfileId: null, userErrors: [refusal] }
+              : { deletedProfileId: id, userErrors: [] },
+          },
         })
       },
     ),

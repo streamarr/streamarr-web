@@ -14,6 +14,15 @@ import { useNotificationChanges } from '../notifications/useNotificationChanges'
 export type Manager = ProfileManagersQuery['profileManagers']['edges'][number]['node']
 export type WaitingInvitation = ManagerInvitationFieldsFragment
 
+export interface ProfilePeople {
+  /** The managers in the server's order, or null until they have been read. */
+  managers: readonly Manager[] | null
+  invitations: readonly WaitingInvitation[]
+  /** Why the latest read failed, if it did. The last answer stays. */
+  error: unknown
+  readAgain: () => Promise<unknown>
+}
+
 function tellsOfAnAnswer(placed: PlacedNotification): boolean {
   return (
     placed.__typename === 'NotificationEdge' &&
@@ -22,7 +31,7 @@ function tellsOfAnAnswer(placed: PlacedNotification): boolean {
 }
 
 /** Who manages a Profile, and the invitations to manage it that wait for an answer. */
-export function useProfileManagers(profileId: string) {
+export function useProfileManagers(profileId: string): ProfilePeople {
   const client = useApolloClient()
   const session = useMe().data?.me
   // The server announces no change of these lists, but the sender of an invitation hears of its answer.
@@ -43,7 +52,6 @@ export function useProfileManagers(profileId: string) {
   const now = useNow(invited.map(({ expiresAt }) => expiresAt))
 
   return {
-    /** The managers in the server's order, or null until they have been read. */
     managers: data?.profileManagers.edges.map(({ node }) => node) ?? null,
     invitations: invited.filter(
       // The answer to a cancel says so before the list is read again.

@@ -1,4 +1,5 @@
 import { Modal } from '@mantine/core'
+import type { ReactNode } from 'react'
 import { Icon } from './Icon'
 import type { IconName } from './Icon'
 import { DestructiveButton } from './DestructiveButton'
@@ -21,6 +22,7 @@ export function ConfirmDialog({
   disabled = false,
   error,
   icon,
+  children,
 }: Readonly<{
   opened: boolean
   title: string
@@ -41,6 +43,8 @@ export function ConfirmDialog({
   error?: string | null
   /** The glyph beside the confirm label, or null for none. */
   icon: IconName | null
+  /** What the person must fill in before they confirm. Its `data-autofocus` takes focus first. */
+  children?: ReactNode
 }>) {
   const content = (
     <>
@@ -77,6 +81,7 @@ export function ConfirmDialog({
           {consequence}
         </p>
       ))}
+      {children}
       {/* Mounted before the request starts, so the change of text is what gets announced. */}
       <output className={styles.status}>{pending ? 'Working…' : ''}</output>
       {error && (

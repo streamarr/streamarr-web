@@ -7,6 +7,7 @@ type LoginRequest = RequestBody<'/api/auth/login', 'post'>
 type SetupRequest = RequestBody<'/api/auth/setup', 'post'>
 type SelectHouseholdRequest = RequestBody<'/api/auth/select-household', 'post'>
 type SelectProfileRequest = RequestBody<'/api/auth/select-profile', 'post'>
+type ReauthRequest = RequestBody<'/api/auth/reauth', 'post'>
 type AcceptInvitationRequest = RequestBody<'/api/auth/invitation/accept', 'post'>
 type RedeemPasswordResetRequest = RequestBody<'/api/auth/password-reset/redeem', 'post'>
 type InvitationCodeRequest = Schema<'InvitationCodeRequest'>
@@ -85,6 +86,11 @@ export function selectProfile(
     (pin ? { profileId, pin } : { profileId }) satisfies SelectProfileRequest,
     options,
   )
+}
+
+// Some changes need a password confirmed a short time ago; the answer renews the session with that.
+export function confirmPassword(password: string): Promise<AuthTokens> {
+  return postJson<AuthTokens>('/api/auth/reauth', { password } satisfies ReauthRequest)
 }
 
 export async function logout(): Promise<void> {

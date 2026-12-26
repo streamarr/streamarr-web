@@ -56,6 +56,23 @@
   min-width: 0;
 }
 
+.obstacles {
+  composes: focusRing from '../styles/focus.module.css';
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-6);
+  margin: 0;
+  padding-left: var(--spacing-20);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-prose);
+}
+
+.obstacles li a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* What the person reads once keeps its reading width beside the cards under it. */
 .issued {
   display: flex;

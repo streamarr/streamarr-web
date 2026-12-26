@@ -1,0 +1,72 @@
+import type { RefObject } from 'react'
+import type { MeQuery } from '../graphql/generated/graphql'
+import type { usePageNotice } from '../ui/usePageNotice'
+import { DeleteProfileSetting } from './DeleteProfileSetting'
+import { deletionObstacles } from './deletionObstacles'
+import type { LinkSource } from './IssuedManagerInvitation'
+import { ProfileManagersSetting } from './ProfileManagersSetting'
+import { theProfile, type SettingsProfile } from './settingsProfile'
+import { useLiveShares } from './useLiveShares'
+import { useProfileDeletion } from './useProfileDeletion'
+import { useProfileManagers } from './useProfileManagers'
+
+/** The settings of a Profile that only its managers see: who manages it, and its deletion. */
+export function ManagerSettings({
+  profile,
+  ownHousehold,
+  readManagedAgain,
+  sayOnLeaving,
+  linkSource,
+  onChanged,
+  heading,
+}: Readonly<{
+  profile: SettingsProfile
+  ownHousehold: MeQuery['me']['household']
+  readManagedAgain: () => Promise<void>
+  sayOnLeaving: (text: string) => void
+  linkSource: LinkSource
+  onChanged: ReturnType<typeof usePageNotice>['announce']
+  heading: RefObject<HTMLHeadingElement | null>
+}>) {
+  const people = useProfileManagers(profile.id)
+  const shares = useLiveShares(profile)
+  const deleteWith = useProfileDeletion(profile, readManagedAgain, () =>
+    sayOnLeaving(`You deleted ${theProfile(profile)}.`),
+  )
+  const { managers, invitations } = people
+  // Only the list of managed Profiles tells whether the Profile is someone's Personal Profile, which
+  // is deleted only with its Account.
+  const deletable = profile.managed === true && !profile.personal
+
+  return (
+    <>
+      <ProfileManagersSetting
+        profile={profile}
+        people={people}
+        requests={shares.shares}
+        readManagedAgain={readManagedAgain}
+        linkSource={linkSource}
+        onChanged={onChanged}
+        heading={heading}
+      />
+      {deletable && managers && (shares.shares || !!shares.error) && (
+        <DeleteProfileSetting
+          profile={profile}
+          obstacles={
+            shares.shares &&
+            deletionObstacles({
+              profile,
+              ownHouseholdId: ownHousehold.id,
+              managers,
+              invitations,
+              shares: shares.shares,
+            })
+          }
+          shares={shares}
+          deleteWith={deleteWith}
+          heading={heading}
+        />
+      )}
+    </>
+  )
+}

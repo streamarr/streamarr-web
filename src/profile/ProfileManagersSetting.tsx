@@ -5,6 +5,7 @@ import { requestFailureMessage } from '../graphql/requestErrors'
 import sharingStyles from '../identity/Sharing.module.css'
 import { ShareCard } from '../identity/ShareCard'
 import { useConfirmedChange } from '../identity/useConfirmedChange'
+import type { ProfileShareRow } from '../identity/useShareList'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { DestructiveButton } from '../ui/DestructiveButton'
 import { FailureRow } from '../ui/Failure'
@@ -20,9 +21,8 @@ import {
 } from './managerQuestions'
 import { ProfileSetting } from './ProfileSetting'
 import { theProfile, whose, type SettingsProfile } from './settingsProfile'
-import { useLiveShares } from './useLiveShares'
 import { useManagerChanges, type IssuedInvitation } from './useManagerChanges'
-import { useProfileManagers, type Manager, type WaitingInvitation } from './useProfileManagers'
+import type { Manager, ProfilePeople, WaitingInvitation } from './useProfileManagers'
 import { useRowEditor } from './useRowEditor'
 import styles from './ProfileDetails.module.css'
 
@@ -31,20 +31,24 @@ type Announce = ReturnType<typeof usePageNotice>['announce']
 /** Who manages the Profile, and the invitations to manage it that wait for an answer. */
 export function ProfileManagersSetting({
   profile,
+  people,
+  requests,
   readManagedAgain,
   linkSource,
   onChanged,
   heading,
 }: Readonly<{
   profile: SettingsProfile
+  people: ProfilePeople
+  /** Where the Profile is shared or waits to be, or null while the client doesn't know. */
+  requests: readonly ProfileShareRow[] | null
   readManagedAgain: () => Promise<void>
   linkSource: LinkSource
   onChanged: Announce
   /** Takes focus when the person leaves a question whose row is gone. */
   heading: RefObject<HTMLHeadingElement | null>
 }>) {
-  const { managers, invitations, error, readAgain } = useProfileManagers(profile.id)
-  const { shares: requests } = useLiveShares(profile)
+  const { managers, invitations, error, readAgain } = people
   const reader = managers?.find((manager) => manager.reader)
   const changes = useManagerChanges({ profile, readManagedAgain, readListsAgain: readAgain })
   const asked = useConfirmedChange<ManagerChange>({

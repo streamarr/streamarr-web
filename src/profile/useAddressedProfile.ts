@@ -78,15 +78,39 @@ function useShareLink(profiles: readonly SettingsProfile[]) {
   }
 }
 
-/** The managed Profile that the page showed last, once the Account doesn't manage it any more. */
+/** What the person did that takes a Profile off the list, to say once it is gone. */
+interface Farewell {
+  profileId: string
+  text: string
+}
+
+/** Why the Profile that the page showed is no longer one that the Account manages. */
+function whyItLeft(
+  managed: SettingsProfile,
+  /** The same Profile where the session still watches as it, with its newest name. */
+  still: SettingsProfile | undefined,
+  farewell: Farewell | null,
+): string {
+  if (farewell?.profileId === managed.id) return farewell.text
+  return `You no longer manage ${managed.own ? 'your Profile' : (still ?? managed).name}.`
+}
+
+/** Tells when the managed Profile that the page showed last isn't managed by the Account any more. */
 function useLostProfile(asked: string | undefined, chosen: SettingsProfile | undefined) {
   const [managed, setManaged] = useState<SettingsProfile | null>(null)
+  const [farewell, setFarewell] = useState<Farewell | null>(null)
   if (chosen?.managed && (managed?.id !== chosen.id || managed.name !== chosen.name))
     setManaged(chosen)
-  if (managed === null || managed.id !== asked || chosen?.managed) return null
-  // The session can still watch as it, with a newer name.
-  const name = managed.own ? 'your Profile' : (chosen?.name ?? managed.name)
-  return { name, forget: () => setManaged(null) }
+  const left = managed !== null && managed.id === asked && !chosen?.managed
+  return {
+    lost: left
+      ? { why: whyItLeft(managed, chosen, farewell), forget: () => setManaged(null) }
+      : null,
+    /** Has the page say `text` once the chosen Profile is gone, in place of a right that ended. */
+    sayOnLeaving: (text: string) => {
+      if (chosen) setFarewell({ profileId: chosen.id, text })
+    },
+  }
 }
 
 /** The Profile whose settings the address names, which is one of `profiles`. */
@@ -106,7 +130,7 @@ export function useAddressedProfile(
   const chosen = asked === undefined ? first : profiles.find(({ id }) => id === asked)
   const [landing, setLanding] = useState<Landing | null>(null)
   // Tells a right that ended from none at all.
-  const lost = useLostProfile(asked, chosen)
+  const { lost, sayOnLeaving } = useLostProfile(asked, chosen)
 
   function open(profile: SettingsProfile, { replace = false }: { replace?: boolean } = {}) {
     const toDetails = sharing && hasSharing(profile) === false
@@ -131,7 +155,7 @@ export function useAddressedProfile(
     lost.forget()
     setLanding({
       profileId: next.id,
-      text: `You no longer manage ${lost.name}.`,
+      text: lost.why,
       inPlace: false,
     })
   } else if (unknown && next && landing?.profileId !== next.id) {
@@ -168,6 +192,7 @@ export function useAddressedProfile(
     /** Whether the open section has a page about the chosen Profile, as far as the client knows. */
     ready: !link.picking && page === true,
     open: (profile: SettingsProfile) => open(profile),
+    sayOnLeaving,
     landing: withoutPage ? null : noticeFor(chosen?.id, landing, () => setLanding(null)),
   }
 }
