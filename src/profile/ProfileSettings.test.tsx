@@ -507,6 +507,28 @@ describe('a Profile that the Account no longer manages', () => {
     expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
   })
 
+  it('shouldSayNothingOfALaterFailedReadOnceTheListWasReadAfterARefusal', async () => {
+    const state = serveSettingsProfiles()
+    server.use(graphql.mutation('SetProfileLanguagePreferences', () => refusedWith('Not allowed.')))
+    const { user } = renderAppAt(languagesOf(ROBIN))
+    const readsBefore = state.pagesAsked.length
+    await user.click(await screen.findByRole('button', { name: 'Remove French' }))
+    expect(await screen.findByText('Not allowed.')).toBeVisible()
+    await waitFor(() => expect(state.pagesAsked.length).toBeGreaterThan(readsBefore + 1))
+    const reads = answersInTurn(
+      () => HttpResponse.json({ errors: [{ message: 'boom' }] }),
+      answerWith(managedProfilesFixture([ALEX, ROBIN])),
+    )
+    server.use(graphql.query('ManagedProfiles', reads.resolver))
+
+    comeBackOnline()
+
+    await waitFor(() => expect(reads.calls).toBe(1))
+    await expect(
+      screen.findByText("Couldn't load the Profiles you manage.", {}, { timeout: 300 }),
+    ).rejects.toThrow()
+  })
+
   it('shouldKeepThePageAndChangeItThroughTheSessionWhenItIsTheWatchedOne', async () => {
     const state = serveSettingsProfiles({ watching: ROBIN })
     const { user } = renderAppAt(LANGUAGES)

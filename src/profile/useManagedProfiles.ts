@@ -18,10 +18,12 @@ type ManagedProfile =
 export interface ManagedProfiles {
   /** Every Profile that the Account manages, or null until all of them have been read. */
   profiles: readonly ManagedProfile[] | null
-  /** Why the latest read failed, or null. The last list that was read stays. */
+  /** Why there is no list, or none since the server refused what the last one allows; or null. */
   error: unknown
   /** Reads the list with requests sent from now on, so that it holds every change made before. */
   readAgain: () => Promise<void>
+  /** Does so after the server refused what the list allows, so the page can't go on with that list. */
+  readAfterRefusal: () => Promise<void>
 }
 
 /** The Notifications that come when the Account begins or stops managing a Profile. */
@@ -41,7 +43,13 @@ function tellsOfManagement(placed: PlacedNotification): boolean {
 export function useManagedProfiles(me: MeQuery['me']): ManagedProfiles {
   const client = useApolloClient()
   const [error, setError] = useState<unknown>(null)
-  const [reader] = useState(() => createReader(client, setError))
+  const [outdated, setOutdated] = useState(false)
+  const [reader] = useState(() =>
+    createReader(client, (failure) => {
+      setError(failure)
+      if (failure === null) setOutdated(false)
+    }),
+  )
   // The server announces no change of management, but most of them bring the Account a Notification.
   // The Profile menu's count follows those on every page.
   useNotificationChanges(
@@ -59,8 +67,15 @@ export function useManagedProfiles(me: MeQuery['me']): ManagedProfiles {
   }, [reader])
   return {
     profiles: data?.me.managedProfiles.edges.map(({ node }) => node.profile) ?? null,
-    error,
+    // The last list stays when a later read fails.
+    error: !data || outdated ? error : null,
     readAgain: reader.readAgain,
+    readAfterRefusal: () => {
+      setOutdated(true)
+      // An earlier failure says nothing about this read.
+      setError(null)
+      return reader.readAgain()
+    },
   }
 }
 
