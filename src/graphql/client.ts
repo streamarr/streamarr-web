@@ -75,6 +75,15 @@ const readableRecentlyAddedNode: FieldReadFunction<Reference | null> = (node, op
   return item && !isReadableTitle(item, options) ? null : node
 }
 
+/**
+ * A share code's status only goes forward, so a read from before can't undo it. A use, a withdrawal
+ * and an invalidation are final. The server works out an expiry as it reads, so they can follow it.
+ */
+function laterStatus(known: ShareCodeStatus | undefined, read: ShareCodeStatus): ShareCodeStatus {
+  if (known === undefined || known === 'LIVE') return read
+  return known === 'EXPIRED' && read !== 'LIVE' ? read : known
+}
+
 function discardResponsesSentBeforeStoreReset(cache: ResetCountingCache) {
   return new ApolloLink((operation, forward) => {
     const resetsWhenSent = cache.resets
@@ -290,15 +299,7 @@ export function createApolloClient(
           notifications: notificationsField,
         },
       },
-      // A code that has ended never works again, so a read from before can't bring it back.
-      ShareCode: {
-        fields: {
-          status: {
-            merge: (known: ShareCodeStatus | undefined, read: ShareCodeStatus) =>
-              read === 'LIVE' ? (known ?? read) : read,
-          },
-        },
-      },
+      ShareCode: { fields: { status: { merge: laterStatus } } },
       // One Me per session, which screens read in parts: each part adds to it, never replaces it.
       Me: { merge: true },
       Library: {

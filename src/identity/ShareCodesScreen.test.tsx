@@ -1504,6 +1504,33 @@ describe('Share codes', () => {
     ).rejects.toThrow()
   })
 
+  // The server works out that a code expired as it reads, so that read can miss the withdrawal.
+  it('shouldGoOnSayingThatTheCodeWasWithdrawnWhenAReadFromBeforeSaysThatItExpired', async () => {
+    const fromBefore = heldAnswer({ shareCode: liveCode({ status: 'EXPIRED' }) })
+    serveInTurn([], [liveCode()], [liveCode()], [])
+    serveIssue()
+    serveWithdraw()
+    const status = answersInTurn(
+      answerWith({ shareCode: liveCode() }),
+      fromBefore.answer,
+      networkFailure,
+    )
+    server.use(graphql.query('IssuedShareCodeStatus', status.resolver))
+    const { user } = renderAppAt(CODES)
+    await issue(user)
+    await screen.findByText('Issued Nov 11, 2026 by Sam')
+    comeBackOnline()
+    await waitFor(() => expect(status.calls).toBe(2))
+    await withdrawWhenAllowed(user, /^Issued Nov 11, 2026 by Sam /)
+    await screen.findByText(/This share code was withdrawn/)
+
+    fromBefore.release()
+    await screen.findByText("Couldn't check the share code's status.")
+
+    expect(screen.getByText(/This share code was withdrawn/)).toBeVisible()
+    expect(screen.queryByText(/This share code expired/)).not.toBeInTheDocument()
+  })
+
   it('shouldListACodeIssuedWhileTheAdminWasAwayWhenTheyReturn', async () => {
     serveInTurn([], [liveCode()])
     const { user } = renderAppAt(CODES)
