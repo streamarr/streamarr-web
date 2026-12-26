@@ -1,0 +1,539 @@
+import { act, screen, waitFor, within } from '@testing-library/react'
+import { graphql, HttpResponse } from 'msw'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { deferred } from '../test/deferred'
+import { comeBackOnline, networkFailure, readsThatCanBeHeld } from '../test/graphqlResponses'
+import { SOCKET_RECONNECT_DEADLINE_MS, serveGraphqlSocket } from '../test/graphqlSocket'
+import { managerChangesOf } from '../test/managerChangeFixtures'
+import {
+  ALEX_MANAGES,
+  INVITATION_CODE,
+  invitationEdge,
+  KIM_MANAGES,
+  managerEdge,
+  managerInvitation,
+  profileManagersData,
+  type ManagerNode,
+} from '../test/profileManagersFixtures'
+import { removedFromList } from '../test/removedFromList'
+import { renderAppAt } from '../test/render'
+import { server } from '../test/server'
+import { ALEX, ROBIN, SAM, serveSettingsProfiles, type TestProfile } from '../test/settingsProfiles'
+
+const HOUR = 60 * 60 * 1000
+
+const detailsOf = ({ id }: TestProfile) => `/settings/profile/details?profile=${id}`
+const row = () => screen.findByRole('region', { name: 'Managers' })
+const heading = (name: string) => screen.findByRole('heading', { level: 1, name })
+const status = (text: string) =>
+  waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(text))
+/** The name or email on each card in the row, from the top. */
+const listed = async () =>
+  within(await row())
+    .queryAllByRole('listitem')
+    .map((card) => card.querySelector('[aria-hidden]')?.nextElementSibling?.firstElementChild)
+    .map((name) => name?.textContent)
+
+const ALEX_OWNS: ManagerNode = { ...ALEX_MANAGES, source: 'DERIVED' }
+const JO_MANAGES: ManagerNode = { ...KIM_MANAGES, accountId: 'account-of-jo', displayName: 'Jo' }
+const TO_JO = managerInvitation()
+const TO_LEE = managerInvitation({
+  id: 'invitation-to-lee',
+  recipientEmail: 'lee@example.com',
+  inviterAccountId: KIM_MANAGES.accountId,
+  inviterDisplayName: 'Kim',
+})
+
+/** Opens a Profile's settings, and waits until the page follows its managers and has read them. */
+async function follow(
+  profile: TestProfile,
+  {
+    managers = [ALEX_MANAGES],
+    invitations = [],
+    moreManagers = false,
+  }: {
+    managers?: ManagerNode[]
+    invitations?: (typeof TO_JO)[]
+    moreManagers?: boolean
+  } = {},
+) {
+  const socket = serveGraphqlSocket()
+  const state = serveSettingsProfiles()
+  state.managers.set(profile.id, managers)
+  state.moreManagers = moreManagers
+  state.invitations = invitations.map((each) => ({ ...each, profileId: profile.id }))
+  const page = renderAppAt(detailsOf(profile))
+  const changes = managerChangesOf(socket, profile)
+  await changes.followed()
+  // One read as the page opens, and one once it follows the changes.
+  await waitFor(() => expect(state.managersRead).toHaveLength(2))
+  await waitFor(async () =>
+    expect(await listed()).toHaveLength(managers.length + invitations.length),
+  )
+  return { ...page, socket, state, changes }
+}
+
+describe('the open list of a Profile’s managers', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('shouldShowWhatChangedBeforeThePageFollowedTheChanges', async () => {
+    const socket = serveGraphqlSocket()
+    const state = serveSettingsProfiles()
+    state.managers.set(ROBIN.id, [ALEX_MANAGES, KIM_MANAGES])
+    server.use(
+      graphql.query(
+        'ProfileManagers',
+        () => HttpResponse.json({ data: profileManagersData([ALEX_MANAGES], []) }),
+        { once: true },
+      ),
+    )
+    renderAppAt(detailsOf(ROBIN))
+
+    await managerChangesOf(socket, ROBIN).followed()
+
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Kim']))
+  })
+
+  it('shouldPutANewManagerWhereTheServerSortsThem', async () => {
+    const { changes, state } = await follow(ROBIN, { managers: [ALEX_MANAGES, KIM_MANAGES] })
+
+    changes.manager(managerEdge(JO_MANAGES))
+
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Jo', 'Kim']))
+    expect(state.managersRead).toHaveLength(2)
+  })
+
+  it('shouldTakeOutAManagerWhoLeaves', async () => {
+    const { changes, state } = await follow(ROBIN, { managers: [ALEX_MANAGES, KIM_MANAGES] })
+
+    changes.manager(removedFromList(KIM_MANAGES.accountId))
+
+    await waitFor(async () => expect(await listed()).toEqual(['Alex']))
+    expect(state.managersRead).toHaveLength(2)
+  })
+
+  it('shouldMoveAManagerOnceItIsTheirOwnUnrestrictedProfile', async () => {
+    const robin = { ...KIM_MANAGES, displayName: 'Robin' }
+    const { changes } = await follow(ROBIN, { managers: [ALEX_MANAGES, robin] })
+
+    changes.manager(managerEdge({ ...robin, source: 'DERIVED' }))
+
+    await waitFor(async () => expect(await listed()).toEqual(['Robin', 'Alex']))
+    expect(within(await row()).getByText("Robin's own Account")).toBeVisible()
+  })
+
+  it('shouldShowTheInvitationThatAnotherManagerSends', async () => {
+    const { changes, state } = await follow(ROBIN, {
+      managers: [ALEX_MANAGES, KIM_MANAGES],
+      invitations: [TO_JO],
+    })
+
+    changes.invitation(invitationEdge(TO_LEE))
+
+    await waitFor(async () =>
+      expect(await listed()).toEqual(['Alex', 'Kim', 'lee@example.com', 'jo@example.com']),
+    )
+    expect(within(await row()).getByText('Kim invited this person')).toBeVisible()
+    expect(state.managersRead).toHaveLength(2)
+  })
+
+  it('shouldTakeOutAnInvitationThatNoLongerWaits', async () => {
+    const { changes, state } = await follow(ROBIN, {
+      managers: [ALEX_MANAGES, KIM_MANAGES],
+      invitations: [TO_LEE, TO_JO],
+    })
+
+    changes.invitation(removedFromList(TO_LEE.id))
+
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Kim', 'jo@example.com']))
+    expect(state.managersRead).toHaveLength(2)
+  })
+
+  it.each([['the manager'], ['the end of the invitation']])(
+    'shouldMakeAManagerOfWhoAcceptsWhenTheFirstChangeIs(%s)',
+    async (first) => {
+      const { changes } = await follow(ROBIN, { invitations: [TO_JO] })
+      const accept = [
+        () => changes.manager(managerEdge(JO_MANAGES)),
+        () => changes.invitation(removedFromList(TO_JO.id)),
+      ]
+
+      for (const each of first === 'the manager' ? accept : accept.toReversed()) each()
+
+      await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Jo']))
+    },
+  )
+
+  it('shouldKeepAChangeWhenTheAnswerToAnEarlierReadComesAfterIt', async () => {
+    const { changes, state } = await follow(ROBIN, {
+      managers: [ALEX_MANAGES, KIM_MANAGES],
+      invitations: [TO_JO],
+    })
+    const reads = readsThatCanBeHeld(() =>
+      profileManagersData([ALEX_MANAGES, KIM_MANAGES], state.invitations),
+    )
+    server.use(graphql.query('ProfileManagers', reads.resolver))
+    const read = reads.holdNext()
+    comeBackOnline()
+    await read.arrived
+
+    changes.manager(removedFromList(KIM_MANAGES.accountId))
+    changes.invitation(invitationEdge(TO_LEE))
+    await waitFor(async () => expect(await listed()).toContain('lee@example.com'))
+    read.release()
+
+    // The answer to that read lacks both changes.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(await listed()).toEqual(['Alex', 'lee@example.com', 'jo@example.com'])
+  })
+
+  it('shouldTakeAnInvitationThatArrivedOutWhenItsTimeRunsOut', async () => {
+    const { changes } = await follow(ROBIN)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
+    const expiresAt = new Date(Date.now() + HOUR).toISOString()
+    changes.invitation(invitationEdge({ ...TO_JO, expiresAt }))
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'jo@example.com']))
+
+    await vi.advanceTimersByTimeAsync(HOUR)
+
+    await waitFor(async () => expect(await listed()).toEqual(['Alex']))
+  })
+
+  it('shouldReadTheListsAgainAfterAChangeThatTheServerCouldNotRead', async () => {
+    const { changes, state } = await follow(ROBIN, { managers: [ALEX_MANAGES, KIM_MANAGES] })
+    const reads = readsThatCanBeHeld(() => profileManagersData([ALEX_MANAGES], [TO_LEE]))
+    server.use(graphql.query('ProfileManagers', reads.resolver))
+    const read = reads.holdNext()
+
+    changes.manager(null)
+
+    await read.arrived
+    // It never means that a manager is gone.
+    expect(await listed()).toEqual(['Alex', 'Kim'])
+    read.release()
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'lee@example.com']))
+    expect(state.managersRead).toHaveLength(2)
+  })
+
+  it.each(['ProfileManagerChanged', 'ManagerInvitationChanged'])(
+    'shouldReadTheListsAgainAfterTheServerEnds(%s)BecauseOfTooManyChanges',
+    async (operation) => {
+      const { changes, socket, state } = await follow(ROBIN, {
+        managers: [ALEX_MANAGES, KIM_MANAGES],
+      })
+      state.managers.set(ROBIN.id, [ALEX_MANAGES])
+      state.invitations = [TO_JO]
+
+      act(() =>
+        socket.reject(operation, {
+          message: 'Too many changes',
+          extensions: { code: 'SUBSCRIPTION_OVERFLOW' },
+        }),
+      )
+
+      await waitFor(async () => expect(await listed()).toEqual(['Alex', 'jo@example.com']), {
+        timeout: SOCKET_RECONNECT_DEADLINE_MS,
+      })
+      expect(changes.isFollowed()).toBe(true)
+    },
+  )
+
+  it('shouldReadTheListsAgainAfterAReconnect', async () => {
+    const { changes, socket, state } = await follow(ROBIN, {
+      managers: [ALEX_MANAGES, KIM_MANAGES],
+    })
+    state.managers.set(ROBIN.id, [ALEX_MANAGES])
+    state.invitations = [TO_JO]
+
+    act(() => socket.closeAll(1001))
+
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'jo@example.com']), {
+      timeout: SOCKET_RECONNECT_DEADLINE_MS,
+    })
+    expect(changes.isFollowed()).toBe(true)
+  })
+
+  it('shouldApplyAChangeAlsoAfterAReadThatFailed', async () => {
+    const { changes, user } = await follow(ROBIN, {
+      managers: [ALEX_MANAGES, KIM_MANAGES],
+      invitations: [TO_JO],
+    })
+    server.use(graphql.query('ProfileManagers', networkFailure))
+    await user.click(screen.getByRole('button', { name: 'Cancel invitation to jo@example.com' }))
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel invitation' }),
+    )
+    await screen.findByText("Couldn't load who manages Robin's Profile.")
+
+    changes.manager(removedFromList(KIM_MANAGES.accountId))
+
+    await waitFor(async () => expect(await listed()).toEqual(['Alex']))
+  })
+
+  it('shouldNotShowAnItemThatCameWithAnError', async () => {
+    const { socket } = await follow(ROBIN)
+    const reads = readsThatCanBeHeld(() => profileManagersData([ALEX_MANAGES], [TO_JO]))
+    server.use(graphql.query('ProfileManagers', reads.resolver))
+    const read = reads.holdNext()
+    const placement = invitationEdge({ ...TO_LEE, inviterAccountId: null })
+
+    act(() =>
+      socket.publish('ManagerInvitationChanged', {
+        data: { managerInvitationChanged: { profileId: ROBIN.id, placement } },
+        errors: [
+          {
+            message: 'boom',
+            path: ['managerInvitationChanged', 'placement', 'node', 'inviterAccountId'],
+          },
+        ],
+      }),
+    )
+
+    // The page reads the lists again instead.
+    await read.arrived
+    expect(await listed()).toEqual(['Alex'])
+    read.release()
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'jo@example.com']))
+  })
+
+  it('shouldLeaveTheListsAsTheyAreWhenALaterServerPlacesAnItemInAWayItDoesNotKnow', async () => {
+    const { changes, socket } = await follow(ROBIN)
+    const placement = { __typename: 'MovedElsewhere' }
+
+    act(() => {
+      const { id: profileId } = ROBIN
+      socket.publish('ProfileManagerChanged', {
+        data: { profileManagerChanged: { profileId, placement } },
+      })
+      socket.publish('ManagerInvitationChanged', {
+        data: { managerInvitationChanged: { profileId, placement } },
+      })
+    })
+    changes.manager(managerEdge(KIM_MANAGES))
+
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Kim']))
+  })
+
+  // Nothing told of what changed while the person didn't manage the Profile.
+  it('shouldReadTheListsAgainOnceThePersonManagesTheProfileAgain', async () => {
+    const { changes, state } = await follow(ROBIN, { managers: [ALEX_MANAGES, KIM_MANAGES] })
+    state.managers.set(ROBIN.id, [ALEX_MANAGES, JO_MANAGES])
+
+    changes.manager(managerEdge(ALEX_MANAGES))
+
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Jo']))
+  })
+})
+
+describe('what the person is doing when a change arrives', () => {
+  it('shouldCloseTheQuestionAboutAManagerWhoLeaves', async () => {
+    const { changes, user } = await follow(ALEX, { managers: [ALEX_OWNS, KIM_MANAGES] })
+    await user.click(screen.getByRole('button', { name: 'Remove Kim' }))
+    await screen.findByRole('dialog')
+
+    changes.manager(removedFromList(KIM_MANAGES.accountId))
+
+    await status('Kim no longer manages your Profile.')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(async () => expect(await heading('Alex')).toHaveFocus())
+  })
+
+  it('shouldCloseTheQuestionAboutAnInvitationThatIsAnswered', async () => {
+    const { changes, user } = await follow(ROBIN, { invitations: [TO_JO] })
+    await user.click(screen.getByRole('button', { name: 'Cancel invitation to jo@example.com' }))
+    await screen.findByRole('dialog')
+
+    changes.invitation(removedFromList(TO_JO.id))
+
+    await status('Your invitation to jo@example.com no longer waits for an answer.')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(async () => expect(await heading('Robin')).toHaveFocus())
+  })
+
+  it('shouldSayInAnOpenQuestionWhatIsStillCanceledWithTheManager', async () => {
+    const { changes, user } = await follow(ALEX, {
+      managers: [ALEX_OWNS, KIM_MANAGES],
+      invitations: [TO_LEE],
+    })
+    await user.click(screen.getByRole('button', { name: 'Remove Kim' }))
+    const question = await screen.findByRole('dialog')
+    expect(question).toHaveTextContent("Kim's invitation to lee@example.com is canceled too.")
+
+    changes.invitation(removedFromList(TO_LEE.id))
+    changes.invitation(
+      invitationEdge({ ...TO_LEE, id: 'to-max', recipientEmail: 'max@example.com' }),
+    )
+
+    await waitFor(() =>
+      expect(question).toHaveTextContent("Kim's invitation to max@example.com is canceled too."),
+    )
+    expect(question).not.toHaveTextContent('lee@example.com')
+  })
+
+  it('shouldMoveFocusToTheHeadingWhenItsRowLeaves', async () => {
+    const { changes } = await follow(ROBIN, { invitations: [TO_JO] })
+    act(() => screen.getByRole('button', { name: 'Cancel invitation to jo@example.com' }).focus())
+
+    changes.invitation(removedFromList(TO_JO.id))
+
+    await waitFor(async () => expect(await heading('Robin')).toHaveFocus())
+  })
+
+  it('shouldLeaveFocusWhenOtherRowsChange', async () => {
+    const { changes } = await follow(ROBIN, {
+      managers: [ALEX_MANAGES, KIM_MANAGES],
+      invitations: [TO_JO],
+    })
+    const cancel = screen.getByRole('button', { name: 'Cancel invitation to jo@example.com' })
+    act(() => cancel.focus())
+
+    changes.manager(removedFromList(KIM_MANAGES.accountId))
+    changes.manager(managerEdge(JO_MANAGES))
+    changes.invitation(invitationEdge(TO_LEE))
+
+    await waitFor(async () =>
+      expect(await listed()).toEqual(['Alex', 'Jo', 'lee@example.com', 'jo@example.com']),
+    )
+    expect(cancel).toHaveFocus()
+  })
+
+  it('shouldKeepAHalfTypedEmail', async () => {
+    const { changes, user } = await follow(ROBIN, { managers: [ALEX_MANAGES, KIM_MANAGES] })
+    await user.click(screen.getByRole('button', { name: 'Invite a manager' }))
+    await user.keyboard('max@exa')
+
+    changes.manager(removedFromList(KIM_MANAGES.accountId))
+    changes.invitation(invitationEdge(TO_JO))
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'jo@example.com']))
+    await user.keyboard('mple.com')
+
+    expect(screen.getByLabelText('Email of the person to invite')).toHaveValue('max@example.com')
+  })
+
+  it('shouldSayThatTheLinkNoLongerWorksOnceTheInvitationIsAnswered', async () => {
+    const { changes, state, user } = await follow(ROBIN)
+    await user.click(screen.getByRole('button', { name: 'Invite a manager' }))
+    await user.keyboard('jo@example.com{Enter}')
+    await screen.findByText(new RegExp(INVITATION_CODE))
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'jo@example.com']))
+
+    changes.invitation(removedFromList(state.invitations[0].id))
+
+    expect(
+      await screen.findByText(
+        'Your invitation to jo@example.com no longer waits for an answer, so its link no longer works.',
+      ),
+    ).toBeVisible()
+    expect(screen.queryByText(new RegExp(INVITATION_CODE))).not.toBeInTheDocument()
+  })
+
+  it('shouldListANewInvitationOnceAtItsPlaceWhenItsChangeComesBeforeTheAnswer', async () => {
+    const { changes, user } = await follow(ROBIN)
+    const sent = managerInvitation({ id: 'invitation-1', profileId: ROBIN.id })
+    const answer = deferred()
+    server.use(
+      graphql.mutation('InviteProfileManager', async () => {
+        await answer.promise
+        return undefined
+      }),
+      graphql.query('ProfileManagers', networkFailure),
+    )
+    await user.click(screen.getByRole('button', { name: 'Invite a manager' }))
+    await user.keyboard('jo@example.com{Enter}')
+
+    changes.invitation(invitationEdge(sent, 2))
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'jo@example.com']))
+    answer.resolve()
+    await screen.findByText(new RegExp(INVITATION_CODE))
+    changes.invitation(invitationEdge(TO_LEE, 1))
+
+    await waitFor(async () =>
+      expect(await listed()).toEqual(['Alex', 'lee@example.com', 'jo@example.com']),
+    )
+  })
+
+  it('shouldOfferTheDeletionOnceTheLastOtherManagerLeaves', async () => {
+    const { changes } = await follow(ROBIN, { managers: [ALEX_MANAGES, KIM_MANAGES] })
+    expect(
+      await screen.findByText("Kim also manages Robin's Profile. Kim must stop managing it first."),
+    ).toBeVisible()
+
+    changes.manager(removedFromList(KIM_MANAGES.accountId))
+
+    expect(await screen.findByRole('button', { name: "Delete Robin's Profile" })).toBeVisible()
+  })
+
+  it('shouldFollowOnlyTheProfileThatThePersonChose', async () => {
+    const { changes, socket, state, user } = await follow(ROBIN, { invitations: [TO_JO] })
+    const ofSam = managerChangesOf(socket, SAM)
+    expect(ofSam.isFollowed()).toBe(false)
+
+    await user.click(await screen.findByRole('button', { name: /, choose another Profile$/ }))
+    await user.click(screen.getByRole('button', { name: 'Sam, Belongs to Cabin' }))
+    await heading('Sam')
+    await ofSam.followed()
+    await waitFor(() => expect(state.managersRead).toHaveLength(4))
+
+    await waitFor(() => expect(changes.isFollowed()).toBe(false))
+    ofSam.manager(managerEdge(KIM_MANAGES))
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Kim']))
+  })
+
+  it('shouldShowOnlyTheServersAnswerWhenThePersonComesBackToAProfile', async () => {
+    const { changes, user } = await follow(ROBIN, { invitations: [TO_JO] })
+    const choose = async (name: string) => {
+      await user.click(await screen.findByRole('button', { name: /, choose another Profile$/ }))
+      await user.click(screen.getByRole('button', { name }))
+    }
+    await choose('Sam, Belongs to Cabin')
+    await heading('Sam')
+    await waitFor(() => expect(changes.isFollowed()).toBe(false))
+    const reads = readsThatCanBeHeld(() => profileManagersData([ALEX_MANAGES, KIM_MANAGES], []))
+    server.use(graphql.query('ProfileManagers', reads.resolver))
+    const read = reads.holdNext()
+
+    await choose('Robin')
+    await heading('Robin')
+    await changes.followed()
+    await read.arrived
+    changes.manager(managerEdge(KIM_MANAGES))
+
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    // What the page held before may be long out of date.
+    expect(await listed()).toEqual([])
+    read.release()
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Kim']))
+  })
+})
+
+describe('a list of managers with more of them than the page has read', () => {
+  it('shouldLeaveOutAManagerWhoSortsAfterThoseItHasRead', async () => {
+    const { changes } = await follow(ROBIN, {
+      managers: [ALEX_MANAGES, KIM_MANAGES],
+      moreManagers: true,
+    })
+
+    changes.manager(managerEdge({ ...JO_MANAGES, accountId: 'zoe', displayName: 'Zoe' }))
+    changes.manager(managerEdge(JO_MANAGES))
+
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Jo', 'Kim']))
+  })
+
+  it('shouldNotSayThatAManagerLeftWhoIsBeyondWhatItRead', async () => {
+    const { state, user } = await follow(ALEX, {
+      managers: [ALEX_OWNS, KIM_MANAGES],
+      moreManagers: true,
+    })
+    await user.click(screen.getByRole('button', { name: 'Remove Kim' }))
+    const question = await screen.findByRole('dialog')
+    state.managers.set(ALEX.id, [ALEX_OWNS, JO_MANAGES])
+
+    comeBackOnline()
+
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Jo']))
+    expect(question).toBeVisible()
+    expect(screen.queryByText('Kim no longer manages your Profile.')).not.toBeInTheDocument()
+  })
+})

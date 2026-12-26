@@ -18,7 +18,9 @@ import type {
 import { sharesData, type ShareNode } from './profileShareFixtures'
 import type { TestProfile } from './settingsProfiles'
 
-export type ManagerNode = ProfileManagersQuery['profileManagers']['edges'][number]['node']
+type ManagerEdge = ProfileManagersQuery['profileManagers']['edges'][number]
+type InvitationEdge = ProfileManagersQuery['pendingManagerInvitationsForProfile']['edges'][number]
+export type ManagerNode = ManagerEdge['node']
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -57,15 +59,53 @@ export function managerInvitation(
   }
 }
 
+/** A manager's edge: the Account whose own Profile it is sorts first, then the others by name. */
+export function managerEdge(node: ManagerNode): ManagerEdge {
+  const orderKey = `${node.source === 'DERIVED' ? 0 : 1}-${node.displayName}`
+  return { __typename: 'ProfileManagerEdge', cursor: `at-${orderKey}`, orderKey, node }
+}
+
+/** A waiting invitation's edge at position `at` of its list, whose newest invitation comes first. */
+export function invitationEdge(node: ManagerInvitationFieldsFragment, at = 0): InvitationEdge {
+  const orderKey = String(at).padStart(3, '0')
+  return { __typename: 'ManagerInvitationEdge', cursor: `at-${orderKey}`, orderKey, node }
+}
+
+/** Both lists as the server answers them. `moreManagers` says that a page of managers follows. */
+export function profileManagersData(
+  managers: ManagerNode[],
+  invitations: ManagerInvitationFieldsFragment[],
+  { moreManagers = false } = {},
+): ProfileManagersQuery {
+  const managerEdges = managers.map(managerEdge)
+  const invitationEdges = invitations.map((node, index) => invitationEdge(node, index + 1))
+  return {
+    profileManagers: {
+      __typename: 'ProfileManagerConnection',
+      edges: managerEdges,
+      pageInfo: { hasNextPage: moreManagers, endCursor: managerEdges.at(-1)?.cursor ?? null },
+    },
+    pendingManagerInvitationsForProfile: {
+      __typename: 'ManagerInvitationConnection',
+      edges: invitationEdges,
+      pageInfo: { hasNextPage: false, endCursor: invitationEdges.at(-1)?.cursor ?? null },
+    },
+  }
+}
+
 /** The managers of each Profile and what waits for it, which these handlers change as the server would. */
 export interface ServedManagers {
   managed: TestProfile[]
   /** The managers of a Profile by its id; Alex alone where nothing is set. */
   managers: Map<string, ManagerNode[]>
+  /** Whether each Profile has more managers than the server sends. */
+  moreManagers: boolean
   /** The invitations that wait, newest first. */
   invitations: ManagerInvitationFieldsFragment[]
   /** Each Profile's shares and share requests, by its id; none where nothing is set. */
   shares: Map<string, ShareNode[]>
+  /** The Profile of each read of both lists that reached the server. */
+  managersRead: string[]
   /** Each change of the managers that reached the server, with the Profile that it names. */
   managerChanges: string[][]
   /** Why the server refuses that a manager leaves, or null when the Profile doesn't need them. */
@@ -95,22 +135,13 @@ export function profileManagerHandlers(state: ServedManagers) {
       'ProfileManagers',
       ({ variables: { profileId } }) => {
         const id = String(profileId)
+        state.managersRead.push(nameOf(id))
         return HttpResponse.json({
-          data: {
-            profileManagers: {
-              __typename: 'ProfileManagerConnection',
-              edges: (manages(id) ? managersOf(id) : []).map((node) => ({
-                __typename: 'ProfileManagerEdge',
-                node,
-              })),
-            },
-            pendingManagerInvitationsForProfile: {
-              __typename: 'ManagerInvitationConnection',
-              edges: state.invitations
-                .filter((each) => manages(id) && each.profileId === id)
-                .map((node) => ({ __typename: 'ManagerInvitationEdge', node })),
-            },
-          },
+          data: profileManagersData(
+            manages(id) ? managersOf(id) : [],
+            state.invitations.filter((each) => manages(id) && each.profileId === id),
+            { moreManagers: state.moreManagers },
+          ),
         })
       },
     ),

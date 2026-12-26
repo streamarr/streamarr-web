@@ -1,49 +1,76 @@
 import { useApolloClient, useQuery } from '@apollo/client/react'
+import { useMemo, useState } from 'react'
 import {
+  ManagerInvitationChangedDocument,
+  ProfileManagerChangedDocument,
   ProfileManagersDocument,
-  type ManagerInvitationFieldsFragment,
-  type ProfileManagersQuery,
 } from '../graphql/generated/graphql'
+import { useLiveList } from '../graphql/liveList'
 import { readQueriesAgain, refetchAfterReadsInFlight } from '../graphql/readAgain'
-import { useMe } from '../identity/useMe'
+import { responsePathHasError } from '../graphql/responseErrors'
+import { useLiveChanges } from '../graphql/useLiveChanges'
 import { useNow } from '../identity/useNow'
-import { canReadNotifications } from '../notifications/notificationAccess'
-import type { PlacedNotification } from '../notifications/notificationList'
-import { useNotificationChanges } from '../notifications/useNotificationChanges'
-
-export type Manager = ProfileManagersQuery['profileManagers']['edges'][number]['node']
-export type WaitingInvitation = ManagerInvitationFieldsFragment
+import {
+  createManagerListsUpdater,
+  placedPersonKey,
+  type Manager,
+  type PlacedPerson,
+  type WaitingInvitation,
+} from './managerLists'
 
 export interface ProfilePeople {
   /** The managers in the server's order, or null until they have been read. */
   managers: readonly Manager[] | null
+  /** Whether the server has more managers than it sent. */
+  moreManagers: boolean
   invitations: readonly WaitingInvitation[]
   /** Why the latest read failed, if it did. The last answer stays. */
   error: unknown
   readAgain: () => Promise<unknown>
 }
 
-function tellsOfAnAnswer(placed: PlacedNotification): boolean {
-  return (
-    placed.__typename === 'NotificationEdge' &&
-    placed.node.__typename === 'ProfileManagerInvitationAnsweredNotification'
-  )
-}
-
-/** Who manages a Profile, and the invitations to manage it that wait for an answer. */
+/**
+ * Who manages a Profile, and the invitations to manage it that wait for an answer, as each changes
+ * on the server.
+ */
 export function useProfileManagers(profileId: string): ProfilePeople {
   const client = useApolloClient()
-  const session = useMe().data?.me
-  // The server announces no change of these lists, but the sender of an invitation hears of its answer.
-  useNotificationChanges(
-    (placed) => {
-      if (placed.some(tellsOfAnAnswer)) void readQueriesAgain(client, [ProfileManagersDocument])
+  const variables = useMemo(() => ({ profileId }), [profileId])
+  const [applyChange] = useState(createManagerListsUpdater)
+  const lists = useLiveList({
+    query: ProfileManagersDocument,
+    variables,
+    keyOf: placedPersonKey,
+    apply: (data, change: PlacedPerson) => applyChange(data, change),
+  })
+  useLiveChanges(
+    ProfileManagerChangedDocument,
+    ({ data, error }) => {
+      const field = 'profileManagerChanged'
+      const placement = readablePlacement(data?.[field]?.placement, error, field)
+      if (!placement) return
+      lists.receive({ list: 'managers', placement })
+      // The person manages the Profile again, and nothing told of the changes in between.
+      if (placement.__typename === 'ProfileManagerEdge' && placement.node.reader)
+        void readQueriesAgain(client, [ProfileManagersDocument])
     },
-    { skip: !canReadNotifications(session), followed: true },
+    { variables },
   )
-  // Both change elsewhere, so a visit shows only the server's answer.
-  const variables = { profileId }
-  const query = useQuery(ProfileManagersDocument, { variables, fetchPolicy: 'network-only' })
+  useLiveChanges(
+    ManagerInvitationChangedDocument,
+    ({ data, error }) => {
+      const field = 'managerInvitationChanged'
+      const placement = readablePlacement(data?.[field]?.placement, error, field)
+      if (placement) lists.receive({ list: 'invitations', placement })
+    },
+    { variables },
+  )
+  // A visit shows only the server's answer.
+  const query = useQuery(ProfileManagersDocument, {
+    variables,
+    fetchPolicy: 'network-only',
+    context: lists.context,
+  })
   // A failed read can empty `data`, and the last answer stays beside the failure.
   const answer = query.data ?? query.previousData
   // By then the client may have changed what it holds, which the failed query doesn't show.
@@ -55,6 +82,7 @@ export function useProfileManagers(profileId: string): ProfilePeople {
 
   return {
     managers: data?.profileManagers.edges.map(({ node }) => node) ?? null,
+    moreManagers: data?.profileManagers.pageInfo.hasNextPage ?? false,
     invitations: invited.filter(
       // The answer to a cancel says so before the list is read again.
       ({ status, expiresAt }) => status === 'PENDING' && Date.parse(expiresAt) > now.getTime(),
@@ -62,4 +90,17 @@ export function useProfileManagers(profileId: string): ProfilePeople {
     error: query.error,
     readAgain: () => refetchAfterReadsInFlight(query.observable),
   }
+}
+
+/**
+ * Where a change places an item, or null when the place came unread or this client doesn't know it,
+ * as of a later server. The transport reports an unread change missed, and the query reads again.
+ */
+function readablePlacement<TPlacement extends object>(
+  placement: TPlacement | null | undefined,
+  error: unknown,
+  field: string,
+): TPlacement | null {
+  if (!placement || responsePathHasError(error, [field, 'placement'])) return null
+  return 'node' in placement || 'nodeId' in placement ? placement : null
 }

@@ -2,12 +2,6 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { graphql } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
-import { serveGraphqlSocket } from '../test/graphqlSocket'
-import {
-  followingNotificationChanges,
-  notificationEdge,
-  notificationsChanged,
-} from '../test/notificationFixtures'
 import {
   ALEX_MANAGES,
   KIM_MANAGES,
@@ -118,36 +112,6 @@ describe('who manages a Profile', () => {
     await vi.advanceTimersByTimeAsync(HOUR)
 
     await waitFor(() => expect(screen.queryByText('jo@example.com')).not.toBeInTheDocument())
-  })
-
-  it('shouldShowTheNewManagerOnceSomeoneAcceptsAnInvitation', async () => {
-    const socket = serveGraphqlSocket()
-    const state = serveSettingsProfiles()
-    state.invitations = [managerInvitation()]
-    renderAppAt(detailsOf(ROBIN))
-    await card('jo@example.com')
-    await followingNotificationChanges(socket)
-    state.invitations = []
-    state.managers.set(ROBIN.id, [ALEX_MANAGES, { ...KIM_MANAGES, displayName: 'Jo' }])
-
-    socket.publish(
-      'NotificationsChanged',
-      notificationsChanged([
-        notificationEdge(
-          {
-            __typename: 'ProfileManagerInvitationAnsweredNotification',
-            id: 'jo-accepted',
-            message: '“Jo” now manages “Robin”.',
-            latestEventAt: new Date().toISOString(),
-            unread: true,
-          },
-          1,
-        ),
-      ]),
-    )
-
-    await card('Jo')
-    expect(screen.queryByText('jo@example.com')).not.toBeInTheDocument()
   })
 
   it('shouldOfferRetryWhenTheManagersCannotBeRead', async () => {

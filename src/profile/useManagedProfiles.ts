@@ -50,8 +50,8 @@ export function useManagedProfiles(me: MeQuery['me']): ManagedProfiles {
       if (failure === null) setOutdated(false)
     }),
   )
-  // The server announces no change of management, but most of them bring the Account a Notification.
-  // The Profile menu's count follows those on every page.
+  // No operation follows which Profiles an Account manages, but most changes of that bring the Account
+  // a Notification. The Profile menu's count follows those on every page.
   useNotificationChanges(
     (placed) => {
       if (placed.some(tellsOfManagement)) void reader.readAgain()

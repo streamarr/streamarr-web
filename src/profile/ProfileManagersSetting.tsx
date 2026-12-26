@@ -12,6 +12,7 @@ import { FailureRow } from '../ui/Failure'
 import type { usePageNotice } from '../ui/usePageNotice'
 import { InviteManagerForm } from './InviteManagerForm'
 import { IssuedManagerInvitation, type LinkSource } from './IssuedManagerInvitation'
+import type { Manager, WaitingInvitation } from './managerLists'
 import {
   doneNotice,
   goneNotice,
@@ -22,7 +23,7 @@ import {
 import { ProfileSetting } from './ProfileSetting'
 import { theProfile, whose, type SettingsProfile } from './settingsProfile'
 import { useManagerChanges, type IssuedInvitation } from './useManagerChanges'
-import type { Manager, ProfilePeople, WaitingInvitation } from './useProfileManagers'
+import type { ProfilePeople } from './useProfileManagers'
 import { useRowEditor } from './useRowEditor'
 import styles from './ProfileDetails.module.css'
 
@@ -48,7 +49,7 @@ export function ProfileManagersSetting({
   /** Takes focus when the person leaves a question whose row is gone. */
   heading: RefObject<HTMLHeadingElement | null>
 }>) {
-  const { managers, invitations, error, readAgain } = people
+  const { managers, moreManagers, invitations, error, readAgain } = people
   const reader = managers?.find((manager) => manager.reader)
   const changes = useManagerChanges({ profile, readManagedAgain })
   const asked = useConfirmedChange<ManagerChange>({
@@ -67,7 +68,7 @@ export function ProfileManagersSetting({
       error || !managers
         ? undefined
         : [...managers.map(({ accountId }) => ({ id: accountId })), ...invitations],
-    hasMore: false,
+    hasMore: moreManagers,
     onGone: (change) => onChanged(goneNotice(change, profile)),
     heading,
     unconfirmed: unconfirmedNotice,

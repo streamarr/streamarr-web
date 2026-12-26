@@ -1,6 +1,6 @@
 import type { ProfileShareRow } from '../identity/useShareList'
 import { theProfile, type SettingsProfile } from './settingsProfile'
-import type { Manager, WaitingInvitation } from './useProfileManagers'
+import type { Manager, WaitingInvitation } from './managerLists'
 
 /** A change of a Profile's managers that waits for the person's word; `id` names its row. */
 export type ManagerChange =

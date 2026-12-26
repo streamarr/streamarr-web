@@ -11,28 +11,77 @@ fragment ManagerInvitationFields on ManagerInvitationDetails {
   addressedToReader
 }
 
-# No subscription tells of a change to either list, so the page reads both again after one. At most
-# ten invitations wait for a Profile (ADR 0024).
+# A manager's edge, the same in the list and in a change to it.
+fragment ProfileManagerEdgeFields on ProfileManagerEdge {
+  ...OrderedEdgeFields
+  node {
+    __typename
+    accountId
+    displayName
+    source
+    reader
+  }
+}
+
+# A waiting invitation's edge, the same in the list and in a change to it.
+fragment ManagerInvitationEdgeFields on ManagerInvitationEdge {
+  ...OrderedEdgeFields
+  node {
+    ...ManagerInvitationFields
+  }
+}
+
+# At most ten invitations wait for a Profile (ADR 0024).
 query ProfileManagers($profileId: ID!) {
   profileManagers(profileId: $profileId, first: 100) {
     __typename
     edges {
       __typename
-      node {
-        __typename
-        accountId
-        displayName
-        source
-        reader
-      }
+      ...ProfileManagerEdgeFields
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
     }
   }
   pendingManagerInvitationsForProfile(profileId: $profileId, first: 100) {
     __typename
     edges {
       __typename
-      node {
-        ...ManagerInvitationFields
+      ...ManagerInvitationEdgeFields
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+
+subscription ProfileManagerChanged($profileId: ID!) {
+  profileManagerChanged(profileId: $profileId) {
+    profileId
+    placement {
+      __typename
+      ... on ProfileManagerEdge {
+        ...ProfileManagerEdgeFields
+      }
+      ... on RemovedFromList {
+        nodeId
+      }
+    }
+  }
+}
+
+subscription ManagerInvitationChanged($profileId: ID!) {
+  managerInvitationChanged(profileId: $profileId) {
+    profileId
+    placement {
+      __typename
+      ... on ManagerInvitationEdge {
+        ...ManagerInvitationEdgeFields
+      }
+      ... on RemovedFromList {
+        nodeId
       }
     }
   }
