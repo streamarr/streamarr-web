@@ -50,6 +50,41 @@ describe('a session that ended', () => {
     expect(app.router.state.location.search).toMatchObject({ from: 'menu' })
   })
 
+  it('shouldLeaveThePersonOnAnInvitationWhenAChangeIsRefusedAfterTheyLeftSignIn', async () => {
+    const signedIn = serveOnePerson()
+    const app = renderAppAt(SHARING)
+    await share()
+    const received = deferred()
+    const refusal = deferred()
+    server.use(
+      http.post('/graphql', async ({ request }) => {
+        const { operationName } = (await request.clone().json()) as { operationName: string }
+        if (operationName !== 'MarkWatched') return undefined
+        received.resolve()
+        await refusal.promise
+        return sessionEnded()
+      }),
+      http.post('/api/auth/invitation/lookup', () =>
+        HttpResponse.json({ code: 'INVALID_CODE' }, { status: 404 }),
+      ),
+    )
+    const change = app.apolloClient
+      .mutate({ mutation: MarkWatchedDocument, variables: { input: { itemId: 'movie-1' } } })
+      .catch((error: unknown) => error)
+    await received.promise
+    signedIn.state = 'ended'
+    comeBackOnline()
+    await settleOnSignIn(app)
+    await act(() => app.router.navigate({ to: '/invite', search: { code: 'ABCD-EFGH' } }))
+    expect(app.router.state.location.pathname).toBe('/invite')
+
+    refusal.resolve()
+    await act(() => change)
+
+    await waitFor(() => expect(app.router.state.status).toBe('idle'))
+    expect(app.router.state.location.pathname).toBe('/invite')
+  })
+
   it('shouldLeadBackToThePageOfEachSessionThatEnds', async () => {
     const signedIn = serveOnePerson()
     const app = renderAppAt(SHARING)
