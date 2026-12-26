@@ -64,10 +64,9 @@ export function ProfileManagersSetting({
       if (notice === null) changes.end()
       else onChanged(notice)
     },
-    listed:
-      error || !managers
-        ? undefined
-        : [...managers.map(({ accountId }) => ({ id: accountId })), ...invitations],
+    listed: managers
+      ? [...managers.map(({ accountId }) => ({ id: accountId })), ...invitations]
+      : undefined,
     hasMore: moreManagers,
     onGone: (change) => onChanged(goneNotice(change, profile)),
     heading,

@@ -429,6 +429,31 @@ describe('what the person is doing when a change arrives', () => {
     await waitFor(async () => expect(await heading('Robin')).toHaveFocus())
   })
 
+  it('shouldCloseTheQuestionAboutAnInvitationWhoseTimeRunsOutAfterAReadThatFailed', async () => {
+    const { user, changes } = await follow(ROBIN, { invitations: [TO_JO] })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
+    const expiresAt = new Date(Date.now() + HOUR).toISOString()
+    changes.invitation(
+      invitationEdge({ ...TO_LEE, inviterAccountId: ALEX_MANAGES.accountId, expiresAt }),
+    )
+    await waitFor(async () => expect(await listed()).toContain('lee@example.com'))
+    server.use(graphql.query('ProfileManagers', networkFailure))
+    await user.click(screen.getByRole('button', { name: 'Cancel invitation to jo@example.com' }))
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel invitation' }),
+    )
+    await screen.findByText("Couldn't load who manages Robin's Profile.")
+    await user.click(screen.getByRole('button', { name: 'Cancel invitation to lee@example.com' }))
+    await screen.findByRole('dialog')
+
+    await vi.advanceTimersByTimeAsync(HOUR)
+
+    expect(
+      await screen.findByText('That invitation to lee@example.com no longer waits for an answer.'),
+    ).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('shouldSayInAnOpenQuestionWhatIsStillCanceledWithTheManager', async () => {
     const { changes, user } = await follow(ALEX, {
       managers: [ALEX_OWNS, KIM_MANAGES],
