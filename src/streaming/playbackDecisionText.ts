@@ -222,6 +222,8 @@ const REASONS: Record<Known<DecisionReason>, Reason> = {
   // streamarr-ux has no sentence for these yet.
   IMAGE_SUBTITLE_BURNED_IN: stream(UNKNOWN_REASON),
   COPIED_AUDIO_WITHOUT_SAMPLES: stream(UNKNOWN_REASON),
+  BITRATE_ABOVE_UPLOAD_BUDGET: stream(UNKNOWN_REASON),
+  LOWER_VARIANT_FAILED: stream(UNKNOWN_REASON),
   DIRECT_PLAY_FAILED: stream('Direct play failed, so the server streams the video instead.'),
   COPY_FAILED: stream('The copy failed, so the server encodes the video instead.'),
   ENCODE_FAILED: stream('The encode failed, so the server encodes the video in another codec.'),

@@ -135,6 +135,11 @@ export const DecisionReason = {
   AudioLoweredForBitrateLimit: 'AUDIO_LOWERED_FOR_BITRATE_LIMIT',
   /** HLS delivery cannot copy the source's audio codec profile, such as AAC Main. */
   AudioSourceNotCopyable: 'AUDIO_SOURCE_NOT_COPYABLE',
+  /**
+   * In Auto, the video could be copied without encoded lower variants, but that copy averages more than the server's
+   * upload budget leaves beside the other streams that count against it. So the server encodes the video (ADR 0104).
+   */
+  BitrateAboveUploadBudget: 'BITRATE_ABOVE_UPLOAD_BUDGET',
   /** A copy costs more than the client's maximum bitrate beside every audio step. */
   BitrateAboveViewerLimit: 'BITRATE_ABOVE_VIEWER_LIMIT',
   /** A copied audio rendition of the format attempt before this one delivered no sample, so this one encodes that track or leaves it out, and keeps the video output. */
@@ -188,7 +193,8 @@ export const DecisionReason = {
   DynamicRangeNotDeclared: 'DYNAMIC_RANGE_NOT_DECLARED',
   /**
    * The encode of the format attempt before this one failed, so this one encodes in another codec family or in another
-   * range and bit depth.
+   * range and bit depth. When that encode had replaced a copy to meet the server's upload budget, this one is that
+   * copy, and it does not count against maximumFormatAttempts (ADR 0104).
    */
   EncodeFailed: 'ENCODE_FAILED',
   /** A forced image subtitle track, PGS, VobSub or DVB, is in the language of an audio track, and the subtitle mode is not OFF. */
@@ -216,6 +222,12 @@ export const DecisionReason = {
   KeyframesUnknown: 'KEYFRAMES_UNKNOWN',
   /** The source's keyframe timestamps go backwards or out of range. */
   KeyframeTimestampsInvalid: 'KEYFRAME_TIMESTAMPS_INVALID',
+  /**
+   * An encoded lower variant beside the copy of the format attempt before this one failed, so this one lists the copy
+   * alone, or plays another encode when that copy does not fit the upload budget. That format attempt does not count
+   * against maximumFormatAttempts (ADR 0086).
+   */
+  LowerVariantFailed: 'LOWER_VARIANT_FAILED',
   /** No connected worker can make the copy's planned output. */
   NoWorkerDeliversCopy: 'NO_WORKER_DELIVERS_COPY',
   /** The source's picture is larger than the fixed quality or the maximum size that the client sent. */
@@ -886,11 +898,12 @@ export const PlaybackFormatChange = {
   DolbyVisionStripped: 'DOLBY_VISION_STRIPPED',
   /**
    * SDR plays, although the source's compatible base is PQ, HLG or none. The server sets it when a format
-   * attempt plays SDR of such a source after the client sent dynamicRange HDR with a fixed quality, or after
-   * an earlier format attempt of the playback session played PQ or HLG. The server sets it only while no
-   * other value is set, so in Original or a fixed quality a failed copy whose encode plays SDR stays
-   * COPY_FAILED. When a track switch's stream session set it and failed before its first media segment, that
-   * SDR never played, so it clears once the earlier track plays again, unless that plays SDR as well.
+   * attempt plays SDR of such a source after the client sent dynamicRange HDR with a fixed quality, after an
+   * earlier format attempt of the playback session played PQ or HLG, or because in Auto an SDR encode replaced
+   * an HDR copy to meet the server's upload budget, which the first format attempt can do. The server sets it
+   * only while no other value is set, so in Original or a fixed quality a failed copy whose encode plays SDR
+   * stays COPY_FAILED. When a track switch's stream session set it and failed before its first media segment,
+   * that SDR never played, so it clears once the earlier track plays again, unless that plays SDR as well.
    */
   HdrNotKept: 'HDR_NOT_KEPT',
   /** Original could neither direct-play nor copy the source, so its first format attempt is an encode. */
