@@ -182,7 +182,7 @@ describe('The Household in the Profile menu', () => {
   })
 
   it('shouldOpenTheHouseholdsPickerWhenTheProfileIsNotSharedThere', async () => {
-    const session = serveHouseholdSession({ alexIsSharedWithCabin: false })
+    const session = serveHouseholdSession({ watchingAs: 'p-leo' })
     const { user, visited, alerts } = renderAndFollow()
     const households = await openTheHouseholds(user)
 
@@ -190,8 +190,8 @@ describe('The Household in the Profile menu', () => {
 
     expect(await screen.findByRole('heading', { name: "Who's watching?" })).toBeVisible()
     expect(await screen.findByRole('button', { name: 'Mara' })).toBeVisible()
-    expect(screen.queryByRole('button', { name: 'Alex' })).not.toBeInTheDocument()
-    expect(session.requests).toEqual(['select-household Cabin', 'select-profile p-alex'])
+    expect(screen.queryByRole('button', { name: 'Leo' })).not.toBeInTheDocument()
+    expect(session.requests).toEqual(['select-household Cabin', 'select-profile p-leo'])
     expect(visited).toEqual(['/select-profile'])
     expect(alerts).toEqual([])
   })
