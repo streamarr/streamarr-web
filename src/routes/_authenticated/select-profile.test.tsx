@@ -16,6 +16,7 @@ import {
 import { meFixture, profileFixture } from '../../test/meFixture'
 import { renderAppAt } from '../../test/render'
 import { server } from '../../test/server'
+import { signIn } from '../../test/signIn'
 
 const TOKENS = {
   accessToken: 'access',
@@ -466,6 +467,35 @@ describe('/select-profile', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
     expect(router.state.location.search).toEqual({ redirect: '/invite' })
+  })
+
+  it('shouldLeaveNoAddressOfThePickerBehindWhenThePersonHasToSignInAgainAtTheGate', async () => {
+    serveAlexAndToni()
+    server.use(
+      http.post(
+        '/api/auth/select-profile',
+        () => HttpResponse.json({ code: 'AUTHENTICATION_REQUIRED' }, { status: 401 }),
+        { once: true },
+      ),
+      http.post('/api/auth/login', () => HttpResponse.json({ ...TOKENS, scope: 'account' })),
+    )
+    const { router, user } = renderAppAt('/invite')
+    await screen.findByLabelText(/^invitation code/i)
+    await act(() => router.navigate({ to: '/select-profile', search: { redirect: '/link' } }))
+    await user.click(await screen.findByRole('button', { name: /toni \(pin protected\)/i }))
+    const enterThePin = async () => {
+      await user.type(await screen.findByLabelText('PIN'), '4242')
+      await user.click(screen.getByRole('button', { name: 'Unlock' }))
+    }
+    await enterThePin()
+    await signIn(user)
+    await enterThePin()
+    await waitFor(() => expect(router.state.location.href).toBe('/link'))
+
+    act(() => router.history.back())
+
+    await screen.findByLabelText(/^invitation code/i)
+    expect(router.state.location.href).toBe('/invite')
   })
 
   it('shouldStayAtTheGateWhenAnotherReadSaysAProfileIsRequired', async () => {
