@@ -51,11 +51,11 @@ export function IssuedManagerInvitation({
   const ended = held.status !== undefined && held.status !== 'PENDING'
   const waits = !ended && (listed || !wasListed)
 
-  // It takes the place of the form and of its focus, so a reader hears what came of that. A person
-  // who has gone on to a question about the invitation stays there.
+  // It takes the place of the form and of its focus, so a reader hears what came of that, and later
+  // Copy link goes. A person who has gone on to a question about the invitation stays there.
   useEffect(() => {
     if (document.activeElement === document.body) said.current?.focus()
-  }, [])
+  }, [waits])
 
   async function copy() {
     setFailure(null)
@@ -69,11 +69,13 @@ export function IssuedManagerInvitation({
 
   return (
     <div className={styles.issued}>
-      {waits ? (
+      <p ref={said} tabIndex={-1} className={styles.said} aria-live="polite">
+        {waits
+          ? `If ${email} belongs to an Account on this server that may manage ${theProfile(profile)}, that person has your invitation in Notifications now.`
+          : `Your invitation to ${email} no longer waits for an answer, so its link no longer works.`}
+      </p>
+      {waits && (
         <>
-          <p ref={said} tabIndex={-1} className={styles.said}>
-            {`If ${email} belongs to an Account on this server that may manage ${theProfile(profile)}, that person has your invitation in Notifications now.`}
-          </p>
           <p>
             You can also send that person this link. It opens the invitation for that Account only,
             and you see it only this once.
@@ -87,10 +89,6 @@ export function IssuedManagerInvitation({
             </p>
           )}
         </>
-      ) : (
-        <p>
-          {`Your invitation to ${email} no longer waits for an answer, so its link no longer works.`}
-        </p>
       )}
       <div className={styles.actions}>
         {waits && <Button onClick={() => void copy()}>Copy link</Button>}

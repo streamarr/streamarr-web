@@ -194,15 +194,18 @@ describe('inviting a manager', () => {
     const { user } = renderAppAt(detailsOf(ROBIN))
     await invite(user, 'jo@example.com')
     await screen.findByText(LINK)
+    act(() => screen.getByRole('button', { name: 'Copy link' }).focus())
     state.invitations = []
 
     comeBackOnline()
 
-    expect(
-      await screen.findByText(
-        'Your invitation to jo@example.com no longer waits for an answer, so its link no longer works.',
-      ),
-    ).toBeVisible()
+    // For a reader whose focus is elsewhere, as on Done.
+    expect(screen.getByText(/^If jo@example\.com belongs/)).toHaveAttribute('aria-live', 'polite')
+    const ended = await screen.findByText(
+      'Your invitation to jo@example.com no longer waits for an answer, so its link no longer works.',
+    )
+    expect(ended).toBeVisible()
+    await waitFor(() => expect(ended).toHaveFocus())
     expect(screen.queryByText(LINK)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Copy link' })).not.toBeInTheDocument()
     await press(user, 'Done')
