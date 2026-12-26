@@ -123,6 +123,11 @@ export function networkFailure(): Response {
   return HttpResponse.error()
 }
 
+/** What the server answers a request once the session has ended. */
+export function sessionEnded(): Response {
+  return HttpResponse.json({ code: 'AUTHENTICATION_REQUIRED' }, { status: 401 })
+}
+
 /** A request the server, or a proxy before it, fails with a 5xx. */
 export function serverFailure(): Response {
   return new HttpResponse('Internal Server Error', { status: 500 })

@@ -101,7 +101,7 @@ export function laterReadOfThoseReading(client: ApolloClient): () => Promise<unk
  */
 export async function refetchAfterReadsInFlight<TData, TVariables extends OperationVariables>(
   query: ObservableQuery<TData, TVariables>,
-): Promise<unknown> {
+): Promise<ApolloClient.QueryResult<TData>> {
   if (isReading(query)) await query.refetch().catch(() => undefined)
   return query.refetch()
 }

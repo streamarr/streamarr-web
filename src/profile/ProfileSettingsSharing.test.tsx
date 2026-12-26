@@ -210,13 +210,13 @@ describe('Sharing without the right to it', () => {
     serveSettingsProfiles({ managed: [ALEX], watching: ROBIN })
     const { router } = renderAppAt(sharingOf(ROBIN))
 
-    expect(await heading("Robin's languages")).toBeVisible()
-    expect(router.state.location.pathname).toBe('/settings/profile/languages')
+    expect(await heading('Robin')).toBeVisible()
+    expect(router.state.location.pathname).toBe('/settings/profile/details')
     const menu = screen.getByRole('navigation', { name: 'Profile settings' })
     expect(within(menu).queryByRole('link', { name: 'Sharing' })).not.toBeInTheDocument()
   })
 
-  it('shouldOpenLanguagesWhenThePersonChoosesAProfileWithoutSharing', async () => {
+  it('shouldOpenTheProfileSectionWhenThePersonChoosesAProfileWithoutSharing', async () => {
     serveSettingsProfiles({ managed: [ALEX], watching: ROBIN })
     serveShares()
     const { router, user } = renderAppAt(sharingOf(ALEX))
@@ -224,7 +224,7 @@ describe('Sharing without the right to it', () => {
 
     await choose(user, 'Robin, Watching now')
 
-    expect(await heading("Robin's languages")).toBeVisible()
+    expect(await heading('Robin')).toBeVisible()
     act(() => router.history.back())
     expect(await heading('Sharing your Profile')).toBeVisible()
   })
@@ -239,7 +239,7 @@ describe('Sharing without the right to it', () => {
     expect([...asked.reads]).toEqual(['Alex'])
   })
 
-  it('shouldGiveWayToLanguagesAndSaySoWhenTheAccountStopsManagingTheWatchedProfile', async () => {
+  it('shouldGiveWayToTheProfileSectionAndSaySoWhenTheAccountStopsManagingTheWatchedProfile', async () => {
     const state = serveSettingsProfiles({ watching: ROBIN })
     serveShares([[ROBIN, [intoSmithFamily()]]])
     server.use(
@@ -261,7 +261,7 @@ describe('Sharing without the right to it', () => {
 
     await user.click(screen.getByRole('button', { name: 'Stop sharing' }))
 
-    expect(await heading("Robin's languages")).toBeVisible()
+    expect(await heading('Robin')).toBeVisible()
     expect(await screen.findByText('You no longer manage Robin.')).toBeVisible()
     expect(screen.queryByRole('link', { name: 'Sharing' })).not.toBeInTheDocument()
   })
@@ -296,9 +296,9 @@ describe('Sharing without the right to it', () => {
       comeBackOnline()
     }
 
-    expect(await heading("Robin's languages")).toBeVisible()
+    expect(await heading('Robin')).toBeVisible()
     await waitFor(() =>
-      expect(router.state.location.href).toBe(`/settings/profile/languages?profile=${ROBIN.id}`),
+      expect(router.state.location.href).toBe(`/settings/profile/details?profile=${ROBIN.id}`),
     )
     expect(screen.getByRole('status')).not.toBeEmptyDOMElement()
   })
@@ -362,7 +362,7 @@ describe('Sharing without the right to it', () => {
     expect(screen.queryByText(/isn't shared with another Household/)).not.toBeInTheDocument()
     expect(asked.codes.lookUps).toEqual([])
     await user.click(screen.getByRole('button', { name: 'Retry' }))
-    expect(await heading('Your languages')).toBeVisible()
+    expect(await heading('Alex')).toBeVisible()
     expect(asked.codes.lookUps).toEqual([])
     await noticed(ASK_A_MANAGER)
   })
@@ -413,11 +413,11 @@ describe('the share code that a link carries', () => {
     const { codes } = serveShares()
     const { router } = renderAppAt(LINK)
 
-    expect(await heading('Your languages')).toBeVisible()
+    expect(await heading('Alex')).toBeVisible()
 
     await noticed(ASK_A_MANAGER)
     await waitFor(() =>
-      expect(router.state.location.href).toBe(`/settings/profile/languages?profile=${ALEX.id}`),
+      expect(router.state.location.href).toBe(`/settings/profile/details?profile=${ALEX.id}`),
     )
     expect(codes.lookUps).toEqual([])
   })
@@ -426,10 +426,10 @@ describe('the share code that a link carries', () => {
     serveSettingsProfiles({ managed: [], watching: ROBIN })
     const { router } = renderAppAt(LINK)
 
-    expect(await heading("Robin's languages")).toBeVisible()
+    expect(await heading('Robin')).toBeVisible()
 
     await noticed(ASK_A_MANAGER)
-    expect(router.state.location.href).toBe(`/settings/profile/languages?profile=${ROBIN.id}`)
+    expect(router.state.location.href).toBe(`/settings/profile/details?profile=${ROBIN.id}`)
   })
 
   // Someone who has just signed in watches as nobody, and the top bar's reads open the picker.
@@ -473,7 +473,7 @@ describe('the share code that a link carries', () => {
 
       await user.click(await screen.findByRole('button', { name: 'Alex' }))
 
-      expect(await heading('Your languages')).toBeVisible()
+      expect(await heading('Alex')).toBeVisible()
       await noticed(ASK_A_MANAGER)
       expect(codes.lookUps).toEqual([])
     })
@@ -496,8 +496,8 @@ describe('the share code that a link carries', () => {
     serveSettingsProfiles({ managed: [] })
     renderAppAt(SHARING)
 
-    expect(await heading('Your languages')).toBeVisible()
-    await screen.findByRole('list', { name: 'Audio languages' })
+    expect(await heading('Alex')).toBeVisible()
+    await screen.findByText("Your Profile's managers change these settings.")
 
     expect(screen.queryByText(ASK_A_MANAGER)).not.toBeInTheDocument()
   })
@@ -511,9 +511,28 @@ describe('the share code that a link carries', () => {
 
     await choose(user, 'Robin, Watching now')
 
-    expect(await heading("Robin's languages")).toBeVisible()
-    await screen.findByRole('list', { name: 'Audio languages' })
+    expect(await heading('Robin')).toBeVisible()
+    await screen.findByText("Robin's managers change these settings.")
     expect(screen.queryByText(ASK_A_MANAGER)).not.toBeInTheDocument()
+  })
+
+  it('shouldWaitForTheListWhenTheWatchedProfileTurnsOutNotToBeManaged', async () => {
+    serveSettingsProfiles({ managed: [ALEX], watching: ROBIN })
+    serveShares()
+    server.use(graphql.query('ManagedProfiles', networkFailure, { once: true }))
+    const { router, user } = renderAppAt(LINK)
+    await screen.findByText("Couldn't load the Profiles you manage.")
+    await user.click(screen.getByRole('link', { name: 'Profile' }))
+    await screen.findByText("Robin's managers change these settings.")
+
+    act(() => router.history.back())
+    await waitFor(() => expect(router.state.location.pathname).toBe(SHARING))
+    await user.click(await screen.findByRole('button', { name: 'Retry' }))
+
+    expect(
+      await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' }),
+    ).toBeVisible()
+    expect(router.state.location.search).toEqual({ profile: ALEX.id })
   })
 
   it('shouldBeForTheWatchedProfileWhenTheAccountManagesIt', async () => {

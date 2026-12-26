@@ -1,0 +1,46 @@
+.setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-12) var(--spacing-24);
+  overflow-wrap: anywhere;
+}
+
+.words {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: var(--spacing-6);
+  min-width: 0;
+}
+
+.words .label {
+  font-size: var(--font-size-emphasis);
+  font-weight: var(--font-weight-semibold);
+}
+
+.note {
+  color: var(--text-secondary);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-prose);
+  overflow-wrap: anywhere;
+}
+
+.setting + .note {
+  margin-top: var(--spacing-24);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-14);
+  max-width: 480px;
+  margin-top: var(--spacing-6);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-10);
+}

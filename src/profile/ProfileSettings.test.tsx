@@ -103,8 +103,8 @@ describe('the Profile that the address of Profile settings names', () => {
     serveSettingsProfiles()
     const { router } = renderAppAt(`/settings/profile?profile=${ROBIN.id}`)
 
-    expect(await heading("Robin's languages")).toBeVisible()
-    expect(router.state.location.href).toBe(languagesOf(ROBIN))
+    expect(await heading('Robin')).toBeVisible()
+    expect(router.state.location.href).toBe(`/settings/profile/details?profile=${ROBIN.id}`)
   })
 
   it('shouldOpenTheWatchedProfileAndSayWhyWhenTheAccountDoesNotManageTheNamedOne', async () => {

@@ -31,6 +31,7 @@ import { Route as AuthenticatedSettingsHouseholdCodesRouteImport } from './route
 import { Route as AuthenticatedSettingsHouseholdOffersRouteImport } from './routes/_authenticated/settings.household.offers'
 import { Route as AuthenticatedSettingsHouseholdVisitorsRouteImport } from './routes/_authenticated/settings.household.visitors'
 import { Route as AuthenticatedSettingsProfileIndexRouteImport } from './routes/_authenticated/settings.profile.index'
+import { Route as AuthenticatedSettingsProfileDetailsRouteImport } from './routes/_authenticated/settings.profile.details'
 import { Route as AuthenticatedSettingsProfileLanguagesRouteImport } from './routes/_authenticated/settings.profile.languages'
 import { Route as AuthenticatedSettingsProfileSharingRouteImport } from './routes/_authenticated/settings.profile.sharing'
 import { Route as AuthenticatedSettingsServerIndexRouteImport } from './routes/_authenticated/settings.server.index'
@@ -165,6 +166,12 @@ const AuthenticatedSettingsProfileIndexRoute =
     path: '/',
     getParentRoute: () => AuthenticatedSettingsProfileRoute,
   } as any)
+const AuthenticatedSettingsProfileDetailsRoute =
+  AuthenticatedSettingsProfileDetailsRouteImport.update({
+    id: '/details',
+    path: '/details',
+    getParentRoute: () => AuthenticatedSettingsProfileRoute,
+  } as any)
 const AuthenticatedSettingsProfileLanguagesRoute =
   AuthenticatedSettingsProfileLanguagesRouteImport.update({
     id: '/languages',
@@ -240,6 +247,7 @@ export interface FileRoutesByFullPath {
   '/settings/household/codes': typeof AuthenticatedSettingsHouseholdCodesRoute
   '/settings/household/offers': typeof AuthenticatedSettingsHouseholdOffersRoute
   '/settings/household/visitors': typeof AuthenticatedSettingsHouseholdVisitorsRoute
+  '/settings/profile/details': typeof AuthenticatedSettingsProfileDetailsRoute
   '/settings/profile/languages': typeof AuthenticatedSettingsProfileLanguagesRoute
   '/settings/profile/sharing': typeof AuthenticatedSettingsProfileSharingRoute
   '/settings/server/encoding': typeof AuthenticatedSettingsServerEncodingRoute
@@ -269,6 +277,7 @@ export interface FileRoutesByTo {
   '/settings/household/codes': typeof AuthenticatedSettingsHouseholdCodesRoute
   '/settings/household/offers': typeof AuthenticatedSettingsHouseholdOffersRoute
   '/settings/household/visitors': typeof AuthenticatedSettingsHouseholdVisitorsRoute
+  '/settings/profile/details': typeof AuthenticatedSettingsProfileDetailsRoute
   '/settings/profile/languages': typeof AuthenticatedSettingsProfileLanguagesRoute
   '/settings/profile/sharing': typeof AuthenticatedSettingsProfileSharingRoute
   '/settings/server/encoding': typeof AuthenticatedSettingsServerEncodingRoute
@@ -303,6 +312,7 @@ export interface FileRoutesById {
   '/_authenticated/settings/household/codes': typeof AuthenticatedSettingsHouseholdCodesRoute
   '/_authenticated/settings/household/offers': typeof AuthenticatedSettingsHouseholdOffersRoute
   '/_authenticated/settings/household/visitors': typeof AuthenticatedSettingsHouseholdVisitorsRoute
+  '/_authenticated/settings/profile/details': typeof AuthenticatedSettingsProfileDetailsRoute
   '/_authenticated/settings/profile/languages': typeof AuthenticatedSettingsProfileLanguagesRoute
   '/_authenticated/settings/profile/sharing': typeof AuthenticatedSettingsProfileSharingRoute
   '/_authenticated/settings/server/encoding': typeof AuthenticatedSettingsServerEncodingRoute
@@ -337,6 +347,7 @@ export interface FileRouteTypes {
     | '/settings/household/codes'
     | '/settings/household/offers'
     | '/settings/household/visitors'
+    | '/settings/profile/details'
     | '/settings/profile/languages'
     | '/settings/profile/sharing'
     | '/settings/server/encoding'
@@ -366,6 +377,7 @@ export interface FileRouteTypes {
     | '/settings/household/codes'
     | '/settings/household/offers'
     | '/settings/household/visitors'
+    | '/settings/profile/details'
     | '/settings/profile/languages'
     | '/settings/profile/sharing'
     | '/settings/server/encoding'
@@ -399,6 +411,7 @@ export interface FileRouteTypes {
     | '/_authenticated/settings/household/codes'
     | '/_authenticated/settings/household/offers'
     | '/_authenticated/settings/household/visitors'
+    | '/_authenticated/settings/profile/details'
     | '/_authenticated/settings/profile/languages'
     | '/_authenticated/settings/profile/sharing'
     | '/_authenticated/settings/server/encoding'
@@ -576,6 +589,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSettingsProfileIndexRouteImport
       parentRoute: typeof AuthenticatedSettingsProfileRoute
     }
+    '/_authenticated/settings/profile/details': {
+      id: '/_authenticated/settings/profile/details'
+      path: '/details'
+      fullPath: '/settings/profile/details'
+      preLoaderRoute: typeof AuthenticatedSettingsProfileDetailsRouteImport
+      parentRoute: typeof AuthenticatedSettingsProfileRoute
+    }
     '/_authenticated/settings/profile/languages': {
       id: '/_authenticated/settings/profile/languages'
       path: '/languages'
@@ -667,6 +687,7 @@ const AuthenticatedSettingsHouseholdRouteWithChildren =
   )
 
 interface AuthenticatedSettingsProfileRouteChildren {
+  AuthenticatedSettingsProfileDetailsRoute: typeof AuthenticatedSettingsProfileDetailsRoute
   AuthenticatedSettingsProfileLanguagesRoute: typeof AuthenticatedSettingsProfileLanguagesRoute
   AuthenticatedSettingsProfileSharingRoute: typeof AuthenticatedSettingsProfileSharingRoute
   AuthenticatedSettingsProfileIndexRoute: typeof AuthenticatedSettingsProfileIndexRoute
@@ -674,6 +695,8 @@ interface AuthenticatedSettingsProfileRouteChildren {
 
 const AuthenticatedSettingsProfileRouteChildren: AuthenticatedSettingsProfileRouteChildren =
   {
+    AuthenticatedSettingsProfileDetailsRoute:
+      AuthenticatedSettingsProfileDetailsRoute,
     AuthenticatedSettingsProfileLanguagesRoute:
       AuthenticatedSettingsProfileLanguagesRoute,
     AuthenticatedSettingsProfileSharingRoute:

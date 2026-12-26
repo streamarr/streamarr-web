@@ -4,8 +4,7 @@ import { graphql, http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
 import { deferred } from '../test/deferred'
-import { languageSettingsFixture } from '../test/languageFixtures'
-import { meFixture, PROFILE_ID, profileFixture } from '../test/meFixture'
+import { meFixture, profileFixture } from '../test/meFixture'
 import { recentlyAddedShelf } from '../test/recentlyAddedFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
@@ -255,13 +254,13 @@ describe('TopBar', () => {
     expect(within(banner).queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
   })
 
-  it('shouldOpenProfileSettingsAtLanguagesFromTheProfileMenu', async () => {
+  it('shouldOpenProfileSettingsAtTheProfileFromTheProfileMenu', async () => {
     const selected = meFixture({ scope: 'profile', profiles: [profileFixture({ selected: true })] })
     serveSignIn()
     server.use(
       graphql.query('Me', () => HttpResponse.json({ data: { me: selected } })),
-      graphql.query('LanguageSettings', () =>
-        HttpResponse.json({ data: languageSettingsFixture({ selectedId: PROFILE_ID }) }),
+      graphql.query('ProfileDetails', () =>
+        HttpResponse.json({ data: { profileAdministration: null } }),
       ),
     )
     const { user, router } = renderAppAt('/')
@@ -269,7 +268,7 @@ describe('TopBar', () => {
     await user.click(await screen.findByRole('button', { name: /^Profile menu/ }))
     await user.click(screen.getByRole('button', { name: 'Profile settings' }))
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Your languages' })).toBeVisible()
-    expect(router.state.location.pathname).toBe('/settings/profile/languages')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Alex' })).toBeVisible()
+    expect(router.state.location.pathname).toBe('/settings/profile/details')
   })
 })
