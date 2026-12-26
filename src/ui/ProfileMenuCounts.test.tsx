@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { graphql, HttpResponse } from 'msw'
+import { graphql, http, HttpResponse } from 'msw'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { watchingConnection } from '../test/continueWatchingFixtures'
 import { deferred } from '../test/deferred'
@@ -16,6 +16,7 @@ import { serveGraphqlSocket, SOCKET_RECONNECT_DEADLINE_MS } from '../test/graphq
 import { HOUSEHOLD_ID, meFixture, type MeFixture } from '../test/meFixture'
 import {
   answerNotification,
+  hoursAgo,
   notificationEdge,
   followingNotificationChanges,
   notificationsChanged,
@@ -24,6 +25,7 @@ import {
 import { renderAppAt } from '../test/render'
 import { leaveForHome, returnThroughTheProfileMenu, type SettingsPage } from '../test/returnVisits'
 import { server } from '../test/server'
+import { signIn } from '../test/signIn'
 import { liveShare, shareChanged } from '../test/shareChangeFixtures'
 import {
   offer,
@@ -426,6 +428,37 @@ describe('The unread count in the Profile menu', () => {
     expect(reads).toEqual({ unread: 0, offers: 0 })
     expect(socket.isLive('NotificationsChanged')).toBe(false)
   })
+})
+
+it('shouldAskForNothingOfTheAccountBeforeAfterAnotherOneSignsIn', async () => {
+  const { socket } = serveHome()
+  const asked: unknown[] = []
+  const next = heldAnswer({ me: meFixture({ scope: 'profile', householdRole: 'MEMBER' }) })
+  server.use(
+    graphql.query('PendingOfferCount', ({ variables }) => {
+      asked.push(variables)
+      return HttpResponse.json({ data: pendingCountData(1) })
+    }),
+    http.post('/api/auth/refresh/revoke', () => new HttpResponse(null, { status: 204 })),
+    http.post('/api/auth/login', () => {
+      server.use(graphql.query('Me', next.answer))
+      return HttpResponse.json({ accessTokenExpiresAt: hoursAgo(-1), scope: 'profile' })
+    }),
+  )
+  const { router, user } = renderAppAt('/')
+  await followingPendingCount(socket)
+  await user.click(screen.getByRole('button', { name: /^Profile menu/ }))
+  await user.click(await screen.findByRole('button', { name: 'Sign out' }))
+  await screen.findByRole('heading', { name: 'Sign in' })
+  asked.length = 0
+
+  await signIn(user)
+  await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+  next.release()
+  await screen.findByRole('button', { name: /^Profile menu/ })
+
+  expect(asked).toEqual([])
+  expect(socket.isLive('PendingOfferCountChanged')).toBe(false)
 })
 
 function pendingCountData(pendingOfferCount: number) {

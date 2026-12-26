@@ -1,5 +1,5 @@
 import { useQuery } from '@apollo/client/react'
-import { MeDocument } from '../graphql/generated/graphql'
+import { MeDocument, type MeQuery } from '../graphql/generated/graphql'
 import { LiveShelvesProvider } from '../home/LiveShelvesProvider'
 import { LibraryContentsProvider } from '../library/LibraryContentsProvider'
 import {
@@ -8,6 +8,7 @@ import {
   useLocation,
   useRouterState,
 } from '@tanstack/react-router'
+import { useState } from 'react'
 import type { SessionStore } from '../auth/session'
 import type { SubscriptionTransport } from '../graphql/subscriptionTransport'
 import type { FileRouteTypes } from '../routeTree.gen'
@@ -61,14 +62,17 @@ function RootLayout() {
     select: (state) => state.matches.some((match) => CEREMONY_ROUTES.has(match.routeId)),
   })
   const me = useQuery(MeDocument, { skip: !signedIn })
-  const current = (me.data ?? me.previousData)?.me
-  const profileId = current?.selectedProfile?.id
+  const profileId = (me.data ?? me.previousData)?.me.selectedProfile?.id
+  // A switch reads Me again, and what was known before it holds until then, but not past a sign-out.
+  const [known, setKnown] = useState<MeQuery['me']>()
+  const current = signedIn ? (me.data?.me ?? known) : undefined
+  if (current !== known) setKnown(current)
   const pathname = useLocation({ select: (location) => location.pathname })
   const { subscriptions } = Route.useRouteContext()
   return (
     <AmbientThemeProvider>
       <SwitchFocusProvider pathname={pathname}>
-        <MenuCountsProvider me={signedIn && !ceremony ? current : undefined}>
+        <MenuCountsProvider me={ceremony ? undefined : current}>
           <LibraryContentsProvider profileId={profileId} pathname={pathname}>
             <LiveShelvesProvider
               profileId={profileId}
