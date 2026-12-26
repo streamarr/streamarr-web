@@ -367,6 +367,7 @@ describe('Sharing without the right to it', () => {
     await user.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await heading('Your languages')).toBeVisible()
     expect(asked.codes.lookUps).toEqual([])
+    await noticed(ASK_A_MANAGER)
   })
 
   it('shouldWaitForTheListBeforeItSaysWhereAWatchedProfileIsShared', async () => {
@@ -402,8 +403,61 @@ describe('Sharing without the right to it', () => {
   })
 })
 
+const LINK = `${SHARING}?code=${SHARE_CODE}`
+const ASK_A_MANAGER =
+  'Only someone who manages this Profile can share it. Ask them to open the link.'
+/** The page's own notice, which a screen reader hears. */
+const noticed = async (words: string) =>
+  expect((await screen.findByText(words)).closest('output')).toBeVisible()
+
 describe('the share code that a link carries', () => {
-  const LINK = `${SHARING}?code=${SHARE_CODE}`
+  it('shouldTellAPersonWhoMayNotShareWhoCanOpenTheLink', async () => {
+    serveSettingsProfiles({ managed: [] })
+    const { codes } = serveShares()
+    const { router } = renderAppAt(LINK)
+
+    expect(await heading('Your languages')).toBeVisible()
+
+    await noticed(ASK_A_MANAGER)
+    await waitFor(() =>
+      expect(router.state.location.href).toBe(`/settings/profile/languages?profile=${ALEX.id}`),
+    )
+    expect(codes.lookUps).toEqual([])
+  })
+
+  it('shouldTellThemTooWhenTheyWatchAsAProfileThatTheyDoNotManage', async () => {
+    serveSettingsProfiles({ managed: [], watching: ROBIN })
+    const { router } = renderAppAt(LINK)
+
+    expect(await heading("Robin's languages")).toBeVisible()
+
+    await noticed(ASK_A_MANAGER)
+    expect(router.state.location.href).toBe(`/settings/profile/languages?profile=${ROBIN.id}`)
+  })
+
+  it('shouldSayNothingOfALinkWhenThePersonOpensSharingWithoutACode', async () => {
+    serveSettingsProfiles({ managed: [] })
+    renderAppAt(SHARING)
+
+    expect(await heading('Your languages')).toBeVisible()
+    await screen.findByRole('list', { name: 'Audio languages' })
+
+    expect(screen.queryByText(ASK_A_MANAGER)).not.toBeInTheDocument()
+  })
+
+  // The link has led to Sharing, so what comes later has nothing to do with it.
+  it('shouldSayNothingOfTheLinkWhenThePersonLeavesSharingLater', async () => {
+    serveSettingsProfiles({ managed: [ALEX], watching: ROBIN })
+    serveShares()
+    const { user } = renderAppAt(LINK)
+    await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' })
+
+    await choose(user, 'Robin, Watching now')
+
+    expect(await heading("Robin's languages")).toBeVisible()
+    await screen.findByRole('list', { name: 'Audio languages' })
+    expect(screen.queryByText(ASK_A_MANAGER)).not.toBeInTheDocument()
+  })
 
   it('shouldBeForTheWatchedProfileWhenTheAccountManagesIt', async () => {
     serveSettingsProfiles({ watching: ROBIN })

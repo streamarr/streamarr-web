@@ -31,6 +31,7 @@ export function useAddressedProfile(
   complete: boolean,
 ) {
   const { profile: asked } = useSearch({ from: '/_authenticated/settings/profile' })
+  const { code } = useSearch({ strict: false })
   const navigate = useNavigate()
   // From the pages that have opened, as the search is, so that the two never tell of two addresses.
   const sharing = useChildMatches({
@@ -42,14 +43,24 @@ export function useAddressedProfile(
   // The managed Profile that the page showed last, to tell a right that ended from none at all.
   const [managed, setManaged] = useState<SettingsProfile | null>(null)
 
-  const open = (profile: SettingsProfile, { replace = false }: { replace?: boolean } = {}) =>
+  // Whether a share code's link led here, until it is known whether its Profile has Sharing.
+  const [linked, setLinked] = useState(code !== undefined)
+
+  function open(profile: SettingsProfile, { replace = false }: { replace?: boolean } = {}) {
+    const toLanguages = sharing && hasSharing(profile) === false
     void navigate({
-      to: sharing && hasSharing(profile) === false ? LANGUAGES : '.',
-      search: (search) => ({ ...search, profile: profile.id }),
+      to: toLanguages ? LANGUAGES : '.',
+      // Sharing takes a link's code out of the address once it opens.
+      search: (search) => ({
+        ...search,
+        profile: profile.id,
+        ...(toLanguages && { code: undefined }),
+      }),
       replace,
       // Nothing the person typed about a Profile can be sent once it has no page.
       ignoreBlocker: replace,
     })
+  }
 
   // Only the whole list can tell that the Account doesn't manage a Profile.
   const unknown = complete && asked !== undefined && !chosen
@@ -72,6 +83,16 @@ export function useAddressedProfile(
   }
 
   const withoutPage = sharing && chosen !== undefined && hasSharing(chosen) === false
+  const opened = complete && sharing && chosen !== undefined && hasSharing(chosen) === true
+  if (linked && (opened || withoutPage)) setLinked(false)
+  if (linked && withoutPage) {
+    setLanding({
+      profileId: chosen.id,
+      text: 'Only someone who manages this Profile can share it. Ask them to open the link.',
+      // With the code still in the address, Sharing never opened, so it held no focus.
+      inPlace: code !== undefined,
+    })
+  }
   const unsettled = asked === undefined || unknown || withoutPage
   const settle = useEffectEvent(() => {
     if (next) open(next, { replace: true })
