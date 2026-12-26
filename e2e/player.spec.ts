@@ -1257,6 +1257,24 @@ test.describe('with a touch screen', () => {
     expect(pressed).toEqual(Array(4).fill(ORIGINAL_EXPLANATION))
   })
 
+  test('on a phone a tap anywhere in that square still lands on the caution while its message shows above the menu', async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 667 })
+    await openPlayerShowingMedia(page, request)
+    const chip = await startOriginalWithAnEncode(page)
+    await chip.tap()
+    const menu = page.getByRole('menu', { name: 'Quality' })
+    const caution = headingCaution(page, ORIGINAL_EXPLANATION)
+    await caution.tap()
+    await expect(shownMessage(menu, ORIGINAL_EXPLANATION)).toBeVisible()
+
+    const pressed = await pressesAt(page, await edgesOfTheTargetAround(caution, 44))
+
+    expect(pressed).toEqual(Array(4).fill(ORIGINAL_EXPLANATION))
+  })
+
   test("the focus ring on the caution in the Quality menu's heading leaves the menu's name clear", async ({
     page,
     request,

@@ -203,6 +203,12 @@
   content: '';
   position: absolute;
   --bridge: calc(8px + var(--border-width-hairline) + var(--spacing-10) + 2px);
+
+  /* Nothing hovers a touch screen, and the strip would cover the top of the caution's 44px target
+     there. */
+  @media (pointer: coarse) {
+    content: none;
+  }
 }
 
 .explanation[data-side='start']::after {
