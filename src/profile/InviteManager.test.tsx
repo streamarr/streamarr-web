@@ -1,0 +1,261 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import { graphql, HttpResponse } from 'msw'
+import { describe, expect, it, vi } from 'vitest'
+import { deferred } from '../test/deferred'
+import { comeBackOnline, networkFailure } from '../test/graphqlResponses'
+import { INVITATION_CODE, managerInvitation } from '../test/profileManagersFixtures'
+import { renderAppAt } from '../test/render'
+import { server } from '../test/server'
+import {
+  ALEX,
+  failReadsOfTheRight,
+  ROBIN,
+  serveSettingsProfiles,
+  type TestProfile,
+} from '../test/settingsProfiles'
+import { textsIn } from '../test/textsIn'
+
+type User = ReturnType<typeof renderAppAt>['user']
+
+const detailsOf = ({ id }: TestProfile) => `/settings/profile/details?profile=${id}`
+const LINK = `${window.location.origin}/manager-invitation?code=${INVITATION_CODE}`
+const row = () => screen.findByRole('region', { name: 'Managers' })
+const field = () => screen.getByRole('textbox', { name: 'Email of the person to invite' })
+const press = async (user: User, name: string) =>
+  user.click(await screen.findByRole('button', { name }))
+const status = (text: string) =>
+  waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(text))
+
+async function invite(user: User, email: string) {
+  await press(user, 'Invite a manager')
+  await user.type(field(), `${email}{Enter}`)
+}
+
+describe('inviting a manager', () => {
+  it('shouldInviteAPersonByEmailInTheRow', async () => {
+    const state = serveSettingsProfiles()
+    const { user } = renderAppAt(detailsOf(ROBIN))
+
+    await press(user, 'Invite a manager')
+    expect(field()).toHaveFocus()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send invitation' })).toBeDisabled()
+    await user.type(field(), ' jo@example.com ')
+    await press(user, 'Send invitation')
+
+    const said = await screen.findByText(
+      "If jo@example.com belongs to an Account on this server that may manage Robin's Profile, that person has your invitation in Notifications now.",
+    )
+    expect(said).toHaveFocus()
+    expect(state.managerChanges).toEqual([['invite', 'Robin', 'jo@example.com']])
+    expect(within(await row()).getByText('You invited this person')).toBeVisible()
+  })
+
+  it('shouldShowTheLinkOnceForThePersonToSend', async () => {
+    serveSettingsProfiles()
+    const { user } = renderAppAt(detailsOf(ROBIN))
+    await invite(user, 'jo@example.com')
+
+    expect(await screen.findByText(LINK)).toBeVisible()
+    expect(
+      screen.getByText(
+        'You can also send that person this link. It opens the invitation for that Account only, and you see it only this once.',
+      ),
+    ).toBeVisible()
+    await press(user, 'Copy link')
+    await status('Link copied.')
+    expect(await navigator.clipboard.readText()).toBe(LINK)
+    await press(user, 'Done')
+
+    expect(screen.queryByText(LINK)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Invite a manager' })).toHaveFocus()
+    expect(within(await row()).getByText('jo@example.com')).toBeVisible()
+  })
+
+  it('shouldSelectTheLinkWhenTheBrowserDoesNotCopyIt', async () => {
+    serveSettingsProfiles()
+    const { user } = renderAppAt(detailsOf(ROBIN))
+    await invite(user, 'jo@example.com')
+    await screen.findByText(LINK)
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(
+      new DOMException('Write permission denied.', 'NotAllowedError'),
+    )
+
+    await press(user, 'Copy link')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't copy the link. Your browser blocked this site from using the clipboard. The link is selected, so you can copy it yourself.",
+    )
+    expect(document.getSelection()?.toString()).toBe(LINK)
+  })
+
+  it('shouldKeepTheCodeOutOfTheAddressAndOutOfWhatTheClientHolds', async () => {
+    serveSettingsProfiles()
+    const { apolloClient, router, user } = renderAppAt(detailsOf(ROBIN))
+    const visited: string[] = []
+    router.subscribe('onBeforeNavigate', ({ toLocation }) => visited.push(toLocation.href))
+    const write = vi.spyOn(apolloClient.cache, 'write')
+
+    await invite(user, 'jo@example.com')
+    await screen.findByText(LINK)
+
+    expect(JSON.stringify([visited, write.mock.calls])).not.toContain(INVITATION_CODE)
+    expect(textsIn(apolloClient)).toContain('jo@example.com')
+    expect(textsIn(apolloClient).filter((text) => text.includes(INVITATION_CODE))).toEqual([])
+  })
+
+  it.each([
+    ['Enter a valid email address.', 'EmailInvalidError', 'jo'],
+    [
+      'Ten invitations to manage this Profile already wait for an answer. Cancel one before inviting someone else.',
+      'ManagerInvitationLimitReachedError',
+      'jo@example.com',
+    ],
+  ])('shouldKeepTheEmailWithTheServersWords(%s)', async (message, __typename, email) => {
+    serveSettingsProfiles()
+    server.use(
+      graphql.mutation('InviteProfileManager', () =>
+        HttpResponse.json({
+          data: { inviteProfileManager: { issued: null, userErrors: [{ __typename, message }] } },
+        }),
+      ),
+    )
+    const { user } = renderAppAt(detailsOf(ROBIN))
+
+    await invite(user, email)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(field()).toHaveValue(email)
+    expect(field()).toHaveFocus()
+    await user.type(field(), 'n')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shouldSayThatTheInvitationIsNotConfirmedWhenTheAnswerIsLost', async () => {
+    const state = serveSettingsProfiles()
+    server.use(
+      graphql.mutation(
+        'InviteProfileManager',
+        () => {
+          state.invitations = [managerInvitation()]
+          return networkFailure()
+        },
+        { once: true },
+      ),
+    )
+    const { user } = renderAppAt(detailsOf(ROBIN))
+
+    await invite(user, 'jo@example.com')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't confirm that jo@example.com was invited. Send the invitation again. It takes the place of the first one.",
+    )
+    // The server had made it, so it is in the list.
+    expect(await within(await row()).findByText('You invited this person')).toBeVisible()
+    await press(user, 'Send invitation')
+    expect(await screen.findByText(LINK)).toBeVisible()
+    expect(within(await row()).getAllByText('You invited this person')).toHaveLength(1)
+  })
+
+  it('shouldSendOneInvitationWhileTheAnswerIsOnItsWay', async () => {
+    const state = serveSettingsProfiles()
+    const { promise, resolve } = deferred()
+    server.use(
+      graphql.mutation(
+        'InviteProfileManager',
+        async () => {
+          await promise
+          return undefined
+        },
+        { once: true },
+      ),
+    )
+    const { user } = renderAppAt(detailsOf(ROBIN))
+
+    await invite(user, 'jo@example.com')
+    await user.type(field(), 'x{Enter}')
+    expect(field()).toHaveValue('jo@example.com')
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    resolve()
+
+    await screen.findByText(LINK)
+    expect(state.managerChanges).toHaveLength(1)
+  })
+
+  it('shouldSayThatTheLinkNoLongerWorksWhenItsInvitationIsOver', async () => {
+    const state = serveSettingsProfiles()
+    const { user } = renderAppAt(detailsOf(ROBIN))
+    await invite(user, 'jo@example.com')
+    await screen.findByText(LINK)
+    state.invitations = []
+
+    comeBackOnline()
+
+    expect(
+      await screen.findByText(
+        'Your invitation to jo@example.com no longer waits for an answer, so its link no longer works.',
+      ),
+    ).toBeVisible()
+    expect(screen.queryByText(LINK)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Copy link' })).not.toBeInTheDocument()
+    await press(user, 'Done')
+    expect(screen.getByRole('button', { name: 'Invite a manager' })).toHaveFocus()
+  })
+
+  it('shouldKeepTheLinkWhenTheListCannotBeReadAfterIt', async () => {
+    serveSettingsProfiles()
+    const { user } = renderAppAt(detailsOf(ROBIN))
+    await screen.findByRole('button', { name: 'Invite a manager' })
+    await within(await row()).findByText('You')
+    server.use(graphql.query('ProfileManagers', networkFailure))
+
+    await invite(user, 'jo@example.com')
+
+    expect(await screen.findByText(LINK)).toBeVisible()
+    expect(within(await row()).getByRole('alert')).toHaveTextContent(
+      "Couldn't load who manages Robin's Profile.",
+    )
+    expect(within(await row()).getByText('You')).toBeVisible()
+  })
+
+  it('shouldAskBeforeATypedEmailIsLost', async () => {
+    serveSettingsProfiles()
+    const { user } = renderAppAt(detailsOf(ROBIN))
+    await press(user, 'Invite a manager')
+    await user.type(field(), 'jo@example.com')
+
+    await user.click(screen.getByRole('link', { name: 'Languages' }))
+
+    const question = await screen.findByRole('dialog', { name: 'Discard the invitation?' })
+    expect(question).toHaveTextContent("The invitation to manage Robin's Profile hasn't been sent.")
+    await user.click(within(question).getByRole('button', { name: 'Keep editing' }))
+    await waitFor(() => expect(field()).toHaveFocus())
+    expect(field()).toHaveValue('jo@example.com')
+  })
+
+  it('shouldCloseTheFormWhenThePersonCancels', async () => {
+    const state = serveSettingsProfiles()
+    const { user } = renderAppAt(detailsOf(ROBIN))
+    await press(user, 'Invite a manager')
+    await user.type(field(), 'jo@example.com')
+
+    await press(user, 'Cancel')
+
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Invite a manager' })).toHaveFocus()
+    expect(state.managerChanges).toEqual([])
+  })
+
+  it('shouldSayThatManagementEndedWhenTheAccountMayNoLongerInvite', async () => {
+    const state = serveSettingsProfiles()
+    const { user } = renderAppAt(detailsOf(ROBIN))
+    await press(user, 'Invite a manager')
+    state.managed = [ALEX]
+    failReadsOfTheRight()
+
+    await user.type(field(), 'jo@example.com{Enter}')
+
+    await status('You no longer manage Robin.')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Alex' })).toBeVisible()
+  })
+})

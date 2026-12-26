@@ -37,3 +37,24 @@ query ProfileManagers($profileId: ID!) {
     }
   }
 }
+
+mutation InviteProfileManager($input: InviteProfileManagerInput!) {
+  inviteProfileManager(input: $input) {
+    issued {
+      __typename
+      code
+      invitation {
+        ...ManagerInvitationFields
+      }
+    }
+    userErrors {
+      __typename
+      ... on MutationError {
+        message
+      }
+      ... on ProfileManagersOnlyError {
+        reason
+      }
+    }
+  }
+}

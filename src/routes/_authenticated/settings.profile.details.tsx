@@ -9,5 +9,14 @@ export const Route = createFileRoute('/_authenticated/settings/profile/details')
 // What the person typed, and what the server said of it, stay with the Profile that they are about.
 function DetailsPage() {
   const { profile, checkManaged } = useOpenProfile()
-  return <ProfileDetails key={profile.id} profile={profile} readManagedAgain={checkManaged} />
+  // A page served over plain http, as on a LAN, gets no clipboard: a link is copied the older way.
+  const clipboard = (navigator.clipboard as Clipboard | undefined) ?? null
+  return (
+    <ProfileDetails
+      key={profile.id}
+      profile={profile}
+      readManagedAgain={checkManaged}
+      linkSource={{ clipboard, origin: window.location.origin }}
+    />
+  )
 }

@@ -49,8 +49,34 @@
 }
 
 .below {
+  display: flex;
   flex: 1 0 100%;
+  flex-direction: column;
+  gap: var(--spacing-20);
   min-width: 0;
+}
+
+/* What the person reads once keeps its reading width beside the cards under it. */
+.issued {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-14);
+  max-width: 560px;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-prose);
+}
+
+.said {
+  composes: focusRing from '../styles/focus.module.css';
+  border-radius: var(--radius-sm);
+}
+
+.link {
+  padding: var(--spacing-12) var(--spacing-14);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel-strong);
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 
 /* No larger than the name of the setting that it is about. */

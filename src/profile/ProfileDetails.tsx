@@ -13,6 +13,7 @@ import { FailureRow } from '../ui/Failure'
 import { PageNotice } from '../ui/PageNotice'
 import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
+import type { LinkSource } from './IssuedManagerInvitation'
 import { useLandingNotice } from './landingNotice'
 import { ProfileHeading } from './ProfileHeading'
 import { ProfileManagersSetting } from './ProfileManagersSetting'
@@ -28,10 +29,12 @@ import styles from './ProfileDetails.module.css'
 export function ProfileDetails({
   profile: listed,
   readManagedAgain,
+  linkSource,
 }: Readonly<{
   profile: SettingsProfile
   /** Asks the server again whom the Account manages. */
   readManagedAgain: () => Promise<void>
+  linkSource: LinkSource
 }>) {
   const { cache } = useApolloClient()
   const query = useQuery(ProfileDetailsDocument, {
@@ -97,6 +100,7 @@ export function ProfileDetails({
           profile={profile}
           details={details}
           readManagedAgain={readManagedAgain}
+          linkSource={linkSource}
           onChanged={announce}
         />
       )}
@@ -108,12 +112,14 @@ function Settings({
   profile,
   details,
   readManagedAgain,
+  linkSource,
   onChanged,
 }: Readonly<{
   profile: SettingsProfile
   details: ProfileDetailsFieldsFragment | null
   readManagedAgain: () => Promise<void>
-  onChanged: (notice: string) => void
+  linkSource: LinkSource
+  onChanged: ReturnType<typeof usePageNotice>['announce']
 }>) {
   const changes = useProfileChanges(profile, readManagedAgain)
   const editable = !!details?.readerAuthority
@@ -135,7 +141,14 @@ function Settings({
           onChanged={onChanged}
         />
       )}
-      {details?.readerAuthority === 'MANAGES' && <ProfileManagersSetting profile={profile} />}
+      {details?.readerAuthority === 'MANAGES' && (
+        <ProfileManagersSetting
+          profile={profile}
+          readManagedAgain={readManagedAgain}
+          linkSource={linkSource}
+          onChanged={onChanged}
+        />
+      )}
       {details && !editable && (
         <ProfileSetting label="PIN">
           <PinState profile={profile} configured={details.pinConfigured} />

@@ -12,6 +12,7 @@ import {
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 import { ALEX, ROBIN, SAM, serveSettingsProfiles, type TestProfile } from '../test/settingsProfiles'
+import { textsIn } from '../test/textsIn'
 
 type User = ReturnType<typeof renderAppAt>['user']
 
@@ -25,17 +26,6 @@ const press = async (user: User, name: string) =>
   user.click(await screen.findByRole('button', { name }))
 const status = (text: string) =>
   waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(text))
-
-/** Every text that an object holds, however deep. */
-function textsIn(root: object): string[] {
-  const seen = new Set<unknown>([root])
-  for (const each of seen) {
-    if (typeof each !== 'object' || each === null) continue
-    const held: Iterable<unknown> = each instanceof Map || each instanceof Set ? each : []
-    for (const value of [...held, ...(Object.values(each) as unknown[])]) seen.add(value)
-  }
-  return [...seen].filter((each) => typeof each === 'string')
-}
 
 describe('setting the PIN of a Profile', () => {
   it('shouldTakeFourToEightDigitsInTheRow', async () => {

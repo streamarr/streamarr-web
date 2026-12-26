@@ -12,6 +12,7 @@ import type {
   SetProfileLanguagePreferencesMutation,
   SetProfileLanguagePreferencesMutationVariables,
 } from '../graphql/generated/graphql'
+import { networkFailure } from './graphqlResponses'
 import { languageSettingsFixture, profileLanguagesFixture } from './languageFixtures'
 import { HOUSEHOLD_ID, meFixture, PROFILE_ID, profileFixture } from './meFixture'
 import { profileDetailsHandlers } from './profileDetailsFixtures'
@@ -85,6 +86,7 @@ export function serveSettingsProfiles({
     pinNeeded: null as string | null,
     managers: new Map() as ServedManagers['managers'],
     invitations: [] as ServedManagers['invitations'],
+    managerChanges: [] as string[][],
     pagesAsked: [] as (string | null)[],
     sent: [] as [string, Language[]][],
     languages: new Map(languages.map(([{ id }, language]) => [id, [language]])),
@@ -191,4 +193,12 @@ export function serveSettingsProfiles({
     ...profileManagerHandlers(state),
   )
   return state
+}
+
+/** Fails each read that could tell the page of a right that ended, so that a refusal must do so. */
+export function failReadsOfTheRight() {
+  server.use(
+    graphql.query('ProfileDetails', networkFailure),
+    graphql.query('ManagedProfiles', networkFailure),
+  )
 }

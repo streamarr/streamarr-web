@@ -1,5 +1,7 @@
 import { graphql, HttpResponse } from 'msw'
 import type {
+  InviteProfileManagerMutation,
+  InviteProfileManagerMutationVariables,
   ManagerInvitationFieldsFragment,
   ProfileManagersQuery,
   ProfileManagersQueryVariables,
@@ -52,12 +54,22 @@ export interface ServedManagers {
   managers: Map<string, ManagerNode[]>
   /** The invitations that wait, newest first. */
   invitations: ManagerInvitationFieldsFragment[]
+  /** Each change of the managers that reached the server, with the Profile that it names. */
+  managerChanges: string[][]
 }
+
+/** The code of every invitation that these handlers issue. */
+export const INVITATION_CODE = 'mgr-4f9c2d7e81'
 
 /** Answers who manages a Profile, and nothing to an Account that doesn't. */
 export function profileManagerHandlers(state: ServedManagers) {
   const manages = (id: string) => state.managed.some((each) => each.id === id)
   const managersOf = (id: string) => state.managers.get(id) ?? [ALEX_MANAGES]
+  const nameOf = (id: string) => state.managed.find((each) => each.id === id)?.name ?? id
+  const refusalFor = (id: string) =>
+    manages(id)
+      ? null
+      : { __typename: 'ProfileNotFoundError' as const, message: 'Profile not found.' }
 
   return [
     graphql.query<ProfileManagersQuery, ProfileManagersQueryVariables>(
@@ -78,6 +90,52 @@ export function profileManagerHandlers(state: ServedManagers) {
               edges: state.invitations
                 .filter((each) => manages(id) && each.profileId === id)
                 .map((node) => ({ __typename: 'ManagerInvitationEdge', node })),
+            },
+          },
+        })
+      },
+    ),
+    graphql.mutation<InviteProfileManagerMutation, InviteProfileManagerMutationVariables>(
+      'InviteProfileManager',
+      ({ variables: { input } }) => {
+        const id = String(input.profileId)
+        const email = input.email.trim()
+        state.managerChanges.push(['invite', nameOf(id), email])
+        const refusal =
+          refusalFor(id) ??
+          (email.includes('@')
+            ? null
+            : {
+                __typename: 'EmailInvalidError' as const,
+                message: 'Enter a valid email address.',
+              })
+        if (refusal) {
+          return HttpResponse.json({
+            data: { inviteProfileManager: { issued: null, userErrors: [refusal] } },
+          })
+        }
+        const invitation = managerInvitation({
+          id: `invitation-${state.managerChanges.length}`,
+          profileId: id,
+          profileName: nameOf(id),
+          recipientEmail: email,
+        })
+        // A new invitation to an address takes the place of the one that waits.
+        state.invitations = [
+          invitation,
+          ...state.invitations.filter(
+            (each) => each.profileId !== id || each.recipientEmail !== email,
+          ),
+        ]
+        return HttpResponse.json({
+          data: {
+            inviteProfileManager: {
+              issued: {
+                __typename: 'IssuedManagerInvitation',
+                code: INVITATION_CODE,
+                invitation,
+              },
+              userErrors: [],
             },
           },
         })
