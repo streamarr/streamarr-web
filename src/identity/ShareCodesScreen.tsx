@@ -100,32 +100,10 @@ function ShareCodesContent({
   )
 }
 
-function HouseholdShareCodes({
-  household,
-  clipboard,
-  origin,
-  announce,
-}: Readonly<{
-  household: Household
-  clipboard: CodeClipboard
-  origin: string
-  announce: Announce
-}>) {
-  // Codes are issued, spent and withdrawn elsewhere, so a visit shows only the server's answer.
-  const query = useQuery(HouseholdShareCodesDocument, {
-    variables: { householdId: household.id },
-    fetchPolicy: 'network-only',
-    // Both reads meet what the cache knows, or one from before would overwrite the end of a code.
-    refetchWritePolicy: 'merge',
-  })
-  // The answer carries the code, which no cache may keep.
-  const [issueCode] = useMutation(IssueShareCodeDocument, { fetchPolicy: 'no-cache' })
-  const [withdraw] = useMutation(WithdrawShareCodeDocument)
+/** The code that the admin issued, on the page until they are done with it, and what became of it. */
+function useIssuedCode() {
+  const client = useApolloClient()
   const [shown, setShown] = useState<Issued | null>(null)
-  const [refusal, setRefusal] = useState<string | null>(null)
-  const [withdrawFailure, setWithdrawFailure] = useState<WithdrawFailure | null>(null)
-  /** The change on its way. A change stays on its way until the read after the change lands. */
-  const [change, setChange] = useState<Change | null>(null)
   const statusRead = useQuery(IssuedShareCodeStatusDocument, {
     variables: { shareCodeId: shown?.shareCode.id ?? '' },
     skip: shown === null,
@@ -138,7 +116,6 @@ function HouseholdShareCodes({
   const codeId = shown?.shareCode.id
   const codeStatus = shown?.shareCode.status
   const readStatus = statusRead.refetch
-  const client = useApolloClient()
   useEffect(() => {
     if (!codeId || !atDeadline || codeStatus !== 'LIVE') return
     let current = true
@@ -164,12 +141,46 @@ function HouseholdShareCodes({
   if (shown && latest === null && shown.code !== null) {
     setShown({ ...shown, code: null })
   }
+  return {
+    shown,
+    setShown,
+    // Past its time the code can't work, whatever the last answer about it said.
+    code: atDeadline ? null : (shown?.code ?? null),
+    statusRead,
+  }
+}
+
+function HouseholdShareCodes({
+  household,
+  clipboard,
+  origin,
+  announce,
+}: Readonly<{
+  household: Household
+  clipboard: CodeClipboard
+  origin: string
+  announce: Announce
+}>) {
+  const client = useApolloClient()
+  // Codes are issued, spent and withdrawn elsewhere, so a visit shows only the server's answer.
+  const query = useQuery(HouseholdShareCodesDocument, {
+    variables: { householdId: household.id },
+    fetchPolicy: 'network-only',
+    // Both reads meet what the cache knows, or one from before would overwrite the end of a code.
+    refetchWritePolicy: 'merge',
+  })
+  // The answer carries the code, which no cache may keep.
+  const [issueCode] = useMutation(IssueShareCodeDocument, { fetchPolicy: 'no-cache' })
+  const [withdraw] = useMutation(WithdrawShareCodeDocument)
+  const { shown, setShown, code: shownCode, statusRead } = useIssuedCode()
+  const [refusal, setRefusal] = useState<string | null>(null)
+  const [withdrawFailure, setWithdrawFailure] = useState<WithdrawFailure | null>(null)
+  /** The change on its way. A change stays on its way until the read after the change lands. */
+  const [change, setChange] = useState<Change | null>(null)
   // Apollo answers a read sent while the same read is on its way with the earlier read's answer,
   // and that answer can predate a change. So no change starts while another change, or the first
   // read of the codes, is on its way.
   const waiting = change !== null || (query.loading && !query.data)
-  // Past its time the code can't work, whatever the last answer about it said.
-  const shownCode = atDeadline ? null : (shown?.code ?? null)
   const issueAction = useRef<HTMLButtonElement>(null)
   /**
    * Set when the admin closes the issued panel, or when the panel closes while it holds focus, so
