@@ -174,6 +174,18 @@ describe('revalidation', () => {
     })
   })
 
+  it('shouldSendNoFollowUpReadWhenUninstalledDuringARefetch', async () => {
+    const page = setup()
+    page.goOnline()
+    page.recover()
+
+    page.uninstall()
+    page.finishRefetch()
+    await settled()
+
+    expect(page.refetchActive).toHaveBeenCalledOnce()
+  })
+
   it('shouldStopListeningWhenUninstalled', () => {
     const page = setup({ visibilityState: 'hidden' })
 

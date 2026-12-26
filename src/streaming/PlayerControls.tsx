@@ -169,6 +169,7 @@ export function PlayerControls({
   videoState,
   onSeek,
   tracks,
+  endedUnattached,
   quality,
   onChooseQuality,
   onToggleHdr,
@@ -199,6 +200,8 @@ export function PlayerControls({
   onSeek: (seconds: number) => void
   /** The attached stream's tracks; null while no stream is attached. */
   tracks: TrackSource | null
+  /** Whether playback ended without a stream attached; Play then starts it from the top. */
+  endedUnattached: boolean
   quality: QualityMenu
   onChooseQuality: (choice: VideoQuality) => void
   onToggleHdr: () => void
@@ -230,6 +233,7 @@ export function PlayerControls({
 }>) {
   const [scrub, setScrub] = useState<Scrub | null>(null)
   const attached = tracks !== null
+  const playable = attached || endedUnattached
   const streamTracks = useStreamTracks(tracks)
   const { audio } = streamTracks
   const choices = {
@@ -246,7 +250,7 @@ export function PlayerControls({
   const durationTimecode = durationKnown ? timecodeAt(videoState.duration) : null
   const seekable = attached && durationKnown
   const position = scrub?.at === 'dragging' ? scrub.seconds : videoState.currentTime
-  useSpaceToPlayOrPause(attached, togglePaused)
+  useSpaceToPlayOrPause(playable, togglePaused)
 
   function chooseSubtitleRow(id: SubtitleRowId) {
     const extracted = extractedSubtitles.find((track) => extractedId(track) === id)
@@ -366,7 +370,7 @@ export function PlayerControls({
             type="button"
             className={`${styles.iconButton} ${styles.playPause}`}
             aria-label={videoState.paused ? 'Play' : 'Pause'}
-            disabled={!attached}
+            disabled={!playable}
             onClick={togglePaused}
           >
             <Icon

@@ -324,6 +324,8 @@ export function Player({
   const sourcePhase = reported?.start === choice.start ? reported.phase : STARTING
   // The choice whose playback has shown a frame, which Retry no longer resumes where it was picked.
   const playedChoice = useRef<ChoiceRequest>(null)
+  // The start whose playback ended with no stream attached: the viewer goes on only from the top.
+  const endedStart = useRef<PlaybackStart>(null)
   const {
     marks,
     cautions,
@@ -467,6 +469,7 @@ export function Player({
     // The menu follows what an attached stream session burns in, unless a newer pick is on its way.
     const reportSourcePhase = (phase: SourcePhase) => {
       setReported({ start: choice.start, phase })
+      if (phase.at === 'ended') endedStart.current = choice.start
       if (phase.at !== 'attached') return
       servedTracks.current = phase.subtitles.subtitleTracks
       burnedInTrack.current = phase.imageSubtitleTracks.find(
@@ -780,20 +783,19 @@ export function Player({
     setPlaybackDataScreen({ screen, displaysHighDynamicRange, userAgent })
   }
 
-  // A choice that never played is asked for again from where the viewer picked it, or else from
-  // where its playback would resume, playing or paused as the viewer last asked. Once it played,
-  // its resume point is long past, so Retry starts where playback first started.
+  // A choice that never played is asked for again from where its playback would resume, playing or
+  // paused as the viewer last asked. Once it played, its resume point is long past, so Retry starts
+  // where playback first started, or from the top once the viewer started again there.
   function retry() {
-    if (playedChoice.current === choice) {
-      setChoice({ start: choice.start, quality: choice.quality, dynamicRange: choice.dynamicRange })
+    const failed = playbackRef.current?.resumePoint()
+    if (playedChoice.current !== choice) {
+      setChoice({ ...choice, resumeFrom: failed })
       return
     }
-    const failed = playbackRef.current?.resumePoint()
-    let resumeFrom = choice.resumeFrom ?? failed
-    if (resumeFrom && failed) {
-      resumeFrom = { ...resumeFrom, playing: failed.playing }
-    }
-    setChoice({ ...choice, resumeFrom })
+    const { start, quality, dynamicRange } = choice
+    const fromTheTop =
+      failed && endedStart.current === start ? { ...failed, position: 0 } : undefined
+    setChoice({ start, quality, dynamicRange, resumeFrom: fromTheTop })
   }
 
   return (
@@ -852,6 +854,7 @@ export function Player({
         videoState={videoState}
         onSeek={seek}
         tracks={tracks}
+        endedUnattached={sourcePhase.at === 'ended'}
         quality={quality}
         onChooseQuality={chooseQuality}
         onToggleHdr={toggleHdr}

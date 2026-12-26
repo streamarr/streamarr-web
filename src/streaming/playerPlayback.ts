@@ -582,7 +582,9 @@ function startSessionPlayback({
   // Chromium pauses a playing element as its load fails, and reports the pause after the failure;
   // the play or pause the element reported last still holds what the viewer chose.
   let pauseOfTheFailureDue = false
-  let playingAsReported = false
+  // The viewer can have played the element before this playback had a stream for it. The element then
+  // plays the stream once it comes, and reports no second play.
+  let playingAsReported = !video.paused
   function trackTimeline() {
     return attachTimeline(video, {
       // Seeking before metadata is loaded is unreliable across browsers; the event is the safe point.
@@ -712,6 +714,10 @@ function startSessionPlayback({
       return
     }
     endedAtRealEnd = true
+    // Playback that ends before it starts has no start left to make, so only the viewer plays it.
+    resume = undefined
+    playRequested = true
+    playingAsReported = false
     releaseDeliveryWaiters(false)
     // Playback that ended has started; only attaching the stream again starts it anew.
     startupDeadline.end()
@@ -782,6 +788,15 @@ function startSessionPlayback({
 
   // The server named the real end only after the playhead may have reached it and stalled there.
   function learnRealEnd(seconds: number) {
+    // The server holds the first segment of a start past the real end, so no frame ever shows. Attaching
+    // the stream again, now that its end is known, ends playback without loading it. A known end moves
+    // the resume point to the top, so the stream detaches first.
+    if (!firstFrameShown && resumePoint().position >= seconds) {
+      detachSource()
+      realEnd = seconds
+      adoptPlayback(attachedPlayback)
+      return
+    }
     realEnd = seconds
     if (seekingBeforeRealEnd()) {
       return
@@ -901,7 +916,7 @@ function startSessionPlayback({
       reportingFormat && !preparing
         ? PLAYBACK_FAILURE_MESSAGE
         : 'Playback is taking too long to start. Try again.'
-    onSourcePhase({ at: 'failed', message })
+    failPlayback(message)
     requestCleanup()
   }
   // The subscribe frame is not a registration receipt. Reserve the last second of the
@@ -1217,6 +1232,10 @@ function startSessionPlayback({
     const startPosition = resume?.position ?? startAt ?? 0
     if (realEnd !== null && startPosition >= realEnd) {
       endAtRealEnd()
+      // Only the viewer's Play goes on from here, in a new playback session. So nothing that the
+      // server still says about this one counts, nor does a read that is already on its way.
+      stopFollowing?.()
+      changes++
       onSourcePhase({ at: 'ended' })
       return
     }
@@ -1251,6 +1270,7 @@ function startSessionPlayback({
     })
     retryPeriod = period
     const options: StreamSourceOptions = {
+      startPositionSeconds: resume?.position ?? startAt,
       startupDeadline,
       retryPeriod: period,
       videoPreference: hlsVideoPreference(declaration, dynamicRange),
@@ -2154,6 +2174,17 @@ function startSessionPlayback({
   function showFailure(message: string) {
     startupDeadline.end()
     if (playbackSessionId) endPlayback()
+    failPlayback(message)
+  }
+
+  // Detaching a stream pauses the element, but the viewer can have played it before one attached.
+  // Retry still plays then, so the timeline must not take this pause for the viewer's.
+  function failPlayback(message: string) {
+    if (!video.paused) {
+      resume = resumePoint()
+      timeline.detach()
+      video.pause()
+    }
     onSourcePhase({ at: 'failed', message })
   }
 
@@ -2502,6 +2533,8 @@ interface StreamFailure {
 }
 
 interface StreamSourceOptions {
+  /** Where hls.js starts to load the stream; without one, it starts where the playlist does. */
+  startPositionSeconds?: number
   onFatal: () => void
   onFirstFrame: () => void
   onFormatFailure: (reason: PlaybackFormatFailure) => void
@@ -2541,14 +2574,17 @@ function attach(video: HTMLVideoElement, url: string, options: HlsSourceOptions)
   const failSubtitles = (rendition: number) => {
     if (tracks.stopFailedSubtitles(rendition)) options.onSubtitlesFailed()
   }
-  const hls: Hls = new Hls(
-    hlsPlaybackConfig({
+  const hls: Hls = new Hls({
+    ...hlsPlaybackConfig({
       player: () => hls,
       videoPreference: options.videoPreference,
       onSubtitleRenditionFailed: failSubtitles,
       retryPeriod: options.retryPeriod,
     }),
-  )
+    // The metadata loads with the first segment, too late for the element's seek to choose it. The
+    // server writes no EXT-X-START for a stream session that replaces one that has played.
+    startPosition: options.startPositionSeconds ?? -1,
+  })
   const tracks = hlsTrackSource({
     hls,
     createDeadline: createStartupDeadline,
