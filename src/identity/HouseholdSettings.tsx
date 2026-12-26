@@ -7,18 +7,20 @@ import { FailurePanel } from '../ui/Failure'
 import { SettingsLayout, type SettingsSection } from '../ui/SettingsLayout'
 import { canManageHousehold } from './householdAccess'
 
+// In the order an admin uses them: give out a code, answer the request it brings, and look after
+// what is shared from then on.
 const SECTIONS = [
-  {
-    to: '/settings/household/offers',
-    icon: 'share-offers',
-    label: 'Share invitations',
-    region: 'Share invitations',
-  },
   {
     to: '/settings/household/codes',
     icon: 'share-code',
     label: 'Share codes',
     region: 'Share codes',
+  },
+  {
+    to: '/settings/household/offers',
+    icon: 'share-offers',
+    label: 'Pending share requests',
+    region: 'Pending share requests',
   },
   {
     to: '/settings/household/visitors',

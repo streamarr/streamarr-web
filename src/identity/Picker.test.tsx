@@ -500,7 +500,7 @@ describe('Picker', () => {
     server.use(graphql.query('Me', failsOnceThen({ me: meFixture() }).resolver))
     const { user } = renderWithProviders(<PickerHarness onProfileSelected={vi.fn()} />)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load your profiles.")
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load your Profiles.")
 
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 

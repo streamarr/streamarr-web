@@ -46,7 +46,9 @@ describe('InvitationScreen', () => {
     await user.type(screen.getByLabelText(/^invitation code/i), CODE)
     await user.click(screen.getByRole('button', { name: 'Look up invitation' }))
 
-    expect(await screen.findByText(/You were invited to Smith Family/)).toBeInTheDocument()
+    expect(
+      await screen.findByText('You were invited to the “Smith Family” Household.'),
+    ).toBeInTheDocument()
     expect(screen.getByText('Kai')).toBeInTheDocument()
     expect(screen.getByText(/kai@example.com/)).toBeInTheDocument()
 
@@ -56,6 +58,22 @@ describe('InvitationScreen', () => {
     await user.click(screen.getByRole('button', { name: 'Create my account' }))
 
     await waitFor(() => expect(onAccepted).toHaveBeenCalledWith(TOKENS))
+  })
+
+  it('shouldSayHowThePersonSignsInAndWhenToAcceptByInTheirOwnTimeWhenAnInvitationIsReviewed', async () => {
+    const expiresAt = new Date(2027, 0, 1, 9, 39, 12).toISOString()
+    server.use(
+      http.post('/api/auth/invitation/lookup', () =>
+        HttpResponse.json(invitationPreviewFixture({ expiresAt })),
+      ),
+    )
+    renderWithProviders(<InvitationScreen initialCode={CODE} onAccepted={vi.fn()} />)
+
+    expect(
+      await screen.findByText(
+        "You'll sign in with kai@example.com. Accept this invitation by January 1, 2027 at 9:39 AM.",
+      ),
+    ).toBeInTheDocument()
   })
 
   it('shouldReadEveryMissTheSameWay', async () => {
@@ -169,7 +187,7 @@ describe('InvitationScreen', () => {
     expect(screen.getByText('Your existing Profile')).toBeInTheDocument()
     expect(screen.getByText('· Nina')).toBeInTheDocument()
     expect(screen.getByText('· Lake House')).toBeInTheDocument()
-    expect(screen.getByText('These Households get a new share invitation')).toBeInTheDocument()
+    expect(screen.getByText('These Households get a new share request')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Create my account' })).toBeInTheDocument()
   })
 
@@ -181,7 +199,7 @@ describe('InvitationScreen', () => {
     )
     renderWithProviders(<InvitationScreen initialCode={CODE} onAccepted={vi.fn()} />)
 
-    expect(await screen.findByText('No Household gets a new share invitation.')).toBeVisible()
+    expect(await screen.findByText('No Household gets a new share request.')).toBeVisible()
   })
 
   it('shouldDeclineWithoutCreatingAnything', async () => {

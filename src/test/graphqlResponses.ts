@@ -2,6 +2,7 @@ import { act, waitFor } from '@testing-library/react'
 import { HttpResponse, type GraphQLQuery, type GraphQLResponseBody } from 'msw'
 import { expect } from 'vitest'
 import { deferred } from './deferred'
+import { operationNameOf } from './operationNames'
 import { server } from './server'
 
 /** The server's answer to an id it cannot parse, reported on the query's `rootField`. */
@@ -158,21 +159,11 @@ export async function comeBackOnlineUntil(handler: { calls: number }, calls: num
   })
 }
 
-// A request without a JSON body, such as a GET, has no operation name.
-async function operationNameOf(request: Request): Promise<string | undefined> {
-  try {
-    const body = (await request.clone().json()) as { operationName?: string }
-    return body.operationName
-  } catch {
-    return undefined
-  }
-}
-
 /** Settles once the server has answered the next request named `operationName`. */
 export function answerDelivered(operationName: string): Promise<void> {
   return new Promise((resolve) => {
-    const delivered = async ({ request }: { request: Request }) => {
-      if ((await operationNameOf(request)) === operationName) {
+    const delivered = async ({ requestId }: { requestId: string }) => {
+      if ((await operationNameOf(requestId)) === operationName) {
         server.events.removeListener('response:mocked', delivered)
         resolve()
       }

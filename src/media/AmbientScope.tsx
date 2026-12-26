@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react'
 import styles from './AmbientScope.module.css'
-import type { AmbientTheme } from './ambientTheme'
+import { accentVariables, type AmbientTheme } from './ambientTheme'
 
 // Applies a title's server-derived theme as --ambient-* custom properties. Every consumer reads
 // them with the neutral token as fallback, so a missing theme needs no branching anywhere else
@@ -29,8 +29,7 @@ function themeVariables(theme: AmbientTheme): CSSProperties {
     '--ambient-base': theme.base,
     '--ambient-panel': theme.panel,
     '--ambient-selected': theme.selected,
-    '--ambient-accent': theme.accent,
-    '--ambient-on-accent': theme.onAccent,
+    ...accentVariables(theme),
     '--ambient-text-primary': theme.textPrimary,
     '--ambient-text-secondary': theme.textSecondary,
   } as CSSProperties

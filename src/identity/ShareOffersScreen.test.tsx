@@ -1,6 +1,8 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
+import type { UserEvent } from '@testing-library/user-event'
 import { delay, graphql, HttpResponse } from 'msw'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { watchingConnection } from '../test/continueWatchingFixtures'
 import { focusesOf, leaveTheConfirmation, type WayOut } from '../test/focus'
 import {
   answersInTurn,
@@ -43,7 +45,12 @@ import {
 } from '../test/shareChangeFixtures'
 
 const OFFERS = '/settings/household/offers'
-const SHARE_OFFERS: SettingsPage = { area: 'Household settings', heading: 'Share invitations' }
+const SHARE_OFFERS: SettingsPage = {
+  area: 'Household settings',
+  heading: 'Pending share requests',
+  section: 'Pending share requests',
+}
+const CODES = '/settings/household/codes'
 const CABIN_ID = '55555555-5555-5555-5555-555555555555'
 const HOUR = 60 * 60 * 1000
 
@@ -56,8 +63,29 @@ function serve(offers: OfferNode[] = [], me = meFixture()) {
       expect(variables).toEqual({ householdId: HOUSEHOLD_ID })
       return HttpResponse.json({ data: offersData(offers) })
     }),
+    // Household settings open on Share codes while no request is pending.
+    graphql.query('HouseholdShareCodes', () =>
+      HttpResponse.json({
+        data: { householdShareCodes: { __typename: 'ShareCodeConnection', edges: [] } },
+      }),
+    ),
   )
   return socket
+}
+
+// The server's answer to how many requests are pending, which decides where Household settings open.
+function pendingCount(pendingOfferCount: number) {
+  return {
+    householdAdministration: { __typename: 'HouseholdAdministration', pendingOfferCount },
+  }
+}
+
+function serveHomePage() {
+  server.use(
+    graphql.query('Home', () =>
+      HttpResponse.json({ data: { continueWatching: watchingConnection([]), libraries: [] } }),
+    ),
+  )
 }
 
 // The offers the server holds at each read, and whether it fails to read them: a test changes
@@ -81,7 +109,7 @@ function serveOffers(offers: OfferNode[]) {
 async function returnToHouseholdSettings(account: () => Response | Promise<Response>) {
   serve()
   const { user } = renderAppAt(OFFERS)
-  await screen.findByRole('heading', { level: 1, name: 'Share invitations' })
+  await screen.findByRole('heading', { level: 1, name: 'Pending share requests' })
   await leaveForHome(user, SHARE_OFFERS)
   server.use(graphql.query('Me', account))
   await openFromTheProfileMenu(user, SHARE_OFFERS.area)
@@ -118,12 +146,12 @@ const DECISIONS = {
   Accept: {
     mutation: 'AcceptProfileShare',
     answer: () => ({ acceptProfileShare: acceptedPayload() }),
-    notice: 'Alex accepted into Smith Family.',
+    notice: "Alex's Profile is now shared with Smith Family.",
   },
   Decline: {
     mutation: 'RejectProfileShare',
     answer: () => ({ rejectProfileShare: declinedPayload() }),
-    notice: 'Share invitation for Alex declined.',
+    notice: "You declined the request to share Alex's Profile.",
   },
 }
 type DecisionLabel = keyof typeof DECISIONS
@@ -136,31 +164,108 @@ function declinedPayload() {
   }
 }
 
+function notPendingPayload() {
+  return {
+    __typename: 'RejectProfileSharePayload',
+    share: null,
+    userErrors: [{ __typename: 'ShareNotPendingError', message: 'That offer is not pending.' }],
+  }
+}
+
 function refuseToDecline() {
   server.use(graphql.mutation('RejectProfileShare', serverBusy))
 }
 
+/** Decline asks before it sends, and Accept does not. */
+async function confirmIfAsked(user: UserEvent) {
+  const dialog = screen.queryByRole('dialog')
+  if (dialog) await user.click(within(dialog).getByRole('button', { name: 'Decline' }))
+}
+
+/** The button that sends the decision on Mara's request: Accept itself, or Decline's confirmation. */
+async function deciderOf(user: UserEvent, decision: DecisionLabel) {
+  const button = screen.getByRole('button', { name: `${decision} Mara's Profile` })
+  if (decision === 'Accept') return button
+  await user.click(button)
+  return within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' })
+}
+
 describe('Household settings', () => {
-  it('shouldOpenShareOffersAsTheFirstSectionWhenAHouseholdAdminOpensHouseholdSettings', async () => {
+  it('shouldOpenOnShareCodesWhenNoShareRequestIsPending', async () => {
     serve()
     const { router } = renderAppAt('/settings/household')
 
-    const menu = await screen.findByRole('navigation', { name: 'Household settings' })
-    expect(within(menu).getByRole('link', { name: 'Share invitations' })).toHaveAttribute(
+    const page = await screen.findByRole('region', { name: 'Share codes' })
+    expect(
+      await within(page).findByRole('heading', { level: 1, name: 'Share codes' }),
+    ).toBeVisible()
+    const menu = screen.getByRole('navigation', { name: 'Household settings' })
+    expect(within(menu).getByRole('link', { name: 'Share codes' })).toHaveAttribute(
       'aria-current',
       'page',
     )
-    expect(
-      await within(screen.getByRole('region', { name: 'Share invitations' })).findByRole(
-        'heading',
-        {
-          level: 1,
-          name: 'Share invitations',
-        },
-      ),
-    ).toBeVisible()
+    expect(router.state.location.pathname).toBe(CODES)
+  })
+
+  it('shouldOpenOnPendingShareRequestsWhenOneIsPending', async () => {
+    serve([offer()])
+    server.use(graphql.query('PendingOfferCount', answerWith(pendingCount(1))))
+    const { router } = renderAppAt('/settings/household')
+
+    const page = await screen.findByRole('region', { name: 'Pending share requests' })
+    expect(await within(page).findByRole('button', { name: "Accept Alex's Profile" })).toBeVisible()
+    const menu = screen.getByRole('navigation', { name: 'Household settings' })
+    expect(within(menu).getByRole('link', { name: 'Pending share requests' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
     expect(router.state.location.pathname).toBe(OFFERS)
   })
+
+  it('shouldOpenNoPageUntilTheServerCountsThePendingShareRequests', async () => {
+    serve([offer()])
+    const counted = heldAnswer(pendingCount(1))
+    server.use(graphql.query('PendingOfferCount', counted.answer))
+    const { router } = renderAppAt('/settings/household')
+
+    expect(
+      await screen.findByRole('status', { name: 'Loading Household settings' }),
+    ).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/settings/household')
+    counted.release()
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(OFFERS))
+  })
+
+  it('shouldOpenOnShareCodesWhenThePendingShareRequestsCannotBeCounted', async () => {
+    serve([offer()])
+    server.use(graphql.query('PendingOfferCount', serverFailure))
+    const { router } = renderAppAt('/settings/household')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Share codes' })).toBeVisible()
+    expect(router.state.location.pathname).toBe(CODES)
+  })
+
+  it.each([
+    { pending: 0, opens: CODES },
+    { pending: 2, opens: OFFERS },
+  ])(
+    'shouldOpenWhereTheProfileMenusCountPointsWhenTheAdminOpensThemFromThere($pending)',
+    async ({ pending, opens }) => {
+      serve([offer()])
+      serveHomePage()
+      server.use(graphql.query('PendingOfferCount', answerWith(pendingCount(pending))))
+      const { user, router } = renderAppAt('/')
+      await screen.findByRole('button', { name: /^Profile menu/ })
+
+      await openFromTheProfileMenu(user, 'Household settings')
+      await waitFor(() => expect(router.state.location.pathname).toBe(opens))
+
+      // The page that chose is not one to come back to: Back leaves Household settings.
+      act(() => router.history.back())
+      await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+    },
+  )
 
   it('shouldSayHouseholdSettingsAreForAdminsWhenAHouseholdMemberOpensThem', async () => {
     serve([], meFixture({ householdRole: 'MEMBER' }))
@@ -218,9 +323,7 @@ describe('Household settings', () => {
     serve()
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Share invitations' }),
-    ).toBeVisible()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Share codes' })).toBeVisible()
   })
 
   it('shouldShowTheServersWordsWhenTheServerRefusesTheAccessCheck', async () => {
@@ -232,89 +335,83 @@ describe('Household settings', () => {
   })
 })
 
-describe('Share invitations', () => {
-  it('shouldSayNoShareInvitationsAreWaitingWhenTheHouseholdHasNone', async () => {
+describe('Pending share requests', () => {
+  it('shouldSayNoShareRequestIsPendingWhenTheHouseholdHasNone', async () => {
     serve()
     renderAppAt(OFFERS)
 
-    expect(
-      await screen.findByText('No share invitations are waiting for Smith Family.'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('No pending share requests.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Accept/ })).not.toBeInTheDocument()
   })
 
-  it('shouldListEachOfferUnderTheHouseholdsNameWhenOffersWait', async () => {
+  it('shouldListEachOfferWhenOffersWait', async () => {
     serve([offer()])
     renderAppAt(OFFERS)
 
     const offered = await screen.findByRole('region', {
-      name: 'Share invitations for Smith Family',
+      name: 'Pending share requests',
     })
     expect(within(offered).getAllByRole('listitem')).toHaveLength(1)
-    expect(within(offered).getByRole('button', { name: 'Accept Alex' })).toBeEnabled()
+    expect(within(offered).getByRole('button', { name: "Accept Alex's Profile" })).toBeEnabled()
   })
 
   it('shouldReadTheOffersOfTheAccountsOwnHouseholdWhenTheSessionUsesAnother', async () => {
     serve([offer()], meFixture({ contextHouseholdId: CABIN_ID, contextHouseholdName: 'Cabin' }))
     renderAppAt(OFFERS)
 
-    expect(
-      await screen.findByRole('region', { name: 'Share invitations for Smith Family' }),
-    ).toBeVisible()
+    expect(await screen.findByRole('region', { name: 'Pending share requests' })).toBeVisible()
   })
 
   it('shouldListAnOfferThatArrivedWhileTheAdminWasAwayWhenTheyReturn', async () => {
     const held = serveOffers([])
     const { user } = renderAppAt(OFFERS)
-    await screen.findByText('No share invitations are waiting for Smith Family.')
+    await screen.findByText('No pending share requests.')
 
     await leaveForHome(user, SHARE_OFFERS)
     held.offers = [offer()]
     await returnThroughTheProfileMenu(user, SHARE_OFFERS)
 
-    expect(await screen.findByRole('button', { name: 'Accept Alex' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: "Accept Alex's Profile" })).toBeEnabled()
   })
 
   it('shouldDropAnOfferTheServerNoLongerListsWhenTheAdminReturns', async () => {
     const held = serveOffers([offer()])
     const { user } = renderAppAt(OFFERS)
-    await screen.findByRole('button', { name: 'Accept Alex' })
+    await screen.findByRole('button', { name: "Accept Alex's Profile" })
 
     await leaveForHome(user, SHARE_OFFERS)
     held.offers = []
     await returnThroughTheProfileMenu(user, SHARE_OFFERS)
 
-    expect(
-      await screen.findByText('No share invitations are waiting for Smith Family.'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('No pending share requests.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Accept/ })).not.toBeInTheDocument()
   })
 
   it('shouldShowTheOffersAsLoadingUntilTheServerAnswersWhenTheAdminReturns', async () => {
     serve()
     const { user } = renderAppAt(OFFERS)
-    await screen.findByText('No share invitations are waiting for Smith Family.')
+    await screen.findByText('No pending share requests.')
     server.use(graphql.query('ShareOffers', () => delay('infinite')))
 
     await leaveForHomeAndReturn(user, SHARE_OFFERS)
 
     expect(
-      await screen.findByRole('status', { name: 'Loading share invitations' }),
+      await screen.findByRole('status', { name: 'Loading pending share requests' }),
     ).toBeInTheDocument()
-    expect(
-      screen.queryByText('No share invitations are waiting for Smith Family.'),
-    ).not.toBeInTheDocument()
+    expect(screen.queryByText('No pending share requests.')).not.toBeInTheDocument()
   })
 
   it('shouldSayTheOffersCouldNotLoadWhenReadingThemFailsAsTheAdminReturns', async () => {
     serve([offer()])
     const { user } = renderAppAt(OFFERS)
-    await screen.findByRole('button', { name: 'Accept Alex' })
+    await screen.findByRole('button', { name: "Accept Alex's Profile" })
     server.use(graphql.query('ShareOffers', serverFailure))
 
     await leaveForHomeAndReturn(user, SHARE_OFFERS)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load share invitations.")
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't load pending share requests.",
+    )
     expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: /^Accept/ })).not.toBeInTheDocument()
   })
@@ -327,16 +424,14 @@ describe('Share invitations', () => {
     const offers = answersInTurn(listed, listed, serverFailure, fresh.answer)
     server.use(graphql.query('ShareOffers', offers.resolver))
     renderAppAt(OFFERS)
-    await screen.findByRole('button', { name: 'Accept Alex' })
+    await screen.findByRole('button', { name: "Accept Alex's Profile" })
 
     await comeBackOnlineUntil(offers, 4)
-    expect(screen.getByRole('button', { name: 'Accept Alex' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: "Accept Alex's Profile" })).toBeEnabled()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     fresh.release()
 
-    expect(
-      await screen.findByText('No share invitations are waiting for Smith Family.'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('No pending share requests.')).toBeInTheDocument()
   })
 
   it('shouldRetryWhenTheOffersFailToLoad', async () => {
@@ -344,13 +439,15 @@ describe('Share invitations', () => {
     held.failing = true
     const { user } = renderAppAt(OFFERS)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load share invitations.")
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't load pending share requests.",
+    )
     const retry = screen.getByRole('button', { name: 'Retry' })
 
     held.failing = false
     await user.click(retry)
 
-    expect(await screen.findByRole('button', { name: 'Accept Alex' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: "Accept Alex's Profile" })).toBeEnabled()
   })
 
   it('shouldShowTheServersWordsWhenTheServerRefusesToListTheOffers', async () => {
@@ -367,51 +464,21 @@ describe('Share invitations', () => {
     )
   })
 
-  it('shouldSayWhatAcceptingMeansBeforeItAcceptsAnOffer', async () => {
+  it('shouldAcceptAtOnceWhenTheAdminPressesAccept', async () => {
     serve([offer()])
-    let accepted = false
-    server.use(
-      graphql.mutation('AcceptProfileShare', () => {
-        accepted = true
-        return HttpResponse.json({ data: { acceptProfileShare: acceptedPayload() } })
-      }),
-    )
+    const held = heldAnswer({ acceptProfileShare: acceptedPayload() })
+    server.use(graphql.mutation('AcceptProfileShare', held.answer))
     const { user } = renderAppAt(OFFERS)
 
-    await user.click(await screen.findByRole('button', { name: 'Accept Alex' }))
-
-    const dialog = screen.getByRole('dialog', { name: 'Accept Alex into Smith Family?' })
-    expect(dialog).toHaveTextContent(
-      /^Accept Alex into Smith Family\?Alex becomes available in Smith Family\./,
-    )
-    expect(dialog).not.toHaveTextContent("someone's Personal Profile")
-    expect(accepted).toBe(false)
-
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(accepted).toBe(false)
+    expect(screen.getByRole('button', { name: "Accept Alex's Profile" })).toBeDisabled()
+    held.release()
+    await noticed("Alex's Profile is now shared with Smith Family.")
   })
 
-  it.each<WayOut>(['Cancel', 'Escape'])(
-    'shouldReturnFocusToAcceptWhenTheAdminLeavesItsConfirmation(%s)',
-    async (way) => {
-      serve([offer({ expiresAt: IN_A_WEEK })])
-      const { user } = renderAppAt(OFFERS)
-      const accept = await screen.findByRole('button', { name: 'Accept Alex' })
-      const heading = focusesOf(
-        screen.getByRole('heading', { level: 1, name: 'Share invitations' }),
-      )
-
-      await user.click(accept)
-      await leaveTheConfirmation(user, way)
-
-      await waitFor(() => expect(accept).toHaveFocus())
-      expect(heading.count).toBe(0)
-    },
-  )
-
-  it('shouldAcceptTheOfferAndSaySoWhenTheAdminConfirms', async () => {
+  it('shouldAcceptTheOfferSaySoAndMoveFocusToTheHeadingWhenTheAdminAccepts', async () => {
     const held = serveOffers([offer()])
     server.use(
       graphql.mutation('AcceptProfileShare', ({ variables }) => {
@@ -422,15 +489,11 @@ describe('Share invitations', () => {
     )
     const { user } = renderAppAt(OFFERS)
 
-    await user.click(await screen.findByRole('button', { name: 'Accept Alex' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Accept' }))
+    await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
 
-    await noticed('Alex accepted into Smith Family.')
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(
-      await screen.findByText('No share invitations are waiting for Smith Family.'),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1, name: 'Share invitations' })).toHaveFocus()
+    await noticed("Alex's Profile is now shared with Smith Family.")
+    expect(await screen.findByText('No pending share requests.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Pending share requests' })).toHaveFocus()
   })
 
   it('shouldSayTheOfferWasAcceptedWhenReadingTheOffersAgainFails', async () => {
@@ -443,45 +506,57 @@ describe('Share invitations', () => {
     )
     const { user } = renderAppAt(OFFERS)
 
-    await user.click(await screen.findByRole('button', { name: 'Accept Alex' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Accept' }))
+    await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
 
-    await noticed('Alex accepted into Smith Family.')
-    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load share invitations.")
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await noticed("Alex's Profile is now shared with Smith Family.")
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load pending share requests.")
+    expect(screen.getByRole('heading', { level: 1, name: 'Pending share requests' })).toHaveFocus()
   })
 
-  it('shouldKeepTheConfirmationOpenWithTheServersWordsWhenAcceptingIsRefused', async () => {
+  it('shouldShowTheServersWordsAndReturnFocusToAcceptWhenAcceptingIsRefused', async () => {
     serve([offer()])
     refuseToAccept()
     const { user } = renderAppAt(OFFERS)
+    const accept = await screen.findByRole('button', { name: "Accept Alex's Profile" })
 
-    await user.click(await screen.findByRole('button', { name: 'Accept Alex' }))
-    const dialog = screen.getByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'Accept' }))
+    await user.click(accept)
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(NAME_IN_USE.message)
-    expect(within(dialog).getByRole('button', { name: 'Accept' })).toBeEnabled()
+    expect(await screen.findByRole('alert')).toHaveTextContent(NAME_IN_USE.message)
+    await waitFor(() => expect(accept).toHaveFocus())
+    expect(accept).toBeEnabled()
   })
 
-  it('shouldConfirmWithTheProfilesCurrentFactsWhenTheOffersReadAfterARefusalHaveChanged', async () => {
+  it('shouldLeaveFocusWhereThePersonMovedItWhenAcceptingIsRefused', async () => {
+    serve([offer()])
+    const held = heldAnswer({ acceptProfileShare: refusedAcceptance(NAME_IN_USE) })
+    server.use(graphql.mutation('AcceptProfileShare', held.answer))
+    const { user } = renderAppAt(OFFERS)
+    const accept = await screen.findByRole('button', { name: "Accept Alex's Profile" })
+    await user.click(accept)
+    const elsewhere = screen.getByRole('link', { name: 'Share codes' })
+    act(() => elsewhere.focus())
+
+    held.release()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(NAME_IN_USE.message)
+    await waitFor(() => expect(accept).toBeEnabled())
+    expect(elsewhere).toHaveFocus()
+  })
+
+  it('shouldConfirmADeclineWithTheProfilesCurrentNameWhenTheOffersReadAfterARefusalHaveChanged', async () => {
     const held = serveOffers([offer()])
     server.use(
-      graphql.mutation('AcceptProfileShare', () => {
-        held.offers = [offer({ profile: offeredProfile({ name: 'Robin', restricted: true }) })]
-        return HttpResponse.json({ data: { acceptProfileShare: refusedAcceptance(NAME_IN_USE) } })
+      graphql.mutation('RejectProfileShare', () => {
+        held.offers = [offer({ profile: offeredProfile({ name: 'Robin' }) })]
+        return serverBusy()
       }),
     )
     const { user } = renderAppAt(OFFERS)
 
-    await user.click(await screen.findByRole('button', { name: 'Accept Alex' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Accept' }))
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
 
-    expect(
-      await screen.findByRole('dialog', { name: 'Accept Robin into Smith Family?' }),
-    ).toHaveTextContent(
-      'Robin becomes available in Smith Family. It is restricted, so admins of Smith Family supervise it here.',
-    )
+    expect(await screen.findByRole('dialog', { name: "Decline Robin's Profile?" })).toBeVisible()
   })
 
   it('shouldSayTheProfilesCurrentNameWhenAcceptingSucceedsAfterARefusal', async () => {
@@ -504,20 +579,18 @@ describe('Share invitations', () => {
     )
     const { user } = renderAppAt(OFFERS)
 
-    await user.click(await screen.findByRole('button', { name: 'Accept Alex' }))
-    const dialog = screen.getByRole('dialog')
-    const confirm = within(dialog).getByRole('button', { name: 'Accept' })
-    await user.click(confirm)
-    await within(dialog).findByRole('alert')
-    // The confirmation takes a second Accept only once the offers have been read again.
-    await waitFor(() => expect(confirm).toBeEnabled())
+    await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
+    await screen.findByRole('alert')
+    // The page takes a second Accept only once the offers have been read again.
+    const again = await screen.findByRole('button', { name: "Accept Robin's Profile" })
+    await waitFor(() => expect(again).toBeEnabled())
     expect(held.reads).toBeGreaterThan(readsWhenRefused)
-    await user.click(confirm)
+    await user.click(again)
 
-    await noticed('Robin accepted into Smith Family.')
+    await noticed("Robin's Profile is now shared with Smith Family.")
   })
 
-  it('shouldCloseTheConfirmationAndKeepTheServersWordsWhenARefusedOfferIsNoLongerListed', async () => {
+  it('shouldShowTheServersWordsAndReadTheOffersAgainWhenTheOfferTheAdminAcceptsIsGone', async () => {
     const held = serveOffers([offer()])
     server.use(
       graphql.mutation('AcceptProfileShare', () => {
@@ -534,17 +607,62 @@ describe('Share invitations', () => {
     )
     const { user } = renderAppAt(OFFERS)
 
-    await user.click(await screen.findByRole('button', { name: 'Accept Alex' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Accept' }))
+    await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
 
-    expect(
-      await screen.findByText('No share invitations are waiting for Smith Family.'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('No pending share requests.')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('That offer is not pending.')
+    await waitFor(() =>
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'Pending share requests' }),
+      ).toHaveFocus(),
+    )
+  })
+
+  it('shouldCloseTheDeclineConfirmationAndKeepTheServersWordsWhenARefusedOfferIsNoLongerListed', async () => {
+    const held = serveOffers([offer()])
+    server.use(
+      graphql.mutation('RejectProfileShare', () => {
+        held.offers = []
+        return HttpResponse.json({ data: { rejectProfileShare: notPendingPayload() } })
+      }),
+    )
+    const { user } = renderAppAt(OFFERS)
+
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
+
+    expect(await screen.findByText('No pending share requests.')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('That offer is not pending.')
     await waitFor(() =>
-      expect(screen.getByRole('heading', { level: 1, name: 'Share invitations' })).toHaveFocus(),
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'Pending share requests' }),
+      ).toHaveFocus(),
     )
+  })
+
+  it('shouldSayTheNextAcceptCouldNotBeSentWhenARefusedDeclinesOfferIsGone', async () => {
+    const held = serveOffers([offer(), offerOfMara()])
+    server.use(
+      graphql.mutation('RejectProfileShare', () => {
+        held.offers = [offerOfMara()]
+        return HttpResponse.json({ data: { rejectProfileShare: notPendingPayload() } })
+      }),
+      graphql.mutation('AcceptProfileShare', () => HttpResponse.error()),
+    )
+    const { user } = renderAppAt(OFFERS)
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const accept = screen.getByRole('button', { name: "Accept Mara's Profile" })
+    await waitFor(() => expect(accept).toBeEnabled())
+
+    await user.click(accept)
+
+    expect(await screen.findByText("Couldn't update sharing.")).toBeVisible()
+    await waitFor(() => expect(accept).toBeEnabled())
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't update sharing.")
+    expect(screen.queryByText('That request is no longer pending.')).not.toBeInTheDocument()
   })
 
   it('shouldOfferAnAcceptedProfileInTheProfileMenuWithoutAReload', async () => {
@@ -561,8 +679,7 @@ describe('Share invitations', () => {
       }),
     )
     const { user } = renderAppAt(OFFERS)
-    await user.click(await screen.findByRole('button', { name: 'Accept Alex' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Accept' }))
+    await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
     await screen.findByText(DECISIONS.Accept.notice)
 
     await user.click(screen.getByRole('button', { name: /^Profile menu/ }))
@@ -583,10 +700,10 @@ describe('Share invitations', () => {
     )
     const { user } = renderAppAt(OFFERS)
 
-    await user.click(await screen.findByRole('button', { name: 'Decline Alex' }))
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
 
-    expect(await screen.findByText('That offer is no longer waiting.')).toBeVisible()
+    expect(await screen.findByText('That request is no longer pending.')).toBeVisible()
     expect(screen.queryByText(DECISIONS.Decline.notice)).not.toBeInTheDocument()
   })
 
@@ -599,7 +716,7 @@ describe('Share invitations', () => {
       }),
     )
     const { user } = renderAppAt(OFFERS)
-    await screen.findByRole('button', { name: 'Accept Alex' })
+    await screen.findByRole('button', { name: "Accept Alex's Profile" })
     const readBefore = { asked: false, answer: deferred() }
     onTestFinished(readBefore.answer.resolve)
     server.use(
@@ -616,16 +733,17 @@ describe('Share invitations', () => {
     comeBackOnline()
     await waitFor(() => expect(readBefore.asked).toBe(true))
 
-    await user.click(screen.getByRole('button', { name: 'Accept Alex' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Accept' }))
+    await user.click(screen.getByRole('button', { name: "Accept Alex's Profile" }))
     await screen.findByText(DECISIONS.Accept.notice)
     const reads = held.reads
     readBefore.answer.resolve()
 
     await waitFor(() => expect(held.reads).toBeGreaterThan(reads))
     await waitFor(() => {
-      expect(screen.getByText('No share invitations are waiting for Smith Family.')).toBeVisible()
-      expect(screen.queryByRole('button', { name: 'Accept Alex' })).not.toBeInTheDocument()
+      expect(screen.getByText('No pending share requests.')).toBeVisible()
+      expect(
+        screen.queryByRole('button', { name: "Accept Alex's Profile" }),
+      ).not.toBeInTheDocument()
     })
   })
 
@@ -633,26 +751,102 @@ describe('Share invitations', () => {
   it('shouldKeepTheConfirmationWhenTheListHasMoreThanItShows', async () => {
     serveOffers([offer()])
     const { user } = renderAppAt(OFFERS)
-    await user.click(await screen.findByRole('button', { name: 'Decline Alex' }))
-    const newer = offersData([offer({ id: 'newer', profile: offeredProfile({ name: 'Mara' }) })])
-    newer.householdShares.pageInfo.hasNextPage = true
-    server.use(graphql.query('ShareOffers', answerWith(newer)))
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
+    server.use(graphql.query('ShareOffers', answerWith(firstOfMany([offerOfMara()]))))
 
     comeBackOnline()
 
-    await screen.findByRole('button', { name: 'Accept Mara', hidden: true })
-    expect(screen.getByRole('dialog', { name: 'Decline Alex?' })).toBeVisible()
-    expect(screen.queryByText('That offer is no longer waiting.')).not.toBeInTheDocument()
+    await screen.findByRole('button', { name: "Accept Mara's Profile", hidden: true })
+    expect(screen.getByRole('dialog', { name: "Decline Alex's Profile?" })).toBeVisible()
+    expect(screen.queryByText('That request is no longer pending.')).not.toBeInTheDocument()
+  })
+
+  it('shouldCloseTheConfirmationAndSaySoWhenTheOfferRunsOutInAListThatHasMoreThanItShows', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
+    onTestFinished(() => void vi.useRealTimers())
+    const alexs = offer({ expiresAt: new Date(Date.now() + HOUR).toISOString() })
+    serve()
+    server.use(graphql.query('ShareOffers', answerWith(firstOfMany([offerOfMara(), alexs]))))
+    const { user } = renderAppAt(OFFERS)
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
+
+    await act(() => vi.advanceTimersByTimeAsync(HOUR))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await noticed('That request is no longer pending.')
+    expect(screen.getByRole('button', { name: "Accept Mara's Profile" })).toBeEnabled()
+  })
+
+  it('shouldMoveFocusToTheHeadingWhenTheAdminClosesTheConfirmationOfAnOfferThatIsNoLongerShown', async () => {
+    serveOffers([offer()])
+    const { user } = renderAppAt(OFFERS)
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
+    server.use(graphql.query('ShareOffers', answerWith(firstOfMany([offerOfMara()]))))
+    comeBackOnline()
+    await screen.findByRole('button', { name: "Accept Mara's Profile", hidden: true })
+
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'Pending share requests' }),
+      ).toHaveFocus(),
+    )
+  })
+
+  it('shouldNotAskAgainAboutARefusedOfferOnceTheListHasMoreThanItShows', async () => {
+    const held = serveOffers([offer()])
+    server.use(
+      graphql.mutation('RejectProfileShare', () => {
+        held.offers = []
+        return HttpResponse.json({ data: { rejectProfileShare: notPendingPayload() } })
+      }),
+    )
+    const { user } = renderAppAt(OFFERS)
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
+    await screen.findByText('No pending share requests.')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    server.use(graphql.query('ShareOffers', answerWith(firstOfMany([offerOfMara()]))))
+
+    comeBackOnline()
+
+    expect(await screen.findByRole('button', { name: "Accept Mara's Profile" })).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('shouldSettleALostAcceptWhenTheOfferRunsOutInAListThatHasMoreThanItShows', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
+    onTestFinished(() => void vi.useRealTimers())
+    const alexs = offer({ expiresAt: new Date(Date.now() + HOUR).toISOString() })
+    serve()
+    const reads = { offers: [offerOfMara(), alexs] }
+    server.use(
+      graphql.query('ShareOffers', () => HttpResponse.json({ data: firstOfMany(reads.offers) })),
+      graphql.mutation('AcceptProfileShare', () => {
+        reads.offers = [offerOfMara()]
+        return networkFailure()
+      }),
+    )
+    const { user } = renderAppAt(OFFERS)
+    await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
+    expect(await screen.findByText("Couldn't update sharing.")).toBeVisible()
+
+    await act(() => vi.advanceTimersByTimeAsync(HOUR))
+
+    await noticed('That request is no longer pending.')
+    expect(screen.queryByText("Couldn't update sharing.")).not.toBeInTheDocument()
   })
 
   it('shouldTakeTheServersWordsAwayWhenTheAdminClosesTheConfirmation', async () => {
     serve([offer()])
-    refuseToAccept()
+    refuseToDecline()
     const { user } = renderAppAt(OFFERS)
-    await user.click(await screen.findByRole('button', { name: 'Accept Alex' }))
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     const dialog = screen.getByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'Accept' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(NAME_IN_USE.message)
+    await user.click(within(dialog).getByRole('button', { name: 'Decline' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
     await waitFor(() =>
       expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled(),
     )
@@ -663,7 +857,7 @@ describe('Share invitations', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('shouldReopenTheConfirmationWithTheServersWordsWhenRetryBringsTheOffersBackAfterARefusedAccept', async () => {
+  it('shouldShowTheServersWordsAgainWhenRetryBringsTheOffersBackAfterARefusedAccept', async () => {
     const held = serveOffers([offer()])
     server.use(
       graphql.mutation('AcceptProfileShare', () => {
@@ -673,18 +867,14 @@ describe('Share invitations', () => {
     )
     const { user } = renderAppAt(OFFERS)
 
-    await user.click(await screen.findByRole('button', { name: 'Accept Alex' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Accept' }))
-    expect(await screen.findByText("Couldn't load share invitations.")).toBeVisible()
+    await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
+    expect(await screen.findByText("Couldn't load pending share requests.")).toBeVisible()
 
     held.failing = false
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
-    const dialog = await screen.findByRole('dialog', {
-      name: 'Accept Alex into Smith Family?',
-    })
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(NAME_IN_USE.message)
-    expect(within(dialog).getByRole('button', { name: 'Accept' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: "Accept Alex's Profile" })).toBeEnabled()
+    expect(screen.getByRole('alert')).toHaveTextContent(NAME_IN_USE.message)
   })
 
   it('shouldShowTheServersWordsWhenTheServerRejectsTheDecision', async () => {
@@ -696,11 +886,9 @@ describe('Share invitations', () => {
     )
     const { user } = renderAppAt(OFFERS)
 
-    await user.click(await screen.findByRole('button', { name: 'Accept Alex' }))
-    const dialog = screen.getByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'Accept' }))
+    await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+    expect(await screen.findByRole('alert')).toHaveTextContent(
       /^Only an admin of Smith Family may accept this offer\.$/,
     )
   })
@@ -710,17 +898,13 @@ describe('Share invitations', () => {
     server.use(graphql.mutation('AcceptProfileShare', () => HttpResponse.error()))
     const { user } = renderAppAt(OFFERS)
 
-    await user.click(await screen.findByRole('button', { name: 'Accept Alex' }))
-    const dialog = screen.getByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'Accept' }))
+    await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      /^Couldn't update sharing\.$/,
-    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Couldn't update sharing\.$/)
   })
 
   it.each(['Accept', 'Decline'] as const)(
-    'shouldSayTheOfferIsNoLongerWaitingWhenTheServerTookThe(%s)ButItsAnswerIsLost',
+    'shouldSayTheRequestIsNoLongerPendingWhenTheServerTookThe(%s)ButItsAnswerIsLost',
     async (decision) => {
       const held = serveOffers([offer()])
       server.use(
@@ -731,21 +915,23 @@ describe('Share invitations', () => {
       )
       const { user } = renderAppAt(OFFERS)
 
-      await user.click(await screen.findByRole('button', { name: `${decision} Alex` }))
-      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: decision }))
+      await user.click(await screen.findByRole('button', { name: `${decision} Alex's Profile` }))
+      await confirmIfAsked(user)
 
-      expect(await screen.findByText('That offer is no longer waiting.')).toBeVisible()
-      expect(screen.getByText('No share invitations are waiting for Smith Family.')).toBeVisible()
+      expect(await screen.findByText('That request is no longer pending.')).toBeVisible()
+      expect(screen.getByText('No pending share requests.')).toBeVisible()
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       await waitFor(() =>
-        expect(screen.getByRole('heading', { level: 1, name: 'Share invitations' })).toHaveFocus(),
+        expect(
+          screen.getByRole('heading', { level: 1, name: 'Pending share requests' }),
+        ).toHaveFocus(),
       )
     },
   )
 
   it.each(['Accept', 'Decline'] as const)(
-    'shouldKeepTheOfferAndSayTheDecisionFailedWhenAnOutageTakesTheAnswerTo(%s)',
+    'shouldKeepTheRequestAndSayTheDecisionFailedWhenAnOutageTakesTheAnswerTo(%s)',
     async (decision) => {
       const held = serveOffers([offer()])
       let readsBefore = Infinity
@@ -757,15 +943,13 @@ describe('Share invitations', () => {
         }),
       )
       const { user } = renderAppAt(OFFERS)
-      await user.click(await screen.findByRole('button', { name: `${decision} Alex` }))
-      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: decision }))
+      await user.click(await screen.findByRole('button', { name: `${decision} Alex's Profile` }))
+      await confirmIfAsked(user)
 
       expect(await screen.findByRole('alert')).toHaveTextContent(/^Couldn't update sharing\.$/)
       await waitFor(() => expect(held.reads).toBeGreaterThan(readsBefore))
       await waitFor(() =>
-        expect(
-          within(screen.getByRole('dialog')).getByRole('button', { name: decision }),
-        ).toBeEnabled(),
+        expect(screen.getByRole('button', { name: "Accept Alex's Profile" })).toBeEnabled(),
       )
       expect(screen.getByRole('alert')).toHaveTextContent(/^Couldn't update sharing\.$/)
     },
@@ -780,14 +964,12 @@ describe('Share invitations', () => {
     )
     const { user } = renderAppAt(OFFERS)
 
-    await user.click(await screen.findByRole('button', { name: 'Accept Alex' }))
-    const dialog = screen.getByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'Accept' }))
+    await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      /^Couldn't update sharing\.$/,
-    )
-    expect(screen.queryByText('Alex accepted into Smith Family.')).not.toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Couldn't update sharing\.$/)
+    expect(
+      screen.queryByText("Alex's Profile is now shared with Smith Family."),
+    ).not.toBeInTheDocument()
   })
 
   it('shouldNotSayTheOfferWasDeclinedWhenTheAnswerSaysNothingOfTheDecline', async () => {
@@ -799,14 +981,16 @@ describe('Share invitations', () => {
     )
     const { user } = renderAppAt(OFFERS)
 
-    await user.click(await screen.findByRole('button', { name: 'Decline Alex' }))
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     const dialog = screen.getByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'Decline' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       /^Couldn't update sharing\.$/,
     )
-    expect(screen.queryByText('Share invitation for Alex declined.')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("You declined the request to share Alex's Profile."),
+    ).not.toBeInTheDocument()
   })
 
   it('shouldSayWhatDecliningLosesBeforeItDeclinesWhenTheAdminDeclinesAnOffer', async () => {
@@ -820,11 +1004,11 @@ describe('Share invitations', () => {
     )
     const { user } = renderAppAt(OFFERS)
 
-    await user.click(await screen.findByRole('button', { name: 'Decline Alex' }))
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
 
-    const dialog = screen.getByRole('dialog', { name: 'Decline Alex?' })
+    const dialog = screen.getByRole('dialog', { name: "Decline Alex's Profile?" })
     expect(dialog).toHaveTextContent(
-      /^Decline Alex\?Whoever offered Alex needs a new share code from Smith Family to offer again\./,
+      /^Decline Alex's Profile\?Whoever asked needs a new share code from Smith Family to ask again\./,
     )
     expect(declined).toBe(false)
 
@@ -839,9 +1023,9 @@ describe('Share invitations', () => {
     async (way) => {
       serve([offer()])
       const { user } = renderAppAt(OFFERS)
-      const decline = await screen.findByRole('button', { name: 'Decline Alex' })
+      const decline = await screen.findByRole('button', { name: "Decline Alex's Profile" })
       const heading = focusesOf(
-        screen.getByRole('heading', { level: 1, name: 'Share invitations' }),
+        screen.getByRole('heading', { level: 1, name: 'Pending share requests' }),
       )
 
       await user.click(decline)
@@ -863,15 +1047,13 @@ describe('Share invitations', () => {
     )
     const { user } = renderAppAt(OFFERS)
 
-    await user.click(await screen.findByRole('button', { name: 'Decline Alex' }))
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
 
-    await noticed('Share invitation for Alex declined.')
+    await noticed("You declined the request to share Alex's Profile.")
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(
-      await screen.findByText('No share invitations are waiting for Smith Family.'),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1, name: 'Share invitations' })).toHaveFocus()
+    expect(await screen.findByText('No pending share requests.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Pending share requests' })).toHaveFocus()
     expect(screen.queryByRole('button', { name: /reject/i })).not.toBeInTheDocument()
   })
   it('shouldKeepTheConfirmationOpenWithTheServersWordsAndReadTheOffersAgainWhenDecliningIsRefused', async () => {
@@ -885,7 +1067,7 @@ describe('Share invitations', () => {
     )
     const { user } = renderAppAt(OFFERS)
 
-    await user.click(await screen.findByRole('button', { name: 'Decline Alex' }))
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     const dialog = screen.getByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'Decline' }))
 
@@ -905,7 +1087,7 @@ describe('Share invitations', () => {
       }),
     )
     const { user } = renderAppAt(OFFERS)
-    await user.click(await screen.findByRole('button', { name: 'Decline Alex' }))
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     await followingShareChanges(socket)
     const reread = reads.holdNext()
 
@@ -913,8 +1095,8 @@ describe('Share invitations', () => {
     await reread.arrived
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await noticed('Share invitation for Alex declined.')
-    expect(screen.queryByRole('button', { name: 'Decline Alex' })).not.toBeInTheDocument()
+    await noticed("You declined the request to share Alex's Profile.")
+    expect(screen.queryByRole('button', { name: "Decline Alex's Profile" })).not.toBeInTheDocument()
     reread.release()
   })
 
@@ -922,7 +1104,7 @@ describe('Share invitations', () => {
     ['Accept', 'Decline'],
     ['Decline', 'Accept'],
   ])(
-    'shouldHoldBackConfirmingAnotherDecisionWhenTheOffersAreStillBeingReadAgain(%s, then %s)',
+    'shouldHoldBackAnotherDecisionWhenTheOffersAreStillBeingReadAgain(%s, then %s)',
     async (first, then) => {
       const decision = DECISIONS[first]
       const mara = offer({
@@ -940,18 +1122,19 @@ describe('Share invitations', () => {
         }),
       )
       const { user } = renderAppAt(OFFERS)
-      await user.click(await screen.findByRole('button', { name: `${first} Alex` }))
+      await screen.findByRole('button', { name: `${first} Alex's Profile` })
       await followingShareChanges(socket)
       const reread = reads.holdNext()
-      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: first }))
+      await user.click(screen.getByRole('button', { name: `${first} Alex's Profile` }))
+      await confirmIfAsked(user)
       await reread.arrived
       await noticed(decision.notice)
 
-      await user.click(screen.getByRole('button', { name: `${then} Mara` }))
-      const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: then })
-      expect(confirm).toBeDisabled()
+      const second = await deciderOf(user, then)
+      expect(second).toBeDisabled()
       reread.release()
-      await waitFor(() => expect(confirm).toBeEnabled())
+      await waitFor(() => expect(second).toBeEnabled())
+      expect(screen.queryByText('Alex')).not.toBeInTheDocument()
     },
   )
 
@@ -960,7 +1143,7 @@ describe('Share invitations', () => {
     refuseToDecline()
     const { user } = renderAppAt(OFFERS)
 
-    await user.click(await screen.findByRole('button', { name: 'Decline Alex' }))
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     const dialog = screen.getByRole('dialog')
 
     await user.click(within(dialog).getByRole('button', { name: 'Decline' }))
@@ -984,21 +1167,21 @@ describe('Share invitations', () => {
     )
     const { user } = renderAppAt(OFFERS)
 
-    await user.click(await screen.findByRole('button', { name: 'Decline Alex' }))
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
 
-    await noticed('Share invitation for Alex declined.')
-    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load share invitations.")
+    await noticed("You declined the request to share Alex's Profile.")
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load pending share requests.")
     expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: /^Decline/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1, name: 'Share invitations' })).toHaveFocus()
+    expect(screen.getByRole('heading', { level: 1, name: 'Pending share requests' })).toHaveFocus()
   })
 
   it('shouldTakeTheServersWordsAwayWhenTheNextDeclineIsTaken', async () => {
     const held = serveOffers([offer()])
     refuseToDecline()
     const { user } = renderAppAt(OFFERS)
-    await user.click(await screen.findByRole('button', { name: 'Decline Alex' }))
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
     const dialog = screen.getByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'Decline' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
@@ -1014,59 +1197,22 @@ describe('Share invitations', () => {
     )
     await user.click(within(dialog).getByRole('button', { name: 'Decline' }))
 
-    await noticed('Share invitation for Alex declined.')
+    await noticed("You declined the request to share Alex's Profile.")
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('shouldOpenTheConfirmationWithoutAnEarlierRefusalWhenTheAdminAsksToAccept', async () => {
+  it('shouldTakeTheRefusalOfAnAcceptAwayWhenTheAdminAsksToDecline', async () => {
     serve([offer()])
-    refuseToDecline()
+    refuseToAccept()
     const { user } = renderAppAt(OFFERS)
-    await user.click(await screen.findByRole('button', { name: 'Decline Alex' }))
-    const dialog = screen.getByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'Decline' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Accept Alex' })).toBeEnabled())
+    await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(NAME_IN_USE.message)
 
-    await user.click(screen.getByRole('button', { name: 'Accept Alex' }))
+    await user.click(screen.getByRole('button', { name: "Decline Alex's Profile" }))
 
-    expect(screen.getByRole('dialog', { name: 'Accept Alex into Smith Family?' })).toBeVisible()
+    expect(screen.getByRole('dialog', { name: "Decline Alex's Profile?" })).toBeVisible()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
-
-  it('shouldSayAcceptingAdmitsThePersonWhenTheOfferIsSomeonesPersonalProfile', async () => {
-    serve([offer({ profile: offeredProfile({ personalProfile: true }) })])
-    const { user } = renderAppAt(OFFERS)
-
-    await user.click(await screen.findByRole('button', { name: 'Accept Alex' }))
-
-    expect(
-      screen.getByRole('dialog', { name: 'Accept Alex into Smith Family?' }),
-    ).toHaveTextContent(
-      "This is someone's Personal Profile. Accepting admits that person to Smith Family: they can select any Profile available here, browse its libraries and link a TV to it.",
-    )
-  })
-
-  it.each([
-    [false, 'Alex becomes available in Smith Family.'],
-    [
-      true,
-      "This is someone's Personal Profile. Accepting admits that person to Smith Family: they can select any Profile available here, browse its libraries and link a TV to it.",
-    ],
-  ])(
-    'shouldSayAdminsHereSuperviseARestrictedProfileBeforeItIsAccepted(personal: %s)',
-    async (personalProfile, before) => {
-      serve([offer({ profile: offeredProfile({ personalProfile, restricted: true }) })])
-      const { user } = renderAppAt(OFFERS)
-
-      await user.click(await screen.findByRole('button', { name: 'Accept Alex' }))
-
-      expect(screen.getByRole('dialog')).toHaveTextContent(
-        `${before} It is restricted, so admins of Smith Family supervise it here.`,
-      )
-    },
-  )
 
   it('shouldShowWhoOfferedEachProfileAndWhatItIsWhenOffersAreWaiting', async () => {
     serve([offer({ profile: offeredProfile({ personalProfile: true, restricted: true }) })])
@@ -1074,7 +1220,7 @@ describe('Share invitations', () => {
 
     const row = await screen.findByRole('listitem')
     expect(within(row).getByText('Alex')).toBeVisible()
-    expect(within(row).getByText('Offered by Sam')).toBeVisible()
+    expect(within(row).getByText('Requested by Sam')).toBeVisible()
     expect(within(row).getByText('Personal Profile')).toBeVisible()
     expect(within(row).getByText('Restricted')).toBeVisible()
   })
@@ -1085,7 +1231,7 @@ describe('Share invitations', () => {
 
     const row = await screen.findByRole('listitem')
     expect(within(row).getByText('Alex')).toBeVisible()
-    expect(within(row).queryByText(/^Offered by/)).not.toBeInTheDocument()
+    expect(within(row).queryByText(/^Requested by/)).not.toBeInTheDocument()
     expect(within(row).queryByText('Personal Profile')).not.toBeInTheDocument()
     expect(within(row).queryByText('Restricted')).not.toBeInTheDocument()
   })
@@ -1098,10 +1244,10 @@ describe('Share invitations', () => {
     renderAppAt(OFFERS)
 
     const offered = await screen.findByRole('region', {
-      name: 'Share invitations for Smith Family',
+      name: 'Pending share requests',
     })
     expect(within(offered).getAllByRole('listitem')).toHaveLength(1)
-    expect(within(offered).getByRole('button', { name: 'Accept Sam' })).toBeEnabled()
+    expect(within(offered).getByRole('button', { name: "Accept Sam's Profile" })).toBeEnabled()
   })
 
   it('shouldTakeOutAnOfferWhenItsTimeRunsOutWithThePageOpen', async () => {
@@ -1117,20 +1263,20 @@ describe('Share invitations', () => {
       }),
     ])
     renderAppAt(OFFERS)
-    await screen.findByRole('button', { name: 'Accept Alex' })
+    await screen.findByRole('button', { name: "Accept Alex's Profile" })
 
     await act(() => vi.advanceTimersByTimeAsync(HOUR))
 
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Accept Alex' })).not.toBeInTheDocument(),
+      expect(
+        screen.queryByRole('button', { name: "Accept Alex's Profile" }),
+      ).not.toBeInTheDocument(),
     )
-    expect(screen.getByRole('button', { name: 'Accept Mara' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: "Accept Mara's Profile" })).toBeEnabled()
 
     await act(() => vi.advanceTimersByTimeAsync(HOUR))
 
-    expect(
-      await screen.findByText('No share invitations are waiting for Smith Family.'),
-    ).toBeVisible()
+    expect(await screen.findByText('No pending share requests.')).toBeVisible()
   })
 
   it('shouldSayHowLongAnOfferHasLeftWhenItIsListed', async () => {
@@ -1146,15 +1292,15 @@ describe('Share invitations', () => {
     held.failing = true
     const { user } = renderAppAt(OFFERS)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load share invitations.")
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't load pending share requests.",
+    )
     const retry = screen.getByRole('button', { name: 'Retry' })
 
     held.failing = false
     await user.click(retry)
 
-    expect(
-      await screen.findByText('No share invitations are waiting for Smith Family.'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('No pending share requests.')).toBeInTheDocument()
   })
 })
 
@@ -1169,7 +1315,7 @@ describe('Share offers as they change elsewhere', () => {
   async function openWithAnOfferOfAlex() {
     const socket = serve([offer({ expiresAt: IN_A_WEEK })])
     const rendered = renderAppAt(OFFERS)
-    await screen.findByRole('button', { name: 'Accept Alex' })
+    await screen.findByRole('button', { name: "Accept Alex's Profile" })
     await followingShareChanges(socket)
     return { socket, ...rendered }
   }
@@ -1194,7 +1340,9 @@ describe('Share offers as they change elsewhere', () => {
 
     socket.publish('ProfileShareChanged', shareChanged(robin.id, robin))
 
-    await waitFor(() => expect(offeredNames()).toEqual(['Accept Robin', 'Accept Alex']))
+    await waitFor(() =>
+      expect(offeredNames()).toEqual(["Accept Robin's Profile", "Accept Alex's Profile"]),
+    )
   })
 
   it('shouldKeepEachProfilesColourWhenAnOfferArrivesAboveIt', async () => {
@@ -1203,7 +1351,9 @@ describe('Share offers as they change elsewhere', () => {
 
     socket.publish('ProfileShareChanged', shareChanged(robin.id, robin))
 
-    await waitFor(() => expect(offeredNames()).toEqual(['Accept Robin', 'Accept Alex']))
+    await waitFor(() =>
+      expect(offeredNames()).toEqual(["Accept Robin's Profile", "Accept Alex's Profile"]),
+    )
     expect(markColour('Alex', 'AL')).toBe(before)
   })
 
@@ -1212,9 +1362,7 @@ describe('Share offers as they change elsewhere', () => {
 
     socket.publish('ProfileShareChanged', shareChanged(OFFER_ID, liveShare({ status: 'ACTIVE' })))
 
-    expect(
-      await screen.findByText('No share invitations are waiting for Smith Family.'),
-    ).toBeVisible()
+    expect(await screen.findByText('No pending share requests.')).toBeVisible()
   })
 
   it('shouldTakeOutAnOfferWhenItsOffererWithdrawsIt', async () => {
@@ -1225,9 +1373,7 @@ describe('Share offers as they change elsewhere', () => {
       shareChanged(OFFER_ID, liveShare({ status: 'CANCELED', ...HIDDEN_ONCE_OVER })),
     )
 
-    expect(
-      await screen.findByText('No share invitations are waiting for Smith Family.'),
-    ).toBeVisible()
+    expect(await screen.findByText('No pending share requests.')).toBeVisible()
   })
 
   it('shouldLeaveOutAnOfferToAnotherHouseholdWhenItsChangeArrives', async () => {
@@ -1239,17 +1385,19 @@ describe('Share offers as they change elsewhere', () => {
     )
     socket.publish('ProfileShareChanged', shareChanged(robin.id, robin))
 
-    await waitFor(() => expect(offeredNames()).toEqual(['Accept Robin', 'Accept Alex']))
+    await waitFor(() =>
+      expect(offeredNames()).toEqual(["Accept Robin's Profile", "Accept Alex's Profile"]),
+    )
   })
 
   it('shouldKeepFocusWhereThePersonIsWhenAnOfferArrives', async () => {
     const { socket } = await openWithAnOfferOfAlex()
-    const decline = screen.getByRole('button', { name: 'Decline Alex' })
+    const decline = screen.getByRole('button', { name: "Decline Alex's Profile" })
     act(() => decline.focus())
 
     socket.publish('ProfileShareChanged', shareChanged(robin.id, robin))
 
-    await screen.findByRole('button', { name: 'Accept Robin' })
+    await screen.findByRole('button', { name: "Accept Robin's Profile" })
     expect(decline).toHaveFocus()
   })
 
@@ -1281,18 +1429,18 @@ describe('Share offers as they change elsewhere', () => {
 
   it('shouldCloseTheConfirmationAndSaySoWhenTheOfferIsAcceptedElsewhereMeanwhile', async () => {
     const { socket, user } = await openWithAnOfferOfAlex()
-    await user.click(screen.getByRole('button', { name: 'Accept Alex' }))
+    await user.click(screen.getByRole('button', { name: "Decline Alex's Profile" }))
 
     socket.publish('ProfileShareChanged', shareChanged(OFFER_ID, liveShare({ status: 'ACTIVE' })))
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await noticed('That offer is no longer waiting.')
-    expect(screen.getByRole('heading', { level: 1, name: 'Share invitations' })).toHaveFocus()
+    await noticed('That request is no longer pending.')
+    expect(screen.getByRole('heading', { level: 1, name: 'Pending share requests' })).toHaveFocus()
   })
 
   it('shouldCloseTheDeclineConfirmationAndSaySoWhenTheOfferIsWithdrawnElsewhereMeanwhile', async () => {
     const { socket, user } = await openWithAnOfferOfAlex()
-    await user.click(screen.getByRole('button', { name: 'Decline Alex' }))
+    await user.click(screen.getByRole('button', { name: "Decline Alex's Profile" }))
 
     socket.publish(
       'ProfileShareChanged',
@@ -1300,19 +1448,21 @@ describe('Share offers as they change elsewhere', () => {
     )
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await noticed('That offer is no longer waiting.')
-    expect(screen.getByRole('heading', { level: 1, name: 'Share invitations' })).toHaveFocus()
+    await noticed('That request is no longer pending.')
+    expect(screen.getByRole('heading', { level: 1, name: 'Pending share requests' })).toHaveFocus()
   })
 
   it('shouldMoveFocusToTheHeadingWhenTheOfferThePersonIsOnLeaves', async () => {
     const { socket } = await openWithAnOfferOfAlex()
-    act(() => screen.getByRole('button', { name: 'Accept Alex' }).focus())
+    act(() => screen.getByRole('button', { name: "Accept Alex's Profile" }).focus())
 
     socket.publish('ProfileShareChanged', shareChanged(OFFER_ID, liveShare({ status: 'ACTIVE' })))
 
-    await screen.findByText('No share invitations are waiting for Smith Family.')
+    await screen.findByText('No pending share requests.')
     await waitFor(() =>
-      expect(screen.getByRole('heading', { level: 1, name: 'Share invitations' })).toHaveFocus(),
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'Pending share requests' }),
+      ).toHaveFocus(),
     )
   })
 
@@ -1340,11 +1490,14 @@ describe('Share offers as they change elsewhere', () => {
       extensions: { code: 'SUBSCRIPTION_OVERFLOW' },
     })
 
-    await waitFor(() => expect(offeredNames()).toEqual(['Accept Robin', 'Accept Alex']), {
-      timeout: SOCKET_RECONNECT_DEADLINE_MS,
-    })
+    await waitFor(
+      () => expect(offeredNames()).toEqual(["Accept Robin's Profile", "Accept Alex's Profile"]),
+      {
+        timeout: SOCKET_RECONNECT_DEADLINE_MS,
+      },
+    )
     socket.publish('ProfileShareChanged', shareChanged(OFFER_ID, liveShare({ status: 'ACTIVE' })))
-    await waitFor(() => expect(offeredNames()).toEqual(['Accept Robin']))
+    await waitFor(() => expect(offeredNames()).toEqual(["Accept Robin's Profile"]))
   })
 
   describe('while a read of the offers is on its way', () => {
@@ -1367,7 +1520,7 @@ describe('Share offers as they change elsewhere', () => {
       const reads = readsThatCanBeHeld(() => offersData(held.offers))
       server.use(graphql.query('ShareOffers', reads.resolver))
       const { user } = renderAppAt(OFFERS)
-      await screen.findByRole('button', { name: 'Accept Alex' })
+      await screen.findByRole('button', { name: "Accept Alex's Profile" })
       await followingShareChanges(socket)
       // Mara's offer shows that the held read has answered.
       held.offers = [mara, ...held.offers]
@@ -1382,11 +1535,15 @@ describe('Share offers as they change elsewhere', () => {
 
       held.offers = [leo, ...held.offers]
       socket.publish('ProfileShareChanged', shareChanged(leo.id, leo))
-      await screen.findByRole('button', { name: 'Accept Leo' })
+      await screen.findByRole('button', { name: "Accept Leo's Profile" })
       release()
 
-      await screen.findByRole('button', { name: 'Accept Mara' })
-      expect(offeredNames()).toEqual(['Accept Leo', 'Accept Mara', 'Accept Alex'])
+      await screen.findByRole('button', { name: "Accept Mara's Profile" })
+      expect(offeredNames()).toEqual([
+        "Accept Leo's Profile",
+        "Accept Mara's Profile",
+        "Accept Alex's Profile",
+      ])
     })
 
     it('shouldKeepAnOfferThatArrivedAfterTheAdminReturnedWhenAReadSentBeforeTheyLeftAnswers', async () => {
@@ -1401,8 +1558,12 @@ describe('Share offers as they change elsewhere', () => {
       server.use(graphql.query('ShareOffers', () => HttpResponse.error()))
       release()
 
-      await screen.findByRole('button', { name: 'Accept Mara' })
-      expect(offeredNames()).toEqual(['Accept Leo', 'Accept Mara', 'Accept Alex'])
+      await screen.findByRole('button', { name: "Accept Mara's Profile" })
+      expect(offeredNames()).toEqual([
+        "Accept Leo's Profile",
+        "Accept Mara's Profile",
+        "Accept Alex's Profile",
+      ])
     })
 
     it('shouldLeaveOutAnOfferAcceptedElsewhereWhenAReadSentBeforeTheAcceptanceAnswers', async () => {
@@ -1411,15 +1572,29 @@ describe('Share offers as they change elsewhere', () => {
       held.offers = [mara]
       socket.publish('ProfileShareChanged', shareChanged(OFFER_ID, liveShare({ status: 'ACTIVE' })))
       await waitFor(() =>
-        expect(screen.queryByRole('button', { name: 'Accept Alex' })).not.toBeInTheDocument(),
+        expect(
+          screen.queryByRole('button', { name: "Accept Alex's Profile" }),
+        ).not.toBeInTheDocument(),
       )
       release()
 
-      await screen.findByRole('button', { name: 'Accept Mara' })
-      expect(offeredNames()).toEqual(['Accept Mara'])
+      await screen.findByRole('button', { name: "Accept Mara's Profile" })
+      expect(offeredNames()).toEqual(["Accept Mara's Profile"])
     })
   })
 })
+
+function offerOfMara(): OfferNode {
+  const profile = offeredProfile({ id: 'mara', name: 'Mara' })
+  return offer({ id: 'offer-of-mara', profileId: 'mara', profile })
+}
+
+/** The first page of a list that goes on. */
+function firstOfMany(offers: OfferNode[]) {
+  const data = offersData(offers)
+  data.householdShares.pageInfo.hasNextPage = true
+  return data
+}
 
 // The confirmation holds a status of its own while a request is on its way, so the page's notice
 // is the one status only once the confirmation has closed.

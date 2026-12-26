@@ -85,7 +85,8 @@
 }
 .railLayout {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  /* The menu grows past its width where a page's name needs it, so that every name keeps one line. */
+  grid-template-columns: minmax(200px, max-content) minmax(0, 1fr);
   gap: 42px;
   max-width: 1460px;
   margin: 26px auto 0;
@@ -369,24 +370,32 @@
   gap: var(--spacing-12);
   padding-top: 2px;
 }
+/* White on the brand blue. A notice also says what failed or is unknown, so it never takes the
+   colour of a success. */
 .notice {
   display: flex;
   align-items: center;
-  gap: 11px;
-  background: color-mix(in srgb, var(--semantic-success) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--semantic-success) 22%, transparent);
+  gap: var(--spacing-12);
+  background: var(--selection-active);
   border-radius: var(--radius-md);
-  color: var(--semantic-success);
+  color: var(--text-on-selection);
   font-size: var(--font-size-body);
-  padding: 15px 17px;
+  font-weight: var(--font-weight-medium);
+  padding: var(--spacing-14) var(--spacing-16);
   margin-bottom: 22px;
+
+  /* The page's own focus ring is too close to the notice's blue. */
+  & > * {
+    --indicator-active-track: var(--text-on-selection);
+  }
 }
 .notice button {
+  display: flex;
+  padding: var(--spacing-4);
   border: 0;
   background: transparent;
-  color: var(--semantic-success);
+  color: inherit;
   margin-left: auto;
-  font-size: var(--font-size-title);
 }
 .failureRow {
   margin-bottom: var(--spacing-16);
@@ -445,7 +454,7 @@
 }
 @media (max-width: 1200px) {
   .railLayout {
-    grid-template-columns: 175px minmax(0, 1fr);
+    grid-template-columns: minmax(175px, max-content) minmax(0, 1fr);
     gap: 25px;
   }
   .railTitle {

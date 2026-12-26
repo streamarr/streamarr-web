@@ -40,7 +40,7 @@ describe('/settings/profile/sharing', () => {
     const asked = serveSharing()
     const { router } = renderAppAt(ARRIVAL)
 
-    const question = await screen.findByRole('heading', { name: 'Offer Alex to Cabin?' })
+    const question = await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' })
     // The review takes focus once it has rendered, which a loaded machine can show a moment apart.
     await waitFor(() => expect(question).toHaveFocus())
     expect(asked.lookUps).toEqual([{ input: { code: SENT_SHARE_CODE } }])
@@ -54,7 +54,7 @@ describe('/settings/profile/sharing', () => {
   it('shouldLookNothingUpWhenThePersonReloadsThePageTheLinkOpened', async () => {
     const asked = serveSharing()
     const { router, unmount } = renderAppAt(ARRIVAL)
-    await screen.findByRole('heading', { name: 'Offer Alex to Cabin?' })
+    await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' })
     await waitFor(() => expect(router.state.location.searchStr).toBe(''))
     const reloaded = router.state.location.href
     unmount()
@@ -74,10 +74,7 @@ describe('/settings/profile/sharing', () => {
     const asked = serveSharing()
     const { user } = renderAppAt(ARRIVAL)
 
-    await user.click(await screen.findByRole('button', { name: 'Back' }))
-    expect(
-      screen.getByRole('textbox', { name: 'Share code from the other Household' }),
-    ).toHaveValue(SHARE_CODE)
+    await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' })
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     await user.click(screen.getByRole('button', { name: 'Share with another Household' }))
 
@@ -134,7 +131,9 @@ describe('/settings/profile/sharing', () => {
     )
     await signIn(user)
 
-    expect(await screen.findByRole('heading', { name: 'Offer Alex to Cabin?' })).toBeVisible()
+    expect(
+      await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' }),
+    ).toBeVisible()
     expect(asked.lookUps).toEqual([{ input: { code: SENT_SHARE_CODE } }])
     await waitFor(() => expect(router.state.location.searchStr).toBe(''))
   })
@@ -156,7 +155,7 @@ describe('/settings/profile/sharing', () => {
       ),
     )
     await signIn(user)
-    await screen.findByRole('heading', { name: 'Offer Alex to Cabin?' })
+    await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' })
     await waitFor(() => expect(router.state.location.searchStr).toBe(''))
 
     const visited: string[] = []

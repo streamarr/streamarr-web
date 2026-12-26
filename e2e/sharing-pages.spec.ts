@@ -1,16 +1,21 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { expectHoverMovesTheFill } from './actionButton'
+import { paintedText, textContrast } from './contrast'
 import {
   alexsShares,
   BOTH_WARNINGS,
   CODE_FOUND,
   codeIssueAnswers,
+  NO_OFFERS,
   serveSharingPages,
   SHARE_CODE,
   SHARED_WITH_US,
   THREE_CODES,
   THREE_OFFERS,
+  TWO_ACTIVE_SHARES,
   VISITOR_TVS,
 } from './sharingPages'
+import { tokenColour } from './tokenColour'
 
 // The sharing pages at phone width: a row's action sits under its text rather than squeezing it,
 // and a group of actions wraps or stacks rather than leaving the page or one button behind. At
@@ -26,6 +31,27 @@ async function boxOf(element: Locator) {
   return box!
 }
 
+/** A button's own fill and the colour of its words. */
+async function paintOf(button: Locator) {
+  const { color, layers } = await paintedText(button)
+  return { color, fill: layers[0].background }
+}
+
+/** What the person would paste now, read by a paste into a field of the test's own. */
+async function pasted(page: Page) {
+  await page.evaluate(() => {
+    const field = document.createElement('textarea')
+    field.id = 'paste-here'
+    document.body.append(field)
+    field.focus()
+  })
+  await page.keyboard.press('ControlOrMeta+V')
+  return page.locator('#paste-here').evaluate((field: HTMLTextAreaElement) => {
+    field.remove()
+    return field.value
+  })
+}
+
 async function expectNoSidewaysScroll(page: Page) {
   const root = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
@@ -35,7 +61,7 @@ async function expectNoSidewaysScroll(page: Page) {
 }
 
 // A button squeezed narrower than its label clips it; a whole one overflows nowhere that shows.
-// A button that was busy, as Continue is before it becomes Offer share, overflows by a pixel while
+// A button that was busy, as Continue is before it becomes Share Profile, overflows by a pixel while
 // its spinner fades, so the check waits for the button to settle.
 async function expectWhole(action: Locator) {
   await expect
@@ -74,12 +100,182 @@ test('each share offer puts its decisions below the offer at phone width', async
   await expectNoSidewaysScroll(page)
 })
 
+test('the page without a pending request says so in the middle of a panel, under its icon', async ({
+  page,
+  request,
+}) => {
+  await serveSharingPages(page, request, { ShareOffers: NO_OFFERS })
+  await page.goto('/settings/household/offers')
+  const panel = page.getByTestId('no-share-requests')
+  const sentence = panel.getByText('No pending share requests.')
+  await expect(sentence).toBeVisible()
+
+  const [box, icon, words] = await Promise.all(
+    [panel, panel.locator('svg'), sentence].map((part) => boxOf(part)),
+  )
+  expect(box.height).toBeGreaterThanOrEqual(200)
+  expect(icon.width).toBe(32)
+  expect(icon.y + icon.height).toBeLessThan(words.y)
+  const middle = box.x + box.width / 2
+  expect(icon.x + icon.width / 2).toBeCloseTo(middle, 0)
+  expect(words.x + words.width / 2).toBeCloseTo(middle, 0)
+  await expect(panel).toHaveCSS('background-color', await tokenColour(page, '--surface-wash'))
+})
+
+test('a pending share request is a blue card led by the name of the Profile', async ({
+  page,
+  request,
+}) => {
+  await serveSharingPages(page, request, { ShareOffers: THREE_OFFERS })
+  await page.goto('/settings/household/offers')
+  const card = page.getByRole('listitem').first()
+  const name = card.getByText('Mara', { exact: true })
+  const mark = card.getByText('MA', { exact: true })
+  const accept = card.getByRole('button', { name: "Accept Mara's Profile" })
+  const [blue, white] = await Promise.all([
+    tokenColour(page, '--selection-active'),
+    tokenColour(page, '--text-on-selection'),
+  ])
+
+  await expect(card).toHaveCSS('background-color', blue)
+  await expect(name).toHaveCSS('color', white)
+  await expect(name).toHaveCSS('font-size', '20px')
+  await expect(accept).toHaveCSS('background-color', white)
+  await expect(accept).toHaveCSS('color', blue)
+  await accept.focus()
+  await page.keyboard.press('Tab')
+  const decline = card.getByRole('button', { name: "Decline Mara's Profile" })
+  await expect(decline).toBeFocused()
+  await expect(decline).toHaveCSS('outline-color', white)
+
+  // At phone width too, the Profile's mark stays beside its name.
+  const [markBox, nameBox] = await Promise.all([boxOf(mark), boxOf(name)])
+  expect(nameBox.x).toBeGreaterThan(markBox.x + markBox.width)
+  expect(nameBox.y).toBeLessThan(markBox.y + markBox.height)
+})
+
+test("a Profile's own pending request is the same blue card, apart from the shares in the list", async ({
+  page,
+  request,
+}) => {
+  await serveSharingPages(page, request, { ProfileShares: alexsShares })
+  await page.goto('/settings/profile/sharing')
+  const card = page.getByRole('listitem').filter({ hasText: 'Lake House' })
+  const share = page.getByRole('listitem').filter({ hasText: 'Cabin' })
+
+  await expect(card).toHaveCSS('background-color', await tokenColour(page, '--selection-active'))
+  await expect(card.getByText('Lake House', { exact: true })).toHaveCSS('font-size', '20px')
+  await expect(share).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  const [shareBox, cardBox] = await Promise.all([boxOf(share), boxOf(card)])
+  expect(cardBox.y - (shareBox.y + shareBox.height)).toBeCloseTo(14, 0)
+})
+
+// The card is the same blue in both appearances, so its red button is the same there too.
+for (const { path, name, before, confirm } of [
+  {
+    path: '/settings/profile/sharing',
+    name: 'Cancel request to Lake House',
+    before: 'Stop sharing with Cabin',
+    confirm: 'Cancel request',
+  },
+  {
+    path: '/settings/household/offers',
+    name: "Decline Mara's Profile",
+    before: "Accept Mara's Profile",
+    confirm: 'Decline',
+  },
+]) {
+  test(`${confirm} is deep red with pale words on the blue card in both appearances`, async ({
+    page,
+    request,
+  }) => {
+    await serveSharingPages(page, request, {
+      ProfileShares: alexsShares,
+      ShareOffers: THREE_OFFERS,
+    })
+    // The change is never answered, so the buttons of the page stay disabled.
+    await page.route('**/graphql', (route) => {
+      const { operationName } = route.request().postDataJSON() as { operationName?: string }
+      if (/^(Cancel|Reject)ProfileShare$/.test(operationName ?? '')) return undefined
+      return route.fallback()
+    })
+    const action = page.getByRole('button', { name })
+    const words: string[] = []
+
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await page.goto(path)
+      const paint = await paintOf(action)
+      expect(paint.fill).toBe(await tokenColour(page, '--color-red-error-text-deep'))
+      expect(textContrast(await paintedText(action))).toBeGreaterThanOrEqual(4.5)
+      words.push(paint.color)
+
+      await page.getByRole('button', { name: before }).focus()
+      await page.keyboard.press('Tab')
+      await expect(action).toBeFocused()
+      await expect(action).toHaveCSS('outline-style', 'solid')
+      await expect(action).toHaveCSS(
+        'outline-color',
+        await tokenColour(page, '--text-on-selection'),
+      )
+
+      await action.hover()
+      expect((await paintOf(action)).fill).not.toBe(paint.fill)
+      expect(textContrast(await paintedText(action))).toBeGreaterThanOrEqual(4.5)
+
+      await action.click()
+      await page.getByRole('dialog').getByRole('button', { name: confirm }).click()
+      await expect(action).toBeDisabled()
+      expect(textContrast(await paintedText(action))).toBeGreaterThanOrEqual(3)
+    }
+    expect(words[1]).toBe(words[0])
+  })
+}
+
 test('each live code puts Withdraw below the code at phone width', async ({ page, request }) => {
   await serveSharingPages(page, request, { HouseholdShareCodes: THREE_CODES })
   await page.goto('/settings/household/codes')
 
   await expectEachActionBelowItsText(page.getByRole('listitem'))
   await expectNoSidewaysScroll(page)
+})
+
+// Issue a share code names no variant, and Withdraw does: the look must not depend on that.
+test('a main button that names no variant has the size of every button and the weight of a main one', async ({
+  page,
+  request,
+}) => {
+  await serveSharingPages(page, request, { HouseholdShareCodes: THREE_CODES })
+  await page.goto('/settings/household/codes')
+  const withdraw = page.getByRole('button', { name: 'Withdraw' }).first()
+  const size = await withdraw.evaluate((button) => getComputedStyle(button).fontSize)
+  const issue = page.getByRole('button', { name: 'Issue a share code' })
+
+  await expect(issue).toHaveCSS('font-size', size)
+  await expect(issue).toHaveCSS('font-weight', '600')
+})
+
+test('a hover moves the fill of a main button, on the page and on the blue card, and not of a disabled one', async ({
+  page,
+  request,
+}) => {
+  await serveSharingPages(page, request, {
+    HouseholdShareCodes: THREE_CODES,
+    ShareOffers: THREE_OFFERS,
+  })
+  await page.goto('/settings/household/codes')
+  const issue = page.getByRole('button', { name: 'Issue a share code' })
+  await expectHoverMovesTheFill(issue, 'toward its words')
+  await page.goto('/settings/household/offers')
+  const accept = page.getByRole('button', { name: "Accept Mara's Profile" })
+  await expectHoverMovesTheFill(accept, 'toward its words')
+
+  await page.goto('/invite')
+  const disabled = page.getByRole('button', { name: 'Look up invitation' })
+  await expect(disabled).toBeDisabled()
+  const atRest = await paintOf(disabled)
+  await disabled.hover()
+  expect(await paintOf(disabled)).toEqual(atRest)
 })
 
 test('each Profile and TV shared with us puts its action below it at phone width', async ({
@@ -109,6 +305,42 @@ test('each share of the Profile puts its action below the Household at phone wid
   await expectNoSidewaysScroll(page)
 })
 
+// Each of the red ones opens a confirmation of something that is not simply undone.
+test('Stop sharing and Unlink are red on the page, and Withdraw is not', async ({
+  page,
+  request,
+}) => {
+  await serveSharingPages(page, request, {
+    ProfileShares: TWO_ACTIVE_SHARES,
+    SharedWithHousehold: SHARED_WITH_US,
+    VisitorDevices: VISITOR_TVS,
+    HouseholdShareCodes: THREE_CODES,
+  })
+
+  for (const { path, name, colour } of [
+    {
+      path: '/settings/profile/sharing',
+      name: 'Stop sharing with Cabin',
+      colour: '--semantic-error-text',
+    },
+    {
+      path: '/settings/household/visitors',
+      name: "Stop sharing Mara's Profile",
+      colour: '--semantic-error-text',
+    },
+    {
+      path: '/settings/household/visitors',
+      name: 'Unlink Living room TV',
+      colour: '--semantic-error-text',
+    },
+    { path: '/settings/household/codes', name: 'Withdraw', colour: '--text-primary' },
+  ]) {
+    await page.goto(path)
+    const action = page.getByRole('button', { name }).first()
+    await expect(action, name).toHaveCSS('color', await tokenColour(page, colour))
+  }
+})
+
 /** Opens the review of an offer of Alex to Cabin, with both warnings, and returns its actions. */
 async function openTheReview(page: Page, request: APIRequestContext) {
   await serveSharingPages(page, request, {
@@ -120,13 +352,11 @@ async function openTheReview(page: Page, request: APIRequestContext) {
   await page.getByRole('button', { name: 'Share with another Household' }).click()
   await page.getByRole('textbox', { name: 'Share code from the other Household' }).fill(SHARE_CODE)
   await page.getByRole('button', { name: 'Continue' }).click()
-  await expect(page.getByRole('heading', { name: 'Offer Alex to Cabin?' })).toBeVisible()
-  return ['Send invitation', 'Back', 'Cancel'].map((name) =>
-    page.getByRole('button', { name, exact: true }),
-  )
+  await expect(page.getByRole('heading', { name: 'Share your Profile with Cabin?' })).toBeVisible()
+  return ['Share Profile', 'Cancel'].map((name) => page.getByRole('button', { name, exact: true }))
 }
 
-test('the review of an offer puts Send invitation on a line of its own, then Back and Cancel together, each whole, at phone width', async ({
+test('the review of a share request keeps Share Profile and Cancel whole and on one line at phone width', async ({
   page,
   request,
 }) => {
@@ -135,18 +365,14 @@ test('the review of an offer puts Send invitation on a line of its own, then Bac
   await expectNoSidewaysScroll(page)
 
   const form = await boxOf(page.getByTestId('share-form'))
-  const [offer, back, cancel] = await Promise.all(actions.map(boxOf))
-  // Send invitation spans the form; Back and Cancel share the line under it, edge to edge.
-  expect(offer.x).toBeCloseTo(form.x, 0)
-  expect(offer.x + offer.width).toBeCloseTo(form.x + form.width, 0)
-  expect(back.y).toBeGreaterThanOrEqual(offer.y + offer.height)
-  expect(Math.round(cancel.y)).toBe(Math.round(back.y))
-  expect(back.x).toBeCloseTo(form.x, 0)
-  expect(cancel.x + cancel.width).toBeCloseTo(form.x + form.width, 0)
+  const [share, cancel] = await Promise.all(actions.map(boxOf))
+  expect(share.x).toBeCloseTo(form.x, 0)
+  expect(Math.round(cancel.y)).toBe(Math.round(share.y))
+  expect(cancel.x + cancel.width).toBeLessThanOrEqual(form.x + form.width)
 })
 
-// A 320 pixel phone zoomed to 125%: too narrow for Back and Cancel to share a line.
-test('the review of an offer keeps each action whole and inside the form at 256 pixels wide', async ({
+// A 320 pixel phone zoomed to 125%: too narrow for Share Profile and Cancel to share a line.
+test('the review of a share request keeps each action whole and inside the form at 256 pixels wide', async ({
   page,
   request,
 }) => {
@@ -167,7 +393,7 @@ test('the share form sits under the list a full-width hairline apart, as each ro
   request,
 }) => {
   await page.setViewportSize(DESKTOP)
-  await serveSharingPages(page, request, { ProfileShares: alexsShares })
+  await serveSharingPages(page, request, { ProfileShares: TWO_ACTIVE_SHARES })
   await page.goto('/settings/profile/sharing')
   await page.getByRole('button', { name: 'Share with another Household' }).click()
 
@@ -197,13 +423,61 @@ test('an issued code puts Copy code on a line of its own, then Copy link and Don
   await expectNoSidewaysScroll(page)
   const code = await boxOf(page.getByText(SHARE_CODE, { exact: true }))
   const [copyCode, copyLink, done] = await Promise.all(actions.map(boxOf))
-  // As in the review of an offer: the first action spans the panel, the other two share a line.
+  // The first action spans the panel, the other two share a line.
   expect(copyCode.x).toBeCloseTo(code.x, 0)
   expect(copyCode.x + copyCode.width).toBeCloseTo(code.x + code.width, 0)
   expect(copyLink.y).toBeGreaterThanOrEqual(copyCode.y + copyCode.height)
   expect(Math.round(done.y)).toBe(Math.round(copyLink.y))
   expect(copyLink.x).toBeCloseTo(code.x, 0)
   expect(done.x + done.width).toBeCloseTo(code.x + code.width, 0)
+})
+
+test('an issued code and its link are copied on a page that gets no clipboard, as over plain http', async ({
+  page,
+  request,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }),
+  )
+  await serveSharingPages(page, request, codeIssueAnswers())
+  await page.goto('/settings/household/codes')
+  await page.getByRole('button', { name: 'Issue a share code' }).click()
+  const { origin } = new URL(page.url())
+
+  for (const [action, notice, copied] of [
+    ['Copy code', 'Code copied.', SHARE_CODE],
+    ['Copy link', 'Link copied.', `${origin}/settings/profile/sharing?code=${SHARE_CODE}`],
+  ]) {
+    const button = page.getByRole('button', { name: action })
+    await button.click()
+
+    await expect(page.getByRole('status').filter({ hasText: notice })).toBeAttached()
+    await expect(button).toBeFocused()
+    expect(await pasted(page)).toBe(copied)
+  }
+})
+
+// A notice also says what failed or is unknown, so it never takes the colour of a success.
+test('a page notice is white on the brand blue, and so is the ring on its dismiss button', async ({
+  page,
+  request,
+}) => {
+  await serveSharingPages(page, request, codeIssueAnswers())
+  await page.goto('/settings/household/codes')
+  await page.getByRole('button', { name: 'Issue a share code' }).click()
+  await page.getByRole('button', { name: 'Copy code' }).click()
+
+  const dismiss = page.getByRole('button', { name: 'Dismiss notification' })
+  const notice = page.locator('div', { has: dismiss, hasText: /^Code copied\.$/ })
+  const label = await tokenColour(page, '--text-on-selection')
+  await expect(notice).toHaveCSS('background-color', await tokenColour(page, '--selection-active'))
+  await expect(notice).toHaveCSS('color', label)
+  await expect(notice).toHaveCSS('border-top-width', '0px')
+  await expect(dismiss).toHaveCSS('color', label)
+  // The page's own ring is too close to the notice's blue in the light appearance.
+  await page.keyboard.press('Shift+Tab')
+  await expect(dismiss).toBeFocused()
+  await expect(dismiss).toHaveCSS('outline-color', label)
 })
 
 test('an issued code shares its content edges with Live codes below it at phone and desktop width', async ({
@@ -263,7 +537,7 @@ test('a confirmation in the settings titles itself at 17px semibold', async ({ p
   await serveSharingPages(page, request, { ProfileShares: alexsShares })
   await page.goto('/settings/profile/sharing')
 
-  await page.getByRole('button', { name: 'Cancel invitation to Lake House' }).click()
+  await page.getByRole('button', { name: 'Cancel request to Lake House' }).click()
 
   const title = page.getByRole('dialog').getByRole('heading')
   await expect(title).toHaveCSS('font-size', '17px')

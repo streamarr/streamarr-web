@@ -108,18 +108,6 @@ function serve(codes: ShareCodeNode[] = []) {
   server.use(
     graphql.query('Me', () => HttpResponse.json({ data: { me: watchingAdmin() } })),
     graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-    // Household settings open on Share offers, the way back to this page.
-    graphql.query('ShareOffers', () =>
-      HttpResponse.json({
-        data: {
-          householdShares: {
-            __typename: 'ProfileShareConnection',
-            edges: [],
-            pageInfo: { endCursor: null, hasNextPage: false },
-          },
-        },
-      }),
-    ),
     graphql.query('IssuedShareCodeStatus', ({ variables }) =>
       HttpResponse.json({ data: { shareCode: liveCode({ id: variables.shareCodeId as string }) } }),
     ),
@@ -234,15 +222,36 @@ async function waitForTheReadAfterTheIssueToListTheCode() {
   await waitFor(() => expect(withdraw).toBeEnabled())
 }
 
-function failingClipboard() {
-  return { writeText: () => Promise.reject(new Error('NotAllowedError')) }
+function failingClipboard(cause: Error) {
+  return { writeText: () => Promise.reject(cause) }
+}
+
+/**
+ * Gives the page the browser's older way to copy, which jsdom lacks, and answers what it copied. A
+ * browser copies nothing without a selection, and copies the selection unless the page gives a text.
+ */
+function olderCopying({ refuses = false } = {}) {
+  const clipboard = { text: '' }
+  const execCommand = (command: string) => {
+    const selected = document.getSelection()?.toString() ?? ''
+    if (refuses || command !== 'copy' || selected === '') return false
+    let given = ''
+    const event = Object.assign(new Event('copy', { bubbles: true, cancelable: true }), {
+      clipboardData: { setData: (_type: string, text: string) => (given = text) },
+    })
+    clipboard.text = document.dispatchEvent(event) ? selected : given
+    return true
+  }
+  Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand })
+  onTestFinished(() => void Reflect.deleteProperty(document, 'execCommand'))
+  return clipboard
 }
 
 describe('Share codes', () => {
   it.each([
     [
       'SPENT',
-      'Someone used this share code to offer a Profile. Check Share invitations for any offers waiting for your answer.',
+      'Someone used this code to request sharing a Profile with your Household. Accept or decline it in Pending share requests.',
     ],
     ['WITHDRAWN', 'This share code was withdrawn. To share again, issue a new share code.'],
     ['EXPIRED', 'This share code expired. To share again, issue a new share code.'],
@@ -283,7 +292,7 @@ describe('Share codes', () => {
     },
   )
 
-  it('shouldListShareCodesUnderShareOffersWhenHouseholdSettingsOpen', async () => {
+  it('shouldListShareCodesFirstAndThenTheRequestsTheyBringWhenHouseholdSettingsOpen', async () => {
     serve()
     renderAppAt(CODES)
 
@@ -291,7 +300,7 @@ describe('Share codes', () => {
     const sections = within(menu)
       .getAllByRole('link')
       .map((link) => link.textContent)
-    expect(sections[sections.indexOf('Share invitations') + 1]).toBe('Share codes')
+    expect(sections).toEqual(['Share codes', 'Pending share requests', 'Shared with us'])
     expect(within(menu).getByRole('link', { name: 'Share codes' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -309,7 +318,7 @@ describe('Share codes', () => {
     const live = await screen.findByRole('region', { name: 'Live codes' })
     expect(
       within(live).getByText(
-        /^No live share codes\. Give one to someone in another Household so they can offer a Profile to Smith Family\.$/,
+        /^No live share codes\. To let someone in another Household request sharing a Profile with Smith Family, issue a share code and give it to them\.$/,
       ),
     ).toBeVisible()
     expect(within(live).queryByRole('listitem')).not.toBeInTheDocument()
@@ -320,7 +329,7 @@ describe('Share codes', () => {
     renderAppAt(CODES)
 
     await screen.findByRole('listitem')
-    expect(screen.queryByText(/so they can offer a Profile/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/To let someone in another Household/)).not.toBeInTheDocument()
   })
 
   it('shouldListEachLiveCodeWithWhenAndByWhomItWasIssuedThenTheTimeItHasLeftWhenCodesAreLive', async () => {
@@ -447,23 +456,39 @@ describe('Share codes', () => {
   })
 
   it.each([
-    ['copy code', 'Copy code', "Couldn't copy the code. Select it and copy it yourself."],
-    ['copy link', 'Copy link', "Couldn't copy the link. Select the code and give it instead."],
-  ])('shouldSaySoAndSelectTheCodeWhenTheBrowserWillNotCopy(%s)', async (_, button, failure) => {
-    serveHouseholdHolding([])
-    const { user } = renderWithProviders(
-      <ShareCodesScreen clipboard={failingClipboard()} origin="https://streamarr.test" />,
-    )
-    await issue(user)
+    { because: 'the page has no HTTPS', clipboard: null },
+    {
+      because: 'the browser blocks the clipboard',
+      clipboard: failingClipboard(new DOMException('Write permission denied.', 'NotAllowedError')),
+    },
+  ])(
+    'shouldCopyTheCodeAndItsLinkTheOlderWayWhenTheClipboardCannotBeUsed($because)',
+    async ({ clipboard }) => {
+      const copied = olderCopying()
+      serveHouseholdHolding([])
+      const { user } = renderWithProviders(
+        <ShareCodesScreen clipboard={clipboard} origin="https://streamarr.test" />,
+      )
+      await issue(user)
+      const copyCode = screen.getByRole('button', { name: 'Copy code' })
 
-    await user.click(screen.getByRole('button', { name: button }))
+      await user.click(copyCode)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(failure)
-    expect(document.getSelection()?.toString()).toBe(SHARE_CODE)
-    expect(screen.getByRole('status')).toBeEmptyDOMElement()
-  })
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Code copied.'))
+      expect(copied.text).toBe(SHARE_CODE)
+      expect(copyCode).toHaveFocus()
 
-  it('shouldSayTheCodeCannotBeCopiedWhenTheBrowserHasNoClipboard', async () => {
+      await user.click(screen.getByRole('button', { name: 'Copy link' }))
+
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Link copied.'))
+      expect(copied.text).toBe(`https://streamarr.test/settings/profile/sharing?code=${SHARE_CODE}`)
+      expect(document.getSelection()?.toString()).toBe('')
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    },
+  )
+
+  it('shouldSayWhyWhenTheBrowserRefusesTheOlderWayToCopyToo', async () => {
+    olderCopying({ refuses: true })
     serveHouseholdHolding([])
     const { user } = renderWithProviders(
       <ShareCodesScreen clipboard={null} origin="https://streamarr.test" />,
@@ -473,9 +498,53 @@ describe('Share codes', () => {
     await user.click(screen.getByRole('button', { name: 'Copy code' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      "Couldn't copy the code. Select it and copy it yourself.",
+      "Couldn't copy the code. This page uses HTTP, and your browser lets a page copy only over HTTPS. The code is selected, so you can copy it yourself.",
     )
+    expect(document.getSelection()?.toString()).toBe(SHARE_CODE)
   })
+
+  it.each([
+    {
+      because: 'the page has no HTTPS',
+      clipboard: null,
+      reason: 'This page uses HTTP, and your browser lets a page copy only over HTTPS.',
+    },
+    {
+      because: 'the browser blocks it',
+      clipboard: failingClipboard(new DOMException('Write permission denied.', 'NotAllowedError')),
+      reason: 'Your browser blocked this site from using the clipboard.',
+    },
+    {
+      because: 'the clipboard fails',
+      clipboard: failingClipboard(new DOMException('The clipboard is busy.', 'DataError')),
+      reason: 'Your browser could not reach the clipboard.',
+    },
+  ])(
+    'shouldSayWhyAndSelectTheCodeWhenTheCodeOrItsLinkCannotBeCopied($because)',
+    async ({ clipboard, reason }) => {
+      serveHouseholdHolding([])
+      const { user } = renderWithProviders(
+        <ShareCodesScreen clipboard={clipboard} origin="https://streamarr.test" />,
+      )
+      await issue(user)
+
+      await user.click(screen.getByRole('button', { name: 'Copy code' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        `Couldn't copy the code. ${reason} The code is selected, so you can copy it yourself.`,
+      )
+      expect(document.getSelection()?.toString()).toBe(SHARE_CODE)
+
+      document.getSelection()?.removeAllRanges()
+      await user.click(screen.getByRole('button', { name: 'Copy link' }))
+      await waitFor(() =>
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          `Couldn't copy the link. ${reason} The code is selected, so you can copy it and give that instead.`,
+        ),
+      )
+      expect(document.getSelection()?.toString()).toBe(SHARE_CODE)
+      expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    },
+  )
 
   it('shouldTakeTheCodeAwayAndReturnToTheIssueButtonWhenTheAdminIsDone', async () => {
     serveHouseholdHolding([])
@@ -502,7 +571,7 @@ describe('Share codes', () => {
   it('shouldLeaveFocusWhereTheAdminMovedItWhenTheReadAfterTheIssueArrivesAfterDone', async () => {
     const { user, release } = await issueAndHoldTheReadAfterTheIssue()
     await user.click(screen.getByRole('button', { name: 'Done' }))
-    const shareOffers = screen.getByRole('link', { name: 'Share invitations' })
+    const shareOffers = screen.getByRole('link', { name: 'Pending share requests' })
     act(() => shareOffers.focus())
 
     release()
@@ -975,7 +1044,7 @@ describe('Share codes', () => {
 
     status.release()
 
-    expect(await screen.findByText(/Someone used this share code/)).toBeVisible()
+    expect(await screen.findByText(/Someone used this code/)).toBeVisible()
     expect(screen.queryByText(SHARE_CODE)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Copy link' })).toBeDisabled()
   })
@@ -999,7 +1068,7 @@ describe('Share codes', () => {
 
       comeBackOnline()
 
-      const explanation = await screen.findByText(/Someone used this share code/)
+      const explanation = await screen.findByText(/Someone used this code/)
       expect(where === 'inside' ? explanation : document.body).toHaveFocus()
     },
   )
@@ -1018,7 +1087,7 @@ describe('Share codes', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Retry' }))
 
-    expect(await screen.findByText(/Someone used this share code/)).toBeVisible()
+    expect(await screen.findByText(/Someone used this code/)).toBeVisible()
     expect(await screen.findByText(/^No live share codes\./)).toBeVisible()
     expect(screen.queryByRole('button', { name: /^Withdraw/ })).not.toBeInTheDocument()
   })
@@ -1041,7 +1110,7 @@ describe('Share codes', () => {
 
     comeBackOnline()
 
-    await waitFor(() => expect(shown).toHaveTextContent(/^Someone used this share code/))
+    await waitFor(() => expect(shown).toHaveTextContent(/^Someone used this code/))
   })
 
   it('shouldFocusTheExplanationWhenTheCodeEndsWhileACopyActionHasFocus', async () => {
@@ -1060,7 +1129,7 @@ describe('Share codes', () => {
 
     comeBackOnline()
 
-    expect(await screen.findByText(/Someone used this share code/)).toHaveFocus()
+    expect(await screen.findByText(/Someone used this code/)).toHaveFocus()
   })
 
   it('shouldLeaveTheFocusOnDoneWhenTheCodeEnds', async () => {
@@ -1079,7 +1148,7 @@ describe('Share codes', () => {
 
     comeBackOnline()
 
-    expect(await screen.findByText(/Someone used this share code/)).toBeVisible()
+    expect(await screen.findByText(/Someone used this code/)).toBeVisible()
     expect(screen.getByRole('button', { name: 'Done' })).toHaveFocus()
   })
 
@@ -1099,7 +1168,7 @@ describe('Share codes', () => {
     const { user } = renderAppAt(CODES)
     await issue(user)
     await user.click(await screen.findByRole('button', { name: 'Retry' }))
-    await screen.findByText(/Someone used this share code/)
+    await screen.findByText(/Someone used this code/)
 
     before.release()
 
@@ -1143,7 +1212,7 @@ describe('Share codes', () => {
 
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
-    expect(await screen.findByText(/Someone used this share code/)).toBeVisible()
+    expect(await screen.findByText(/Someone used this code/)).toBeVisible()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Copy code' })).toBeDisabled()
   })
@@ -1174,7 +1243,7 @@ describe('Share codes', () => {
       vi.useRealTimers()
     }
 
-    expect(await screen.findByText(/Someone used this share code/)).toBeVisible()
+    expect(await screen.findByText(/Someone used this code/)).toBeVisible()
     expect(screen.getByRole('button', { name: 'Copy code' })).toBeDisabled()
     expect(screen.queryByText(/This share code expired/)).not.toBeInTheDocument()
   })
@@ -1208,7 +1277,7 @@ describe('Share codes', () => {
 
     comeBackOnline()
 
-    expect(await screen.findByText(/Someone used this share code/)).toBeVisible()
+    expect(await screen.findByText(/Someone used this code/)).toBeVisible()
     expect(screen.queryByText(SHARE_CODE)).not.toBeInTheDocument()
   })
 
@@ -1283,7 +1352,7 @@ describe('Share codes', () => {
         expect(status.calls).toBe(1)
         return
       }
-      expect(await screen.findByText(/Someone used this share code/)).toBeVisible()
+      expect(await screen.findByText(/Someone used this code/)).toBeVisible()
       expect(status.calls).toBe(2)
       expect(screen.getByRole('button', { name: 'Copy code' })).toBeDisabled()
     },
