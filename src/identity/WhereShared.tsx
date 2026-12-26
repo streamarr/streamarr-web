@@ -4,7 +4,6 @@ import {
   CancelProfileShareDocument,
   EndProfileShareDocument,
   type MeQuery,
-  type ProfileSharesQuery,
 } from '../graphql/generated/graphql'
 import { isForbidden } from '../graphql/errorRouting'
 import { refusalOfFailure, type Refusal } from '../graphql/requestErrors'
@@ -21,9 +20,9 @@ import { statusAt } from './shareLists'
 import { UPDATE_FAILED_MESSAGE } from './shareText'
 import { readMeAgain } from './useMe'
 import { useNow } from './useNow'
+import type { ProfileShareRow } from './useShareList'
 import styles from './Sharing.module.css'
 
-export type ProfileShareRow = ProfileSharesQuery['profileShares']['edges'][number]['node']
 export type Household = MeQuery['me']['household']
 
 /**
