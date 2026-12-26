@@ -4,6 +4,7 @@ import { delay, graphql, HttpResponse } from 'msw'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { HouseholdShareCodesQuery, IssueShareCodeMutation } from '../graphql/generated/graphql'
 import {
+  answerDelivered,
   answersInTurn,
   answerWith,
   comeBackOnline,
@@ -12,7 +13,7 @@ import {
   networkFailure,
   refusedWith,
 } from '../test/graphqlResponses'
-import { HOUSEHOLD_ID, meFixture } from '../test/meFixture'
+import { HOUSEHOLD_ID, meFixture, profileFixture } from '../test/meFixture'
 import { renderAppAt, renderWithProviders } from '../test/render'
 import { leaveForHomeAndReturn, type SettingsPage } from '../test/returnVisits'
 import { server } from '../test/server'
@@ -99,9 +100,13 @@ function withdrawRefused(message: string) {
   }
 }
 
+function watchingAdmin() {
+  return meFixture({ scope: 'profile', profiles: [profileFixture({ selected: true })] })
+}
+
 function serve(codes: ShareCodeNode[] = []) {
   server.use(
-    graphql.query('Me', () => HttpResponse.json({ data: { me: meFixture() } })),
+    graphql.query('Me', () => HttpResponse.json({ data: { me: watchingAdmin() } })),
     graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
     // Household settings open on Share offers, the way back to this page.
     graphql.query('ShareOffers', () =>
@@ -653,6 +658,12 @@ describe('Share codes', () => {
         new HttpResponse('{"data":{"issueSh', { headers: { 'Content-Type': 'application/json' } }),
       'The connection dropped before this page got the share code. If a new code is listed below, withdraw it and issue another one.',
     ],
+    // The proxy answers in place of the server, which may have issued the code all the same.
+    [
+      'is lost behind the proxy',
+      () => new HttpResponse(null, { status: 502 }),
+      'The connection dropped before this page got the share code. If a new code is listed below, withdraw it and issue another one.',
+    ],
     [
       'says nothing of the code',
       () => HttpResponse.json({ data: { issueShareCode: null } }),
@@ -1023,6 +1034,54 @@ describe('Share codes', () => {
     expect(await screen.findByText(/Someone used this share code/)).toHaveFocus()
   })
 
+  it('shouldLeaveTheFocusOnDoneWhenTheCodeEnds', async () => {
+    serve()
+    serveIssue()
+    let status: ShareCodeNode['status'] = 'LIVE'
+    server.use(
+      graphql.query('IssuedShareCodeStatus', () =>
+        HttpResponse.json({ data: { shareCode: liveCode({ status }) } }),
+      ),
+    )
+    const { user } = renderAppAt(CODES)
+    await issue(user)
+    act(() => screen.getByRole('button', { name: 'Done' }).focus())
+    status = 'SPENT'
+
+    comeBackOnline()
+
+    expect(await screen.findByText(/Someone used this share code/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Done' })).toHaveFocus()
+  })
+
+  it('shouldKeepAUsedCodeOutOfTheListWhenAReadFromBeforeAnswersAfterItsStatus', async () => {
+    const before = heldAnswer(codesData([liveCode()]))
+    const reads = answersInTurn(answerWith(codesData([])), before.answer)
+    serve()
+    serveIssue()
+    const status = answersInTurn(
+      networkFailure,
+      answerWith({ shareCode: liveCode({ status: 'SPENT' }) }),
+    )
+    server.use(
+      graphql.query('HouseholdShareCodes', reads.resolver),
+      graphql.query('IssuedShareCodeStatus', status.resolver),
+    )
+    const { user } = renderAppAt(CODES)
+    await issue(user)
+    await user.click(await screen.findByRole('button', { name: 'Retry' }))
+    await screen.findByText(/Someone used this share code/)
+
+    before.release()
+
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Issue a share code' })).toBeEnabled(),
+    )
+    expect(screen.queryByRole('button', { name: /^Withdraw/ })).not.toBeInTheDocument()
+    expect(screen.getByText(/^No live share codes\./)).toBeVisible()
+  })
+
   it('shouldKeepThePanelWithoutTheCodeWhenItsStatusIsNoLongerVisible', async () => {
     const status = heldAnswer({ shareCode: null })
     serve()
@@ -1091,6 +1150,27 @@ describe('Share codes', () => {
     expect(screen.queryByText(/This share code expired/)).not.toBeInTheDocument()
   })
 
+  // The server works out that a code expired as it reads, so a use that began in time can land later.
+  it('shouldSayThatTheCodeWasUsedWhenTheServerFirstSaidThatItExpired', async () => {
+    serve()
+    serveIssue()
+    const status = answersInTurn(
+      answerWith({ shareCode: liveCode() }),
+      answerWith({ shareCode: liveCode({ status: 'EXPIRED' }) }),
+      answerWith({ shareCode: liveCode({ status: 'SPENT' }) }),
+    )
+    server.use(graphql.query('IssuedShareCodeStatus', status.resolver))
+    const { user } = renderAppAt(CODES)
+    await issue(user)
+    comeBackOnline()
+    await screen.findByText(/This share code expired/)
+
+    comeBackOnline()
+
+    expect(await screen.findByText(/Someone used this share code/)).toBeVisible()
+    expect(screen.queryByText(SHARE_CODE)).not.toBeInTheDocument()
+  })
+
   it('shouldLetNobodyCopyACodeWhoseTimeRanOutWhenItsStatusCannotBeRead', async () => {
     const expiresAt = new Date(Date.now() + HOUR).toISOString()
     serve()
@@ -1143,6 +1223,9 @@ describe('Share codes', () => {
 
         await act(async () => vi.advanceTimersByTimeAsync(HOUR))
         expect(status.calls).toBe(1)
+        // Past its time the code can't work, so nobody can copy it while the check is on its way.
+        expect(screen.queryByText(SHARE_CODE)).not.toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Copy code' })).toBeDisabled()
         if (panel === 'closed') {
           await act(() => fireEvent.click(screen.getByRole('button', { name: 'Done' })))
         }
@@ -1376,6 +1459,49 @@ describe('Share codes', () => {
     fromBefore.release()
 
     expect(await screen.findByText(/^No live share codes\./)).toBeVisible()
+  })
+
+  it('shouldKeepTheWithdrawnCodeOffTheListWhenItsStatusFromBeforeAnswersBeforeTheList', async () => {
+    const listFromBefore = heldAnswer(codesData([liveCode()]))
+    const statusFromBefore = heldAnswer({ shareCode: liveCode() })
+    const listAfter = heldAnswer(codesData([]))
+    const statusAfter = heldAnswer({ shareCode: liveCode({ status: 'WITHDRAWN' }) })
+    onTestFinished(() => [listAfter, statusAfter].forEach(({ release }) => release()))
+    serve()
+    serveIssue()
+    serveWithdraw()
+    const codes = answersInTurn(
+      answerWith(codesData([])),
+      answerWith(codesData([liveCode()])),
+      listFromBefore.answer,
+      listAfter.answer,
+    )
+    const status = answersInTurn(
+      answerWith({ shareCode: liveCode() }),
+      statusFromBefore.answer,
+      statusAfter.answer,
+    )
+    server.use(
+      graphql.query('HouseholdShareCodes', codes.resolver),
+      graphql.query('IssuedShareCodeStatus', status.resolver),
+    )
+    const { user } = renderAppAt(CODES)
+    await issue(user)
+    await screen.findByText('Issued Nov 11, 2026 by Sam')
+    comeBackOnline()
+    await waitFor(() => expect([codes.calls, status.calls]).toEqual([3, 2]))
+    await withdrawWhenAllowed(user, /^Issued Nov 11, 2026 by Sam /)
+    await screen.findByText(/This share code was withdrawn/)
+
+    const statusAnswered = answerDelivered('IssuedShareCodeStatus')
+    statusFromBefore.release()
+    await statusAnswered
+    listFromBefore.release()
+    await waitFor(() => expect([codes.calls, status.calls]).toEqual([4, 3]))
+
+    await expect(
+      screen.findByRole('button', { name: 'Withdraw' }, { timeout: 200 }),
+    ).rejects.toThrow()
   })
 
   it('shouldListACodeIssuedWhileTheAdminWasAwayWhenTheyReturn', async () => {

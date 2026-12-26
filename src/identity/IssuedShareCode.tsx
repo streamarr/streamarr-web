@@ -54,7 +54,9 @@ export function IssuedShareCode({
 
   // The copy actions stop with the code, and the browser drops the focus of one that had it.
   useLayoutEffect(() => {
-    if (!live && copyActions.current?.contains(document.activeElement)) shown.current?.focus()
+    const focused = document.activeElement
+    if (live || !copyActions.current?.contains(focused)) return
+    if (focused?.matches(':disabled')) shown.current?.focus()
   }, [live])
 
   async function copy(text: string, notice: string, failed: string) {

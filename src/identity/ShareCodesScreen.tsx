@@ -115,6 +115,8 @@ function HouseholdShareCodes({
   const query = useQuery(HouseholdShareCodesDocument, {
     variables: { householdId: household.id },
     fetchPolicy: 'network-only',
+    // Both reads meet what the cache knows, or one from before would overwrite the end of a code.
+    refetchWritePolicy: 'merge',
   })
   // The answer carries the code, which no cache may keep.
   const [issueCode] = useMutation(IssueShareCodeDocument, { fetchPolicy: 'no-cache' })
@@ -128,6 +130,7 @@ function HouseholdShareCodes({
     variables: { shareCodeId: shown?.shareCode.id ?? '' },
     skip: shown === null,
     fetchPolicy: 'network-only',
+    refetchWritePolicy: 'merge',
   })
   const expiresAt = shown?.shareCode.expiresAt ?? null
   const now = useNow([expiresAt])
@@ -154,7 +157,7 @@ function HouseholdShareCodes({
     shown &&
     latest?.id === shown.shareCode.id &&
     latest.status !== 'LIVE' &&
-    shown.shareCode.status === 'LIVE'
+    latest.status !== shown.shareCode.status
   ) {
     setShown({ ...shown, code: null, shareCode: latest })
   }
@@ -166,7 +169,7 @@ function HouseholdShareCodes({
   // read of the codes, is on its way.
   const waiting = change !== null || (query.loading && !query.data)
   // Past its time the code can't work, whatever the last answer about it said.
-  const shownCode = atDeadline && statusRead.error ? null : (shown?.code ?? null)
+  const shownCode = atDeadline ? null : (shown?.code ?? null)
   const issueAction = useRef<HTMLButtonElement>(null)
   /**
    * Set when the admin closes the issued panel, or when the panel closes while it holds focus, so
@@ -404,11 +407,9 @@ function LiveShareCodes({
     )
   }
 
-  // The panel's own read can say first that a listed code has ended. A code being withdrawn stays
-  // until the list is read again, because a read from before could bring it back for a moment.
-  const works = (code: ShareCode) => code.status === 'LIVE' || code.id === withdrawing
+  // The panel's own read, or the answer to a withdrawal, can say first that a listed code has ended.
   const codes = listedCodes.filter(
-    (code) => works(code) && Date.parse(code.expiresAt) > now.getTime(),
+    (code) => code.status === 'LIVE' && Date.parse(code.expiresAt) > now.getTime(),
   )
 
   return (

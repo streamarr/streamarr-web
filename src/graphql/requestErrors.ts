@@ -25,9 +25,13 @@ export function refusalOfFailure(error: unknown, fallback: string): Refusal {
   return { words: words ?? fallback, byServer: words !== null }
 }
 
-/** Whether no answer came, so that nobody here knows what the server did. */
+// A proxy answers so when it lost the server, or the server's answer.
+const ANSWERS_OF_A_PROXY = new Set([502, 504])
+
+/** Whether the server's own answer never came, so that nobody here knows what it did. */
 export function isAnswerLost(error: unknown): boolean {
-  return !CombinedGraphQLErrors.is(error) && !ServerError.is(error)
+  if (ServerError.is(error)) return ANSWERS_OF_A_PROXY.has(error.statusCode)
+  return !CombinedGraphQLErrors.is(error)
 }
 
 /** The server's sentence for a failed request, or null when it sent none. */

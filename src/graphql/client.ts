@@ -13,6 +13,7 @@ import { Kind, OperationTypeNode } from 'graphql'
 import { map, Observable, type Subscription, throwError } from 'rxjs'
 import { csrfHeaders, isCsrfRejection } from '../auth/csrf'
 import generatedIntrospection from './generated/possibleTypes.json'
+import type { ShareCodeStatus } from './generated/graphql'
 import { decideAuthRoute, extractAuthContext } from './errorRouting'
 import { liveListLink } from './liveList'
 import { notificationsField } from '../notifications/notificationList'
@@ -287,6 +288,15 @@ export function createApolloClient(
                 : false,
           },
           notifications: notificationsField,
+        },
+      },
+      // A code that has ended never works again, so a read from before can't bring it back.
+      ShareCode: {
+        fields: {
+          status: {
+            merge: (known: ShareCodeStatus | undefined, read: ShareCodeStatus) =>
+              read === 'LIVE' ? (known ?? read) : read,
+          },
         },
       },
       // One Me per session, which screens read in parts: each part adds to it, never replaces it.
