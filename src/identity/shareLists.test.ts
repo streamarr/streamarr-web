@@ -7,6 +7,7 @@ import {
   type HouseholdShareList,
   type LiveShare,
 } from './shareLists'
+import type { SharePlacementFieldsFragment } from '../graphql/generated/graphql'
 import { HOUSEHOLD_ID, PROFILE_ID } from '../test/meFixture'
 import { removedFromList } from '../test/removedFromList'
 import { HIDDEN_ONCE_OVER, liveShare, shareChanged } from '../test/shareChangeFixtures'
@@ -120,6 +121,12 @@ describe('placedShare', () => {
     const change = { ...changed(share()), ...unread }
 
     expect(placedShare(change, change.offersPlacement, { householdId: HOUSEHOLD })).toBeNull()
+  })
+
+  it('shouldChangeNothingWhenALaterServerPlacesTheShareInAWayOfItsOwn', () => {
+    const later = { __typename: 'MovedToArchive' } as unknown as SharePlacementFieldsFragment
+
+    expect(placedShare(changed(share()), later, { householdId: HOUSEHOLD })).toBeNull()
   })
 
   it.each([

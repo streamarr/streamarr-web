@@ -45,12 +45,23 @@ export function readActiveQueriesAgain(client: ApolloClient): Promise<unknown> {
   return readEachAgain(client, client.getObservableQueries('active'))
 }
 
-/** Reads the queries of `documents` again the way `readActiveQueriesAgain` reads every query. */
+/**
+ * Reads the active queries of `documents` again after a change, as `readActiveQueriesAgain` does.
+ * The answer to a read already in flight can be from before the change, and a new read would join
+ * it, so a query that is reading settles first and then, if still active, reads again.
+ */
 export function readQueriesAgain(
   client: ApolloClient,
   documents: DocumentNode[],
 ): Promise<unknown> {
-  return readEachAgain(client, client.getObservableQueries(documents))
+  const isActive = (query: ObservableQuery) => client.getObservableQueries('active').has(query)
+  const queries = [...client.getObservableQueries(documents)].filter(isActive)
+  return Promise.allSettled(
+    queries.map(async (query) => {
+      if (isReading(query)) await readAgain(client, query).catch(() => undefined)
+      if (isActive(query)) await readAgain(client, query)
+    }),
+  )
 }
 
 function readEachAgain(client: ApolloClient, queries: Set<ObservableQuery>): Promise<unknown> {

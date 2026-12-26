@@ -6,8 +6,8 @@ import {
   EndProfileShareDocument,
   type ProfileSharesQuery,
 } from '../graphql/generated/graphql'
-import { requestFailureMessage } from '../graphql/requestErrors'
-import { userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
+import { refusalOfFailure, type Refusal } from '../graphql/requestErrors'
+import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { FailureRow } from '../ui/Failure'
 import { ShareWithAnotherHousehold } from './ShareWithAnotherHousehold'
@@ -24,6 +24,7 @@ export type ProfileShareRow = ProfileSharesQuery['profileShares']['edges'][numbe
 export function WhereShared({
   profile,
   shares,
+  hasMore,
   householdName,
   ownHouseholdName,
   readFailure,
@@ -45,6 +46,8 @@ export function WhereShared({
   profile: Readonly<{ id: string; name: string }>
   /** The offers that wait for a decision and the active shares. */
   shares: readonly ProfileShareRow[]
+  /** Whether the list goes on past `shares`, so that a share missing from them can still be there. */
+  hasMore: boolean
   householdName: (householdId: string) => string
   /** The Household that the Account is a member of, where its sessions return. */
   ownHouseholdName: string
@@ -68,9 +71,9 @@ export function WhereShared({
   /** The offer whose cancel waits for the person's confirmation. */
   canceling: ProfileShareRow | null
   onCancelingChange: (share: ProfileShareRow | null) => void
-  /** The server's words for a change that it refused. */
-  refusal: string | null
-  onRefusalChange: (refusal: string | null) => void
+  /** Why the last change was not made, or may not have been. */
+  refusal: Refusal | null
+  onRefusalChange: (refusal: Refusal | null) => void
   /** Where focus that a change takes away from a row returns to the page's heading. */
   liveList: Ref<HTMLUListElement>
   /** The offers and shares that are over, behind their disclosure. */
@@ -83,17 +86,19 @@ export function WhereShared({
   /** Where focus goes when the confirmation closes after its share's action is gone. */
   const heading = useRef<HTMLHeadingElement>(null)
 
-  // A share that a read or a change made elsewhere takes out of the list while its confirmation is
-  // open has ended there, so the confirmation closes and the page says so. A share that leaves while
-  // the person's own change is on its way, or after the server refused it, is that change's to report.
+  // A share that leaves the list while its confirmation is open has ended, elsewhere or by the
+  // person's own change whose answer was lost, so the page says so. While that change is on its way,
+  // or after the server refused it, the change reports for itself.
   const endedElsewhere =
     ending !== null &&
     changing === null &&
-    refusal === null &&
+    !hasMore &&
+    !refusal?.byServer &&
     !shares.some((share) => share.id === ending.id)
   const sayEnded = useEffectEvent(() => {
     if (!ending) return
     onEndingChange(null)
+    onRefusalChange(null)
     // The share has left the list, so its name comes from the row the confirmation kept.
     onChanged(
       `Sharing with ${ending.household?.name ?? householdName(ending.householdId)} has already ended.`,
@@ -109,14 +114,18 @@ export function WhereShared({
   const canceledElsewhere =
     canceling !== null &&
     changing === null &&
-    refusal === null &&
+    !hasMore &&
+    !refusal?.byServer &&
     !shares.some((share) => share.id === canceling.id && share.status === 'PENDING')
-  const sayNoLongerWaiting = useEffectEvent(() => {
-    if (!canceling) return
+  function sayNotPending(share: ProfileShareRow) {
     onCancelingChange(null)
+    onRefusalChange(null)
     onChanged(
-      `The offer to ${canceling.household?.name ?? householdName(canceling.householdId)} is no longer waiting.`,
+      `The offer to ${share.household?.name ?? householdName(share.householdId)} is no longer waiting.`,
     )
+  }
+  const sayNoLongerWaiting = useEffectEvent(() => {
+    if (canceling) sayNotPending(canceling)
   })
 
   useEffect(() => {
@@ -125,44 +134,47 @@ export function WhereShared({
 
   /**
    * Sends the change and calls `onTaken` once the server takes it; a refusal keeps the
-   * confirmation open with the server's words. Either way the shares are then read again.
+   * confirmation open with the server's words. The shares are then read again: a refused share may
+   * have changed elsewhere, and the server may have made a change whose answer was lost.
    */
   async function change(share: ProfileShareRow, onTaken: () => void) {
     onRefusalChange(null)
     onChangingChange(share.id)
     onRereadingChange(true)
     try {
-      const answered = await sendAndSettle(share, onTaken)
+      await sendAndSettle(share, onTaken)
       onChangingChange(null)
-      // A refused share may have changed elsewhere, so the list is read again.
-      if (answered) await readAgain()
+      await readAgain()
     } finally {
       onRereadingChange(false)
     }
   }
 
-  /** Settles the change by the server's answer; false when the request got no answer. */
-  async function sendAndSettle(share: ProfileShareRow, onTaken: () => void): Promise<boolean> {
+  async function sendAndSettle(share: ProfileShareRow, onTaken: () => void): Promise<void> {
     try {
-      const errors = await send(share)
-      if (errors?.length) {
-        onRefusalChange(errors.map(userErrorMessage).join(' '))
-        return true
+      const { errors, status } = await send(share)
+      if (errors.length > 0) {
+        onRefusalChange({ words: errors.map(userErrorMessage).join(' '), byServer: true })
+        return
+      }
+      // A request whose time ran out as its cancel arrived is over, but nobody canceled it.
+      if (status === 'EXPIRED') {
+        sayNotPending(share)
+        return
       }
       onTaken()
-      return true
     } catch (error) {
-      onRefusalChange(requestFailureMessage(error, UPDATE_FAILED_MESSAGE))
-      return false
+      onRefusalChange(refusalOfFailure(error, UPDATE_FAILED_MESSAGE))
     }
   }
 
-  async function send(share: ProfileShareRow): Promise<readonly UserErrorLike[] | undefined> {
+  async function send(share: ProfileShareRow) {
     const variables = { input: { shareId: share.id } }
-    if (share.status === 'PENDING') {
-      return (await cancel({ variables })).data?.cancelProfileShare?.userErrors
-    }
-    return (await end({ variables })).data?.endProfileShare?.userErrors
+    const payload =
+      share.status === 'PENDING'
+        ? (await cancel({ variables })).data?.cancelProfileShare
+        : (await end({ variables })).data?.endProfileShare
+    return { errors: refusalsIn<UserErrorLike>(payload), status: payload?.share?.status }
   }
 
   function cancelOffer(share: ProfileShareRow) {
@@ -196,7 +208,7 @@ export function WhereShared({
   return (
     <SharingSection
       title={`Where ${profile.name}'s Profile is shared`}
-      failure={ending || canceling ? null : refusal}
+      failure={ending || canceling ? null : (refusal?.words ?? null)}
       heading={heading}
     >
       {readFailure && <FailureRow onRetry={readAgain}>{readFailure}</FailureRow>}
@@ -261,7 +273,7 @@ export function WhereShared({
         icon={null}
         pending={ending !== null && changing === ending.id}
         disabled={rereading}
-        error={refusal}
+        error={refusal?.words}
         onClose={() => {
           // A confirmation that Retry brought back opened without the person's click, so the
           // dialog knows nothing to return focus to. A share that ended meanwhile has no action
@@ -289,7 +301,7 @@ export function WhereShared({
         icon={null}
         pending={canceling !== null && changing === canceling.id}
         disabled={rereading}
-        error={refusal}
+        error={refusal?.words}
         onClose={() => {
           if (canceling) (rowActions.current.get(canceling.id) ?? heading.current)?.focus()
           onCancelingChange(null)

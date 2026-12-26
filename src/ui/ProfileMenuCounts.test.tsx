@@ -410,9 +410,9 @@ describe('The unread count in the Profile menu', () => {
         reads.unread += 1
         return HttpResponse.json({ data: { unreadNotificationCount: 3 } })
       }),
-      graphql.query('ShareOffers', () => {
+      graphql.query('PendingOfferCount', () => {
         reads.offers += 1
-        return HttpResponse.json({ data: offersData([offer()]) })
+        return HttpResponse.json({ data: pendingCountData(1) })
       }),
     )
 
@@ -538,6 +538,7 @@ describe('The count of offers waiting in the Profile menu', () => {
     ).toBeVisible()
   })
 
+  // The count can't be null, so the server leaves out the whole change when it can't count.
   it('shouldKeepTheLastWaitingCountWhenTheChangedCountHasAnError', async () => {
     const { socket } = serveHome()
     const reads = readsThatCanBeHeld(() => pendingCountData(1))
@@ -549,7 +550,7 @@ describe('The count of offers waiting in the Profile menu', () => {
     onTestFinished(read.release)
 
     socket.publish('PendingOfferCountChanged', {
-      ...pendingCountChanged(51),
+      data: { profileShareChanged: null },
       errors: [
         { message: 'Count unavailable', path: ['profileShareChanged', 'pendingOfferCount'] },
       ],
@@ -557,9 +558,6 @@ describe('The count of offers waiting in the Profile menu', () => {
     await read.arrived
 
     expect(menu.getByRole('button', { name: 'Household settings, 1 offer waiting' })).toBeVisible()
-    expect(
-      menu.queryByRole('button', { name: 'Household settings, 51 offers waiting' }),
-    ).not.toBeInTheDocument()
   })
 
   it('shouldCountTheOffersWaitingAfterHouseholdSettingsWhenTheAdminHasSome', async () => {

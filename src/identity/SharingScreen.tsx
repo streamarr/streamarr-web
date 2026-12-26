@@ -9,7 +9,7 @@ import {
 } from '../graphql/generated/graphql'
 import { useLiveList } from '../graphql/liveList'
 import { refetchAfterReadsInFlight } from '../graphql/readAgain'
-import { requestFailureMessage } from '../graphql/requestErrors'
+import { requestFailureMessage, type Refusal } from '../graphql/requestErrors'
 import { FailurePanel } from '../ui/Failure'
 import { PageNotice } from '../ui/PageNotice'
 import { useFocusFallback } from '../ui/useFocusFallback'
@@ -143,7 +143,7 @@ function ProfileSharing({
   const [rereading, setRereading] = useState(false)
   const [ending, setEnding] = useState<ProfileShareRow | null>(null)
   const [canceling, setCanceling] = useState<ProfileShareRow | null>(null)
-  const [refusal, setRefusal] = useState<string | null>(null)
+  const [refusal, setRefusal] = useState<Refusal | null>(null)
   // An offer whose time runs out is over, as the queries would count it.
   const now = useNow(nodesOf(data).map((share) => share.expiresAt))
 
@@ -161,11 +161,14 @@ function ProfileSharing({
     ...expired,
     ...nodesOf(over.query.data).filter((share) => !expired.some(({ id }) => id === share.id)),
   ]
-  const householdName = householdNamer([...current, ...earlier])
+  // An open confirmation keeps its row, whose share the lists may no longer hold.
+  const confirming = [ending, canceling].filter((share) => share !== null)
+  const householdName = householdNamer([...confirming, ...current, ...earlier])
   return (
     <WhereShared
       profile={profile}
       shares={current.filter(isLive)}
+      hasMore={data.profileShares.pageInfo.hasNextPage}
       householdName={householdName}
       ownHouseholdName={ownHouseholdName}
       readFailure={query.error ? sharingFailureMessage(query.error) : null}

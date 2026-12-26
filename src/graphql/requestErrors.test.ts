@@ -18,6 +18,22 @@ describe('requestFailureMessage', () => {
     expect(requestFailureMessage(error, FALLBACK)).toBe('Library storage is offline.')
   })
 
+  // The server's own sentence only says "later", and gives the wait beside it.
+  it('shouldSayHowLongToWaitWhenTheServerThrottlesTheRequest', () => {
+    const error = new CombinedGraphQLErrors({
+      errors: [
+        {
+          message: 'Too many failed credential attempts. Try again later.',
+          extensions: { code: 'TOO_MANY_CREDENTIAL_ATTEMPTS', retryAfterSeconds: 61 },
+        },
+      ],
+    })
+
+    expect(requestFailureMessage(error, FALLBACK)).toBe(
+      'Too many attempts. Try again in 2 minutes.',
+    )
+  })
+
   it('shouldFallBackWhenNoErrorCarriesACode', () => {
     const error = new CombinedGraphQLErrors({
       errors: [

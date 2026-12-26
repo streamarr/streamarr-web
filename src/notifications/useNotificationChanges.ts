@@ -19,8 +19,10 @@ export function useNotificationChanges(onPlaced: (placed: PlacedNotification[]) 
   })
 }
 
+// A later server may place a Notification in a way that this client doesn't know.
 function placedNotification(placement: Placement | null): PlacedNotification[] {
-  if (placement?.__typename !== 'NotificationEdge') return placement ? [placement] : []
+  if (placement?.__typename === 'RemovedFromList') return [placement]
+  if (placement?.__typename !== 'NotificationEdge') return []
   const { node } = placement
   return node ? [{ ...placement, node }] : []
 }

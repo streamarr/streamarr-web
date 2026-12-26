@@ -2,6 +2,10 @@ import { gql } from '@apollo/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RenewalResult } from '../auth/renewalProtocol'
 import { createApolloClient } from './client'
+import {
+  LibraryStatusChangedDocument,
+  type LibraryStatusChangedSubscription,
+} from './generated/graphql'
 import { createSubscriptionTransport } from './subscriptionTransport'
 import { deferred } from '../test/deferred'
 import {
@@ -754,6 +758,69 @@ describe('subscription transport', () => {
     })
     expect(socket.subscriptionIds()).toHaveLength(1)
     expect(completed).not.toHaveBeenCalled()
+  })
+
+  it('shouldDeliverTheRestOfAChangeWhenAuthorizationIsUnavailableForOneOfItsFields', async () => {
+    const { client, framesAtEachReport } = setup()
+    const received: unknown[] = []
+    // As the app follows changes: a field that failed takes nothing else from the change.
+    const socket = await connectAndSubscribe(() =>
+      client
+        .subscribe({ query: LibraryStatusChangedDocument, errorPolicy: 'all' })
+        .subscribe(({ data }) => received.push(data)),
+    )
+    const [first] = socket.subscriptionIds()
+    const libraryStatusChanged: LibraryStatusChangedSubscription['libraryStatusChanged'] = {
+      __typename: 'Library',
+      id: 'movies',
+      name: 'Movies',
+      type: 'MOVIE',
+      backend: 'LOCAL',
+      administration: null,
+    }
+
+    socket.deliver({
+      type: 'next',
+      id: first,
+      payload: {
+        data: { libraryStatusChanged },
+        errors: [
+          {
+            ...errorCodes('AUTHORIZATION_UNAVAILABLE')[0],
+            path: ['libraryStatusChanged', 'administration'],
+          },
+        ],
+      },
+    })
+    await settle()
+
+    expect(received).toEqual([{ libraryStatusChanged }])
+    expect(framesAtEachReport).toEqual([1, 1])
+    expect(socket.subscriptionIds()).toHaveLength(1)
+  })
+
+  it('shouldEndTheOperationWhenTheServerCompletesItAfterAChangeWithoutOneField', async () => {
+    const { client } = setup()
+    const completed = vi.fn()
+    const socket = await connectAndSubscribe(() =>
+      client
+        .subscribe({ query: LibraryStatusChangedDocument, errorPolicy: 'all' })
+        .subscribe({ complete: completed }),
+    )
+    const [first] = socket.subscriptionIds()
+    const libraryStatusChanged = { __typename: 'Library', id: 'movies', administration: null }
+    const errors = errorCodes('AUTHORIZATION_UNAVAILABLE').map((error) => ({
+      ...error,
+      path: ['libraryStatusChanged', 'administration'],
+    }))
+    socket.deliver({ type: 'next', id: first, payload: { data: { libraryStatusChanged }, errors } })
+
+    // As when the library is deleted.
+    socket.deliver({ type: 'complete', id: first })
+    await vi.advanceTimersByTimeAsync(120_000)
+
+    expect(completed).toHaveBeenCalledOnce()
+    expect(socket.subscriptionIds()).toHaveLength(1)
   })
 
   it('shouldEndTheOperationWithoutSubscribingAgainWhenForbidden', async () => {

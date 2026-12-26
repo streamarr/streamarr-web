@@ -140,13 +140,14 @@ function NotificationsList() {
           }}
         />
       )}
-      {older.failure ? (
-        <FailureRow className={styles.olderFailure} onRetry={older.load}>
-          {requestFailureMessage(older.failure, "Couldn't load older notifications.")}
-        </FailureRow>
-      ) : (
-        pageInfo?.hasNextPage && <EndOfTheList key={pageInfo.endCursor} onReached={older.load} />
-      )}
+      {pageInfo?.hasNextPage &&
+        (older.failure ? (
+          <FailureRow className={styles.olderFailure} onRetry={older.load}>
+            {requestFailureMessage(older.failure, "Couldn't load older notifications.")}
+          </FailureRow>
+        ) : (
+          <EndOfTheList key={pageInfo.endCursor} onReached={older.load} />
+        ))}
     </>
   )
 }

@@ -7,6 +7,17 @@ export interface UserErrorLike {
   readonly inputPath?: readonly string[] | null
 }
 
+/**
+ * The refusals in the payload that answers a mutation, none once the server made the change. An
+ * answer without its payload does not say whether the server made it, so this throws.
+ */
+export function refusalsIn<E extends UserErrorLike>(
+  payload: { readonly userErrors: readonly E[] } | null | undefined,
+): readonly E[] {
+  if (!payload) throw new Error('The answer carries no payload.')
+  return payload.userErrors
+}
+
 const GENERIC_MESSAGE = 'Something went wrong. Please try again.'
 
 /** The member's own message, or the generic fallback for an unknown or messageless member. */

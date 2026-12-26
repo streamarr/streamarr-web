@@ -1,6 +1,8 @@
 import { screen, waitFor } from '@testing-library/react'
 import { graphql, HttpResponse, http } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { watchingConnection } from '../../test/continueWatchingFixtures'
+import { deferred } from '../../test/deferred'
 import {
   answersInTurn,
   answersThenHolds,
@@ -18,6 +20,29 @@ const TOKENS = {
   accessToken: 'access',
   accessTokenExpiresAt: new Date(Date.now() + 600_000).toISOString(),
   scope: 'profile',
+}
+
+/** Alex, and Toni with a PIN; the server selects whichever of them is chosen. */
+function serveAlexAndToni() {
+  server.use(
+    graphql.query('Me', () =>
+      HttpResponse.json({
+        data: {
+          me: meFixture({
+            profiles: [
+              profileFixture({ id: 'p-alex', name: 'Alex' }),
+              profileFixture({ id: 'p-toni', name: 'Toni', personal: false, pinConfigured: true }),
+            ],
+          }),
+        },
+      }),
+    ),
+    graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
+    graphql.query('Home', () =>
+      HttpResponse.json({ data: { continueWatching: watchingConnection([]), libraries: [] } }),
+    ),
+    http.post('/api/auth/select-profile', () => HttpResponse.json(TOKENS)),
+  )
 }
 
 describe('/select-profile', () => {
@@ -80,6 +105,32 @@ describe('/select-profile', () => {
 
     expect(await screen.findByRole('heading', { name: /who's watching\?/i })).toBeInTheDocument()
     expect(screen.queryByTestId('pin-input')).not.toBeInTheDocument()
+  })
+
+  it('shouldTakeNoOtherChoiceWithBrowserBackWhileThePinIsOnItsWay', async () => {
+    serveAlexAndToni()
+    const chosen: string[] = []
+    const answer = deferred()
+    onTestFinished(answer.resolve)
+    server.use(
+      http.post('/api/auth/select-profile', async ({ request }) => {
+        chosen.push(((await request.json()) as { profileId: string }).profileId)
+        await answer.promise
+        return HttpResponse.json(TOKENS)
+      }),
+    )
+    const { router, user } = renderAppAt('/select-profile')
+    await user.click(await screen.findByRole('button', { name: /toni \(pin protected\)/i }))
+    await user.type(await screen.findByLabelText('PIN'), '4242')
+    await user.click(screen.getByRole('button', { name: 'Unlock' }))
+    await waitFor(() => expect(chosen).toEqual(['p-toni']))
+    router.history.back()
+
+    await user.click(await screen.findByRole('button', { name: 'Alex' }))
+
+    answer.resolve()
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+    expect(chosen).toEqual(['p-toni'])
   })
 
   it('shouldNotReopenTheGateWithBackAfterSwitchingProfile', async () => {

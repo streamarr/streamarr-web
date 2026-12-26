@@ -15,11 +15,15 @@ import {
   comeBackOnlineUntil,
   failsOnceThen,
   heldAnswer,
+  networkFailure,
   readsThatCanBeHeld,
+  refusedWith,
+  SERVER_BUSY,
+  serverBusy,
   serverFailure,
 } from '../test/graphqlResponses'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
-import { HOUSEHOLD_ID, meFixture, PROFILE_ID } from '../test/meFixture'
+import { HOUSEHOLD_ID, meFixture, PROFILE_ID, profileFixture } from '../test/meFixture'
 import { renderAppAt, renderWithProviders } from '../test/render'
 import {
   leaveForHome,
@@ -91,8 +95,8 @@ function device(overrides: Partial<DeviceNode> = {}): DeviceNode {
     displayName: 'Living room TV',
     authorizingAccountDisplayName: 'Sam',
     status: 'ACTIVE',
-    // Midday, so that the day reads the same in every time zone.
-    pairedAt: '2026-11-11T12:00:00Z',
+    // A local time, so that the page's date reads the same in every time zone.
+    pairedAt: new Date(2026, 10, 11, 12).toISOString(),
     ...overrides,
   }
 }
@@ -158,16 +162,6 @@ function sharesRegion() {
 
 function devicesRegion() {
   return screen.findByRole('region', { name: 'TVs linked by visitors' })
-}
-
-function endRefused(typename: string, message: string) {
-  return {
-    endProfileShare: {
-      __typename: 'EndProfileSharePayload',
-      share: null,
-      userErrors: [{ __typename: typename, message }],
-    },
-  }
 }
 
 function unlinkRefused(typename: string, message: string) {
@@ -449,6 +443,32 @@ describe('Shared with us', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Shared with us' })).toHaveFocus()
   })
 
+  it('shouldTakeTheProfileOutOfTheProfileMenuWhenItsShareEnds', async () => {
+    const shares = [share()]
+    serve(shares)
+    const own = profileFixture({ id: 'own', name: 'Sam', selected: true })
+    const alex = profileFixture({ id: PROFILE_ID, name: 'Alex', personal: false })
+    const watching = { me: meFixture({ scope: 'profile', profiles: [own, alex] }) }
+    server.use(
+      graphql.query('Me', () => HttpResponse.json({ data: watching })),
+      graphql.mutation('EndProfileShare', () => {
+        shares.splice(0)
+        watching.me = meFixture({ scope: 'profile', profiles: [own] })
+        return HttpResponse.json({ data: { endProfileShare: endedPayload() } })
+      }),
+    )
+    const { user } = renderAppAt(VISITORS)
+    await user.click(await screen.findByRole('button', { name: 'End share of Alex' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
+    await noticed('Sharing of Alex ended.')
+
+    await user.click(screen.getByRole('button', { name: /^Profile menu/ }))
+
+    const menu = within(await screen.findByTestId('profile-menu'))
+    await waitFor(() => expect(menu.queryByRole('button', { name: 'Alex' })).toBeNull())
+    expect(menu.getByRole('button', { name: 'Sam' })).toBeVisible()
+  })
+
   it('shouldTakeThePersonsTvsOffTheListWhenTheShareOfTheirPersonalProfileEnds', async () => {
     const alexsTv = device({ authorizingAccountDisplayName: 'Alex' })
     const robinsTv = device({
@@ -549,6 +569,29 @@ describe('Shared with us', () => {
     expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
   })
 
+  it('shouldSayTheTvsCouldNotLoadWhenReadingThemAfterAPersonalProfilesShareEndsFails', async () => {
+    const shares = [share({ profile: sharedProfile({ personalProfile: true }) })]
+    const tvs = { answer: answerWith(devicesData([device()])) }
+    serveLists(shares, [])
+    server.use(
+      graphql.query('VisitorDevices', () => tvs.answer()),
+      graphql.mutation('EndProfileShare', () => {
+        shares.splice(0)
+        tvs.answer = serverFailure
+        return HttpResponse.json({ data: { endProfileShare: endedPayload() } })
+      }),
+    )
+    const { user } = renderAppAt(VISITORS)
+    await screen.findByRole('button', { name: 'Unlink Living room TV' })
+
+    await user.click(await screen.findByRole('button', { name: 'End share of Alex' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
+
+    expect(await screen.findByText("Couldn't load the TVs linked here.")).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Unlink Living room TV' })).not.toBeInTheDocument()
+    await noticed('Sharing of Alex ended.')
+  })
+
   it('shouldTakeTheShareOutAndCloseTheConfirmationWhenTheSharesAreStillBeingReadAgain', async () => {
     const shares = [share()]
     serveLists(shares, [])
@@ -610,22 +653,14 @@ describe('Shared with us', () => {
 
   it('shouldKeepTheConfirmationOpenWithTheServersWordsWhenEndingIsRefused', async () => {
     serve([share()])
-    server.use(
-      graphql.mutation('EndProfileShare', () =>
-        HttpResponse.json({
-          data: endRefused('ShareNotActiveError', 'That share is not active.'),
-        }),
-      ),
-    )
+    server.use(graphql.mutation('EndProfileShare', serverBusy))
     const { user } = renderAppAt(VISITORS)
 
     await user.click(await screen.findByRole('button', { name: 'End share of Alex' }))
     const dialog = screen.getByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'End share' }))
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      /^That share is not active\.$/,
-    )
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
     expect(within(dialog).getByRole('button', { name: 'End share' })).toBeEnabled()
   })
 
@@ -722,6 +757,9 @@ describe('Shared with us', () => {
 
     expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
     expect(devices.calls).toBe(3)
+    // The server's words stay, though the TV they are about has left the list.
+    expect(dialog).toBeInTheDocument()
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('That TV is no longer linked.')
   })
 
   it('shouldTakeTheTvOutAndCloseTheConfirmationWhenTheTvsAreStillBeingReadAgain', async () => {
@@ -799,6 +837,177 @@ describe('Shared with us', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       /^That TV is no longer linked\.$/,
     )
+  })
+
+  it('shouldNotSayTheTvWasUnlinkedWhenTheAnswerSaysNothingOfTheUnlink', async () => {
+    serve([], [device()])
+    server.use(
+      graphql.mutation('RevokeDeviceRegistration', () =>
+        HttpResponse.json({ data: { revokeDeviceRegistration: null } }),
+      ),
+    )
+    const { user } = renderAppAt(VISITORS)
+
+    await user.click(await screen.findByRole('button', { name: 'Unlink Living room TV' }))
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Unlink' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /^Couldn't update sharing\.$/,
+    )
+    expect(screen.queryByText('Living room TV unlinked.')).not.toBeInTheDocument()
+  })
+
+  it('shouldTakeTheTvOffTheListWhenTheServerUnlinkedItButItsAnswerIsLost', async () => {
+    const tvs = [device()]
+    serve([], tvs)
+    server.use(
+      graphql.mutation('RevokeDeviceRegistration', () => {
+        tvs.splice(0)
+        return networkFailure()
+      }),
+    )
+    const { user } = renderAppAt(VISITORS)
+
+    await user.click(await screen.findByRole('button', { name: 'Unlink Living room TV' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Unlink' }))
+
+    await noticed('Living room TV is no longer linked here.')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByText('No visitor has linked a TV here.')).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Shared with us' })).toHaveFocus()
+  })
+
+  it('shouldNotSayATvIsGoneWhenTheAnswerIsLostAndMoreTvsAreLeftToLoad', async () => {
+    const first = device({ id: 'first-tv', displayName: 'First TV' })
+    const last = device({ id: 'last-tv', displayName: 'Last TV' })
+    const reads = { count: 0 }
+    serveLists([], [])
+    server.use(
+      graphql.query('VisitorDevices', ({ variables }) => {
+        if (variables.after) return HttpResponse.json({ data: devicesData([last]) })
+        reads.count += 1
+        return HttpResponse.json({ data: devicesData([first], true) })
+      }),
+      graphql.mutation('RevokeDeviceRegistration', networkFailure),
+    )
+    const { user } = renderAppAt(VISITORS)
+    await user.click(await screen.findByRole('button', { name: 'Load more TVs' }))
+    await user.click(await screen.findByRole('button', { name: 'Unlink Last TV' }))
+    const readsBefore = reads.count
+    const dialog = screen.getByRole('dialog')
+    const unlink = within(dialog).getByRole('button', { name: 'Unlink' })
+
+    await user.click(unlink)
+    await waitFor(() => expect(reads.count).toBeGreaterThan(readsBefore))
+
+    // The list starts again from its first page, so it cannot say whether the last TV is gone.
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Unlink Last TV' })).not.toBeInTheDocument(),
+    )
+    await waitFor(() => expect(unlink).toBeEnabled())
+    expect(dialog).toBeInTheDocument()
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/^Couldn't update sharing\.$/)
+    expect(screen.queryByText('Last TV is no longer linked here.')).not.toBeInTheDocument()
+  })
+
+  it('shouldKeepTheServersWordsWhenItRejectsTheUnlinkAndTheTvLeavesTheList', async () => {
+    const tvs = [device()]
+    serveLists([], tvs)
+    server.use(
+      graphql.mutation('RevokeDeviceRegistration', () => {
+        tvs.splice(0)
+        return refusedWith('Only an admin of Smith Family may unlink this TV.')
+      }),
+    )
+    const { user } = renderAppAt(VISITORS)
+    await user.click(await screen.findByRole('button', { name: 'Unlink Living room TV' }))
+    const dialog = screen.getByRole('dialog')
+
+    await user.click(within(dialog).getByRole('button', { name: 'Unlink' }))
+
+    expect(await screen.findByText('No visitor has linked a TV here.')).toBeInTheDocument()
+    expect(dialog).toBeInTheDocument()
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      /^Only an admin of Smith Family may unlink this TV\.$/,
+    )
+  })
+
+  it.each<WayOut>(['Cancel', 'Escape'])(
+    'shouldMoveFocusToTheHeadingWhenTheAdminLeavesARefusedUnlinkWith%sAfterTheTvLeftTheList',
+    async (wayOut) => {
+      const tvs = [device()]
+      serveLists([], tvs)
+      server.use(
+        graphql.mutation('RevokeDeviceRegistration', () => {
+          tvs.splice(0)
+          return HttpResponse.json({
+            data: unlinkRefused('RegistrationNotActiveError', 'That TV is no longer linked.'),
+          })
+        }),
+      )
+      const { user } = renderAppAt(VISITORS)
+      await user.click(await screen.findByRole('button', { name: 'Unlink Living room TV' }))
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Unlink' }))
+      await screen.findByText('No visitor has linked a TV here.')
+
+      await leaveTheConfirmation(user, wayOut)
+
+      await waitFor(() =>
+        expect(screen.getByRole('heading', { level: 1, name: 'Shared with us' })).toHaveFocus(),
+      )
+    },
+  )
+
+  it('shouldNotSayTheShareEndedWhenTheAnswerSaysNothingOfTheEnd', async () => {
+    serve([share()])
+    server.use(
+      graphql.mutation('EndProfileShare', () =>
+        HttpResponse.json({ data: { endProfileShare: null } }),
+      ),
+    )
+    const { user } = renderAppAt(VISITORS)
+
+    await user.click(await screen.findByRole('button', { name: 'End share of Alex' }))
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'End share' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /^Couldn't update sharing\.$/,
+    )
+    expect(screen.queryByText('Sharing of Alex ended.')).not.toBeInTheDocument()
+  })
+
+  it('shouldKeepTheConfirmationWithTheServersWordsWhenReadingTheTvsAfterARefusalFails', async () => {
+    const tvs = { calls: 0, answer: answerWith(devicesData([device()])) }
+    serveLists([], [])
+    server.use(
+      graphql.query('VisitorDevices', () => {
+        tvs.calls += 1
+        return tvs.answer()
+      }),
+      graphql.mutation('RevokeDeviceRegistration', () => {
+        tvs.answer = serverFailure
+        return HttpResponse.json({
+          data: unlinkRefused('RegistrationNotActiveError', 'That TV is no longer linked.'),
+        })
+      }),
+    )
+    const { user } = renderAppAt(VISITORS)
+    await user.click(await screen.findByRole('button', { name: 'Unlink Living room TV' }))
+    const readsBeforeTheRefusal = tvs.calls
+    const dialog = screen.getByRole('dialog')
+    const unlink = within(dialog).getByRole('button', { name: 'Unlink' })
+
+    await user.click(unlink)
+    await waitFor(() => expect(tvs.calls).toBeGreaterThan(readsBeforeTheRefusal))
+
+    // The confirmation takes another try only once the read has failed.
+    await waitFor(() => expect(unlink).toBeEnabled())
+    expect(dialog).toBeInTheDocument()
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('That TV is no longer linked.')
+    expect(screen.queryByText("Couldn't load the TVs linked here.")).not.toBeInTheDocument()
   })
 
   it('shouldShowWhatWasSharedAndLinkedWhileTheAdminWasAwayWhenTheyReturn', async () => {
@@ -1102,6 +1311,127 @@ describe('Shared with us as shares change elsewhere', () => {
 
     expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
     expect(reads.count).toBeGreaterThan(readsBeforeTheEnd)
+  })
+
+  // The Account's own TV here turns into a visitor's when the Account moves to another Household.
+  it('shouldShowTheTvsOfAMemberWhoBecomesAVisitor', async () => {
+    const tvs: DeviceNode[] = []
+    const { socket } = await openWithAShareOfAlex(tvs)
+    expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
+    tvs.push(device({ displayName: 'Attic TV', authorizingAccountDisplayName: 'Robin' }))
+
+    socket.publish(
+      'ProfileShareChanged',
+      shareChanged(robin.id, {
+        ...robin,
+        profile: sharedProfile({ id: 'robin', name: 'Robin', personalProfile: true }),
+      }),
+    )
+
+    expect(await screen.findByRole('button', { name: 'Unlink Attic TV' })).toBeVisible()
+  })
+
+  // The two lists are read apart, so the one of the Profiles can know of the move first.
+  it('shouldShowTheTvsOfANewVisitorWhenAReadListedTheirProfileBeforeTheTvs', async () => {
+    const profile = sharedProfile({ personalProfile: true })
+    const tvs: DeviceNode[] = []
+    const { socket } = await openWithAShareOfAlex(tvs, share({ profile }))
+    expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
+    tvs.push(device({ displayName: 'Attic TV' }))
+
+    socket.publish(
+      'ProfileShareChanged',
+      shareChanged(SHARE_ID, liveShare({ status: 'ACTIVE', profile })),
+    )
+
+    expect(await screen.findByRole('button', { name: 'Unlink Attic TV' })).toBeVisible()
+  })
+
+  it('shouldKeepEveryLoadedTvWhenARequestWaitsForADecision', async () => {
+    const socket = serve([share()])
+    const reads = { first: 0 }
+    server.use(
+      graphql.query('VisitorDevices', ({ variables }) => {
+        if (variables.after) {
+          return HttpResponse.json({
+            data: devicesData([device({ id: 'attic', displayName: 'Attic TV' })]),
+          })
+        }
+        reads.first += 1
+        return HttpResponse.json({ data: devicesData([device()], true) })
+      }),
+    )
+    const { user } = renderAppAt(VISITORS)
+    await followingShareChanges(socket)
+    await waitFor(() => expect(reads.first).toBeGreaterThanOrEqual(2))
+    await user.click(await screen.findByRole('button', { name: 'Load more TVs' }))
+    await screen.findByRole('button', { name: 'Unlink Attic TV' })
+    const readsBefore = reads.first
+
+    socket.publish('ProfileShareChanged', shareChanged(robin.id, { ...robin, status: 'PENDING' }))
+    socket.publish('ProfileShareChanged', shareChanged(robin.id, robin))
+    await screen.findByRole('button', { name: 'End share of Robin' })
+
+    expect(screen.getByRole('button', { name: 'Unlink Attic TV' })).toBeVisible()
+    expect(reads.first).toBe(readsBefore)
+  })
+
+  it('shouldNotSayThatNothingIsHereWhileMoreIsLeftToLoad', async () => {
+    const data = sharesData([share()])
+    data.householdShares.pageInfo.hasNextPage = true
+    const socket = serve()
+    server.use(
+      graphql.query('SharedWithHousehold', answerWith(data)),
+      graphql.query('VisitorDevices', answerWith(devicesData([device()], true))),
+      graphql.mutation('RevokeDeviceRegistration', () =>
+        HttpResponse.json({ data: revokedPayload() }),
+      ),
+    )
+    const { user } = renderAppAt(VISITORS)
+    await screen.findByRole('button', { name: 'End share of Alex' })
+    await followingShareChanges(socket)
+
+    socket.publish(
+      'ProfileShareChanged',
+      shareChanged(SHARE_ID, liveShare({ status: 'ENDED', ...HIDDEN_ONCE_OVER })),
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'End share of Alex' })).not.toBeInTheDocument(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Unlink Living room TV' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Unlink' }))
+    await noticed('Living room TV unlinked.')
+
+    expect(screen.getByRole('button', { name: 'Load more Profiles' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Load more TVs' })).toBeVisible()
+    expect(screen.queryByText(/^No Profile from another Household/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^No visitor has linked a TV/)).not.toBeInTheDocument()
+  })
+
+  it('shouldTakeThePersonsTvsOffTheListWhenTheirShareEndsWhileAReadOfTheTvsIsOnItsWay', async () => {
+    const tvs = [device()]
+    const socket = serve([share({ profile: sharedProfile({ personalProfile: true }) })])
+    const reads = readsThatCanBeHeld(() => devicesData(tvs))
+    server.use(graphql.query('VisitorDevices', reads.resolver))
+    renderAppAt(VISITORS)
+    await screen.findByRole('button', { name: 'Unlink Living room TV' })
+    await followingShareChanges(socket)
+    const fromBeforeTheEnd = reads.holdNext()
+    comeBackOnline()
+    await fromBeforeTheEnd.arrived
+    // The server unlinks the TVs that the person linked here as it ends the share.
+    tvs.splice(0)
+
+    socket.publish(
+      'ProfileShareChanged',
+      shareChanged(SHARE_ID, liveShare({ status: 'ENDED', ...HIDDEN_ONCE_OVER })),
+    )
+    expect(
+      await screen.findByText('No Profile from another Household is shared with Smith Family.'),
+    ).toBeVisible()
+    fromBeforeTheEnd.release()
+
+    expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
   })
 
   it('shouldKeepTheTvsOnScreenWhenTheReadAfterAShareEndsFails', async () => {
