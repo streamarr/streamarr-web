@@ -90,6 +90,47 @@ function languageTabs({ id, movie, series, season }) {
   }
 }
 
+// The Account manages only its own Profile, unless a spec says otherwise.
+const managedProfiles = {
+  me: {
+    __typename: 'Me',
+    managedProfiles: {
+      __typename: 'ManagedProfileConnection',
+      edges: [
+        {
+          node: {
+            __typename: 'ManagedProfile',
+            profile: {
+              __typename: 'ProfileAdministration',
+              id: profile.id,
+              name: profile.name,
+              household,
+            },
+          },
+        },
+      ],
+      pageInfo: { __typename: 'PageInfo', hasNextPage: false, endCursor: profile.id },
+    },
+  },
+}
+
+// Every Profile that a page of Profile settings asks about is one that the Account manages.
+function languageSettings({ profileId }) {
+  return {
+    me: {
+      __typename: 'Me',
+      selectedProfile: { __typename: 'SelectableProfile', id: profile.id },
+      languagePreferences: profileLanguages,
+    },
+    profileAdministration: {
+      __typename: 'ProfileAdministration',
+      id: profileId,
+      readerAuthority: 'MANAGES',
+      languagePreferences: profileLanguages,
+    },
+  }
+}
+
 // The player reads the episode's or movie's subtitle mode, and the wider levels' for Subtitles Off.
 function playerSubtitleModes({ id, movie }) {
   const title = (typename, titleId) => ({
@@ -390,6 +431,12 @@ function route(request, response, raw) {
       })
     }
     if (operationName === 'Libraries') return json(response, 200, { data: { libraries } })
+    if (operationName === 'ManagedProfiles') {
+      return json(response, 200, { data: managedProfiles })
+    }
+    if (operationName === 'LanguageSettings') {
+      return json(response, 200, { data: languageSettings(variables) })
+    }
     if (operationName === 'LanguageTabs') {
       return json(response, 200, { data: languageTabs(variables) })
     }

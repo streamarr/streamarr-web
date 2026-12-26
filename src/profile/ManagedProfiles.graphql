@@ -1,0 +1,28 @@
+query ManagedProfiles($after: String) {
+  me {
+    __typename
+    managedProfiles(first: 100, after: $after) {
+      __typename
+      edges {
+        node {
+          __typename
+          profile {
+            __typename
+            id
+            name
+            household {
+              __typename
+              id
+              name
+            }
+          }
+        }
+      }
+      pageInfo {
+        __typename
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+}

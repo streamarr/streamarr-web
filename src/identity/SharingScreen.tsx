@@ -10,6 +10,8 @@ import {
 import { useLiveList } from '../graphql/liveList'
 import { refetchAfterReadsInFlight } from '../graphql/readAgain'
 import { requestFailureMessage, type Refusal } from '../graphql/requestErrors'
+import { useLandingNotice } from '../profile/landingNotice'
+import type { SettingsProfile } from '../profile/settingsProfile'
 import { EmptyState } from '../ui/EmptyState'
 import { FailurePanel } from '../ui/Failure'
 import { PageNotice } from '../ui/PageNotice'
@@ -30,8 +32,6 @@ import { useNow } from './useNow'
 import { useShareChanges } from './useShareChanges'
 import { WhereShared, type ProfileShareRow } from './WhereShared'
 
-type PersonalProfile = Readonly<{ id: string; name: string }>
-
 /** Where the Profile is offered or shared now. */
 const LIVE_STATUSES: readonly ProfileShareStatus[] = ['PENDING', 'ACTIVE']
 /** The offers and shares that are over. */
@@ -49,6 +49,7 @@ const OVER_STATUSES: readonly ProfileShareStatus[] = [
  */
 export function SharingScreen({ arrivingCode = null }: Readonly<{ arrivingCode?: string | null }>) {
   const { notice, count, heading, announce, dismiss } = usePageNotice()
+  useLandingNotice(announce)
   const liveList = useFocusFallback(heading)
   const [code, setCode] = useState(arrivingCode)
 
@@ -97,7 +98,13 @@ function SharingContent({
 
   return (
     <ProfileSharing
-      profile={personal}
+      profile={{
+        id: personal.id,
+        name: personal.name,
+        own: true,
+        watched: personal.selected,
+        managed: true,
+      }}
       ownHouseholdName={me.household.name}
       onChanged={onChanged}
       liveList={liveList}
@@ -111,7 +118,7 @@ function ProfileSharing({
   onChanged,
   liveList,
 }: Readonly<{
-  profile: PersonalProfile
+  profile: SettingsProfile
   ownHouseholdName: string
   onChanged: (notice: string) => void
   liveList: Ref<HTMLUListElement>

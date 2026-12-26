@@ -3,6 +3,7 @@ import type { UserEvent } from '@testing-library/user-event'
 import { graphql, HttpResponse } from 'msw'
 import type {
   LanguagePreferenceFieldsFragment,
+  LanguageSettingsQuery,
   LanguageTabsQuery,
   LanguageTabsQueryVariables,
   ProfileLanguagePreferencesFieldsFragment,
@@ -10,6 +11,7 @@ import type {
   SetLanguageOverrideMutation,
   SetLanguageOverrideMutationVariables,
 } from '../graphql/generated/graphql'
+import { PROFILE_ID } from './meFixture'
 import { server } from './server'
 
 export function languagePreferenceFixture(
@@ -40,6 +42,38 @@ export function profileLanguagesFixture(
     subtitleLanguage: null,
     subtitleMode: 'FORCED',
     ...overrides,
+  }
+}
+
+/**
+ * The answer to the languages page of a Profile: through its administration when the Account manages
+ * it, and through the session, which has `selectedId` selected.
+ */
+export function languageSettingsFixture({
+  profileId = PROFILE_ID,
+  selectedId = null,
+  managed = true,
+  saved = profileLanguagesFixture(),
+}: {
+  profileId?: string
+  selectedId?: string | null
+  managed?: boolean
+  saved?: ProfileLanguagePreferencesFieldsFragment
+} = {}): LanguageSettingsQuery {
+  return {
+    me: {
+      __typename: 'Me',
+      selectedProfile: selectedId ? { __typename: 'SelectableProfile', id: selectedId } : null,
+      languagePreferences: selectedId === profileId ? saved : null,
+    },
+    profileAdministration: managed
+      ? {
+          __typename: 'ProfileAdministration',
+          id: profileId,
+          readerAuthority: 'MANAGES',
+          languagePreferences: saved,
+        }
+      : null,
   }
 }
 

@@ -5,11 +5,42 @@ fragment ProfileLanguagePreferencesFields on ProfileLanguagePreferences {
   subtitleMode
 }
 
-query LanguageSettings {
+# A Profile that the Account manages is read by its id. The session's own preferences are those of
+# the Profile that it has selected, which the answer names.
+query LanguageSettings($profileId: ID!) {
   me {
     __typename
+    selectedProfile {
+      __typename
+      id
+    }
     languagePreferences {
       ...ProfileLanguagePreferencesFields
+    }
+  }
+  profileAdministration(profileId: $profileId) {
+    __typename
+    id
+    readerAuthority
+    languagePreferences {
+      ...ProfileLanguagePreferencesFields
+    }
+  }
+}
+
+mutation SetProfileLanguagePreferences($input: SetProfileLanguagePreferencesInput!) {
+  setProfileLanguagePreferences(input: $input) {
+    languagePreferences {
+      ...ProfileLanguagePreferencesFields
+    }
+    userErrors {
+      __typename
+      ... on MutationError {
+        message
+      }
+      ... on InputMutationError {
+        inputPath
+      }
     }
   }
 }

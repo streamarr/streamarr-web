@@ -1,4 +1,5 @@
 import { Link, Outlet, useMatchRoute, type LinkProps } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
 import styles from '../styles/settings.module.css'
 import { Icon, type IconName } from './Icon'
 
@@ -14,12 +15,18 @@ export interface SettingsSection {
 export function SettingsLayout({
   title,
   sections,
+  search,
   pageRef,
+  children = <Outlet />,
 }: Readonly<{
   title: string
   sections: readonly SettingsSection[]
+  /** What the address of each section says beside the section itself. */
+  search?: LinkProps['search']
   /** Receives the page's region, which can take focus. */
   pageRef?: (page: HTMLElement | null) => void
+  /** What stands around the page of the section, or in its place while it can't be shown. */
+  children?: ReactNode
 }>) {
   const matchRoute = useMatchRoute()
   const current = sections.find((section) => matchRoute({ to: section.to, fuzzy: true }))
@@ -31,6 +38,7 @@ export function SettingsLayout({
           <Link
             key={section.to}
             to={section.to}
+            search={search}
             className={styles.section}
             aria-current={section === current ? 'page' : undefined}
           >
@@ -45,7 +53,7 @@ export function SettingsLayout({
         className={styles.railContent}
         aria-label={current?.region}
       >
-        <Outlet />
+        {children}
       </section>
     </div>
   )
