@@ -73,7 +73,7 @@ function ProfileSharing({
   const [earlierAsked, setEarlierAsked] = useState(false)
   const [earlierOpen, setEarlierOpen] = useState(false)
   const live = useShareList(profile.id, 'live', false)
-  // The offers and shares that are over are read only once the person asks for them.
+  // The share requests and shares that are over are read only once the person asks for them.
   const over = useShareList(profile.id, 'earlier', !earlierAsked)
   useShareChanges((change) => {
     live.receive(change)
@@ -81,8 +81,8 @@ function ProfileSharing({
   })
   const query = live.query
   // A failed read reports through the query's own error. Rejecting here would report the change
-  // that the read follows as failed. An offer the person cancels and a share they end move to the
-  // earlier ones, so those are read again too once the person has asked for them.
+  // that the read follows as failed. A share request the person cancels and a share they end move
+  // to the earlier ones, so those are read again too once the person has asked for them.
   const readAgain = () =>
     Promise.all(
       [query, ...(earlierAsked ? [over.query] : [])].map((each) =>
@@ -98,7 +98,7 @@ function ProfileSharing({
   const [ending, setEnding] = useState<ProfileShareRow | null>(null)
   const [canceling, setCanceling] = useState<ProfileShareRow | null>(null)
   const [refusal, setRefusal] = useState<Refusal | null>(null)
-  // An offer whose time runs out is over, as the queries would count it.
+  // A share request whose time runs out is over, as the queries would count it.
   const now = useNow(nodesOf(data).map((share) => share.expiresAt))
 
   if (query.loading && !data) {

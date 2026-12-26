@@ -26,8 +26,8 @@ import styles from './Sharing.module.css'
 export type Household = MeQuery['me']['household']
 
 /**
- * The Households that a Profile is shared with or offered to, the way to share it with another,
- * and, behind a disclosure, the offers and shares that are over.
+ * The Households that a Profile is shared with or has a pending share request to, the way to share
+ * it with another, and, behind a disclosure, the share requests and shares that are over.
  */
 export function WhereShared({
   profile,
@@ -53,7 +53,7 @@ export function WhereShared({
   earlier,
 }: Readonly<{
   profile: SettingsProfile
-  /** The offers that wait for a decision and the active shares. */
+  /** The pending share requests and the active shares. */
   shares: readonly ProfileShareRow[]
   /** Whether the list goes on past `shares`, so that a share missing from them can still be there. */
   hasMore: boolean
@@ -79,7 +79,7 @@ export function WhereShared({
   /** The share whose end waits for the person's confirmation. */
   ending: ProfileShareRow | null
   onEndingChange: (share: ProfileShareRow | null) => void
-  /** The offer whose cancel waits for the person's confirmation. */
+  /** The share request whose cancel waits for the person's confirmation. */
   canceling: ProfileShareRow | null
   onCancelingChange: (share: ProfileShareRow | null) => void
   /** Why the last change was not made, or may not have been. */
@@ -87,7 +87,7 @@ export function WhereShared({
   onRefusalChange: (refusal: Refusal | null) => void
   /** Where focus that a change takes away from a row returns to the page's heading. */
   liveList: Ref<HTMLUListElement>
-  /** The offers and shares that are over, behind their disclosure. */
+  /** The share requests and shares that are over, behind their disclosure. */
   earlier: ReactNode
 }>) {
   const client = useApolloClient()
@@ -122,8 +122,8 @@ export function WhereShared({
   }, [endedElsewhere])
 
   const now = useNow([canceling?.expiresAt ?? null])
-  // An offer that is accepted, canceled or runs out elsewhere while its confirmation is open no
-  // longer waits, so the confirmation closes and the page says so.
+  // A share request that is accepted, canceled or runs out elsewhere while its confirmation is open
+  // no longer waits, so the confirmation closes and the page says so.
   const canceledElsewhere =
     canceling !== null &&
     changing === null &&
@@ -192,7 +192,7 @@ export function WhereShared({
     return { errors: refusalsIn<UserErrorLike>(payload), status: payload?.share?.status }
   }
 
-  function cancelOffer(share: ProfileShareRow) {
+  function cancelShareRequest(share: ProfileShareRow) {
     return change(share, () => {
       onCancelingChange(null)
       onChanged(`Request to ${householdName(share.householdId)} canceled.`)
@@ -324,7 +324,7 @@ export function WhereShared({
           if (ending) void endShare(ending)
         }}
       />
-      {/* The offer spent its share code, which stays spent: offering again takes a new one. */}
+      {/* The share request spent its share code for good: asking again takes a new one. */}
       <ConfirmDialog
         opened={canceling !== null}
         title={`Cancel the request to ${canceling ? householdName(canceling.householdId) : ''}?`}
@@ -346,7 +346,7 @@ export function WhereShared({
           onRefusalChange(null)
         }}
         onConfirm={() => {
-          if (canceling) void cancelOffer(canceling)
+          if (canceling) void cancelShareRequest(canceling)
         }}
       />
     </SharingSection>
@@ -354,16 +354,16 @@ export function WhereShared({
 }
 
 /**
- * Whether the offer waits as far as the page knows: as the list shows it, or, when it is missing
- * from a list that goes on past what it shows, until its time runs out.
+ * Whether the share request waits as far as the page knows: as the list shows it, or, when it is
+ * missing from a list that goes on past what it shows, until its time runs out.
  */
 function stillWaits(
-  offer: ProfileShareRow,
+  shareRequest: ProfileShareRow,
   listed: readonly ProfileShareRow[],
   { hasMore, now }: { hasMore: boolean; now: Date },
 ): boolean {
-  const shown = listed.find((share) => share.id === offer.id)
-  return (shown !== undefined || hasMore) && statusAt(shown ?? offer, now) === 'PENDING'
+  const shown = listed.find((share) => share.id === shareRequest.id)
+  return (shown !== undefined || hasMore) && statusAt(shown ?? shareRequest, now) === 'PENDING'
 }
 
 /** What stopping the share does, and what sharing with that Household again takes. */

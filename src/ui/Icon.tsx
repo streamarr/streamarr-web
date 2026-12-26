@@ -87,7 +87,7 @@ const icons = {
   sharing: Share2,
   'profile-details': UserRound,
   people: UsersRound,
-  'share-offers': Inbox,
+  'share-requests': Inbox,
   'share-code': KeyRound,
   visitors: DoorOpen,
   close: X,

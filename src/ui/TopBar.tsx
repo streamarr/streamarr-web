@@ -79,13 +79,13 @@ function AccountMenu({ me, toSignIn }: Readonly<{ me: Me; toSignIn: () => void }
   const router = useRouter()
   const signInAgain = useSignInAgain()
   const switchHousehold = useHouseholdSwitch(me)
-  const { unreadNotifications, waitingOffers } = useMenuCounts()
+  const { unreadNotifications, pendingShareRequests } = useMenuCounts()
 
   return (
     <ProfileMenu
       me={me}
       unreadNotifications={unreadNotifications}
-      waitingOffers={waitingOffers}
+      pendingShareRequests={pendingShareRequests}
       onHouseholdChosen={switchHousehold}
       onServerSettings={() => navigate({ to: '/settings/server/libraries' })}
       onProfileSettings={() => navigate({ to: '/settings/profile/details' })}

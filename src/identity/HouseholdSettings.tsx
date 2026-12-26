@@ -22,7 +22,7 @@ function sectionsOf(household: string): readonly SettingsSection[] {
     },
     {
       to: '/settings/household/pending-share-requests',
-      icon: 'share-offers',
+      icon: 'share-requests',
       label: 'Pending share requests',
       region: 'Pending share requests',
     },

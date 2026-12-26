@@ -8,8 +8,11 @@ import {
 import { useLiveList } from '../graphql/liveList'
 import { useLiveChanges } from '../graphql/useLiveChanges'
 
-/** The server's whole waiting-offer count, kept current even before the first read succeeds. */
-export function usePendingOfferCount({
+/**
+ * The server's whole count of pending share requests, kept current even before the first read
+ * succeeds.
+ */
+export function usePendingShareRequestCount({
   householdId,
   skip,
 }: {

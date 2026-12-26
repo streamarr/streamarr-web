@@ -16,23 +16,23 @@ import {
 import { useNow } from './useNow'
 import { useShareChanges } from './useShareChanges'
 
-type ListedOffer = PendingShareRequestsQuery['householdShares']['edges'][number]['node']
-type OfferedProfile = NonNullable<ListedOffer['profile']>
-/** An offer as the page lists it: one whose Profile the server names. */
-export type PendingOffer = ListedOffer & { profile: OfferedProfile }
+type ListedShareRequest = PendingShareRequestsQuery['householdShares']['edges'][number]['node']
+type RequestedProfile = NonNullable<ListedShareRequest['profile']>
+/** A share request as the page lists it: one whose Profile the server names. */
+export type PendingShareRequest = ListedShareRequest & { profile: RequestedProfile }
 
 /**
- * The offers of Profiles to a Household that wait for its decision, read from the offers
- * themselves and kept current as shares change elsewhere. An offer leaves when its time runs out,
- * as the query would leave it out. `skip` reads nothing and follows nothing.
+ * The share requests that wait for a Household's answer, read from the share requests themselves
+ * and kept current as shares change elsewhere. A share request leaves when its time runs out, as
+ * the query would leave it out. `skip` reads nothing and follows nothing.
  */
-export function useWaitingOffers(
+export function usePendingShareRequests(
   { householdId }: { householdId: string },
   { fetchPolicy, skip = false }: { fetchPolicy?: WatchQueryFetchPolicy; skip?: boolean } = {},
 ) {
   const variables = { householdId }
   const [applyChange] = useState(createShareListUpdater)
-  const liveOffers = useLiveList({
+  const liveShareRequests = useLiveList({
     query: PendingShareRequestsDocument,
     variables,
     keyOf: placedShareId,
@@ -44,24 +44,24 @@ export function useWaitingOffers(
   useShareChanges(
     (change) => {
       const placed = placedShare(change, change.pendingShareRequestsPlacement, variables)
-      if (placed) liveOffers.receive(placed)
+      if (placed) liveShareRequests.receive(placed)
     },
     { skip },
   )
   const query = useQuery(PendingShareRequestsDocument, {
     variables,
     fetchPolicy,
-    context: liveOffers.context,
+    context: liveShareRequests.context,
     skip,
   })
   const listed = query.data?.householdShares.edges.map((edge) => edge.node) ?? []
-  const now = useNow(listed.map((offer) => offer.expiresAt))
-  const offers = listed
-    .filter((offer) => statusAt(offer, now) === 'PENDING')
+  const now = useNow(listed.map((shareRequest) => shareRequest.expiresAt))
+  const shareRequests = listed
+    .filter((shareRequest) => statusAt(shareRequest, now) === 'PENDING')
     .filter(namesItsProfile)
-  return { query, offers }
+  return { query, shareRequests }
 }
 
-function namesItsProfile(offer: ListedOffer): offer is PendingOffer {
-  return offer.profile !== null
+function namesItsProfile(shareRequest: ListedShareRequest): shareRequest is PendingShareRequest {
+  return shareRequest.profile !== null
 }

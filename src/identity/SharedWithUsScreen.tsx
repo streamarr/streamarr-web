@@ -42,7 +42,7 @@ import { useShareChanges } from './useShareChanges'
 
 type ListedShare = SharedWithHouseholdQuery['householdShares']['edges'][number]['node']
 /** A share as the page lists it: one whose Profile the server names. */
-type VisitorShare = ListedShare & { profile: SharedProfileFieldsFragment }
+type VisitingProfileShare = ListedShare & { profile: SharedProfileFieldsFragment }
 type VisitorTv = VisitorDevicesQuery['householdDevices']['edges'][number]['node']
 type Household = MeQuery['me']['household']
 type Announce = (notice: string) => void
@@ -163,7 +163,7 @@ function SharedProfiles({
   const listed = query.data?.householdShares.edges
   // A share leaves the list with the answer that ends it, as the query would leave it out.
   const active = listed?.map((edge) => edge.node).filter((share) => share.status === 'ACTIVE')
-  const ending = useConfirmedChange<VisitorShare>({
+  const ending = useConfirmedChange<VisitingProfileShare>({
     send: async (share) => {
       try {
         const { data } = await end({ variables: { input: { shareId: share.id } } })
@@ -482,7 +482,7 @@ function profileOf(share: ShareChange['share']) {
   return share?.__typename === 'ProfileShare' ? share.profile : null
 }
 
-function namesItsProfile(share: ListedShare): share is VisitorShare {
+function namesItsProfile(share: ListedShare): share is VisitingProfileShare {
   return share.profile !== null
 }
 

@@ -133,7 +133,7 @@ fragment SharedProfileFields on ProfileSummary {
   restricted
 }
 
-# An offer as Share offers lists it.
+# A share request as Pending share requests lists it.
 fragment ShareRequestFields on ProfileShare {
   id
   profileId
