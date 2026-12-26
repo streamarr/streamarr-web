@@ -28,7 +28,7 @@
 - `npm run tokens:check` — CI drift gate: fail if the committed tokens differ from streamarr-ux
 - `TOKENS_REF` pins the streamarr-ux commit the tokens come from; `npm run tokens` is the only way
   `src/styles/tokens.generated.css` changes — never edit it by hand
-- CI (`.github/workflows/ci.yml`) runs its jobs side by side, and each installs with `npm ci --ignore-scripts` — no dependency needs its lifecycle scripts. One job runs `format:check`, `lint`, `typecheck` and `build`. One runs `codegen:check` and `tokens:check`. One runs `test:coverage` and the SonarCloud analysis. Two share `test:e2e` in Chromium between them with `--shard`. One runs the capability specs in Firefox, WebKit and Chrome. Chromium shard one and the capability job also check the production bundle. The image job runs both Caddy and pinned-server checks, shared with the release workflow. The required `build` job fails unless every check succeeded. Only a successful `main` build proceeds to snapshot publication.
+- CI (`.github/workflows/ci.yml`) runs its jobs side by side, and each installs with `npm ci --ignore-scripts` — no dependency needs its lifecycle scripts. One job runs `format:check`, `lint`, `typecheck` and `build`. One runs `codegen:check` and `tokens:check`. One runs `test:coverage` and the SonarCloud analysis. Three share `test:e2e` in Chromium between them with `--shard`. One runs the capability specs in Firefox, WebKit and Chrome. Chromium shard one and the capability job also check the production bundle. The image job runs both Caddy and pinned-server checks, shared with the release workflow. The required `build` job fails unless every check succeeded. Only a successful `main` build proceeds to snapshot publication.
 
 ## Engineering Philosophy
 
