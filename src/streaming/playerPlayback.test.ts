@@ -18,6 +18,7 @@ import {
 } from '../test/playbackSession'
 import { server } from '../test/server'
 import type { DynamicRangeChoice } from './hlsVideoPreference'
+import type { PlaybackListener } from './playbackChanges'
 import { type PlayerPlayback, type SourcePhase, startPlayerPlayback } from './playerPlayback'
 import type { TrackSource } from './trackSources'
 
@@ -97,6 +98,12 @@ function playheadAt(video: HTMLVideoElement, seconds: number) {
   video.dispatchEvent(new Event('timeupdate'))
 }
 
+const REPLACEMENT = {
+  id: 'sess-replacement',
+  streamUrl: '/api/stream/replacement/multivariant.m3u8?t=playback-token',
+  transcodeMode: 'REMUX',
+} as const
+
 // A failure hls.js gives up on, such as a network error with no response.
 function raiseHlsFatalError() {
   const onError = hls.on.mock.calls.findLast(([event]) => event === 'hlsError')?.[1]
@@ -118,6 +125,7 @@ describe('startPlayerPlayback', () => {
     startPositionSeconds,
     onSourcePhase = vi.fn(),
     dynamicRange = 'HDR',
+    followChanges = () => () => undefined,
   }: {
     video: HTMLVideoElement
     declaration?: ClientCapabilityDeclarationInput
@@ -125,6 +133,7 @@ describe('startPlayerPlayback', () => {
     startPositionSeconds?: number
     onSourcePhase?: (phase: SourcePhase) => void
     dynamicRange?: DynamicRangeChoice
+    followChanges?: (listener: PlaybackListener) => () => void
   }): PlayerPlayback {
     playback = startPlayerPlayback({
       video,
@@ -145,7 +154,7 @@ describe('startPlayerPlayback', () => {
       failedSubtitleSwitch: () => null,
       onSubtitleRenditionFailed: vi.fn(),
       onSubtitleRenditionLoaded: vi.fn(),
-      followChanges: () => () => undefined,
+      followChanges,
     })
     return playback
   }
@@ -356,6 +365,41 @@ describe('startPlayerPlayback', () => {
       })
 
       expect(await attached).toMatchObject({ declaresHdr: true })
+    })
+  })
+
+  describe('startPosition', () => {
+    it('shouldLoadFromTheStartPositionWhenANewPlaybackIsGivenOne', async () => {
+      startPlaying({ video: fakeMedia(), startPositionSeconds: 603 })
+
+      await vi.waitFor(() => expect(hls.loadSource).toHaveBeenCalledWith(STREAM_URL))
+      expect(hls.config?.startPosition).toBe(603)
+    })
+
+    it('shouldLoadFromWhereThePlaylistStartsWhenANewPlaybackIsGivenNoStartPosition', async () => {
+      startPlaying({ video: fakeMedia() })
+
+      await vi.waitFor(() => expect(hls.loadSource).toHaveBeenCalledWith(STREAM_URL))
+      expect(hls.config?.startPosition).toBe(-1)
+    })
+
+    it('shouldLoadFromThePlayheadWhenAStreamSessionReplacesOneThatStartedElsewhere', async () => {
+      const video = fakeMedia()
+      let publish: PlaybackListener['onChange'] = () => undefined
+      startPlaying({
+        video,
+        startPositionSeconds: 603,
+        followChanges: ({ onChange }) => {
+          publish = onChange
+          return () => undefined
+        },
+      })
+      await playingFrom(video, 120)
+
+      publish(readyPlaybackSession({ id: `playback-${PQ_SESSION.id}`, streamSession: REPLACEMENT }))
+
+      expect(hls.loadSource).toHaveBeenLastCalledWith(REPLACEMENT.streamUrl)
+      expect(hls.config?.startPosition).toBe(120)
     })
   })
 

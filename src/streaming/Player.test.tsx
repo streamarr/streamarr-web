@@ -4913,6 +4913,29 @@ describe('Player', () => {
       expect(video.paused).toBe(true)
     })
 
+    it('shouldStayPausedOnASecondReturnWhenTheBrowserRefusedToPlayOnTheFirst', async () => {
+      recordCreatedSessions()
+      renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+      const video = await attachedVideo()
+      hls.destroy.mockImplementation(() => video.load())
+      loadMetadata(video)
+      playheadAt(video, 42)
+      hideThePage({ persisted: true })
+      restoreThePage()
+      await waitFor(() => expect(hls.loadSource).toHaveBeenCalledTimes(2))
+      const refused = refuseToStartPlayback(video)
+      loadMetadata(video)
+
+      hls.loadSource.mockClear()
+      hideThePage({ persisted: true })
+      restoreThePage()
+      await attachedVideo()
+      loadMetadata(video)
+
+      expect(refused.calls).toBe(1)
+      expect(video).toMatchObject({ currentTime: 42, paused: true })
+    })
+
     it('shouldCloseTheSessionThePlayerIsStillReleasingWhenThePageIsHidden', async () => {
       recordTimelineReports()
       server.use(
@@ -10207,6 +10230,657 @@ describe('Player', () => {
       playheadAt(video, REAL_END_SECONDS)
 
       expect(video.paused).toBe(true)
+    })
+
+    // The server names the real end at once, so no stream attaches. As in a browser, the element that
+    // the viewer plays then goes on playing once a stream comes, and fires no second play event.
+    async function endBeforeAnyStreamAttaches() {
+      const reports = serveSession({ ...SESSION, mediaEndSeconds: REAL_END_SECONDS })
+      const { user } = renderWithProviders(
+        <Player
+          playbackPlatform={withoutDecodingInfo}
+          mediaFileId="abcd"
+          startPositionSeconds={REAL_END_SECONDS + 5}
+        />,
+      )
+      await waitFor(() => expect(reports.at(-1)?.state).toBe('STOPPED'))
+      const video = fakeMedia(renderedVideo())
+      hls.destroy.mockImplementation(() => video.load())
+      return { user, video }
+    }
+
+    // Unlike attachedVideo(), leaves the element as the player left it.
+    async function streamAttached() {
+      await waitFor(() => expect(hls.loadSource).toHaveBeenCalledWith(STREAM_URL))
+    }
+
+    it.each([
+      {
+        press: 'the Play button',
+        play: (user: UserEvent) => user.click(screen.getByRole('button', { name: 'Play' })),
+      },
+      { press: 'Space', play: (user: UserEvent) => user.keyboard(' ') },
+    ])(
+      'shouldPlayFromTheTopWhenTheViewerPlaysAfterAStartPastTheRealEnd(presses $press)',
+      async ({ play }) => {
+        const { user, video } = await endBeforeAnyStreamAttaches()
+        const created = recordCreatedSessions()
+
+        await play(user)
+        await streamAttached()
+        loadMetadata(video)
+
+        expect(created).toHaveLength(1)
+        expect(created[0]?.startPositionSeconds).toBeUndefined()
+        expect(video).toMatchObject({ currentTime: 0, paused: false })
+      },
+    )
+
+    const TAKEOVERS = [
+      {
+        takeover: 'a replacement',
+        takeOver: async () => {
+          await publishPlayback(
+            readyPlaybackSession({
+              id: `playback-${SESSION.id}`,
+              streamSession: replacementStream(1),
+            }),
+          )
+          return attachedVideo(replacementStream(1).streamUrl)
+        },
+      },
+      {
+        takeover: 'a restored page',
+        takeOver: async () => {
+          hls.loadSource.mockClear()
+          hideThePage({ persisted: true })
+          restoreThePage()
+          return attachedVideo()
+        },
+      },
+    ]
+
+    it.each(TAKEOVERS)(
+      'shouldPlayOnWhenAnotherStreamTakesOverAfterThatPlay($takeover)',
+      async ({ takeOver }) => {
+        const { user, video: first } = await endBeforeAnyStreamAttaches()
+        recordCreatedSessions()
+        await user.click(screen.getByRole('button', { name: 'Play' }))
+        await streamAttached()
+        loadMetadata(first)
+        playheadAt(first, 30)
+
+        const video = await takeOver()
+        loadMetadata(video)
+
+        expect(video).toMatchObject({ currentTime: 30, paused: false })
+      },
+    )
+
+    it.each(TAKEOVERS)(
+      'shouldStayPausedWhenTheViewerPausedBeforeTheStreamOfThatPlayAttached($takeover)',
+      async ({ takeOver }) => {
+        const { user, video: first } = await endBeforeAnyStreamAttaches()
+        const answered = deferred()
+        server.use(
+          graphql.mutation('CreatePlaybackSession', async () => {
+            await answered.promise
+            return HttpResponse.json({
+              data: {
+                createPlaybackSession: {
+                  playbackSession: readyPlaybackSession({ streamSession: SESSION }),
+                  userErrors: [],
+                },
+              },
+            })
+          }),
+        )
+        await user.click(screen.getByRole('button', { name: 'Play' }))
+
+        // As a media key does while the player's own controls wait for the stream.
+        act(() => first.pause())
+        answered.resolve()
+        await streamAttached()
+        loadMetadata(first)
+        const pausedAtFirst = first.paused
+        const video = await takeOver()
+        loadMetadata(video)
+
+        expect(pausedAtFirst).toBe(true)
+        expect(video.paused).toBe(true)
+      },
+    )
+
+    it.each([
+      {
+        failure: 'the request fails',
+        answer: networkFailure,
+        failAfter: async (play: () => void) => {
+          play()
+          await screen.findByRole('alert')
+        },
+      },
+      {
+        failure: 'no answer comes',
+        answer: () => new Promise<never>(() => undefined),
+        failAfter: async (play: () => void) => {
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+          play()
+          await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
+          vi.useRealTimers()
+        },
+      },
+    ])(
+      'shouldStopTheElementThatTheViewerPlayedWhenThePlaybackOfThatPlayFails($failure)',
+      async ({ answer, failAfter }) => {
+        await endBeforeAnyStreamAttaches()
+        server.use(graphql.mutation('CreatePlaybackSession', answer))
+
+        await failAfter(() => {
+          fireEvent.click(screen.getByRole('button', { name: 'Play' }))
+          expect(screen.getByRole('progressbar', { name: 'Buffering' })).toBeInTheDocument()
+        })
+
+        expect(screen.getByRole('alert')).toBeInTheDocument()
+        expect(screen.queryByRole('progressbar', { name: 'Buffering' })).not.toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled()
+      },
+    )
+
+    it('shouldPlayFromTheTopWhenTheViewerRetriesAfterThePlaybackOfThatPlayFailed', async () => {
+      const { user, video } = await endBeforeAnyStreamAttaches()
+      server.use(graphql.mutation('CreatePlaybackSession', networkFailure))
+      await user.click(screen.getByRole('button', { name: 'Play' }))
+      await screen.findByRole('alert')
+      const created = recordCreatedSessions()
+
+      await user.click(screen.getByRole('button', { name: 'Retry playback' }))
+      await streamAttached()
+      loadMetadata(video)
+
+      expect(created).toHaveLength(1)
+      expect(created[0]?.startPositionSeconds).toBeUndefined()
+      expect(video).toMatchObject({ currentTime: 0, paused: false })
+    })
+
+    // Play after an end without a stream starts from the top, so a start from before it is over.
+    describe('and Retry after the viewer started again from the top', () => {
+      const SHORT_COPY = { ...SESSION, id: 'sess-short', mediaEndSeconds: REAL_END_SECONDS }
+
+      async function playPastTheEndFrom600() {
+        serveSession()
+        const { user } = renderWithProviders(
+          <Player
+            playbackPlatform={withoutDecodingInfo}
+            mediaFileId="abcd"
+            startPositionSeconds={600}
+          />,
+        )
+        const video = await showingVideo(STREAM_URL)
+        hls.destroy.mockImplementation(() => video.load())
+        playheadAt(video, REAL_END_SECONDS + 5)
+        return { user, video }
+      }
+
+      const ENDS = [
+        {
+          end: 'a replacement',
+          reachTheEnd: async () => {
+            await publishPlayback(
+              readyPlaybackSession({ id: `playback-${SESSION.id}`, streamSession: SHORT_COPY }),
+            )
+          },
+        },
+        {
+          end: 'a picked quality',
+          reachTheEnd: async (user: UserEvent) => {
+            serveSession(SHORT_COPY)
+            await pickQuality(user, 'Original')
+          },
+        },
+      ]
+
+      async function endWithoutAStream(reachTheEnd: (user: UserEvent) => Promise<void>) {
+        const { user, video } = await playPastTheEndFrom600()
+        await reachTheEnd(user)
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Play' })).toBeEnabled())
+        expect(renderedVideo().paused).toBe(true)
+        return { user, video }
+      }
+
+      it.each(ENDS)(
+        'shouldStartFromTheTopWhenThatPlaybackFailedBeforeItPlayed($end)',
+        async ({ reachTheEnd }) => {
+          const { user, video } = await endWithoutAStream(reachTheEnd)
+          server.use(graphql.mutation('CreatePlaybackSession', networkFailure))
+          await user.click(screen.getByRole('button', { name: 'Play' }))
+          await screen.findByRole('alert')
+          const created = recordCreatedSessions()
+          hls.loadSource.mockClear()
+
+          await user.click(screen.getByRole('button', { name: 'Retry playback' }))
+          await streamAttached()
+          loadMetadata(video)
+
+          expect(created).toHaveLength(1)
+          expect(created[0]?.startPositionSeconds).toBeUndefined()
+          expect(video).toMatchObject({ currentTime: 0, paused: false })
+        },
+      )
+
+      it.each(ENDS)(
+        'shouldStayPausedWhenTheViewerPausedThatPlaybackBeforeItFailed($end)',
+        async ({ reachTheEnd }) => {
+          const { user, video } = await endWithoutAStream(reachTheEnd)
+          const answered = deferred()
+          server.use(
+            graphql.mutation('CreatePlaybackSession', async () => {
+              await answered.promise
+              return networkFailure()
+            }),
+          )
+          await user.click(screen.getByRole('button', { name: 'Play' }))
+          act(() => video.pause())
+          answered.resolve()
+          await screen.findByRole('alert')
+          const created = recordCreatedSessions()
+          hls.loadSource.mockClear()
+
+          await user.click(screen.getByRole('button', { name: 'Retry playback' }))
+          await streamAttached()
+          loadMetadata(video)
+
+          expect(created[0]?.startPositionSeconds).toBeUndefined()
+          expect(video).toMatchObject({ currentTime: 0, paused: true })
+        },
+      )
+
+      it.each(ENDS)(
+        'shouldStartFromTheTopWhenThatPlaybackFailedAfterItPlayed($end)',
+        async ({ reachTheEnd }) => {
+          const { user, video } = await endWithoutAStream(reachTheEnd)
+          const created = recordCreatedSessions()
+          hls.loadSource.mockClear()
+          await user.click(screen.getByRole('button', { name: 'Play' }))
+          await streamAttached()
+          loadMetadata(video)
+          loadFirstFrame(video)
+          playheadAt(video, 30)
+          raiseHlsFatalError()
+          await screen.findByRole('alert')
+
+          await user.click(screen.getByRole('button', { name: 'Retry playback' }))
+          await waitFor(() => expect(created).toHaveLength(2))
+
+          expect(created[1]?.startPositionSeconds).toBeUndefined()
+        },
+      )
+    })
+
+    // The server holds the first segment that a start past the real end asks for, and publishes the
+    // end once a job attempt has run past it, so no frame ever shows.
+    describe('published while playback past it waits for its first frame', () => {
+      const PAST_THE_REAL_END_SECONDS = REAL_END_SECONDS + 10
+      const PLAYBACK_ID = `playback-${SESSION.id}`
+
+      async function startAt(seconds: number): Promise<HTMLVideoElement> {
+        renderWithProviders(
+          <Player
+            playbackPlatform={withoutDecodingInfo}
+            mediaFileId="abcd"
+            startPositionSeconds={seconds}
+          />,
+        )
+        const video = await attachedVideo()
+        hls.destroy.mockImplementation(() => video.load())
+        return video
+      }
+
+      // `reach` takes the viewer past the end on the first stream, which the server then replaces.
+      async function replaceTheStreamOnceTheViewer(reach: (video: HTMLVideoElement) => void) {
+        const video = await startAt(600)
+        loadMetadata(video)
+        loadFirstFrame(video)
+        reach(video)
+        await publishStream(replacementStream(1))
+        return attachedVideo(replacementStream(1).streamUrl)
+      }
+
+      async function publishStream(streamSession: StreamSessionFields) {
+        await publishPlayback(readyPlaybackSession({ id: PLAYBACK_ID, streamSession }))
+      }
+
+      function playPastTheRealEnd(video: HTMLVideoElement) {
+        playheadAt(video, PAST_THE_REAL_END_SECONDS)
+      }
+
+      // The seek waits for media that the stream never sends, so it never completes.
+      function seekPastTheRealEndWhilePaused(video: HTMLVideoElement) {
+        act(() => video.pause())
+        video.currentTime = PAST_THE_REAL_END_SECONDS
+        setReadyState(video, HTMLMediaElement.HAVE_METADATA)
+        fireEvent(video, new Event('seeking'))
+      }
+
+      const STARTS_WITH_NOTHING_LEFT = [
+        {
+          start: 'a first load',
+          stream: SESSION,
+          begin: () => startAt(PAST_THE_REAL_END_SECONDS),
+        },
+        {
+          start: 'a first load exactly at the end',
+          stream: SESSION,
+          begin: () => startAt(REAL_END_SECONDS),
+        },
+        {
+          start: 'a replacement after the viewer played there',
+          stream: replacementStream(1),
+          begin: () => replaceTheStreamOnceTheViewer(playPastTheRealEnd),
+        },
+        {
+          start: 'a replacement after the viewer sought there while paused',
+          stream: replacementStream(1),
+          begin: () => replaceTheStreamOnceTheViewer(seekPastTheRealEndWhilePaused),
+        },
+      ]
+
+      it.each(STARTS_WITH_NOTHING_LEFT)(
+        'shouldEndAtTheRealEndWhenItPrecedesTheStart($start)',
+        async ({ stream, begin }) => {
+          const reports = serveSession()
+          await begin()
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+          await publishStream({ ...stream, mediaEndSeconds: REAL_END_SECONDS })
+
+          await vi.waitFor(() =>
+            expect(reports.at(-1)).toEqual({
+              sessionId: stream.id,
+              positionSeconds: REAL_END_SECONDS,
+              state: 'STOPPED',
+            }),
+          )
+          await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
+          expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        },
+      )
+
+      it.each(STARTS_WITH_NOTHING_LEFT)(
+        'shouldPlayFromTheTopWhenTheViewerPlaysAfterThatEnd($start)',
+        async ({ stream, begin }) => {
+          serveSession()
+          const video = await begin()
+          await publishStream({ ...stream, mediaEndSeconds: REAL_END_SECONDS })
+          const created = recordCreatedSessions()
+          hls.loadSource.mockClear()
+
+          fireEvent.click(screen.getByRole('button', { name: 'Play' }))
+          await streamAttached()
+          loadMetadata(video)
+
+          expect(created).toHaveLength(1)
+          expect(created[0]?.startPositionSeconds).toBeUndefined()
+          expect(video).toMatchObject({ currentTime: 0, paused: false })
+        },
+      )
+
+      // Waits as long as a stream that attached after the end would take to show its failure.
+      async function expectPlaybackStaysEnded(reports: TimelineReport[]) {
+        await act(async () => vi.advanceTimersByTimeAsync(PLAYBACK_START_TIMEOUT_MS))
+        expect(reports.filter(({ state }) => state === 'STOPPED')).toHaveLength(1)
+        expect(hls.loadSource).not.toHaveBeenCalled()
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Play' })).toBeEnabled()
+      }
+
+      it.each(STARTS_WITH_NOTHING_LEFT)(
+        'shouldStayEndedWhenANewStreamSessionArrivesAfterThatEnd($start)',
+        async ({ stream, begin }) => {
+          const reports = serveSession()
+          await begin()
+          await publishStream({ ...stream, mediaEndSeconds: REAL_END_SECONDS })
+          await waitFor(() => expect(reports.at(-1)?.state).toBe('STOPPED'))
+          hls.loadSource.mockClear()
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+          await publishStream({ ...replacementStream(2), mediaEndSeconds: REAL_END_SECONDS })
+
+          await expectPlaybackStaysEnded(reports)
+        },
+      )
+
+      it.each([
+        {
+          loss: 'reads fail and find no playback session',
+          lose: async () => {
+            server.use(
+              graphql.query('PlaybackSession', answerWith({ playbackSession: null })),
+              graphql.query('PlaybackSubtitleExtraction', () =>
+                HttpResponse.json({ errors: [{ message: 'Playback session closed.' }] }),
+              ),
+            )
+            act(() => {
+              window.dispatchEvent(new Event('online'))
+            })
+          },
+        },
+        {
+          loss: 'the server completes the subscription',
+          lose: async () => act(async () => graphqlSocket.complete(sessionChanged)),
+        },
+      ])(
+        'shouldStayEndedWithoutACautionWhenTheServerLosesThePlaybackSessionAfterThatEnd($loss)',
+        async ({ lose }) => {
+          const reports = serveSession()
+          await startAt(PAST_THE_REAL_END_SECONDS)
+          await publishStream({ ...SESSION, mediaEndSeconds: REAL_END_SECONDS })
+          await waitFor(() => expect(reports.at(-1)?.state).toBe('STOPPED'))
+          hls.loadSource.mockClear()
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+          await lose()
+
+          await expectPlaybackStaysEnded(reports)
+          expectNoCaution(subtitlesChip())
+        },
+      )
+
+      it.each(STARTS_WITH_NOTHING_LEFT)(
+        'shouldReturnPausedAtTheTopWhenThePageIsRestoredAfterThatEnd($start)',
+        async ({ stream, begin }) => {
+          serveSession()
+          await begin()
+          await publishStream({ ...stream, mediaEndSeconds: REAL_END_SECONDS })
+          const created = recordCreatedSessions()
+
+          hideThePage({ persisted: true })
+          restoreThePage()
+
+          await waitFor(() => expect(created).toHaveLength(1))
+          const video = await attachedVideo()
+          loadMetadata(video)
+          expect(created[0]?.startPositionSeconds).toBeUndefined()
+          expect(video).toMatchObject({ currentTime: 0, paused: true })
+        },
+      )
+
+      it('shouldStayEndedWhenAReadSentBeforeThatEndAnswersDuringATrackSwitch', async () => {
+        const reports = serveSession({
+          ...SESSION,
+          replacementAudioTracks: [
+            { position: 1, name: 'Commentary', language: 'en', mediaEndSeconds: 2820 },
+          ],
+        })
+        const { user } = renderWithProviders(
+          <Player
+            playbackPlatform={withoutDecodingInfo}
+            mediaFileId="abcd"
+            startPositionSeconds={PAST_THE_REAL_END_SECONDS}
+          />,
+        )
+        const video = await attachedVideo()
+        hls.destroy.mockImplementation(() => video.load())
+        offerHlsTracks({ audio: [{ name: 'English', lang: 'en' }], audioTrack: 0 })
+        const switched = deferred()
+        const switches = serveAudioTrackSwitch({
+          answered: switched.promise,
+          answer: () => ({
+            playbackSession: readyPlaybackSession({
+              id: PLAYBACK_ID,
+              streamSession: replacementStream(2),
+            }),
+            userErrors: [],
+          }),
+        })
+        const sent = deferred()
+        const answered = deferred()
+        server.use(
+          graphql.query('PlaybackSession', async () => {
+            sent.resolve()
+            await answered.promise
+            return HttpResponse.json({ data: { playbackSession: null } })
+          }),
+        )
+        await pickAudio(user, 'Commentary')
+        await waitFor(() => expect(switches).toHaveLength(1))
+        act(() => {
+          window.dispatchEvent(new Event('online'))
+        })
+        await sent.promise
+        await publishStream({ ...SESSION, mediaEndSeconds: REAL_END_SECONDS })
+        await waitFor(() => expect(reports.at(-1)?.state).toBe('STOPPED'))
+        hls.loadSource.mockClear()
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+        answered.resolve()
+        switched.resolve()
+
+        await expectPlaybackStaysEnded(reports)
+      })
+
+      // The native player reads the duration from the playlists alone, so its metadata loads, and the
+      // element seeks to the start, while the server still holds the first segment.
+      it('shouldLetGoOfTheStreamAtThatEndWhenTheNativePlayerLoadedOnlyItsMetadata', async () => {
+        hls.supported = false
+        const reports = serveSession()
+        renderWithProviders(
+          <Player
+            playbackPlatform={withoutDecodingInfo}
+            mediaFileId="abcd"
+            startPositionSeconds={PAST_THE_REAL_END_SECONDS}
+          />,
+        )
+        const video = await nativeVideo()
+        loadMetadata(video)
+        expect(video.currentTime).toBe(PAST_THE_REAL_END_SECONDS)
+
+        await publishStream({ ...SESSION, mediaEndSeconds: REAL_END_SECONDS })
+        await waitFor(() => expect(reports.at(-1)?.state).toBe('STOPPED'))
+        expect(video).not.toHaveAttribute('src')
+        const created = recordCreatedSessions()
+        fireEvent.click(screen.getByRole('button', { name: 'Play' }))
+        await waitFor(() => expect(video).toHaveAttribute('src', STREAM_URL))
+        loadMetadata(video)
+
+        expect(created).toHaveLength(1)
+        expect(created[0]?.startPositionSeconds).toBeUndefined()
+        expect(video).toMatchObject({ currentTime: 0, paused: false })
+      })
+
+      it('shouldStayEndedWhenAChangeWasMissedDuringAReadSentBeforeThatEnd', async () => {
+        const reports = serveSession()
+        await startAt(PAST_THE_REAL_END_SECONDS)
+        await waitFor(() => expect(graphqlSocket.isLive(sessionChanged)).toBe(true))
+        const sent = deferred()
+        const answered = deferred()
+        server.use(
+          graphql.query('PlaybackSession', async () => {
+            sent.resolve()
+            await answered.promise
+            return HttpResponse.json({ data: { playbackSession: null } })
+          }),
+        )
+        act(() => {
+          window.dispatchEvent(new Event('online'))
+        })
+        await sent.promise
+        act(() =>
+          graphqlSocket.publish(sessionChanged, {
+            data: { playbackSessionChanged: null },
+            errors: [{ message: 'The change could not be read.' }],
+          }),
+        )
+        await publishStream({ ...SESSION, mediaEndSeconds: REAL_END_SECONDS })
+        await waitFor(() => expect(reports.at(-1)?.state).toBe('STOPPED'))
+        hls.loadSource.mockClear()
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+        answered.resolve()
+
+        await expectPlaybackStaysEnded(reports)
+      })
+
+      it('shouldStayEndedWhenTheServerNamesARealEndAtTheTopAgain', async () => {
+        const ended = { ...SESSION, mediaEndSeconds: 0 }
+        const reports = serveSession(ended)
+        renderWithProviders(<Player playbackPlatform={withoutDecodingInfo} mediaFileId="abcd" />)
+        await waitFor(() => expect(reports.at(-1)?.state).toBe('STOPPED'))
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+        await publishStream(ended)
+
+        await expectPlaybackStaysEnded(reports)
+      })
+
+      it('shouldKeepTheStreamToSeekBackInWhenTheViewerPlayedPastTheRealEnd', async () => {
+        const reports = serveSession()
+        const video = await startAt(600)
+        loadMetadata(video)
+        loadFirstFrame(video)
+        playPastTheRealEnd(video)
+
+        await publishStream({ ...SESSION, mediaEndSeconds: REAL_END_SECONDS })
+
+        await waitFor(() => expect(reports.at(-1)?.state).toBe('STOPPED'))
+        expect(video.paused).toBe(true)
+        expect(hls.destroy).not.toHaveBeenCalled()
+      })
+
+      it('shouldStartAtTheStartPositionWhenTheRealEndComesAfterIt', async () => {
+        serveSession()
+        const video = await startAt(600)
+
+        await publishStream({ ...SESSION, mediaEndSeconds: REAL_END_SECONDS })
+        loadMetadata(video)
+
+        expect(video).toMatchObject({ currentTime: 600, paused: false })
+        expect(hls.loadSource).toHaveBeenCalledOnce()
+      })
+    })
+
+    // A track picked after the end still plays, although its stream session needs time to get ready.
+    it('shouldAttachTheStreamSessionThatTheServerPreparesAfterPlaybackEndedWithAStreamAttached', async () => {
+      const { video } = await playTheShortCopy()
+      hls.destroy.mockImplementation(() => video.load())
+      playheadAt(video, REAL_END_SECONDS)
+      expect(video.paused).toBe(true)
+      const ready = readyPlaybackSession({
+        id: `playback-${SESSION.id}`,
+        streamSession: replacementStream(1),
+      })
+
+      await publishPlayback({
+        ...ready,
+        currentFormatAttempt: {
+          __typename: 'PendingPlaybackFormatAttempt',
+          streamSessionId: replacementStream(1).id,
+        },
+      })
+      await publishPlayback(ready)
+
+      await attachedVideo(replacementStream(1).streamUrl)
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 
     it('shouldShowNoFailureWhenAStreamErrorAfterTheRealEndFindsTheServerUnavailable', async () => {
