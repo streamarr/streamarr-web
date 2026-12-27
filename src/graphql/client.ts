@@ -14,6 +14,7 @@ import { csrfHeaders, isCsrfRejection } from '../auth/csrf'
 import generatedIntrospection from './generated/possibleTypes.json'
 import { decideAuthRoute, extractAuthContext } from './errorRouting'
 import { liveListLink } from './liveList'
+import { notificationsField } from '../notifications/notificationList'
 
 export type AuthRoute = '/login' | '/select-profile'
 
@@ -267,6 +268,7 @@ export function createApolloClient(
                 ? 'libraries:home'
                 : false,
           },
+          notifications: notificationsField,
         },
       },
       // One Me per session, which screens read in parts: each part adds to it, never replaces it.

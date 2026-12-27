@@ -35,7 +35,11 @@ export const liveListLink = new ApolloLink((operation, forward) => {
     const read = list.sent()
     const sent = forward(operation).subscribe({
       next: (result) =>
-        observer.next(result.data ? { ...result, data: read.answered(result.data) } : result),
+        observer.next(
+          result.data
+            ? { ...withoutUntypedItems(result), data: read.answered(result.data) }
+            : result,
+        ),
       error: (error: unknown) => observer.error(error),
       complete: () => observer.complete(),
     })
@@ -45,6 +49,15 @@ export const liveListLink = new ApolloLink((operation, forward) => {
     }
   })
 })
+
+/**
+ * The answer without the errors of items that the server has no type for. Each comes as a null
+ * node with an error at it, and the list stands without it. Any other error still fails the read.
+ */
+function withoutUntypedItems({ errors, ...answer }: ApolloLink.Result): ApolloLink.Result {
+  const failures = errors?.filter(({ path }) => path?.at(-1) !== 'node') ?? []
+  return failures.length > 0 ? { ...answer, errors: failures } : answer
+}
 
 /** The changes that the reads of one list take again, whichever component received them. */
 interface Journal {
