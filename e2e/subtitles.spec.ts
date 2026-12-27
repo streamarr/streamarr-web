@@ -374,6 +374,8 @@ for (const { file, path, refusal, requests } of [
     request,
   }) => {
     await openPlayer(page, request, { mode: 'OFF' })
+    // hls.js counts failed video and subtitle segments together, and from zero once video buffers.
+    await expect.poll(() => firstFrameDecoded(page)).toBe(true)
     const rendition = await refuseTheEnglishRendition(page, { path, refusal })
 
     await pick(page, /^Subtitles/, 'English')
