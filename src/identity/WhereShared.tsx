@@ -3,11 +3,13 @@ import { useEffect, useEffectEvent, useRef, type ReactNode, type Ref } from 'rea
 import {
   CancelProfileShareDocument,
   EndProfileShareDocument,
+  type MeQuery,
   type ProfileSharesQuery,
 } from '../graphql/generated/graphql'
+import { isForbidden } from '../graphql/errorRouting'
 import { refusalOfFailure, type Refusal } from '../graphql/requestErrors'
 import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
-import { theProfile, TheProfile, type SettingsProfile } from '../profile/settingsProfile'
+import { mayShare, theProfile, TheProfile, type SettingsProfile } from '../profile/settingsProfile'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { DestructiveButton } from '../ui/DestructiveButton'
 import { EmptyState } from '../ui/EmptyState'
@@ -22,6 +24,7 @@ import { useNow } from './useNow'
 import styles from './Sharing.module.css'
 
 export type ProfileShareRow = ProfileSharesQuery['profileShares']['edges'][number]['node']
+export type Household = MeQuery['me']['household']
 
 /**
  * The Households that a Profile is shared with or offered to, the way to share it with another,
@@ -32,10 +35,11 @@ export function WhereShared({
   shares,
   hasMore,
   householdName,
-  ownHouseholdName,
+  ownHousehold,
   readFailure,
   readAgain,
   onChanged,
+  onRefused,
   changing,
   onChangingChange,
   rereading,
@@ -56,11 +60,13 @@ export function WhereShared({
   hasMore: boolean
   householdName: (householdId: string) => string
   /** The Household that the Account is a member of, where its sessions return. */
-  ownHouseholdName: string
+  ownHousehold: Household
   /** Why the latest read of `shares` failed, or null when it did not. */
   readFailure: string | null
   readAgain: () => Promise<unknown>
   onChanged: (notice: string) => void
+  /** Called when the server refuses a change. */
+  onRefused: () => unknown
   /** The share whose change is on its way; no other change starts until it lands. */
   changing: string | null
   onChangingChange: (shareId: string | null) => void
@@ -163,6 +169,7 @@ export function WhereShared({
       const { errors, status } = await send(share)
       if (errors.length > 0) {
         onRefusalChange({ words: errors.map(userErrorMessage).join(' '), byServer: true })
+        onRefused()
         return
       }
       // A request whose time ran out as its cancel arrived is over, but nobody canceled it.
@@ -173,6 +180,7 @@ export function WhereShared({
       onTaken()
     } catch (error) {
       onRefusalChange(refusalOfFailure(error, UPDATE_FAILED_MESSAGE))
+      if (isForbidden(error)) onRefused()
     }
   }
 
@@ -222,7 +230,8 @@ export function WhereShared({
       heading={heading}
     >
       {readFailure && <FailureRow onRetry={readAgain}>{readFailure}</FailureRow>}
-      {shares.length === 0 && (
+      {/* To someone who doesn't manage the Profile, the server lists no shares, whatever there is. */}
+      {shares.length === 0 && profile.managed && (
         <EmptyState icon="sharing">{`${TheProfile(profile)} isn't shared with another Household.`}</EmptyState>
       )}
       <ul ref={liveList} className={styles.rows}>
@@ -237,42 +246,67 @@ export function WhereShared({
                 facts={[`Waiting for an admin of ${household} to accept`]}
                 expiresAt={share.expiresAt}
               >
-                <DestructiveButton
-                  inverted
-                  ref={rowAction(share.id)}
-                  aria-label={`Cancel request to ${household}`}
-                  disabled={changing !== null}
-                  onClick={() => ask(share, onCancelingChange)}
-                >
-                  Cancel request
-                </DestructiveButton>
+                {/* Whoever made a request may cancel it, and so may the person whose own Profile it is. */}
+                {(profile.own || share.offeredByReader) && (
+                  <DestructiveButton
+                    inverted
+                    ref={rowAction(share.id)}
+                    aria-label={`Cancel request to ${household}`}
+                    disabled={changing !== null}
+                    onClick={() => ask(share, onCancelingChange)}
+                  >
+                    Cancel request
+                  </DestructiveButton>
+                )}
               </ShareCard>
             )
           return (
-            <ShareCard key={share.id} name={household}>
-              <DestructiveButton
-                ref={rowAction(share.id)}
-                aria-label={`Stop sharing with ${household}`}
-                disabled={changing !== null}
-                onClick={() => ask(share, onEndingChange)}
-              >
-                Stop sharing
-              </DestructiveButton>
+            <ShareCard
+              key={share.id}
+              name={household}
+              facts={
+                share.householdId === profile.householdId
+                  ? [`${TheProfile(profile)} belongs to ${household}`]
+                  : []
+              }
+            >
+              {/* A manager ends only a share into the Household that they are a member of, and
+                  nobody one that an Account's membership of the Household requires. */}
+              {!share.requiredByAccountMembership &&
+                (profile.own || share.householdId === ownHousehold.id) && (
+                  <DestructiveButton
+                    ref={rowAction(share.id)}
+                    aria-label={`Stop sharing with ${household}`}
+                    disabled={changing !== null}
+                    onClick={() => ask(share, onEndingChange)}
+                  >
+                    Stop sharing
+                  </DestructiveButton>
+                )}
             </ShareCard>
           )
         })}
       </ul>
-      <ShareWithAnotherHousehold
-        profile={profile}
-        readAgain={readAgain}
-        onSend={() => onRefusalChange(null)}
-        onChanged={onChanged}
-      />
+      {mayShare(profile) && (
+        <ShareWithAnotherHousehold
+          profile={profile}
+          readAgain={readAgain}
+          onSend={() => onRefusalChange(null)}
+          onChanged={onChanged}
+          onRefused={onRefused}
+          onForbidden={(words) => {
+            onRefusalChange({ words, byServer: true })
+            onRefused()
+          }}
+        />
+      )}
       {earlier}
       <ConfirmDialog
         opened={ending !== null}
         title={`Stop sharing ${theProfile(profile)} with ${ending ? householdName(ending.householdId) : ''}?`}
-        body={ending ? endConsequence(householdName(ending.householdId), ownHouseholdName) : ''}
+        body={
+          ending ? endConsequence(profile, householdName(ending.householdId), ownHousehold) : ''
+        }
         confirmLabel="Stop sharing"
         destructive
         icon={null}
@@ -334,6 +368,12 @@ function stillWaits(
 }
 
 /** What stopping the share does, and what sharing with that Household again takes. */
-function endConsequence(household: string, ownHousehold: string): string {
-  return `Your Profile stops being available in ${household}. The TVs you linked there are unlinked, and your sessions there return to ${ownHousehold}. To share your Profile with ${household} again, get a new share code from ${household} and send a new request. An admin of ${household} must accept it.`
+function endConsequence(profile: SettingsProfile, household: string, own: Household): string {
+  const again = `To share ${theProfile(profile)} with ${household} again, get a new share code from ${household} and send a new request. An admin of ${household} must accept it.`
+  const stops = `${TheProfile(profile)} stops being available in ${household}`
+  if (profile.own)
+    return `${stops}. The TVs you linked there are unlinked, and your sessions there return to ${own.name}. ${again}`
+  const everyone = `${stops}, and anyone using it there returns to the Profile picker.`
+  if (!profile.personal) return `${everyone} You still manage it. ${again}`
+  return `${everyone} This is someone's Personal Profile, so that person can no longer use ${household}, and the TVs they linked there are unlinked. You still manage it. ${again}`
 }

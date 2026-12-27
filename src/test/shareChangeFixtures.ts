@@ -39,6 +39,7 @@ export function liveShare(overrides: Partial<LiveShareFixture> = {}): LiveShareF
       restricted: false,
     },
     offeredByDisplayName: 'Sam',
+    offeredByReader: false,
     visitor: true,
     household: { __typename: 'HouseholdSummary', id: HOUSEHOLD_ID, name: 'Smith Family' },
     ...overrides,
@@ -51,6 +52,7 @@ export const HIDDEN_ONCE_OVER = {
   profile: null,
   visitor: null,
   offeredByDisplayName: null,
+  offeredByReader: null,
   household: null,
 } satisfies Partial<LiveShareFixture>
 

@@ -1,6 +1,7 @@
 import { Button, Loader } from '@mantine/core'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useState, type ReactNode } from 'react'
+import { AFTER_SESSION_CHANGE } from '../auth/sessionChange'
 import { useSignOut } from '../auth/useSignOut'
 import { DetailBackButton } from '../media/DetailBack'
 import styles from './Failure.module.css'
@@ -114,7 +115,7 @@ function RetryButton({
 
 function SignOutButton() {
   const navigate = useNavigate()
-  const signOut = useSignOut(() => void navigate({ to: '/login' }))
+  const signOut = useSignOut(() => void navigate({ to: '/login', ...AFTER_SESSION_CHANGE }))
   return (
     <Button variant="default" onClick={signOut}>
       Sign out

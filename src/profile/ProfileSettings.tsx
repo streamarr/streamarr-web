@@ -9,14 +9,27 @@ import { SettingsLayout, type SettingsSection } from '../ui/SettingsLayout'
 import { LandingNoticeContext } from './landingNotice'
 import { ProfileChoice } from './ProfileChoice'
 import { OpenProfileContext } from './openProfile'
-import { settingsProfiles } from './settingsProfile'
+import { hasSharing, settingsProfiles, type SettingsProfile } from './settingsProfile'
 import { useAddressedProfile } from './useAddressedProfile'
 import { useManagedProfiles } from './useManagedProfiles'
 
-const SECTIONS = [
-  { to: '/settings/profile/languages', icon: 'languages', label: 'Languages', region: 'Languages' },
-  { to: '/settings/profile/sharing', icon: 'sharing', label: 'Sharing', region: 'Sharing' },
-] as const satisfies readonly SettingsSection[]
+const LANGUAGES: SettingsSection = {
+  to: '/settings/profile/languages',
+  icon: 'languages',
+  label: 'Languages',
+  region: 'Languages',
+}
+const SHARING: SettingsSection = {
+  to: '/settings/profile/sharing',
+  icon: 'sharing',
+  label: 'Sharing',
+  region: 'Sharing',
+}
+
+/** The sections that a Profile's settings have. Sharing is absent for who may not decide on it. */
+function sectionsOf(profile: SettingsProfile | undefined): SettingsSection[] {
+  return profile && hasSharing(profile) === false ? [LANGUAGES] : [LANGUAGES, SHARING]
+}
 
 /** Names the Profile in the address of each of its settings, as Reload, Back and a copy keep it. */
 export function validateProfileSearch(search: Record<string, unknown>): { profile?: string } {
@@ -28,7 +41,7 @@ export function ProfileSettings() {
   const { data, error, refetch } = useMe()
   if (data) return <SettingsOfAddressedProfile me={data.me} />
   return (
-    <SettingsLayout title="Profile settings" sections={SECTIONS}>
+    <SettingsLayout title="Profile settings" sections={sectionsOf(undefined)}>
       {error ? (
         <FailurePanel onRetry={refetch}>
           {requestFailureMessage(error, "Couldn't load your Profile settings.")}
@@ -44,7 +57,8 @@ function SettingsOfAddressedProfile({ me }: Readonly<{ me: MeQuery['me'] }>) {
   const managed = useManagedProfiles(me)
   const complete = managed.profiles !== null
   const profiles = settingsProfiles(me, managed.profiles)
-  const { chosen, open, landing } = useAddressedProfile(profiles, complete)
+  const { chosen, ready, open, landing } = useAddressedProfile(profiles, complete)
+  const nobody = complete && profiles.length === 0
   const listFailure = managed.error ? (
     <FailureRow className={settingsStyles.failureRow} onRetry={managed.readAgain}>
       {requestFailureMessage(managed.error, "Couldn't load the Profiles you manage.")}
@@ -55,18 +69,24 @@ function SettingsOfAddressedProfile({ me }: Readonly<{ me: MeQuery['me'] }>) {
     <SettingsLayout
       title="Profile settings"
       subject={chosen && <ProfileChoice profiles={profiles} chosen={chosen} onChoose={open} />}
-      sections={SECTIONS}
+      sections={sectionsOf(chosen)}
       search={chosen && { profile: chosen.id }}
     >
       {listFailure}
-      {chosen && (
-        <OpenProfileContext value={{ profile: chosen, readManagedAgain: managed.readAfterRefusal }}>
+      {chosen && ready && (
+        <OpenProfileContext
+          value={{
+            profile: chosen,
+            ownHousehold: me.household,
+            readManagedAgain: managed.readAfterRefusal,
+          }}
+        >
           <LandingNoticeContext value={landing}>
             <Outlet />
           </LandingNoticeContext>
         </OpenProfileContext>
       )}
-      {!chosen && !listFailure && (complete ? <NobodyToSet /> : <SettingsLoading />)}
+      {!ready && !listFailure && (nobody ? <NobodyToSet /> : <SettingsLoading />)}
     </SettingsLayout>
   )
 }

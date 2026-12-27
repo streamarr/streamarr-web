@@ -140,3 +140,33 @@ test('a chosen Profile is still the one after a reload, and the ring around the 
     'Sam, Belongs to Cabin, choose another Profile',
   )
 })
+
+test('Back asks before a typed share code is lost, and leaves only once the person discards it', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 390, height: 860 })
+  await serveSettingsProfiles(page, request)
+  await page.goto('/settings/profile/sharing')
+  await controlIn(page).click()
+  await listIn(page).getByRole('button', { name: 'Robin' }).click()
+  await expect(page.getByRole('heading', { name: "Sharing Robin's Profile" })).toBeVisible()
+  await page.getByRole('button', { name: 'Share with another Household' }).click()
+  const field = page.getByRole('textbox', { name: 'Share code from the other Household' })
+  await field.fill('BCDF')
+  const robins = page.url()
+
+  await page.goBack()
+  const question = page.getByRole('dialog', { name: 'Discard the share code?' })
+  await expect(question).toBeVisible()
+  await expectNothingCutOff(page, question)
+  await question.getByRole('button', { name: 'Keep editing' }).click()
+  await expect(question).toBeHidden()
+  await expect(field).toHaveValue('BCDF')
+  await expect(field).toBeFocused()
+  expect(page.url()).toBe(robins)
+
+  await page.goBack()
+  await question.getByRole('button', { name: 'Discard' }).click()
+  await expect(page.getByRole('heading', { name: 'Sharing your Profile' })).toBeVisible()
+})

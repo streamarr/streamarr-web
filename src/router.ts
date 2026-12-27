@@ -3,6 +3,7 @@ import { createRouter, type RouterHistory } from '@tanstack/react-router'
 import { inactiveRenewalBridge, type RenewalBridge } from './auth/renewalBridge'
 import { backTo } from './auth/resume'
 import { createSessionStore, probeSession } from './auth/session'
+import { AFTER_SESSION_CHANGE } from './auth/sessionChange'
 import { type AuthRoute, createApolloClient } from './graphql/client'
 import { createSubscriptionTransport } from './graphql/subscriptionTransport'
 import { routeTree } from './routeTree.gen'
@@ -48,7 +49,13 @@ export function createAppRouter({
       const { pathname, href } = router.latestLocation
       // The picker already knows whose PIN it asks for and where it leads.
       if (pathname === route) return
-      void router.navigate({ to: route, search: backTo(href) })
+      // It takes the place of the page, which takes its place again: Back leads past both.
+      void router.navigate({
+        to: route,
+        search: backTo(href),
+        replace: true,
+        ...AFTER_SESSION_CHANGE,
+      })
       return
     }
     // An eviction ends the socket with the session. Recording it stops the guard from waving a

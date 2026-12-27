@@ -1,5 +1,6 @@
 import { Link, useLocation, useNavigate, useRouter } from '@tanstack/react-router'
 import { backTo } from '../auth/resume'
+import { AFTER_SESSION_CHANGE } from '../auth/sessionChange'
 import { useSignInAgain } from '../auth/useSignInAgain'
 import { useSignOut } from '../auth/useSignOut'
 import type { MeQuery } from '../graphql/generated/graphql'
@@ -54,7 +55,7 @@ export function TopBar() {
 function AccountTrail() {
   const { data, error } = useMe()
   const navigate = useNavigate()
-  const toSignIn = () => void navigate({ to: '/login' })
+  const toSignIn = () => void navigate({ to: '/login', ...AFTER_SESSION_CHANGE })
   const signOut = useSignOut(toSignIn)
 
   if (data) {
@@ -92,7 +93,7 @@ function AccountMenu({ me, toSignIn }: Readonly<{ me: Me; toSignIn: () => void }
       onNotifications={() => navigate({ to: '/notifications' })}
       onPinRequired={(profileId) => {
         const search = { profile: profileId, ...backTo(router.state.location.href) }
-        return navigate({ to: '/select-profile', search })
+        return navigate({ to: '/select-profile', search, ...AFTER_SESSION_CHANGE })
       }}
       onSignedOut={toSignIn}
       onUnauthenticated={signInAgain}

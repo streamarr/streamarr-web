@@ -41,6 +41,16 @@
   background: var(--surface-panel);
 }
 
+/* As high as a language's row, whose buttons set its height. */
+.defaultTrack {
+  min-height: 44px;
+  color: var(--text-secondary);
+
+  & .rank {
+    display: flex;
+  }
+}
+
 .rank {
   width: 1.5em;
   font-family: var(--font-family-system);

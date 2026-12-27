@@ -25,6 +25,7 @@ import { focusesOf, leaveTheConfirmation, type WayOut } from '../test/focus'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
 import { languageSettingsFixture } from '../test/languageFixtures'
 import { HOUSEHOLD_ID, meFixture, PROFILE_ID, profileFixture } from '../test/meFixture'
+import { share, sharesData, type ShareNode } from '../test/profileShareFixtures'
 import { renderAppAt, renderWithProviders } from '../test/render'
 import { leaveForHome, returnThroughTheProfileMenu, type SettingsPage } from '../test/returnVisits'
 import { server } from '../test/server'
@@ -38,19 +39,13 @@ import {
   sharePreviewFixture,
 } from '../test/shareCodeFixtures'
 import { followingShareChanges, liveShare, shareChanged } from '../test/shareChangeFixtures'
-import { SharingScreen } from './SharingScreen'
-
-type ShareFields = ProfileSharesQuery['profileShares']['edges'][number]['node']
-type ShareNode = Omit<ShareFields, 'household'> & {
-  __typename: 'ProfileShare'
-  household: (NonNullable<ShareFields['household']> & { __typename: 'HouseholdSummary' }) | null
-}
+import { SharingScreen as SharingOfProfile } from './SharingScreen'
 
 const SHARING = '/settings/profile/sharing'
 const SHARING_PAGE: SettingsPage = {
   area: 'Profile settings',
   section: 'Sharing',
-  heading: 'Sharing',
+  heading: 'Sharing your Profile',
 }
 const SHARE_ID = '77777777-7777-7777-7777-777777777777'
 const CABIN_ID = '55555555-5555-5555-5555-555555555555'
@@ -65,21 +60,6 @@ const ANSWER_LOST =
   "We couldn't tell whether your request was sent. If it was, it is in the list below."
 // Not the page's own sentence for a refused code, so the field can show only the server's words.
 const REWORDED_CODE_REFUSAL = 'This share code has expired. Ask the Household for a new one.'
-
-function share(overrides: Partial<ShareNode> = {}): ShareNode {
-  return {
-    __typename: 'ProfileShare',
-    id: SHARE_ID,
-    householdId: CABIN_ID,
-    status: 'PENDING',
-    requiredByAccountMembership: false,
-    expiresAt: null,
-    endedAt: null,
-    invalidationReason: null,
-    household: { __typename: 'HouseholdSummary', id: CABIN_ID, name: 'Cabin' },
-    ...overrides,
-  }
-}
 
 // The share that every Personal Profile has into its Account's own Household.
 function membershipShare(): ShareNode {
@@ -102,19 +82,27 @@ function shareIntoAnotherHousehold(overrides: Partial<ShareNode> = {}): ShareNod
   })
 }
 
-function sharesData(shares: ShareNode[] = []) {
-  return {
-    profileShares: {
-      __typename: 'ProfileShareConnection',
-      edges: shares.map((node, index) => ({
-        __typename: 'ProfileShareEdge',
-        cursor: node.id,
-        orderKey: `m${String(index).padStart(6, '0')}`,
-        node,
-      })),
-      pageInfo: { hasNextPage: false, endCursor: shares.at(-1)?.id ?? null },
-    },
-  }
+const OWN_PROFILE = {
+  id: PROFILE_ID,
+  name: 'Alex',
+  own: true,
+  watched: false,
+  managed: true,
+  belongsTo: null,
+  householdId: HOUSEHOLD_ID,
+  personal: true,
+  restricted: false,
+}
+
+/** The page about the person's own Profile. */
+function SharingScreen() {
+  return (
+    <SharingOfProfile
+      profile={OWN_PROFILE}
+      ownHousehold={{ id: HOUSEHOLD_ID, name: 'Smith Family' }}
+      onRefused={() => undefined}
+    />
+  )
 }
 
 function me(usableHouseholds = [SMITH_FAMILY]) {
@@ -275,7 +263,7 @@ describe('Sharing', () => {
     expect(
       await within(screen.getByRole('region', { name: 'Sharing' })).findByRole('heading', {
         level: 1,
-        name: 'Sharing',
+        name: 'Sharing your Profile',
       }),
     ).toBeVisible()
   })
@@ -578,7 +566,9 @@ describe('Sharing', () => {
       serveInTurn([share()])
       const { user } = renderWithProviders(<SharingScreen />)
       const cancel = await screen.findByRole('button', { name: 'Cancel request to Cabin' })
-      const heading = focusesOf(screen.getByRole('heading', { level: 1, name: 'Sharing' }))
+      const heading = focusesOf(
+        screen.getByRole('heading', { level: 1, name: 'Sharing your Profile' }),
+      )
 
       await user.click(cancel)
       await leaveTheConfirmation(user, way)
@@ -621,7 +611,7 @@ describe('Sharing', () => {
     expect(
       screen.queryByRole('button', { name: 'Cancel request to Cabin' }),
     ).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1, name: 'Sharing' })).toHaveFocus()
+    expect(screen.getByRole('heading', { level: 1, name: 'Sharing your Profile' })).toHaveFocus()
   })
 
   it('shouldEmptyTheStatusAndKeepItInThePageWhenThePersonDismissesTheNotice', async () => {
@@ -655,7 +645,7 @@ describe('Sharing', () => {
     await user.keyboard('{Enter}')
 
     expect(screen.queryByRole('button', { name: 'Dismiss notification' })).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1, name: 'Sharing' })).toHaveFocus()
+    expect(screen.getByRole('heading', { level: 1, name: 'Sharing your Profile' })).toHaveFocus()
   })
 
   it('shouldLeaveFocusOnTheBodyWhenThePageOpensWithoutANotice', async () => {
@@ -868,7 +858,7 @@ describe('Sharing', () => {
     expect(
       screen.queryByRole('button', { name: 'Cancel request to Cabin' }),
     ).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1, name: 'Sharing' })).toHaveFocus()
+    expect(screen.getByRole('heading', { level: 1, name: 'Sharing your Profile' })).toHaveFocus()
   })
 
   it('shouldShowTheServersWordsAgainWhenRetryBringsTheSharesBackAfterARefusedCancel', async () => {
@@ -967,7 +957,9 @@ describe('Sharing', () => {
       serveInTurn([share({ status: 'ACTIVE' })])
       const { user } = renderWithProviders(<SharingScreen />)
       const end = await screen.findByRole('button', { name: 'Stop sharing with Cabin' })
-      const heading = focusesOf(screen.getByRole('heading', { level: 1, name: 'Sharing' }))
+      const heading = focusesOf(
+        screen.getByRole('heading', { level: 1, name: 'Sharing your Profile' }),
+      )
 
       await user.click(end)
       await leaveTheConfirmation(user, way)
@@ -995,7 +987,7 @@ describe('Sharing', () => {
     await noticed('You stopped sharing your Profile with Cabin.')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(shares.calls).toBe(2)
-    expect(screen.getByRole('heading', { level: 1, name: 'Sharing' })).toHaveFocus()
+    expect(screen.getByRole('heading', { level: 1, name: 'Sharing your Profile' })).toHaveFocus()
   })
 
   it('shouldSayTheShareEndedWhenReadingTheSharesAgainFails', async () => {
@@ -1115,7 +1107,7 @@ describe('Sharing', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       expect(screen.getByText("Your Profile isn't shared with another Household.")).toBeVisible()
-      expect(screen.getByRole('heading', { level: 1, name: 'Sharing' })).toHaveFocus()
+      expect(screen.getByRole('heading', { level: 1, name: 'Sharing your Profile' })).toHaveFocus()
     },
   )
 
@@ -1506,7 +1498,9 @@ describe('Sharing', () => {
     serve()
     const { user } = renderWithProviders(<SharingScreen />)
     const field = await openShareForm(user)
-    const heading = focusesOf(screen.getByRole('heading', { level: 1, name: 'Sharing' }))
+    const heading = focusesOf(
+      screen.getByRole('heading', { level: 1, name: 'Sharing your Profile' }),
+    )
 
     await user.type(field, `${SHARE_CODE}{Enter}`)
 
@@ -1563,7 +1557,7 @@ describe('Sharing', () => {
         screen.queryByRole('heading', { name: 'Share your Profile with Cabin?' }),
       ).not.toBeInTheDocument(),
     )
-    expect(screen.getByRole('heading', { level: 1, name: 'Sharing' })).toHaveFocus()
+    expect(screen.getByRole('heading', { level: 1, name: 'Sharing your Profile' })).toHaveFocus()
   })
 
   it('shouldWriteTheNoticeAnewWhenASecondOfferBringsTheSameWords', async () => {
@@ -1739,7 +1733,7 @@ describe('Sharing', () => {
     expect(await screen.findByRole('button', { name: 'Cancel request to Cabin' })).toBeVisible()
     expect(shares.calls).toBe(2)
     expect(asked.lookUps).toHaveLength(1)
-    expect(screen.getByRole('heading', { level: 1, name: 'Sharing' })).toHaveFocus()
+    expect(screen.getByRole('heading', { level: 1, name: 'Sharing your Profile' })).toHaveFocus()
   })
 
   it('shouldSayTheOfferCannotBeMadeWithoutAskingAgainWhenThePreviewAnswersNothing', async () => {
@@ -2132,37 +2126,6 @@ describe('Sharing', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('shouldShowSharingAsLoadingWhileTheAccountLoads', async () => {
-    server.use(graphql.query('Me', () => delay('infinite')))
-    renderWithProviders(<SharingScreen />)
-
-    expect(await screen.findByRole('status', { name: 'Loading sharing' })).toBeInTheDocument()
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  })
-
-  it('shouldRetryWhenTheAccountFailsToLoad', async () => {
-    serve()
-    server.use(graphql.query('Me', failsOnceThen({ me: me() }).resolver))
-    const { user } = renderWithProviders(<SharingScreen />)
-
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load sharing.")
-
-    await user.click(screen.getByRole('button', { name: 'Retry' }))
-
-    expect(
-      await screen.findByRole('region', { name: 'Where your Profile is shared' }),
-    ).toBeVisible()
-  })
-
-  it('shouldShowTheServersWordsWhenTheServerRefusesToReadTheAccount', async () => {
-    server.use(graphql.query('Me', () => refusedWith('This session may not read its account.')))
-    renderWithProviders(<SharingScreen />)
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      /^This session may not read its account\.$/,
-    )
-  })
-
   it('shouldRetryWhenSharingFailsToLoad', async () => {
     serve()
     const shares = failsOnceThen(sharesData())
@@ -2189,24 +2152,6 @@ describe('Sharing', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /^You may not see where Alex is shared\.$/,
     )
-  })
-
-  it('shouldSayThereIsNoProfileToShareWithoutOfferingRetry', async () => {
-    server.use(
-      graphql.query('Me', () =>
-        HttpResponse.json({
-          data: { me: meFixture({ profiles: [profileFixture({ personal: false })] }) },
-        }),
-      ),
-    )
-    renderWithProviders(<SharingScreen />)
-
-    expect(await screen.findByRole('heading', { level: 1, name: 'Sharing' })).toBeVisible()
-    expect(
-      await screen.findByText('You have no Profile of your own in Smith Family to share.'),
-    ).toBeInTheDocument()
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   })
 })
 
@@ -2459,7 +2404,7 @@ describe('Sharing as shares change elsewhere', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await noticed('Your Profile is no longer shared with Cabin.')
-    expect(screen.getByRole('heading', { level: 1, name: 'Sharing' })).toHaveFocus()
+    expect(screen.getByRole('heading', { level: 1, name: 'Sharing your Profile' })).toHaveFocus()
   })
 
   it('shouldCloseTheCancelConfirmationAndSaySoWhenTheOfferIsAcceptedElsewhereMeanwhile', async () => {
@@ -2535,7 +2480,7 @@ describe('Sharing as shares change elsewhere', () => {
 
     await screen.findByText("Your Profile isn't shared with another Household.")
     await waitFor(() =>
-      expect(screen.getByRole('heading', { level: 1, name: 'Sharing' })).toHaveFocus(),
+      expect(screen.getByRole('heading', { level: 1, name: 'Sharing your Profile' })).toHaveFocus(),
     )
   })
 

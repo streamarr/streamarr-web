@@ -2,6 +2,7 @@ import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useAuth } from '../auth/AuthProvider'
 import { isSessionRefusal, refusalMessage } from '../auth/refusals'
 import { backTo } from '../auth/resume'
+import { AFTER_SESSION_CHANGE } from '../auth/sessionChange'
 import { useSignInAgain } from '../auth/useSignInAgain'
 import type { MeQuery } from '../graphql/generated/graphql'
 
@@ -38,9 +39,9 @@ export function useHouseholdSwitch(me: MeQuery['me']): SwitchHousehold {
           if (!profileSelected) {
             const next = backTo(page ?? router.state.location.href)
             const search = { profile: selected?.id, ...next }
-            return navigate({ to: '/select-profile', search })
+            return navigate({ to: '/select-profile', search, ...AFTER_SESSION_CHANGE })
           }
-          return page === undefined ? undefined : navigate({ href: page })
+          return page === undefined ? undefined : navigate({ href: page, ...AFTER_SESSION_CHANGE })
         },
       })
       return { switched: true, refusal: null }
