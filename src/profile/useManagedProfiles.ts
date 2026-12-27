@@ -2,8 +2,15 @@ import type { ApolloClient } from '@apollo/client'
 import { useApolloClient, useQuery } from '@apollo/client/react'
 import { canonicalStringify } from '@apollo/client/utilities'
 import { useEffect, useState } from 'react'
-import { ManagedProfilesDocument, type ManagedProfilesQuery } from '../graphql/generated/graphql'
+import {
+  ManagedProfilesDocument,
+  type ManagedProfilesQuery,
+  type MeQuery,
+} from '../graphql/generated/graphql'
 import { registerRevalidation } from '../graphql/readAgain'
+import { canReadNotifications } from '../notifications/notificationAccess'
+import type { PlacedNotification } from '../notifications/notificationList'
+import { useNotificationChanges } from '../notifications/useNotificationChanges'
 
 type ManagedProfile =
   ManagedProfilesQuery['me']['managedProfiles']['edges'][number]['node']['profile']
@@ -11,21 +18,47 @@ type ManagedProfile =
 export interface ManagedProfiles {
   /** Every Profile that the Account manages, or null until all of them have been read. */
   profiles: readonly ManagedProfile[] | null
-  /** Why the latest read failed, or null. The last list that was read stays. */
+  /** Why there is no list, or none since the server refused what the last one allows; or null. */
   error: unknown
   /** Reads the list with requests sent from now on, so that it holds every change made before. */
   readAgain: () => Promise<void>
+  /** Does so after the server refused what the list allows, so the page can't go on with that list. */
+  readAfterRefusal: () => Promise<void>
+}
+
+/** The Notifications that come when the Account begins or stops managing a Profile. */
+const MANAGEMENT_NEWS = new Set([
+  'ProfileManagerInvitationReceivedNotification',
+  'ProfileManagementRemovedNotification',
+])
+
+function tellsOfManagement(placed: PlacedNotification): boolean {
+  return placed.__typename === 'NotificationEdge' && MANAGEMENT_NEWS.has(placed.node.__typename)
 }
 
 /**
  * The Profiles that the Account manages. The server lists them in pages, and the list shows only
  * once the last page is read: a person must not miss a Profile without being told.
  */
-export function useManagedProfiles(): ManagedProfiles {
+export function useManagedProfiles(me: MeQuery['me']): ManagedProfiles {
   const client = useApolloClient()
-  const { data, observable } = useQuery(ManagedProfilesDocument, { fetchPolicy: 'cache-only' })
   const [error, setError] = useState<unknown>(null)
-  const [reader] = useState(() => createReader(client, setError))
+  const [outdated, setOutdated] = useState(false)
+  const [reader] = useState(() =>
+    createReader(client, (failure) => {
+      setError(failure)
+      if (failure === null) setOutdated(false)
+    }),
+  )
+  // The server announces no change of management, but most of them bring the Account a Notification.
+  // The Profile menu's count follows those on every page.
+  useNotificationChanges(
+    (placed) => {
+      if (placed.some(tellsOfManagement)) void reader.readAgain()
+    },
+    { skip: !canReadNotifications(me), followed: true },
+  )
+  const { data, observable } = useQuery(ManagedProfilesDocument, { fetchPolicy: 'cache-only' })
   // Coming back online or to the page reads the list again, as it does every active query.
   useEffect(() => registerRevalidation(observable, reader), [observable, reader])
   useEffect(() => {
@@ -34,35 +67,50 @@ export function useManagedProfiles(): ManagedProfiles {
   }, [reader])
   return {
     profiles: data?.me.managedProfiles.edges.map(({ node }) => node.profile) ?? null,
-    error,
-    readAgain: reader.refresh,
+    // The last list stays when a later read fails.
+    error: !data || outdated ? error : null,
+    readAgain: reader.readAgain,
+    readAfterRefusal: () => {
+      setOutdated(true)
+      // An earlier failure says nothing about this read.
+      setError(null)
+      return reader.readAgain()
+    },
   }
 }
 
-/** Reads the list into the cache. A newer read takes the place of one that is on its way. */
+/** Reads the list into the cache. */
 function createReader(client: ApolloClient, setError: (error: unknown) => void) {
   let latest: symbol | null = null
+  let underway = Promise.resolve()
 
-  async function refresh() {
-    const read = Symbol('read')
-    latest = read
+  /** Takes the place of a read that is on its way, whose answer can be from before a change. */
+  function readAgain(): Promise<void> {
+    underway = read()
+    return underway
+  }
+
+  async function read() {
+    const mine = Symbol('read')
+    latest = mine
     try {
-      const data = await readEveryPage(client, () => latest === read)
-      if (!data || latest !== read) return
+      const data = await readEveryPage(client, () => latest === mine)
+      if (!data || latest !== mine) return
       // Any write has Apollo show a failed query's earlier data again, so the same list stays unwritten.
       const held = client.readQuery({ query: ManagedProfilesDocument })
       if (canonicalStringify(held) !== canonicalStringify(data))
         client.writeQuery({ query: ManagedProfilesDocument, data })
       setError(null)
     } catch (error) {
-      if (latest === read) setError(error)
+      if (latest === mine) setError(error)
     } finally {
-      if (latest === read) latest = null
+      if (latest === mine) latest = null
     }
   }
 
   return {
-    refresh,
+    readAgain,
+    refresh: () => (latest === null ? readAgain() : underway),
     pending: () => latest !== null,
     stop: () => {
       latest = null
@@ -94,6 +142,9 @@ async function readPage(client: ApolloClient, after: string | null): Promise<Man
     query: ManagedProfilesDocument,
     variables: { after },
     fetchPolicy: 'no-cache',
+    // Apollo would otherwise answer this read with an earlier one that is still on its way, whose
+    // answer can be from before the change that asked for this one.
+    context: { queryDeduplication: false },
   })
   if (!data) throw new Error('The list of managed Profiles came without data.')
   return data

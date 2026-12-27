@@ -12,6 +12,7 @@ import { useState } from 'react'
 import type { SessionStore } from '../auth/session'
 import type { SubscriptionTransport } from '../graphql/subscriptionTransport'
 import type { FileRouteTypes } from '../routeTree.gen'
+import { useFollowWatchedProfile } from '../profile/useFollowWatchedProfile'
 import { AmbientScope } from '../media/AmbientScope'
 import { AmbientThemeProvider, useAmbientTheme } from '../media/ambientThemeContext'
 import type { DecodingAnswers } from '../streaming/decodingAnswers'
@@ -69,6 +70,8 @@ function RootLayout() {
   if (current !== known) setKnown(current)
   const pathname = useLocation({ select: (location) => location.pathname })
   const { subscriptions } = Route.useRouteContext()
+  // The answer before this one can be of the sign-in before this one.
+  useFollowWatchedProfile(me.data?.me.selectedProfile?.id, signedIn)
   return (
     <AmbientThemeProvider>
       <SwitchFocusProvider pathname={pathname}>

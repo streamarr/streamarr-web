@@ -1,6 +1,6 @@
 import type { ReactNode, Ref } from 'react'
 import settingsStyles from '../styles/settings.module.css'
-import { ProfileAvatar, ProfileLine } from './ProfileIdentity'
+import { ProfileAvatar, ProfileFacts } from './ProfileIdentity'
 import type { SettingsProfile } from './settingsProfile'
 import styles from './ProfileIdentity.module.css'
 
@@ -23,7 +23,7 @@ export function ProfileHeading({
           {children}
         </h1>
         {/* The heading of the reader's own Profile says "your" already. */}
-        {!profile.own && <ProfileLine profile={profile} />}
+        {!profile.own && <ProfileFacts profile={profile} />}
       </div>
     </div>
   )

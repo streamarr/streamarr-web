@@ -8,15 +8,23 @@ import type { PlacedNotification, Placement } from './notificationList'
  * the list's query, as `useLiveChanges` asks. A place that came unread or with an error changes
  * nothing: the transport reports the change missed.
  */
-export function useNotificationChanges(onPlaced: (placed: PlacedNotification[]) => void) {
-  useLiveChanges(NotificationsChangedDocument, ({ data, error }) => {
-    const placed = (data?.notificationsChanged?.notifications ?? []).flatMap((placement, index) =>
-      responsePathHasError(error, ['notificationsChanged', 'notifications', index])
-        ? []
-        : placedNotification(placement),
-    )
-    if (placed.length > 0) onPlaced(placed)
-  })
+export function useNotificationChanges(
+  onPlaced: (placed: PlacedNotification[]) => void,
+  options?: { skip?: boolean; followed?: boolean },
+) {
+  useLiveChanges(
+    NotificationsChangedDocument,
+    ({ data, error }) => {
+      const placed = (data?.notificationsChanged?.notifications ?? []).flatMap(
+        (placement, index) =>
+          responsePathHasError(error, ['notificationsChanged', 'notifications', index])
+            ? []
+            : placedNotification(placement),
+      )
+      if (placed.length > 0) onPlaced(placed)
+    },
+    options,
+  )
 }
 
 // A later server may place a Notification in a way that this client doesn't know.

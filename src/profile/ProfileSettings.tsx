@@ -1,6 +1,5 @@
 import { Center, Loader } from '@mantine/core'
-import { Outlet, useNavigate, useSearch } from '@tanstack/react-router'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { Outlet } from '@tanstack/react-router'
 import type { MeQuery } from '../graphql/generated/graphql'
 import { requestFailureMessage } from '../graphql/requestErrors'
 import { useMe } from '../identity/useMe'
@@ -8,8 +7,10 @@ import settingsStyles from '../styles/settings.module.css'
 import { FailurePanel, FailureRow } from '../ui/Failure'
 import { SettingsLayout, type SettingsSection } from '../ui/SettingsLayout'
 import { LandingNoticeContext } from './landingNotice'
-import { settingsProfiles, type SettingsProfile } from './settingsProfile'
-import { SettingsProfileContext } from './settingsProfileContext'
+import { ProfileChoice } from './ProfileChoice'
+import { OpenProfileContext } from './openProfile'
+import { settingsProfiles } from './settingsProfile'
+import { useAddressedProfile } from './useAddressedProfile'
 import { useManagedProfiles } from './useManagedProfiles'
 
 const SECTIONS = [
@@ -39,76 +40,33 @@ export function ProfileSettings() {
   )
 }
 
-/** The Profile that the address names, or the one that the session watches as when it names none. */
 function SettingsOfAddressedProfile({ me }: Readonly<{ me: MeQuery['me'] }>) {
-  const { profile: asked } = useSearch({ from: '/_authenticated/settings/profile' })
-  const navigate = useNavigate()
-  const managed = useManagedProfiles()
+  const managed = useManagedProfiles(me)
+  const complete = managed.profiles !== null
   const profiles = settingsProfiles(me, managed.profiles)
-  const first = profiles.find(({ watched }) => watched) ?? profiles.at(0)
-  const chosen = asked === undefined ? first : profiles.find(({ id }) => id === asked)
-
-  const open = (profile: SettingsProfile) =>
-    void navigate({
-      to: '.',
-      search: (search) => ({ ...search, profile: profile.id }),
-      replace: true,
-    })
-
-  const unnamed = asked === undefined && chosen !== undefined
-  const nameIt = useEffectEvent(() => {
-    if (chosen) open(chosen)
-  })
-  useEffect(() => {
-    if (unnamed) nameIt()
-  }, [unnamed])
-
-  // Only the whole list can tell that the Account doesn't manage the Profile.
-  const unknown = asked !== undefined && !chosen && managed.profiles !== null && first !== undefined
-  // Why another Profile opens than the one asked for, until its page has said so.
-  const [landing, setLanding] = useState<{ profileId: string; text: string } | null>(null)
-  if (unknown && landing?.profileId !== first.id) {
-    setLanding({
-      profileId: first.id,
-      text: "You don't manage the Profile that this address names.",
-    })
-  }
-  const leaveIt = useEffectEvent(() => {
-    if (first) open(first)
-  })
-  useEffect(() => {
-    if (unknown) leaveIt()
-  }, [unknown])
-
-  const nobody = managed.profiles !== null && profiles.length === 0
-  const listFailure =
-    managed.profiles === null && managed.error ? (
-      <FailureRow className={settingsStyles.failureRow} onRetry={managed.readAgain}>
-        {requestFailureMessage(managed.error, "Couldn't load the Profiles you manage.")}
-      </FailureRow>
-    ) : null
+  const { chosen, open, landing } = useAddressedProfile(profiles, complete)
+  const listFailure = managed.error ? (
+    <FailureRow className={settingsStyles.failureRow} onRetry={managed.readAgain}>
+      {requestFailureMessage(managed.error, "Couldn't load the Profiles you manage.")}
+    </FailureRow>
+  ) : null
 
   return (
     <SettingsLayout
       title="Profile settings"
+      subject={chosen && <ProfileChoice profiles={profiles} chosen={chosen} onChoose={open} />}
       sections={SECTIONS}
       search={chosen && { profile: chosen.id }}
     >
       {listFailure}
       {chosen && (
-        <SettingsProfileContext value={chosen}>
-          <LandingNoticeContext
-            value={
-              landing?.profileId === chosen.id
-                ? { text: landing.text, said: () => setLanding(null) }
-                : null
-            }
-          >
+        <OpenProfileContext value={{ profile: chosen, readManagedAgain: managed.readAfterRefusal }}>
+          <LandingNoticeContext value={landing}>
             <Outlet />
           </LandingNoticeContext>
-        </SettingsProfileContext>
+        </OpenProfileContext>
       )}
-      {!chosen && !listFailure && (nobody ? <NobodyToSet /> : <SettingsLoading />)}
+      {!chosen && !listFailure && (complete ? <NobodyToSet /> : <SettingsLoading />)}
     </SettingsLayout>
   )
 }

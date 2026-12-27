@@ -104,6 +104,7 @@ function SharingContent({
         own: true,
         watched: personal.selected,
         managed: true,
+        belongsTo: null,
       }}
       ownHouseholdName={me.household.name}
       onChanged={onChanged}

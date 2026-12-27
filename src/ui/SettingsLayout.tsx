@@ -14,12 +14,15 @@ export interface SettingsSection {
 /** A settings area: its menu of sections beside the page of the section that the route shows. */
 export function SettingsLayout({
   title,
+  subject,
   sections,
   search,
   pageRef,
   children = <Outlet />,
 }: Readonly<{
   title: string
+  /** What the settings are about, under the title of their menu. */
+  subject?: ReactNode
   sections: readonly SettingsSection[]
   /** What the address of each section says beside the section itself. */
   search?: LinkProps['search']
@@ -34,6 +37,7 @@ export function SettingsLayout({
     <div className={`${styles.settings} ${styles.railLayout}`}>
       <nav className={styles.settingsRail} aria-label={title}>
         <div className={styles.railTitle}>{title}</div>
+        {subject}
         {sections.map((section) => (
           <Link
             key={section.to}

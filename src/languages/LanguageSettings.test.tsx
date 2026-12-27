@@ -25,6 +25,7 @@ import { languageSettingsFixture } from '../test/languageFixtures'
 import { meFixture, PROFILE_ID, profileFixture } from '../test/meFixture'
 import { renderAppAt } from '../test/render'
 import { managedProfilesFixture, server } from '../test/server'
+import { ALEX, ROBIN } from '../test/settingsProfiles'
 
 const LANGUAGES = '/settings/profile/languages'
 const ME = meFixture({ scope: 'profile' })
@@ -88,8 +89,6 @@ function savedFrom(input: SetLanguagePreferencesInput): ProfileLanguagePreferenc
   }
 }
 
-const ROBIN_ID = '44444444-4444-4444-4444-444444444444'
-
 /**
  * A session that watches as Robin, whose Profile the Account manages or not. `sent` names each
  * change with the Profile that it is for: the server applies one without an id to the session's.
@@ -101,11 +100,14 @@ function serveWatchingAsRobin({ managed }: { managed: boolean }) {
     scope: 'profile',
     profiles: [
       profileFixture(),
-      profileFixture({ id: ROBIN_ID, name: 'Robin', personal: false, selected: true }),
+      profileFixture({ id: ROBIN.id, name: 'Robin', personal: false, selected: true }),
     ],
   })
   server.use(
     graphql.query('Me', () => HttpResponse.json({ data: { me: account } })),
+    graphql.query('ManagedProfiles', () =>
+      HttpResponse.json({ data: managedProfilesFixture(managed ? [ALEX, ROBIN] : [ALEX]) }),
+    ),
     graphql.query<LanguageSettingsQuery, LanguageSettingsQueryVariables>(
       'LanguageSettings',
       ({ variables: { profileId } }) => {
@@ -113,7 +115,7 @@ function serveWatchingAsRobin({ managed }: { managed: boolean }) {
         return HttpResponse.json({
           data: languageSettingsFixture({
             profileId: String(profileId),
-            selectedId: ROBIN_ID,
+            selectedId: ROBIN.id,
             managed: own || managed,
             saved: own ? preferences({ audioLanguages: ['FR'] }) : state.saved,
           }),
@@ -574,7 +576,7 @@ describe('language settings while watching as another Profile', () => {
     await user.click(await screen.findByRole('button', { name: 'Remove Japanese' }))
 
     await waitFor(async () => expect(await audioLanguages()).toEqual(['English']))
-    expect(state.sent).toEqual([[ROBIN_ID, ['EN']]])
+    expect(state.sent).toEqual([[ROBIN.id, ['EN']]])
   })
 
   it('shouldChangeTheProfileThroughTheSessionWhenTheAccountDoesNotManageIt', async () => {

@@ -1,7 +1,7 @@
 import type { ApolloCache } from '@apollo/client'
 import { useApolloClient, useMutation, useQuery } from '@apollo/client/react'
 import { ActionIcon, Center, Input, Loader, Radio, Select } from '@mantine/core'
-import { useId, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useState } from 'react'
 import {
   LanguageSettingsDocument,
   SetLanguagePreferencesDocument,
@@ -10,6 +10,7 @@ import {
   type LanguageSettingsQuery,
   type ProfileLanguagePreferencesFieldsFragment,
 } from '../graphql/generated/graphql'
+import { isForbidden } from '../graphql/errorRouting'
 import { isReading } from '../graphql/readAgain'
 import { requestFailureMessage } from '../graphql/requestErrors'
 import { userErrorMessage } from '../graphql/userErrors'
@@ -67,19 +68,31 @@ const GROUP_CLASS_NAMES = {
  * A Profile's own language preferences. Each change saves at once, and the screen shows what the
  * server last confirmed: a refused or failed change leaves it as it was.
  */
-export function LanguageSettings({ profile }: Readonly<{ profile: SettingsProfile }>) {
+export function LanguageSettings({
+  profile,
+  onRefused,
+}: Readonly<{
+  profile: SettingsProfile
+  /** Called when the server refuses the page, as it does once the Account manages the Profile no more. */
+  onRefused: () => unknown
+}>) {
   const query = useQuery(LanguageSettingsDocument, {
     variables: { profileId: profile.id },
     fetchPolicy: 'cache-and-network',
     notifyOnNetworkStatusChange: true,
   })
   const client = useApolloClient()
-  const preferences = preferencesOf(profile.id, query.data)
+  const preferences = preferencesOf(profile, query.data)
   const { save, saving } = useSavedLanguages(profile.id, preferences?.managed ?? false)
   // A save sends every field from the screen, so none starts while a read may still replace what
   // the screen shows with an answer older than the save.
   const busy = saving || query.loading
   const [refusal, setRefusal] = useState<string | null>(null)
+  const refused = query.data !== undefined && preferences === null
+  const reportRefusal = useEffectEvent(() => onRefused())
+  useEffect(() => {
+    if (refused) reportRefusal()
+  }, [refused])
   const { notice, count, heading, announce, dismiss } = usePageNotice()
   useLandingNotice(announce)
   const unsaved = `Couldn't save ${whose(profile)} languages. Try again.`
@@ -98,6 +111,7 @@ export function LanguageSettings({ profile }: Readonly<{ profile: SettingsProfil
       const payload = await save(next)
       if (payload?.userErrors.length) {
         setRefusal(payload.userErrors.map(userErrorMessage).join(' '))
+        onRefused()
         return
       }
       if (!payload?.languagePreferences) {
@@ -105,6 +119,7 @@ export function LanguageSettings({ profile }: Readonly<{ profile: SettingsProfil
       }
     } catch (error) {
       setRefusal(requestFailureMessage(error, unsaved))
+      if (isForbidden(error)) onRefused()
     }
   }
 
@@ -119,6 +134,7 @@ export function LanguageSettings({ profile }: Readonly<{ profile: SettingsProfil
       <LanguageSettingsContent
         whose={whose(profile)}
         saved={preferences?.saved ?? null}
+        refused={refused}
         error={query.error}
         onRetry={query.refetch}
         busy={busy}
@@ -133,11 +149,12 @@ export function LanguageSettings({ profile }: Readonly<{ profile: SettingsProfil
  * The Profile's preferences in an answer, and whether the Account manages the Profile. The
  * session's own are the Profile's only while the session has it selected.
  */
-function preferencesOf(profileId: string, data: LanguageSettingsQuery | undefined) {
+function preferencesOf(profile: SettingsProfile, data: LanguageSettingsQuery | undefined) {
   const administration = data?.profileAdministration
-  if (administration?.readerAuthority === 'MANAGES')
+  // An answer from before management ended still says that the Account manages the Profile.
+  if (profile.managed !== false && administration?.readerAuthority === 'MANAGES')
     return { managed: true, saved: administration.languagePreferences }
-  const selected = data?.me.selectedProfile?.id === profileId
+  const selected = data?.me.selectedProfile?.id === profile.id
   return selected ? { managed: false, saved: data.me.languagePreferences } : null
 }
 
@@ -190,6 +207,7 @@ function useSavedLanguages(profileId: string, managed: boolean) {
 function LanguageSettingsContent({
   whose,
   saved,
+  refused,
   error,
   onRetry,
   busy,
@@ -199,6 +217,8 @@ function LanguageSettingsContent({
   /** "your", or "Robin's". */
   whose: string
   saved: Saved | null
+  /** Whether the reader may not have them. The page gives way once the server says who may. */
+  refused: boolean
   error: unknown
   onRetry: () => Promise<unknown>
   /** While a save or a read is in flight: the controls take no change. */
@@ -213,6 +233,7 @@ function LanguageSettingsContent({
       </FailureRow>
     )
   }
+  if (refused) return null
   if (!saved) {
     return (
       <Center h={200}>

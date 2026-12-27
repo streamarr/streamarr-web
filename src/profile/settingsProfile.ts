@@ -11,6 +11,11 @@ export interface SettingsProfile {
   watched: boolean
   /** Whether the Account manages it, or null until the list of managed Profiles is read. */
   managed: boolean | null
+  /**
+   * The name of the Household that it belongs to, when that is another one than the reader's own.
+   * Only its managers may know.
+   */
+  belongsTo: string | null
 }
 
 type Named = Pick<SettingsProfile, 'name' | 'own'>
@@ -50,12 +55,26 @@ export function settingsProfiles(
   const known = managed ?? (own && !watched ? [own] : [])
   const profiles = new Map([watched, ...known].flatMap((each) => (each ? [[each.id, each]] : [])))
   return [...profiles.values()]
-    .map(({ id, name }) => ({
-      id,
-      name,
-      own: id === own?.id,
-      watched: id === watched?.id,
-      managed: managed && managed.some((each) => each.id === id),
-    }))
-    .sort((a, b) => Number(b.own) - Number(a.own) || a.name.localeCompare(b.name))
+    .map(({ id, name }) => {
+      const administered = managed?.find((each) => each.id === id)
+      const household = administered?.household
+      return {
+        id,
+        name,
+        own: id === own?.id,
+        watched: id === watched?.id,
+        managed: managed && administered !== undefined,
+        belongsTo: household && household.id !== me.household.id ? household.name : null,
+      }
+    })
+    .sort(ownFirstThenByName)
+}
+
+// Of two Profiles with one name, the one in the reader's own Household comes first.
+function ownFirstThenByName(a: SettingsProfile, b: SettingsProfile): number {
+  return (
+    Number(b.own) - Number(a.own) ||
+    a.name.localeCompare(b.name) ||
+    (a.belongsTo ?? '').localeCompare(b.belongsTo ?? '')
+  )
 }
