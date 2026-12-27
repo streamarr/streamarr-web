@@ -1,8 +1,9 @@
 import { useApolloClient, useQuery } from '@apollo/client/react'
 import { Center, Loader } from '@mantine/core'
-import { useEffect, useEffectEvent, useRef } from 'react'
+import { useEffect, useEffectEvent, useRef, type ComponentProps } from 'react'
 import {
   ProfileDetailsDocument,
+  type MeQuery,
   type ProfileAuthority,
   type ProfileDetailsFieldsFragment,
 } from '../graphql/generated/graphql'
@@ -13,7 +14,9 @@ import { FailureRow } from '../ui/Failure'
 import { PageNotice } from '../ui/PageNotice'
 import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
+import type { LinkSource } from './IssuedManagerInvitation'
 import { useLandingNotice } from './landingNotice'
+import { ManagerSettings } from './ManagerSettings'
 import { ProfileHeading } from './ProfileHeading'
 import { ProfileNameSetting } from './ProfileNameSetting'
 import { PinState, ProfilePinSetting } from './ProfilePinSetting'
@@ -26,11 +29,19 @@ import styles from './ProfileDetails.module.css'
 /** A Profile's name and PIN, which its managers change; another reader learns who does. */
 export function ProfileDetails({
   profile: listed,
+  ownHousehold,
   readManagedAgain,
+  sayOnLeaving,
+  linkSource,
 }: Readonly<{
   profile: SettingsProfile
+  /** The Household that the Account is a member of. */
+  ownHousehold: MeQuery['me']['household']
   /** Asks the server again whom the Account manages. */
   readManagedAgain: () => Promise<void>
+  /** Has the page that opens once this Profile is gone say so. */
+  sayOnLeaving: (text: string) => void
+  linkSource: LinkSource
 }>) {
   const { cache } = useApolloClient()
   const query = useQuery(ProfileDetailsDocument, {
@@ -97,6 +108,7 @@ export function ProfileDetails({
           details={details}
           readManagedAgain={readManagedAgain}
           onChanged={announce}
+          forManagers={{ ownHousehold, sayOnLeaving, linkSource, heading }}
         />
       )}
     </div>
@@ -108,11 +120,17 @@ function Settings({
   details,
   readManagedAgain,
   onChanged,
+  forManagers,
 }: Readonly<{
   profile: SettingsProfile
   details: ProfileDetailsFieldsFragment | null
   readManagedAgain: () => Promise<void>
-  onChanged: (notice: string) => void
+  onChanged: ReturnType<typeof usePageNotice>['announce']
+  /** What only the settings of a manager need. */
+  forManagers: Pick<
+    ComponentProps<typeof ManagerSettings>,
+    'ownHousehold' | 'sayOnLeaving' | 'linkSource' | 'heading'
+  >
 }>) {
   const changes = useProfileChanges(profile, readManagedAgain)
   const editable = !!details?.readerAuthority
@@ -132,6 +150,14 @@ function Settings({
           setPin={changes.setPin}
           removePin={changes.removePin}
           onChanged={onChanged}
+        />
+      )}
+      {details?.readerAuthority === 'MANAGES' && (
+        <ManagerSettings
+          profile={profile}
+          readManagedAgain={readManagedAgain}
+          onChanged={onChanged}
+          {...forManagers}
         />
       )}
       {details && !editable && (

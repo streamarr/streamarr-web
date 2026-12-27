@@ -1,12 +1,5 @@
 import { Center, Loader } from '@mantine/core'
-import { useQuery } from '@apollo/client/react'
 import { useState, type Ref } from 'react'
-import {
-  ProfileSharesDocument,
-  type ProfileShareStatus,
-  type ProfileSharesQuery,
-} from '../graphql/generated/graphql'
-import { useLiveList } from '../graphql/liveList'
 import { refetchAfterReadsInFlight } from '../graphql/readAgain'
 import { requestFailureMessage, type Refusal } from '../graphql/requestErrors'
 import { useLandingNotice } from '../profile/landingNotice'
@@ -17,28 +10,17 @@ import { PageNotice } from '../ui/PageNotice'
 import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
 import { EarlierShares } from './EarlierShares'
-import {
-  createShareListUpdater,
-  placedShare,
-  placedShareId,
-  statusAt,
-  type PlacedShare,
-  type ShareChange,
-} from './shareLists'
 import { useNow } from './useNow'
 import { useShareChanges } from './useShareChanges'
-import { WhereShared, type Household, type ProfileShareRow } from './WhereShared'
-
-/** Where the Profile is offered or shared now. */
-const LIVE_STATUSES: readonly ProfileShareStatus[] = ['PENDING', 'ACTIVE']
-/** The offers and shares that are over. */
-const OVER_STATUSES: readonly ProfileShareStatus[] = [
-  'REJECTED',
-  'CANCELED',
-  'EXPIRED',
-  'INVALIDATED',
-  'ENDED',
-]
+import {
+  householdNamer,
+  isLive,
+  listedShares,
+  nodesOf,
+  useShareList,
+  type ProfileShareRow,
+} from './useShareList'
+import { WhereShared, type Household } from './WhereShared'
 
 /** Where a Profile is shared, and the way to share it with another Household. */
 export function SharingScreen({
@@ -178,73 +160,6 @@ function ProfileSharing({
       }
     />
   )
-}
-
-// A Personal Profile is always shared with its Account's own Household. That is no news to the
-// person themselves, and tells a manager where the Profile belongs. An offer whose time runs out is
-// over at `now`, as the query would count it.
-function listedShares(
-  data: ProfileSharesQuery,
-  profile: SettingsProfile,
-  now: Date,
-): ProfileShareRow[] {
-  return nodesOf(data)
-    .filter((share) => !(profile.own && share.requiredByAccountMembership))
-    .map((share) => ({ ...share, status: statusAt(share, now) }))
-}
-
-/**
- * One of the Profile's lists of shares, kept current by the changes the page
- * hands to `receive`, and read only while not skipped.
- */
-function useShareList(profileId: string, kind: 'live' | 'earlier', skip: boolean) {
-  const [applyChange] = useState(createShareListUpdater)
-  const statuses = kind === 'live' ? LIVE_STATUSES : OVER_STATUSES
-  const variables = { profileId, statuses: [...statuses] }
-  const list = useLiveList({
-    query: ProfileSharesDocument,
-    variables,
-    keyOf: placedShareId,
-    apply: (data, placed: PlacedShare) => {
-      const edges = applyChange(data.profileShares, placed)
-      return { ...data, profileShares: { ...data.profileShares, edges } }
-    },
-  })
-  // Offers are accepted, declined and expire elsewhere, so a visit shows only the server's answer.
-  const query = useQuery(ProfileSharesDocument, {
-    variables,
-    fetchPolicy: 'network-only',
-    context: list.context,
-    skip,
-  })
-  const receive = (change: ShareChange) => {
-    const placement = kind === 'live' ? change.profileLivePlacement : change.profileEarlierPlacement
-    const placed = placedShare(change, placement, { profileId })
-    if (placed) list.receive(placed)
-  }
-  return { receive, query }
-}
-
-function nodesOf(data: ProfileSharesQuery | undefined): ProfileShareRow[] {
-  return data?.profileShares.edges.map((edge) => edge.node) ?? []
-}
-
-function isLive(share: ProfileShareRow): boolean {
-  return LIVE_STATUSES.includes(share.status)
-}
-
-/**
- * Names a Household by the name that its shares carry. Everyone who may read a Profile's shares
- * may read that name, so "another Household" stands only for a share that the server sent without
- * one.
- */
-function householdNamer(shares: readonly ProfileShareRow[]): (householdId: string) => string {
-  const names = new Map(
-    shares.flatMap((share) =>
-      share.household ? [[share.household.id, share.household.name]] : [],
-    ),
-  )
-  return (householdId) => names.get(householdId) ?? 'another Household'
 }
 
 function SharingLoading() {

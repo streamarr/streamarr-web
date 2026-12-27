@@ -13,8 +13,8 @@
   }
 
   /* On this grey the dark theme's secondary text falls just short of 4.5:1, so it is a step
-     stronger here. */
-  & > .subject {
+     stronger here. The blue has its own, which this one's dark rule would outrank. */
+  &:not(.pending) > .subject {
     --text-secondary: light-dark(var(--color-ink-60), var(--color-alpha-60));
   }
 }

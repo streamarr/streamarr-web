@@ -4,7 +4,7 @@ import { FailureRow } from '../ui/Failure'
 import { Icon } from '../ui/Icon'
 import { enumLabel } from './enumLabel'
 import styles from './Sharing.module.css'
-import type { ProfileShareRow } from './WhereShared'
+import type { ProfileShareRow } from './useShareList'
 
 const DAY = new Intl.DateTimeFormat('en', { dateStyle: 'medium' })
 

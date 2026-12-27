@@ -15,6 +15,8 @@
   border-radius: var(--radius-xl);
   background: var(--surface-raised);
   color: var(--text-primary);
+  /* A name may be one long word. */
+  overflow-wrap: anywhere;
   box-shadow: 0 30px 80px
     light-dark(var(--color-ink-14), color-mix(in srgb, var(--color-ground) 70%, transparent));
 }

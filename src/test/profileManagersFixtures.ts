@@ -1,0 +1,312 @@
+import { graphql, http, HttpResponse } from 'msw'
+import type {
+  CancelManagerInvitationMutation,
+  CancelManagerInvitationMutationVariables,
+  DeleteProfileMutation,
+  DeleteProfileMutationVariables,
+  InviteProfileManagerMutation,
+  InviteProfileManagerMutationVariables,
+  ManagerInvitationFieldsFragment,
+  ProfileManagersQuery,
+  ProfileManagersQueryVariables,
+  ProfileSharesQueryVariables,
+  RelinquishProfileManagementMutation,
+  RelinquishProfileManagementMutationVariables,
+  RemoveProfileManagerMutation,
+  RemoveProfileManagerMutationVariables,
+} from '../graphql/generated/graphql'
+import { sharesData, type ShareNode } from './profileShareFixtures'
+import type { TestProfile } from './settingsProfiles'
+
+export type ManagerNode = ProfileManagersQuery['profileManagers']['edges'][number]['node']
+
+const DAY = 24 * 60 * 60 * 1000
+
+/** Alex as a manager, who reads the list. */
+export const ALEX_MANAGES: ManagerNode = {
+  __typename: 'ProfileManagerDetails',
+  accountId: '11111111-1111-1111-1111-111111111111',
+  displayName: 'Alex',
+  source: 'DIRECT',
+  reader: true,
+}
+/** Kim, whom someone once invited. */
+export const KIM_MANAGES: ManagerNode = {
+  ...ALEX_MANAGES,
+  accountId: '88888888-8888-8888-8888-888888888888',
+  displayName: 'Kim',
+  reader: false,
+}
+
+/** An invitation of Alex to Jo that waits, as the Profile's managers read it. */
+export function managerInvitation(
+  overrides: Partial<ManagerInvitationFieldsFragment> = {},
+): ManagerInvitationFieldsFragment {
+  return {
+    __typename: 'ManagerInvitationDetails',
+    id: 'invitation-to-jo',
+    profileId: '44444444-4444-4444-4444-444444444444',
+    profileName: 'Robin',
+    inviterAccountId: ALEX_MANAGES.accountId,
+    inviterDisplayName: 'Alex',
+    recipientEmail: 'jo@example.com',
+    status: 'PENDING',
+    expiresAt: new Date(Date.now() + 7 * DAY).toISOString(),
+    addressedToReader: false,
+    ...overrides,
+  }
+}
+
+/** The managers of each Profile and what waits for it, which these handlers change as the server would. */
+export interface ServedManagers {
+  managed: TestProfile[]
+  /** The managers of a Profile by its id; Alex alone where nothing is set. */
+  managers: Map<string, ManagerNode[]>
+  /** The invitations that wait, newest first. */
+  invitations: ManagerInvitationFieldsFragment[]
+  /** Where each Profile is shared or offered, by its id; nowhere where nothing is set. */
+  shares: Map<string, ShareNode[]>
+  /** Each change of the managers that reached the server, with the Profile that it names. */
+  managerChanges: string[][]
+  /** Why the server refuses that a manager leaves, or null when the Profile doesn't need them. */
+  managerNeeded: string | null
+  /** Whether the person has confirmed their password, as the deletion of a Profile needs. */
+  passwordConfirmed: boolean
+}
+
+/** The password of Alex's Account. */
+export const PASSWORD = 'correct horse battery'
+
+/** The code of every invitation that these handlers issue. */
+export const INVITATION_CODE = 'mgr-4f9c2d7e81'
+
+/** Answers who manages a Profile, and nothing to an Account that doesn't. */
+export function profileManagerHandlers(state: ServedManagers) {
+  const manages = (id: string) => state.managed.some((each) => each.id === id)
+  const managersOf = (id: string) => state.managers.get(id) ?? [ALEX_MANAGES]
+  const nameOf = (id: string) => state.managed.find((each) => each.id === id)?.name ?? id
+  const refusalFor = (id: string) =>
+    manages(id)
+      ? null
+      : { __typename: 'ProfileNotFoundError' as const, message: 'Profile not found.' }
+
+  return [
+    graphql.query<ProfileManagersQuery, ProfileManagersQueryVariables>(
+      'ProfileManagers',
+      ({ variables: { profileId } }) => {
+        const id = String(profileId)
+        return HttpResponse.json({
+          data: {
+            profileManagers: {
+              __typename: 'ProfileManagerConnection',
+              edges: (manages(id) ? managersOf(id) : []).map((node) => ({
+                __typename: 'ProfileManagerEdge',
+                node,
+              })),
+            },
+            pendingManagerInvitationsForProfile: {
+              __typename: 'ManagerInvitationConnection',
+              edges: state.invitations
+                .filter((each) => manages(id) && each.profileId === id)
+                .map((node) => ({ __typename: 'ManagerInvitationEdge', node })),
+            },
+          },
+        })
+      },
+    ),
+    graphql.mutation<InviteProfileManagerMutation, InviteProfileManagerMutationVariables>(
+      'InviteProfileManager',
+      ({ variables: { input } }) => {
+        const id = String(input.profileId)
+        const email = input.email.trim()
+        state.managerChanges.push(['invite', nameOf(id), email])
+        const refusal =
+          refusalFor(id) ??
+          (email.includes('@')
+            ? null
+            : {
+                __typename: 'EmailInvalidError' as const,
+                message: 'Enter a valid email address.',
+              })
+        if (refusal) {
+          return HttpResponse.json({
+            data: { inviteProfileManager: { issued: null, userErrors: [refusal] } },
+          })
+        }
+        const invitation = managerInvitation({
+          id: `invitation-${state.managerChanges.length}`,
+          profileId: id,
+          profileName: nameOf(id),
+          recipientEmail: email,
+        })
+        // A new invitation to an address takes the place of the one that waits.
+        state.invitations = [
+          invitation,
+          ...state.invitations.filter(
+            (each) =>
+              each.profileId !== id || each.recipientEmail.toLowerCase() !== email.toLowerCase(),
+          ),
+        ]
+        return HttpResponse.json({
+          data: {
+            inviteProfileManager: {
+              issued: {
+                __typename: 'IssuedManagerInvitation',
+                code: INVITATION_CODE,
+                invitation,
+              },
+              userErrors: [],
+            },
+          },
+        })
+      },
+    ),
+    graphql.mutation<CancelManagerInvitationMutation, CancelManagerInvitationMutationVariables>(
+      'CancelManagerInvitation',
+      ({ variables: { input } }) => {
+        const canceled = state.invitations.find(({ id }) => id === input.invitationId)
+        state.managerChanges.push([
+          'cancel',
+          canceled?.recipientEmail ?? String(input.invitationId),
+        ])
+        if (!canceled) {
+          return HttpResponse.json({
+            data: {
+              cancelManagerInvitation: {
+                invitation: null,
+                userErrors: [
+                  {
+                    __typename: 'InvitationNotPendingError',
+                    message: 'That invitation no longer waits for an answer.',
+                  },
+                ],
+              },
+            },
+          })
+        }
+        state.invitations = state.invitations.filter((each) => each !== canceled)
+        return HttpResponse.json({
+          data: {
+            cancelManagerInvitation: {
+              invitation: { ...canceled, status: 'CANCELED' },
+              userErrors: [],
+            },
+          },
+        })
+      },
+    ),
+    graphql.mutation<RemoveProfileManagerMutation, RemoveProfileManagerMutationVariables>(
+      'RemoveProfileManager',
+      ({ variables: { input } }) => {
+        const id = String(input.profileId)
+        const removed = managersOf(id).find(({ accountId }) => accountId === input.accountId)
+        state.managerChanges.push(['remove', nameOf(id), removed?.displayName ?? 'nobody'])
+        const refusal =
+          refusalFor(id) ??
+          (removed
+            ? null
+            : {
+                __typename: 'NotAManagerError' as const,
+                message: 'That Account does not manage the Profile.',
+              })
+        if (!refusal) {
+          state.managers.set(
+            id,
+            managersOf(id).filter((each) => each !== removed),
+          )
+          state.invitations = state.invitations.filter(
+            (each) => each.profileId !== id || each.inviterAccountId !== removed?.accountId,
+          )
+        }
+        return HttpResponse.json({
+          data: {
+            removeProfileManager: refusal
+              ? { profileId: null, userErrors: [refusal] }
+              : { profileId: id, userErrors: [] },
+          },
+        })
+      },
+    ),
+    graphql.mutation<
+      RelinquishProfileManagementMutation,
+      RelinquishProfileManagementMutationVariables
+    >('RelinquishProfileManagement', ({ variables: { input } }) => {
+      const id = String(input.profileId)
+      state.managerChanges.push(['stop', nameOf(id)])
+      const refusal = manages(id)
+        ? state.managerNeeded && {
+            __typename: 'ProfileRequiresEligibleManagerError' as const,
+            message: state.managerNeeded,
+          }
+        : {
+            __typename: 'ManagementAlreadyRemovedError' as const,
+            message: 'You no longer manage that Profile.',
+          }
+      if (!refusal) state.managed = state.managed.filter((each) => each.id !== id)
+      return HttpResponse.json({
+        data: {
+          relinquishProfileManagement: refusal
+            ? { profileId: null, userErrors: [refusal] }
+            : { profileId: id, userErrors: [] },
+        },
+      })
+    }),
+    graphql.query<object, ProfileSharesQueryVariables>(
+      'ProfileShares',
+      ({ variables: { profileId } }) => {
+        const id = String(profileId)
+        return HttpResponse.json({
+          data: sharesData(manages(id) ? (state.shares.get(id) ?? []) : []),
+        })
+      },
+    ),
+    http.post('/api/auth/reauth', async ({ request }) => {
+      const { password } = (await request.json()) as { password: string }
+      if (password !== PASSWORD) {
+        return HttpResponse.json(
+          { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password.' },
+          { status: 401 },
+        )
+      }
+      state.passwordConfirmed = true
+      return HttpResponse.json({
+        accessTokenExpiresAt: new Date(Date.now() + DAY / 24).toISOString(),
+        scope: 'profile',
+      })
+    }),
+    graphql.mutation<DeleteProfileMutation, DeleteProfileMutationVariables>(
+      'DeleteProfile',
+      ({ variables: { input } }) => {
+        const id = String(input.profileId)
+        state.managerChanges.push(['delete', nameOf(id)])
+        const kept =
+          (state.shares.get(id) ?? []).length > 0 ||
+          managersOf(id).length > 1 ||
+          state.invitations.some(({ profileId }) => profileId === id)
+        const refusal =
+          refusalFor(id) ??
+          (state.passwordConfirmed
+            ? null
+            : {
+                __typename: 'ReauthenticationRequiredError' as const,
+                message: 'Confirm your password before retrying this action.',
+              }) ??
+          (kept
+            ? {
+                __typename: 'ProfileNotDeletableError' as const,
+                message:
+                  'Deletion needs an unlinked, unshared Profile with you as its only manager and no invitation to manage it waiting.',
+              }
+            : null)
+        if (!refusal) state.managed = state.managed.filter((each) => each.id !== id)
+        return HttpResponse.json({
+          data: {
+            deleteProfile: refusal
+              ? { deletedProfileId: null, userErrors: [refusal] }
+              : { deletedProfileId: id, userErrors: [] },
+          },
+        })
+      },
+    ),
+  ]
+}

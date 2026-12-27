@@ -441,7 +441,8 @@ function news(
     'ProfileManagementRemovedNotification' | 'ProfileManagerInvitationReceivedNotification',
 ) {
   const about = { id: 'news', message: 'What happened.', latestEventAt: hoursAgo(0), unread: true }
-  return notificationEdge({ __typename, ...about, expiresAt: null, resolution: null }, 1)
+  const request = { expiresAt: null, resolution: null, invitationId: 'invitation' }
+  return notificationEdge({ __typename, ...about, ...request }, 1)
 }
 
 describe('a Profile that the Account no longer manages', () => {

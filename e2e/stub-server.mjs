@@ -144,6 +144,26 @@ const profileDetails = {
   },
 }
 
+// The person alone manages their own Profile, which is shared nowhere else.
+const profileManagers = {
+  profileManagers: {
+    __typename: 'ProfileManagerConnection',
+    edges: [
+      {
+        __typename: 'ProfileManagerEdge',
+        node: {
+          __typename: 'ProfileManagerDetails',
+          accountId: 'account-1',
+          displayName: profile.name,
+          source: 'DERIVED',
+          reader: true,
+        },
+      },
+    ],
+  },
+  pendingManagerInvitationsForProfile: { __typename: 'ManagerInvitationConnection', edges: [] },
+}
+
 // The player reads the episode's or movie's subtitle mode, and the wider levels' for Subtitles Off.
 function playerSubtitleModes({ id, movie }) {
   const title = (typename, titleId) => ({
@@ -452,6 +472,20 @@ function route(request, response, raw) {
     }
     if (operationName === 'ProfileDetails') {
       return json(response, 200, { data: profileDetails })
+    }
+    if (operationName === 'ProfileManagers') {
+      return json(response, 200, { data: profileManagers })
+    }
+    if (operationName === 'ProfileShares') {
+      return json(response, 200, {
+        data: {
+          profileShares: {
+            __typename: 'ProfileShareConnection',
+            edges: [],
+            pageInfo: { __typename: 'PageInfo', hasNextPage: false, endCursor: null },
+          },
+        },
+      })
     }
     if (operationName === 'LanguageTabs') {
       return json(response, 200, { data: languageTabs(variables) })

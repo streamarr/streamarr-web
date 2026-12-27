@@ -1,0 +1,14 @@
+mutation DeleteProfile($input: DeleteProfileInput!) {
+  deleteProfile(input: $input) {
+    deletedProfileId
+    userErrors {
+      __typename
+      ... on MutationError {
+        message
+      }
+      ... on ProfileManagersOnlyError {
+        reason
+      }
+    }
+  }
+}

@@ -1,0 +1,98 @@
+fragment ManagerInvitationFields on ManagerInvitationDetails {
+  __typename
+  id
+  profileId
+  profileName
+  inviterAccountId
+  inviterDisplayName
+  recipientEmail
+  status
+  expiresAt
+  addressedToReader
+}
+
+# No subscription tells of a change to either list, so the page reads both again after one. At most
+# ten invitations wait for a Profile (ADR 0024).
+query ProfileManagers($profileId: ID!) {
+  profileManagers(profileId: $profileId, first: 100) {
+    __typename
+    edges {
+      __typename
+      node {
+        __typename
+        accountId
+        displayName
+        source
+        reader
+      }
+    }
+  }
+  pendingManagerInvitationsForProfile(profileId: $profileId, first: 100) {
+    __typename
+    edges {
+      __typename
+      node {
+        ...ManagerInvitationFields
+      }
+    }
+  }
+}
+
+mutation InviteProfileManager($input: InviteProfileManagerInput!) {
+  inviteProfileManager(input: $input) {
+    issued {
+      __typename
+      code
+      invitation {
+        ...ManagerInvitationFields
+      }
+    }
+    userErrors {
+      __typename
+      ... on MutationError {
+        message
+      }
+      ... on ProfileManagersOnlyError {
+        reason
+      }
+    }
+  }
+}
+
+mutation CancelManagerInvitation($input: CancelManagerInvitationInput!) {
+  cancelManagerInvitation(input: $input) {
+    invitation {
+      ...ManagerInvitationFields
+    }
+    userErrors {
+      __typename
+      ... on MutationError {
+        message
+      }
+    }
+  }
+}
+
+mutation RemoveProfileManager($input: RemoveProfileManagerInput!) {
+  removeProfileManager(input: $input) {
+    profileId
+    userErrors {
+      __typename
+      ... on MutationError {
+        message
+      }
+    }
+  }
+}
+
+mutation RelinquishProfileManagement($input: RelinquishProfileManagementInput!) {
+  relinquishProfileManagement(input: $input) {
+    profileId
+    userErrors {
+      __typename
+      ... on MutationError {
+        message
+      }
+    }
+  }
+}

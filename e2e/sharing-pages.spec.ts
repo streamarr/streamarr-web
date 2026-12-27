@@ -185,6 +185,23 @@ test('a pending share request is a blue card led by the name of the Profile', as
   expect(nameBox.y).toBeLessThan(markBox.y + markBox.height)
 })
 
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`what a blue card says can be read in the ${colorScheme} appearance`, async ({
+    page,
+    request,
+  }) => {
+    await serveSharingPages(page, request, { ShareOffers: THREE_OFFERS })
+    await page.emulateMedia({ colorScheme })
+    await page.goto('/settings/household/offers')
+    const card = page.getByRole('listitem').first()
+
+    for (const words of ['Mara', 'Requested by Sam', 'Expires in 7 days']) {
+      const text = await paintedText(card.getByText(words, { exact: true }))
+      expect.soft(textContrast(text), words).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+}
+
 test("a Profile's own pending request is the blue card among its shares, which are grey", async ({
   page,
   request,

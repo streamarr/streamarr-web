@@ -2,6 +2,7 @@ import { Button } from '@mantine/core'
 import { type Ref, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ShareCodeStatus } from '../graphql/generated/graphql'
 import { requestFailureMessage } from '../graphql/requestErrors'
+import { copyText, type TextClipboard } from '../ui/copyText'
 import { shareCodeLink } from './shareCode'
 import styles from './ShareCodes.module.css'
 import sharingStyles from './Sharing.module.css'
@@ -10,9 +11,6 @@ const UNTIL = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 's
 
 /** What the page says once a copy worked, or that it failed and what the person can do instead. */
 type CopyWords = Readonly<{ notice: string; failed: string; instead: string }>
-
-/** The browser's clipboard, or null where it gives none, as on a page served over plain http. */
-export type CodeClipboard = Pick<Clipboard, 'writeText'> | null
 
 /**
  * A share code just issued, shown this once and kept only in this panel: never in the cache, the
@@ -39,7 +37,7 @@ export function IssuedShareCode({
   status: ShareCodeStatus | null
   statusError: unknown
   onStatusRetry: () => Promise<unknown>
-  clipboard: CodeClipboard
+  clipboard: TextClipboard
   /** The client's origin, which the link opens the Sharing page on. */
   origin: string
   onCopied: (notice: string) => void
@@ -67,16 +65,8 @@ export function IssuedShareCode({
 
   async function copy(text: string, { notice, failed, instead }: CopyWords) {
     setFailure(null)
-    const refusal = await copyRefusal(clipboard, text)
+    const refusal = await copyText(clipboard, text, shown.current)
     if (refusal === null) {
-      onCopied(notice)
-      return
-    }
-    // The older way to copy needs a selection. If it fails too, the person copies the selected code.
-    const selection = document.getSelection()
-    if (shown.current) selection?.selectAllChildren(shown.current)
-    if (copyInPlaceOfSelection(text)) {
-      selection?.removeAllRanges()
       onCopied(notice)
       return
     }
@@ -164,41 +154,4 @@ function endedCodeMessage(status: ShareCodeStatus | null, household: string): st
     default:
       return 'This share code is no longer available. To share again, issue a new share code.'
   }
-}
-
-/** Copies the text to the clipboard, and answers null, or why the browser did not copy it. */
-async function copyRefusal(clipboard: CodeClipboard, text: string): Promise<string | null> {
-  if (!clipboard) return 'This page uses HTTP, and your browser lets a page copy only over HTTPS.'
-  try {
-    await clipboard.writeText(text)
-    return null
-  } catch (error) {
-    return isBlocked(error)
-      ? 'Your browser blocked this site from using the clipboard.'
-      : 'Your browser could not reach the clipboard.'
-  }
-}
-
-function isBlocked(error: unknown): boolean {
-  return error instanceof DOMException && error.name === 'NotAllowedError'
-}
-
-/**
- * Copies the text the older way, which also works on a page served over plain http: the browser
- * copies what is selected, and the page puts the text in its place. Answers whether it was copied.
- */
-function copyInPlaceOfSelection(text: string): boolean {
-  // The method is deprecated, so a browser may come without it.
-  const page: { execCommand?: (command: 'copy') => boolean } = document
-  let placed = false
-  const place = (event: ClipboardEvent) => {
-    if (!event.clipboardData) return
-    event.clipboardData.setData('text/plain', text)
-    event.preventDefault()
-    placed = true
-  }
-  document.addEventListener('copy', place)
-  const copied = page.execCommand?.('copy') ?? false
-  document.removeEventListener('copy', place)
-  return copied && placed
 }

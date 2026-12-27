@@ -12,9 +12,11 @@ import type {
   SetProfileLanguagePreferencesMutation,
   SetProfileLanguagePreferencesMutationVariables,
 } from '../graphql/generated/graphql'
+import { networkFailure } from './graphqlResponses'
 import { languageSettingsFixture, profileLanguagesFixture } from './languageFixtures'
 import { HOUSEHOLD_ID, meFixture, PROFILE_ID, profileFixture } from './meFixture'
 import { profileDetailsHandlers } from './profileDetailsFixtures'
+import { profileManagerHandlers, type ServedManagers } from './profileManagersFixtures'
 import { managedProfilesFixture, server } from './server'
 
 const SMITH_FAMILY = { id: HOUSEHOLD_ID, name: 'Smith Family' }
@@ -82,6 +84,12 @@ export function serveSettingsProfiles({
     watching,
     detailChanges: [] as string[][],
     pinNeeded: null as string | null,
+    managers: new Map() as ServedManagers['managers'],
+    invitations: [] as ServedManagers['invitations'],
+    shares: new Map() as ServedManagers['shares'],
+    managerChanges: [] as string[][],
+    managerNeeded: null as string | null,
+    passwordConfirmed: false,
     pagesAsked: [] as (string | null)[],
     sent: [] as [string, Language[]][],
     languages: new Map(languages.map(([{ id }, language]) => [id, [language]])),
@@ -185,6 +193,15 @@ export function serveSettingsProfiles({
         }),
     ),
     ...profileDetailsHandlers(state),
+    ...profileManagerHandlers(state),
   )
   return state
+}
+
+/** Fails each read that could tell the page of a right that ended, so that a refusal must do so. */
+export function failReadsOfTheRight() {
+  server.use(
+    graphql.query('ProfileDetails', networkFailure),
+    graphql.query('ManagedProfiles', networkFailure),
+  )
 }

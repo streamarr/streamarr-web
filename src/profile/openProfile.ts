@@ -13,6 +13,8 @@ interface OpenProfile {
    * the list can't be read.
    */
   checkManaged: () => Promise<void>
+  /** Has the page that opens once this Profile is gone say `text`, not that management ended. */
+  sayOnLeaving: (text: string) => void
 }
 
 export const OpenProfileContext = createContext<OpenProfile | null>(null)

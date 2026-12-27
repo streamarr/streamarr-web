@@ -18,12 +18,13 @@ import {
 } from '../graphql/requestErrors'
 import { refusalsIn, userErrorMessage } from '../graphql/userErrors'
 import settingsStyles from '../styles/settings.module.css'
+import type { TextClipboard } from '../ui/copyText'
 import { EmptyState } from '../ui/EmptyState'
 import { FailurePanel, FailureRow } from '../ui/Failure'
 import { Icon } from '../ui/Icon'
 import { PageNotice } from '../ui/PageNotice'
 import { usePageNotice } from '../ui/usePageNotice'
-import { IssuedShareCode, type CodeClipboard } from './IssuedShareCode'
+import { IssuedShareCode } from './IssuedShareCode'
 import styles from './ShareCodes.module.css'
 import sharingStyles from './Sharing.module.css'
 import { SharingSection } from './SharingSection'
@@ -57,7 +58,7 @@ export function ShareCodesScreen({
   clipboard,
   origin,
 }: Readonly<{
-  clipboard: CodeClipboard
+  clipboard: TextClipboard
   /** The client's origin, which a code's link opens the Sharing page on. */
   origin: string
 }>) {
@@ -82,7 +83,7 @@ function ShareCodesContent({
   clipboard,
   origin,
   announce,
-}: Readonly<{ clipboard: CodeClipboard; origin: string; announce: Announce }>) {
+}: Readonly<{ clipboard: TextClipboard; origin: string; announce: Announce }>) {
   const me = useMe()
 
   if (me.loading && !me.data) {
@@ -158,7 +159,7 @@ function HouseholdShareCodes({
   announce,
 }: Readonly<{
   household: Household
-  clipboard: CodeClipboard
+  clipboard: TextClipboard
   origin: string
   announce: Announce
 }>) {

@@ -28,7 +28,7 @@ import {
 } from './notificationList'
 import { fullTime, nextLabelChange, whenLabel } from './notificationTime'
 import { ReviewElsewhere } from './ReviewElsewhere'
-import { expiryOfWaiting, isOfferRequest, waitsForDecision } from './requestState'
+import { expiryOfWaiting, isOpenableRequest, waitsForDecision } from './requestState'
 import { useMarkShownRead } from './useMarkShownRead'
 import { useNotificationChanges } from './useNotificationChanges'
 import { useOlderNotifications } from './useOlderNotifications'
@@ -112,7 +112,7 @@ function NotificationsList({ me }: Readonly<{ me: Me }>) {
     shown.flatMap(({ node }) => [expiryOfWaiting(node), nextLabelChange(node.latestEventAt, last)]),
   )
   const notifications = shown.map(({ node }) =>
-    isOfferRequest(node) && !waitsForDecision(node, now) ? { ...node, unread: false } : node,
+    isOpenableRequest(node) && !waitsForDecision(node, now) ? { ...node, unread: false } : node,
   )
   const { markSent } = useMenuCounts()
   const markRead = useMarkShownRead(markSent)
@@ -281,7 +281,25 @@ function RequestAction({
   lineId: string
   onOpen: () => void
 }>) {
-  if (!isOfferRequest(notification) || !waitsForDecision(notification, now)) return null
+  if (!isOpenableRequest(notification) || !waitsForDecision(notification, now)) return null
+  if (notification.__typename === 'ProfileManagerInvitationReceivedNotification')
+    return (
+      <Button
+        renderRoot={(props) => (
+          <Link
+            {...props}
+            to="/manager-invitation"
+            search={{ invitation: notification.invitationId }}
+          />
+        )}
+        onClick={onOpen}
+        variant="default"
+        className={styles.action}
+        aria-describedby={lineId}
+      >
+        Review
+      </Button>
+    )
   if (administersHousehold(me) && !canManageHousehold(me))
     return <ReviewElsewhere me={me} page={SHARE_REQUESTS} lineId={lineId} onOpen={onOpen} />
   return (

@@ -16,6 +16,7 @@ import { Route as ResetRouteImport } from './routes/reset'
 import { Route as SetupServerRouteImport } from './routes/setup-server'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
 import { Route as AuthenticatedLinkRouteImport } from './routes/_authenticated/link'
+import { Route as AuthenticatedManagerInvitationRouteImport } from './routes/_authenticated/manager-invitation'
 import { Route as AuthenticatedNotificationsRouteImport } from './routes/_authenticated/notifications'
 import { Route as AuthenticatedSelectProfileRouteImport } from './routes/_authenticated/select-profile'
 import { Route as AuthenticatedLibraryLibraryIdRouteImport } from './routes/_authenticated/library.$libraryId'
@@ -76,6 +77,12 @@ const AuthenticatedLinkRoute = AuthenticatedLinkRouteImport.update({
   path: '/link',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedManagerInvitationRoute =
+  AuthenticatedManagerInvitationRouteImport.update({
+    id: '/manager-invitation',
+    path: '/manager-invitation',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedNotificationsRoute =
   AuthenticatedNotificationsRouteImport.update({
     id: '/notifications',
@@ -234,6 +241,7 @@ export interface FileRoutesByFullPath {
   '/reset': typeof ResetRoute
   '/setup-server': typeof SetupServerRoute
   '/link': typeof AuthenticatedLinkRoute
+  '/manager-invitation': typeof AuthenticatedManagerInvitationRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
   '/select-profile': typeof AuthenticatedSelectProfileRoute
   '/library/$libraryId': typeof AuthenticatedLibraryLibraryIdRoute
@@ -266,6 +274,7 @@ export interface FileRoutesByTo {
   '/reset': typeof ResetRoute
   '/setup-server': typeof SetupServerRoute
   '/link': typeof AuthenticatedLinkRoute
+  '/manager-invitation': typeof AuthenticatedManagerInvitationRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
   '/select-profile': typeof AuthenticatedSelectProfileRoute
   '/': typeof AuthenticatedIndexRoute
@@ -298,6 +307,7 @@ export interface FileRoutesById {
   '/reset': typeof ResetRoute
   '/setup-server': typeof SetupServerRoute
   '/_authenticated/link': typeof AuthenticatedLinkRoute
+  '/_authenticated/manager-invitation': typeof AuthenticatedManagerInvitationRoute
   '/_authenticated/notifications': typeof AuthenticatedNotificationsRoute
   '/_authenticated/select-profile': typeof AuthenticatedSelectProfileRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
@@ -334,6 +344,7 @@ export interface FileRouteTypes {
     | '/reset'
     | '/setup-server'
     | '/link'
+    | '/manager-invitation'
     | '/notifications'
     | '/select-profile'
     | '/library/$libraryId'
@@ -366,6 +377,7 @@ export interface FileRouteTypes {
     | '/reset'
     | '/setup-server'
     | '/link'
+    | '/manager-invitation'
     | '/notifications'
     | '/select-profile'
     | '/'
@@ -397,6 +409,7 @@ export interface FileRouteTypes {
     | '/reset'
     | '/setup-server'
     | '/_authenticated/link'
+    | '/_authenticated/manager-invitation'
     | '/_authenticated/notifications'
     | '/_authenticated/select-profile'
     | '/_authenticated/'
@@ -482,6 +495,13 @@ declare module '@tanstack/react-router' {
       path: '/link'
       fullPath: '/link'
       preLoaderRoute: typeof AuthenticatedLinkRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/manager-invitation': {
+      id: '/_authenticated/manager-invitation'
+      path: '/manager-invitation'
+      fullPath: '/manager-invitation'
+      preLoaderRoute: typeof AuthenticatedManagerInvitationRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/notifications': {
@@ -745,6 +765,7 @@ const AuthenticatedSettingsServerRouteWithChildren =
 
 interface AuthenticatedRouteChildren {
   AuthenticatedLinkRoute: typeof AuthenticatedLinkRoute
+  AuthenticatedManagerInvitationRoute: typeof AuthenticatedManagerInvitationRoute
   AuthenticatedNotificationsRoute: typeof AuthenticatedNotificationsRoute
   AuthenticatedSelectProfileRoute: typeof AuthenticatedSelectProfileRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
@@ -760,6 +781,7 @@ interface AuthenticatedRouteChildren {
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedLinkRoute: AuthenticatedLinkRoute,
+  AuthenticatedManagerInvitationRoute: AuthenticatedManagerInvitationRoute,
   AuthenticatedNotificationsRoute: AuthenticatedNotificationsRoute,
   AuthenticatedSelectProfileRoute: AuthenticatedSelectProfileRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,

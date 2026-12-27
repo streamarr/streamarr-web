@@ -6,11 +6,14 @@ import styles from './ProfileDetails.module.css'
 export function ProfileSetting({
   label,
   actions,
+  below,
   rowRef,
   children,
 }: Readonly<{
   label: string
   actions?: ReactNode
+  /** What takes the row's whole width, under its words and actions. */
+  below?: ReactNode
   rowRef?: Ref<HTMLElement>
   children: ReactNode
 }>) {
@@ -28,6 +31,7 @@ export function ProfileSetting({
         {children}
       </div>
       {actions && <div className={styles.actions}>{actions}</div>}
+      {below && <div className={styles.below}>{below}</div>}
     </section>
   )
 }

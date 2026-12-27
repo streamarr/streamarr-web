@@ -17,11 +17,13 @@ import {
   answerNotification,
   followingNotificationChanges,
   hoursAgo,
+  invitationNotification,
   notificationEdge,
   notificationsChanged,
   notificationsPage,
   offerNotification,
 } from '../test/notificationFixtures'
+import { serveReceivedInvitation } from '../test/receivedInvitationFixtures'
 import { removedFromList } from '../test/removedFromList'
 import { renderAppAt } from '../test/render'
 import { leaveForHome, returnThroughTheProfileMenu, type SettingsPage } from '../test/returnVisits'
@@ -307,6 +309,34 @@ describe('Requests in Notifications', () => {
       expect(screen.queryByRole('link', { name: 'Review' })).not.toBeInTheDocument()
     },
   )
+
+  it('shouldLeadFromAnInvitationToManageAProfileToThePageThatAnswersIt', async () => {
+    serveReceivedInvitation()
+    const { marks } = serve(notificationsPage([invitationNotification(), offerNotification()]))
+    const { user } = renderAppAt(NOTIFICATIONS)
+
+    const [review] = await screen.findAllByRole('link', { name: 'Review' })
+    expect(review).toHaveAttribute('href', '/manager-invitation?invitation=invitation-to-alex')
+    expect(review).toHaveAccessibleDescription('You are invited to manage the Profile “Robin”.')
+    await user.click(review)
+
+    expect(await screen.findByText("Kim invited you to manage Robin's Profile.")).toBeVisible()
+    await waitFor(() => expect(marks).toEqual([{ notificationIds: ['to-manage-robin'], visit: 1 }]))
+  })
+
+  it.each<[string, Parameters<typeof invitationNotification>[0]]>([
+    ['was answered', { resolution: 'DECIDED' }],
+    ['was canceled', { resolution: 'WITHDRAWN' }],
+    ['expired', { expiresAt: new Date(Date.now() - HOUR).toISOString() }],
+  ])('shouldCountAnInvitationThatIsOverAsRead(%s)', async (_, over) => {
+    serve(notificationsPage([invitationNotification(over)]))
+    renderAppAt(NOTIFICATIONS)
+
+    await screen.findByText('You are invited to manage the Profile “Robin”.')
+
+    expect(screen.queryByRole('link', { name: 'Review' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Unread')).not.toBeInTheDocument()
+  })
 
   it('shouldSayHowLongAgoAgainWhenTimePassesWithThePageOpen', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })

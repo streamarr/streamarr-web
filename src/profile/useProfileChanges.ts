@@ -1,54 +1,22 @@
-import {
-  ApolloLink,
-  CombinedGraphQLErrors,
-  type ApolloCache,
-  type ApolloClient,
-} from '@apollo/client'
+import type { ApolloCache } from '@apollo/client'
 import { useApolloClient } from '@apollo/client/react'
 import { isForbidden } from '../graphql/errorRouting'
-import { firstValueFrom } from 'rxjs'
 import {
-  MeDocument,
-  ProfileDetailsDocument,
   ProfileDetailsFieldsFragmentDoc,
   RemoveProfilePinDocument,
   RenameProfileDocument,
   SetProfilePinDocument,
   type ProfileDetailsFieldsFragment,
-  type ProfileManagersOnlyReason,
-  type SetProfilePinInput,
-  type SetProfilePinMutation,
 } from '../graphql/generated/graphql'
-import { readQueriesAgain } from '../graphql/readAgain'
 import { isAnswerLost, requestFailureMessage } from '../graphql/requestErrors'
+import { sendBesideClient } from '../graphql/sendBesideClient'
 import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import { theProfile, type SettingsProfile } from './settingsProfile'
-import { dropManagedProfile } from './useManagedProfiles'
-
-interface Refusal extends UserErrorLike {
-  readonly reason?: ProfileManagersOnlyReason
-}
+import { useProfileRight, type Refusal } from './useProfileRight'
 
 interface Answer {
   readonly profile?: ProfileDetailsFieldsFragment | null
   readonly userErrors: readonly Refusal[]
-}
-
-/** The refusals of someone who may no longer change the Profile. */
-const ENDS_THE_RIGHT = new Set<string | undefined>([
-  'ProfileManagersOnlyError',
-  'ProfileNotFoundError',
-])
-
-/**
- * Sends a new PIN beside Apollo's client. The client would hold the PIN after the form is gone: in
- * its cache for a moment and, in development, in its history of mutations.
- */
-async function sendPin(client: ApolloClient, input: SetProfilePinInput) {
-  const request = { query: SetProfilePinDocument, variables: { input } }
-  const result = await firstValueFrom(ApolloLink.execute(client.link, request, { client }))
-  if (result.errors?.length) throw new CombinedGraphQLErrors(result)
-  return (result.data as SetProfilePinMutation | null | undefined)?.setProfilePin
 }
 
 /**
@@ -61,12 +29,7 @@ export function useProfileChanges(
   readManagedAgain: () => Promise<void>,
 ) {
   const client = useApolloClient()
-
-  // The top bar and the Profile picker read the same Profile from the session's own answer.
-  function readAgain() {
-    void readQueriesAgain(client, [ProfileDetailsDocument, MeDocument])
-    void readManagedAgain()
-  }
+  const right = useProfileRight(profile.id, readManagedAgain)
 
   async function change(
     send: () => Promise<Answer | null | undefined>,
@@ -76,15 +39,15 @@ export function useProfileChanges(
   ): Promise<string | null> {
     try {
       const answer = await send()
-      const refusal = refusalsIn(answer).at(0)
+      const refusals = refusalsIn(answer)
+      const refusal = refusals.at(0)
       if (!refusal && answer?.profile) keep(client.cache, answer.profile)
-      if (refusal && ENDS_THE_RIGHT.has(refusal.__typename))
-        setAside(client.cache, profile.id, refusal)
-      readAgain()
+      right.heed(refusals)
+      right.readAgain()
       return refusal ? wordsFor(refusal) : null
     } catch (error) {
       // The server may have made the change, or refused it because the right has ended.
-      if (isAnswerLost(error) || isForbidden(error)) readAgain()
+      if (isAnswerLost(error) || isForbidden(error)) right.readAgain()
       return requestFailureMessage(error, unconfirmed)
     }
   }
@@ -107,10 +70,10 @@ export function useProfileChanges(
             : userErrorMessage(refusal),
       ),
     setPin: (pin: string) =>
-      change(
-        () => sendPin(client, { profileId: profile.id, pin }),
-        "Couldn't confirm that the PIN was saved. Save it again.",
-      ),
+      change(async () => {
+        const input = { profileId: profile.id, pin }
+        return (await sendBesideClient(client, SetProfilePinDocument, { input }))?.setProfilePin
+      }, "Couldn't confirm that the PIN was saved. Save it again."),
     removePin: () =>
       change(
         async () => {
@@ -145,19 +108,4 @@ function keep(cache: ApolloCache, saved: ProfileDetailsFieldsFragment) {
       locked: (locked: boolean) => locked && !saved.pinConfigured,
     },
   })
-}
-
-/**
- * Sets aside what the client knows of a Profile that the Account may no longer change. The refusal
- * says it, so the page doesn't wait for the reads that follow, which can fail.
- */
-function setAside(cache: ApolloCache, profileId: string, { reason }: Refusal) {
-  cache.updateQuery({ query: ProfileDetailsDocument, variables: { profileId } }, (held) => ({
-    // An admin still reads a Profile that is no longer restricted.
-    profileAdministration:
-      reason === 'NOT_RESTRICTED' && held?.profileAdministration
-        ? { ...held.profileAdministration, restricted: false, readerAuthority: null }
-        : null,
-  }))
-  dropManagedProfile(cache, profileId)
 }
