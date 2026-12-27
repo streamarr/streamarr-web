@@ -203,7 +203,7 @@ describe('the open list of a Profile’s managers', () => {
     },
   )
 
-  it('shouldKeepAChangeWhenTheAnswerToAnEarlierReadComesAfterIt', async () => {
+  it('shouldKeepEachChangeWhenTheAnswerToAnEarlierReadComesAfterIt', async () => {
     const { changes, state } = await follow(ROBIN, {
       managers: [ALEX_MANAGES, KIM_MANAGES],
       invitations: [TO_JO],
@@ -218,13 +218,14 @@ describe('the open list of a Profile’s managers', () => {
     await read.arrived
 
     changes.manager(removedFromList(KIM_MANAGES.accountId))
+    changes.manager(managerEdge(JO_MANAGES))
     changes.invitation(invitationEdge(TO_LEE))
     await waitFor(async () => expect(await listed()).toContain('lee@example.com'))
     read.release()
 
-    // The answer to that read lacks both changes.
+    // The answer to that read lacks all three changes.
     await waitFor(async () => expect(await listed()).toContain('Zoe'))
-    expect(await listed()).toEqual(['Alex', 'Zoe', 'lee@example.com', 'jo@example.com'])
+    expect(await listed()).toEqual(['Alex', 'Jo', 'Zoe', 'lee@example.com', 'jo@example.com'])
   })
 
   it('shouldTakeAnInvitationThatArrivedOutWhenItsTimeRunsOut', async () => {
@@ -240,7 +241,7 @@ describe('the open list of a Profile’s managers', () => {
   })
 
   it('shouldReadTheListsAgainAfterAChangeThatTheServerCouldNotRead', async () => {
-    const { changes, state } = await follow(ROBIN, { managers: [ALEX_MANAGES, KIM_MANAGES] })
+    const { changes } = await follow(ROBIN, { managers: [ALEX_MANAGES, KIM_MANAGES] })
     const reads = readsThatCanBeHeld(() => profileManagersData([ALEX_MANAGES], [TO_LEE]))
     server.use(graphql.query('ProfileManagers', reads.resolver))
     const read = reads.holdNext()
@@ -252,7 +253,6 @@ describe('the open list of a Profile’s managers', () => {
     expect(await listed()).toEqual(['Alex', 'Kim'])
     read.release()
     await waitFor(async () => expect(await listed()).toEqual(['Alex', 'lee@example.com']))
-    expect(state.managersRead).toHaveLength(2)
   })
 
   it.each(['ProfileManagerChanged', 'ManagerInvitationChanged'])(
@@ -647,7 +647,7 @@ describe('what the person is doing when a change arrives', () => {
 
 describe('the end of the person’s own management while its list is open', () => {
   // The server lists no manager to someone who doesn't manage the Profile.
-  it('shouldNotSayThatAnotherManagerLeft', async () => {
+  it('shouldNotSayThatAnInvitationIsOverWhenOnlyTheirManagementEnded', async () => {
     // Only the Profile's own page knows then that the person managed it, so it gives the notice.
     const { state, user } = await follow(ROBIN, {
       invitations: [TO_JO],

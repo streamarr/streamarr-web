@@ -214,6 +214,14 @@ describe('createShareListUpdater', () => {
     expect(edges).toEqual([alex])
   })
 
+  it('shouldTakeOutAListedShareWhenItMovesBeyondTheLoadedBoundary', () => {
+    const apply = createShareListUpdater()
+
+    const edges = apply(page([alex, middle], true), { ...alex, orderKey: robin.orderKey })
+
+    expect(edges).toEqual([middle])
+  })
+
   it('shouldKeepTheLoadedBoundaryWhenALiveChangeRemovedItsLastRow', () => {
     const apply = createShareListUpdater()
     const listed = page([alex, robin], true)
