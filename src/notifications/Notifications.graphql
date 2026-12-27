@@ -1,24 +1,21 @@
-# A Notification as the Notifications page shows it.
-fragment NotificationFields on Notification {
-  __typename
-  id
-  message
-  latestEventAt
-  unread
-  ... on RequestNotification {
-    expiresAt
-    resolution
-  }
-  ... on ProfileManagerInvitationReceivedNotification {
-    invitationId
-  }
-}
-
-# The same edge in a page of the list and in a change to it.
+# A Notification at its place in a page of the list and in a change to it. `node` selects the fields
+# that all kinds share by itself: the cache applies no fragment on Notification to a kind that a
+# later server adds.
 fragment NotificationEdgeFields on NotificationEdge {
   ...OrderedEdgeFields
   node {
-    ...NotificationFields
+    __typename
+    id
+    message
+    latestEventAt
+    unread
+    ... on RequestNotification {
+      expiresAt
+      resolution
+    }
+    ... on ProfileManagerInvitationReceivedNotification {
+      invitationId
+    }
   }
 }
 
