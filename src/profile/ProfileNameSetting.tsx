@@ -90,7 +90,8 @@ function NameForm({
   // A stored name can have spaces around it, so an untouched field may differ from it without them.
   const changed = typed !== profile.name && next !== '' && next !== profile.name
   // A Profile keeps a longer name that it already has.
-  const tooLong = changed ? nameLengthError(next) : null
+  const nameError = changed ? nameLengthError(next) : null
+  const canSave = changed && nameError === null
   const made = unconfirmed !== null && unconfirmed.name === profile.name
   const finish = useEffectEvent(() => {
     if (unconfirmed) onFoundRenamed(unconfirmed.name, unconfirmed.before)
@@ -101,7 +102,7 @@ function NameForm({
 
   async function submit(event: SubmitEvent) {
     event.preventDefault()
-    if (!changed || tooLong || saving) return
+    if (!canSave || saving) return
     setFailure(null)
     setUnconfirmed(null)
     setSaving(true)
@@ -135,7 +136,7 @@ function NameForm({
         autoFocus
         autoComplete="off"
         spellCheck={false}
-        error={tooLong ?? failure}
+        error={nameError ?? failure}
         // Focus stays in the field while typing and after Enter, so nothing would read an error out.
         errorProps={{ role: 'alert' }}
         onChange={(event) => {
@@ -145,7 +146,7 @@ function NameForm({
         }}
       />
       <div className={settingsStyles.formActions}>
-        <Button type="submit" loading={saving} disabled={!changed || tooLong !== null}>
+        <Button type="submit" loading={saving} disabled={!canSave}>
           Save
         </Button>
         <Button variant="default" disabled={saving} onClick={onCancel}>
