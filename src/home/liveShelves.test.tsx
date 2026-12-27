@@ -973,7 +973,7 @@ describe('a Recently added shelf that subscribes after its first read', () => {
     await waitFor(() => expect(home.socket.isLive(followedThere)).toBe(false))
     await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
     expect(home.socket.state.refused).toEqual([])
-    // Each shelf has two, for what is added and for what is removed.
+    // Each shelf has two, for its own changes and for what leaves its Library.
     expect(home.socket.liveOperations()).toHaveLength(32)
     expect(home.libraries.filter(({ id }) => !isLive(home, id))).toEqual([])
   })

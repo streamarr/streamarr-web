@@ -45,7 +45,6 @@ export function useLiveChanges<
 
   useEffect(() => {
     if (skip) return undefined
-    let stopped = false
     // Each page applies the change to its own list, so no cache write of Apollo's comes first.
     const subscription = client
       .subscribe<TData, OperationVariables>({
@@ -54,16 +53,10 @@ export function useLiveChanges<
         fetchPolicy: 'no-cache',
         errorPolicy: 'all',
       })
-      .subscribe(({ data, error }) => {
-        if (stopped) return
-        deliver({ data, error })
-      })
+      .subscribe(({ data, error }) => deliver({ data, error }))
     // An open socket reports nothing for a new operation on its own.
     if (!followed) void subscriptions.reportMissedChangesOnceSubscribed()
-    return () => {
-      stopped = true
-      // At once: the next page may need this operation's place on a full connection.
-      subscription.unsubscribe()
-    }
+    // At once: the next page may need this operation's place on a full connection.
+    return () => subscription.unsubscribe()
   }, [client, subscriptions, document, skip, followed, variables])
 }
