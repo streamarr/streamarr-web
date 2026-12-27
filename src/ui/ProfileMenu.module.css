@@ -1,4 +1,5 @@
 .profileChip {
+  position: relative;
   width: 32px;
   height: 32px;
   border-radius: var(--radius-md);
@@ -70,7 +71,8 @@
 }
 
 .profileMenu {
-  width: min(250px, calc(100vw - 48px));
+  /* Wide enough for "Household settings" and a two-digit count on one line. */
+  width: min(272px, calc(100vw - 48px));
   max-height: calc(100dvh - 88px);
   overflow-y: auto;
   overscroll-behavior: contain;

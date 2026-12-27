@@ -72,6 +72,18 @@ export function isReading<TData, TVariables extends OperationVariables>(
 }
 
 /**
+ * Notes the active queries with a read in flight, and returns a read again of those that are still
+ * active by then.
+ */
+export function laterReadOfThoseReading(client: ApolloClient): () => Promise<unknown> {
+  const noted = new Set([...client.getObservableQueries('active')].filter(isReading))
+  return () => {
+    const active = [...client.getObservableQueries('active')]
+    return readEachAgain(client, new Set(active.filter((query) => noted.has(query))))
+  }
+}
+
+/**
  * Refetches `query` with a read sent after every read of it now in flight. The answer to a read in
  * flight can be from before a change the caller has just made, and a refetch would join that read,
  * so this refetch waits for its answer and then reads again.

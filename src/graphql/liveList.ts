@@ -146,11 +146,17 @@ export function useLiveList<TData extends Data, TVariables extends OperationVari
   variables,
   keyOf,
   apply,
+  wholeAnswerFrom,
 }: {
   query: TypedDocumentNode<TData, TVariables>
   variables: TVariables
   keyOf: (change: TChange) => string
   apply: (data: TData, change: TChange) => TData
+  /**
+   * The whole answer from a change that carries all of it. Without this, a change does not reach
+   * a cache that holds no answer yet.
+   */
+  wholeAnswerFrom?: (change: TChange) => TData
 }): { context: { liveList: LiveListReads }; receive: (change: TChange) => void } {
   const { cache } = useApolloClient()
   const journal = journalOf(cache, query, variables)
@@ -159,7 +165,9 @@ export function useLiveList<TData extends Data, TVariables extends OperationVari
     receive: (change) => {
       // The link hands the journal only answers to this list's own query.
       journal.keep(keyOf(change), (data) => apply(data as TData, change))
-      cache.updateQuery({ query, variables }, (data) => (data ? apply(data, change) : undefined))
+      cache.updateQuery({ query, variables }, (data) =>
+        data ? apply(data, change) : wholeAnswerFrom?.(change),
+      )
     },
   }
 }
