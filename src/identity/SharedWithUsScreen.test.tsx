@@ -81,8 +81,8 @@ function share(overrides: Partial<ShareNode> = {}): ShareNode {
     status: 'ACTIVE',
     requiredByAccountMembership: false,
     profile: sharedProfile(),
-    offeredByDisplayName: 'Sam',
-    visitor: true,
+    requestedByDisplayName: 'Sam',
+    visitingProfile: true,
     ...overrides,
   }
 }
@@ -231,13 +231,13 @@ describe('What is shared with the Household', () => {
       share({
         id: `share-${index}`,
         profileId: `profile-${index}`,
-        profile: sharedProfile({ id: `profile-${index}`, name: `Visitor ${index + 1}` }),
+        profile: sharedProfile({ id: `profile-${index}`, name: `Profile ${index + 1}` }),
       }),
     )
     const last = share({
       id: 'share-last',
       profileId: 'profile-last',
-      profile: sharedProfile({ id: 'profile-last', name: 'Visitor 51' }),
+      profile: sharedProfile({ id: 'profile-last', name: 'Profile 51' }),
     })
     serve()
     server.use(
@@ -262,10 +262,10 @@ describe('What is shared with the Household', () => {
     await user.click(await within(profiles).findByRole('button', { name: 'Load more Profiles' }))
 
     expect(
-      await within(profiles).findByRole('button', { name: "Stop sharing Visitor 51's Profile" }),
+      await within(profiles).findByRole('button', { name: "Stop sharing Profile 51's Profile" }),
     ).toBeEnabled()
     expect(
-      within(profiles).getByRole('button', { name: "Stop sharing Visitor 1's Profile" }),
+      within(profiles).getByRole('button', { name: "Stop sharing Profile 1's Profile" }),
     ).toBeEnabled()
     expect(
       within(profiles).queryByRole('button', { name: 'Load more Profiles' }),
@@ -400,7 +400,7 @@ describe('What is shared with the Household', () => {
       share({
         id: 'b',
         profile: sharedProfile({ id: 'robin', name: 'Robin' }),
-        offeredByDisplayName: null,
+        requestedByDisplayName: null,
       }),
       share({ id: 'c', profile: null }),
     ])
@@ -1197,7 +1197,11 @@ describe('What is shared with the Household as shares change elsewhere', () => {
       data: {
         profileShareChanged: {
           ...event.data.profileShareChanged,
-          visitorsPlacement: { __typename: 'ProfileShareEdge', cursor: changed.id, orderKey },
+          visitingProfilesPlacement: {
+            __typename: 'ProfileShareEdge',
+            cursor: changed.id,
+            orderKey,
+          },
         },
       },
     }
@@ -1251,7 +1255,7 @@ describe('What is shared with the Household as shares change elsewhere', () => {
     expect(screen.getByRole('button', { name: 'Load more Profiles' })).toBeEnabled()
   })
 
-  it('shouldPlaceAnOlderShareAfterTheNewerShareWhenItsOfferIsAcceptedElsewhere', async () => {
+  it('shouldPlaceAnOlderShareAfterTheNewerShareWhenItsShareRequestIsAcceptedElsewhere', async () => {
     const { socket } = await openWithAShareOfAlex()
 
     socket.publish('ProfileShareChanged', positionedShareChanged(robin, 'z'))
@@ -1681,7 +1685,7 @@ describe('What is shared with the Household as shares change elsewhere', () => {
       'ProfileShareChanged',
       shareChanged(
         'own',
-        liveShare({ id: 'own', profileId: 'own', visitor: false, status: 'ACTIVE' }),
+        liveShare({ id: 'own', profileId: 'own', visitingProfile: false, status: 'ACTIVE' }),
       ),
     )
     socket.publish('ProfileShareChanged', shareChanged(robin.id, robin))
@@ -1760,7 +1764,7 @@ describe('What is shared with the Household as shares change elsewhere', () => {
     })
   })
 
-  it('shouldLeaveAnOfferOutOfSharedWithUsWhenItIsNotYetAccepted', async () => {
+  it('shouldLeaveAShareRequestOutOfSharedWithUsWhenItIsNotYetAccepted', async () => {
     const { socket } = await openWithAShareOfAlex()
 
     socket.publish('ProfileShareChanged', shareChanged(robin.id, { ...robin, status: 'PENDING' }))

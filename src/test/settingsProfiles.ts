@@ -27,7 +27,7 @@ export interface TestProfile {
   name: string
   household: { id: string; name: string }
   /** Whether it is the Personal Profile of an Account. */
-  linked?: boolean
+  personalProfile?: boolean
   restricted?: boolean
   /** Whether it has a PIN. */
   pin?: boolean

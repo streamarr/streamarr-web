@@ -2,7 +2,7 @@ query SharedWithHousehold($householdId: ID!, $after: String) {
   householdShares(
     householdId: $householdId
     statuses: [ACTIVE]
-    visitorsOnly: true
+    visitingProfilesOnly: true
     first: 50
     after: $after
   ) {
@@ -10,7 +10,7 @@ query SharedWithHousehold($householdId: ID!, $after: String) {
       cursor
       orderKey
       node {
-        ...VisitorShareFields
+        ...VisitingProfileShareFields
       }
     }
     pageInfo {
@@ -21,7 +21,7 @@ query SharedWithHousehold($householdId: ID!, $after: String) {
 }
 
 # A Profile shared with the Household as the Household's settings list it.
-fragment VisitorShareFields on ProfileShare {
+fragment VisitingProfileShareFields on ProfileShare {
   id
   profileId
   householdId
@@ -30,8 +30,8 @@ fragment VisitorShareFields on ProfileShare {
   profile {
     ...SharedProfileFields
   }
-  offeredByDisplayName
-  visitor
+  requestedByDisplayName
+  visitingProfile
 }
 
 query VisitorDevices($householdId: ID!, $after: String) {

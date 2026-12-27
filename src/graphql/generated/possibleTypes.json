@@ -7,11 +7,11 @@
       "ProfileManagerNotEligibleError"
     ],
     "AcceptProfileShareError": [
-      "OfferInvalidatedError",
       "RestrictedProfileRequiresHouseholdAdminError",
       "ShareNameConflictError",
       "ShareNotFoundError",
-      "ShareNotPendingError"
+      "ShareRequestInvalidatedError",
+      "ShareRequestNotPendingError"
     ],
     "AccountInvitationProfile": [
       "ExistingAccountInvitationProfile",
@@ -111,7 +111,7 @@
     ],
     "CancelProfileShareError": [
       "ShareNotFoundError",
-      "ShareNotPendingError"
+      "ShareRequestNotPendingError"
     ],
     "ChangeEncoderPresetError": [
       "UnknownEncoderPresetError"
@@ -192,6 +192,10 @@
     "DeclineManagerInvitationError": [
       "InvitationNotPendingError",
       "ManagerInvitationNotFoundError"
+    ],
+    "DeclineProfileShareError": [
+      "ShareNotFoundError",
+      "ShareRequestNotPendingError"
     ],
     "DeleteEmptyHouseholdError": [
       "AccountsRemainError",
@@ -291,6 +295,8 @@
       "HlsAacCapabilityRequiredError",
       "HouseholdNameRequiredError",
       "HouseholdNotFoundError",
+      "HouseholdToRequestAgainNotFoundError",
+      "HouseholdToRequestAgainNotSharedError",
       "IdleSegmentRetentionOutOfRangeError",
       "InvalidIdError",
       "InvalidProfilePinError",
@@ -314,7 +320,6 @@
       "NotAManagerError",
       "NotificationIdCountOutOfRangeError",
       "NotificationRetentionOutOfRangeError",
-      "OfferInvalidatedError",
       "PlaybackSessionIdInUseError",
       "ProfileAlreadyLinkedError",
       "ProfileAlreadySharedError",
@@ -325,8 +330,6 @@
       "ReasonRequiredError",
       "RegistrationNotActiveError",
       "RegistrationNotFoundError",
-      "ReofferHouseholdNotFoundError",
-      "ReofferHouseholdNotSharedError",
       "RepeatedAudioLanguageError",
       "ReplacementManagerRequiredError",
       "RestrictedAccountCannotAdministerError",
@@ -338,7 +341,8 @@
       "ShareCodeRefusedError",
       "ShareNotActiveError",
       "ShareNotFoundError",
-      "ShareNotPendingError",
+      "ShareRequestInvalidatedError",
+      "ShareRequestNotPendingError",
       "StartPositionOutOfRangeError",
       "StreamSessionReplacedError",
       "SubtitleTrackNotExtractedError",
@@ -357,10 +361,10 @@
       "EmailInvalidError",
       "EmailRequiredError",
       "HouseholdNotFoundError",
+      "HouseholdToRequestAgainNotFoundError",
+      "HouseholdToRequestAgainNotSharedError",
       "LinkProfileNotFoundError",
       "ProfileAlreadyLinkedError",
-      "ReofferHouseholdNotFoundError",
-      "ReofferHouseholdNotSharedError",
       "RestrictedFirstAccountError",
       "RestrictedHouseholdAdminError"
     ],
@@ -444,6 +448,8 @@
       "HlsAacCapabilityRequiredError",
       "HouseholdNameRequiredError",
       "HouseholdNotFoundError",
+      "HouseholdToRequestAgainNotFoundError",
+      "HouseholdToRequestAgainNotSharedError",
       "IdleSegmentRetentionOutOfRangeError",
       "InvalidIdError",
       "InvalidMediaFileError",
@@ -482,7 +488,6 @@
       "NotAManagerError",
       "NotificationIdCountOutOfRangeError",
       "NotificationRetentionOutOfRangeError",
-      "OfferInvalidatedError",
       "PlaybackFormatAttemptsExhaustedError",
       "PlaybackFormatRejectedError",
       "PlaybackInvalidSpecificationError",
@@ -505,8 +510,6 @@
       "ReauthenticationRequiredError",
       "RegistrationNotActiveError",
       "RegistrationNotFoundError",
-      "ReofferHouseholdNotFoundError",
-      "ReofferHouseholdNotSharedError",
       "RepeatedAudioLanguageError",
       "ReplacementManagerRequiredError",
       "RestrictedAccountCannotAdministerError",
@@ -522,7 +525,8 @@
       "ShareNameConflictError",
       "ShareNotActiveError",
       "ShareNotFoundError",
-      "ShareNotPendingError",
+      "ShareRequestInvalidatedError",
+      "ShareRequestNotPendingError",
       "StartPositionOutOfRangeError",
       "StreamSessionReplacedError",
       "SubtitleTrackNotExtractedError",
@@ -536,17 +540,11 @@
       "ProfileManagerInvitationReceivedNotification",
       "ProfileShareAnsweredNotification",
       "ProfileShareEndedNotification",
-      "ProfileShareOfferedNotification"
+      "ProfileShareRequestedNotification"
     ],
     "NotificationPlacement": [
       "NotificationEdge",
       "RemovedFromList"
-    ],
-    "OfferProfileShareError": [
-      "ProfileAlreadySharedError",
-      "ProfileManagersOnlyError",
-      "ProfileNotFoundError",
-      "ShareCodeRefusedError"
     ],
     "OrderedEdge": [
       "ContinueWatchingEdge",
@@ -588,10 +586,6 @@
     "RecentlyAddedPlacement": [
       "RecentlyAddedEdge",
       "RemovedFromList"
-    ],
-    "RejectProfileShareError": [
-      "ShareNotFoundError",
-      "ShareNotPendingError"
     ],
     "RelinquishProfileManagementError": [
       "ManagementAlreadyRemovedError",
@@ -644,7 +638,13 @@
     ],
     "RequestNotification": [
       "ProfileManagerInvitationReceivedNotification",
-      "ProfileShareOfferedNotification"
+      "ProfileShareRequestedNotification"
+    ],
+    "RequestProfileShareError": [
+      "ProfileAlreadySharedError",
+      "ProfileManagersOnlyError",
+      "ProfileNotFoundError",
+      "ShareCodeRefusedError"
     ],
     "RevokeDeviceRegistrationError": [
       "RegistrationNotActiveError",

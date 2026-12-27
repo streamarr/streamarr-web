@@ -178,7 +178,7 @@ describe('removing a manager', () => {
     const state = serveSettingsProfiles()
     state.managers.set(ALEX.id, [ALEX_OWNS, KIM_MANAGES])
     state.invitations = [{ ...TO_LEE, profileId: ALEX.id }]
-    state.shares.set(ALEX.id, [share({ offeredByReader: true }), share({ id: 'theirs' })])
+    state.shares.set(ALEX.id, [share({ requestedByReader: true }), share({ id: 'theirs' })])
     const { user } = renderAppAt(detailsOf(ALEX))
     await screen.findByText('lee@example.com')
 
@@ -324,7 +324,7 @@ describe('giving up the management of a Profile', () => {
     state.managers.set(ROBIN.id, [ALEX_MANAGES, KIM_MANAGES])
     state.invitations = [managerInvitation(), TO_LEE]
     state.shares.set(ROBIN.id, [
-      share({ offeredByReader: true }),
+      share({ requestedByReader: true }),
       share({ id: 'of-kim', householdId: LAKE_HOUSE.id, household: LAKE_HOUSE }),
     ])
     const { user } = renderAppAt(detailsOf(ROBIN))
@@ -345,14 +345,14 @@ describe('giving up the management of a Profile', () => {
   it('shouldNameEveryHouseholdWhoseRequestIsCanceled', async () => {
     const state = serveSettingsProfiles()
     state.shares.set(ROBIN.id, [
-      share({ offeredByReader: true }),
+      share({ requestedByReader: true }),
       share({
         id: 'to-lake-house',
-        offeredByReader: true,
+        requestedByReader: true,
         householdId: LAKE_HOUSE.id,
         household: LAKE_HOUSE,
       }),
-      share({ id: 'shared-already', offeredByReader: true, status: 'ACTIVE' }),
+      share({ id: 'shared-already', requestedByReader: true, status: 'ACTIVE' }),
     ])
     const { user } = renderAppAt(detailsOf(ROBIN))
 
@@ -420,7 +420,7 @@ describe('giving up the management of a Profile', () => {
 
   it('shouldSayThatRequestsAreCanceledAlsoWhenTheServerHasMoreOfThem', async () => {
     serveSettingsProfiles()
-    const { profileShares } = sharesData([share({ offeredByReader: true })])
+    const { profileShares } = sharesData([share({ requestedByReader: true })])
     const pageInfo = { hasNextPage: true, endCursor: 'share-1' }
     server.use(
       graphql.query('ProfileShares', () =>

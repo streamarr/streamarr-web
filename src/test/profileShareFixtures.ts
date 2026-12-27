@@ -8,7 +8,7 @@ export type ShareNode = Omit<ShareFields, 'household'> & {
 
 const CABIN = { id: '55555555-5555-5555-5555-555555555555', name: 'Cabin' }
 
-/** An offer of a Profile to Cabin that waits for its answer. */
+/** A request to share a Profile with Cabin that waits for its answer. */
 export function share(overrides: Partial<ShareNode> = {}): ShareNode {
   return {
     __typename: 'ProfileShare',
@@ -19,7 +19,7 @@ export function share(overrides: Partial<ShareNode> = {}): ShareNode {
     expiresAt: null,
     endedAt: null,
     invalidationReason: null,
-    offeredByReader: false,
+    requestedByReader: false,
     household: { __typename: 'HouseholdSummary', ...CABIN },
     ...overrides,
   }

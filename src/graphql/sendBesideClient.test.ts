@@ -16,7 +16,7 @@ it('shouldKeepTheAnswerOutOfTheErrorWhenTheServerSendsBoth', async () => {
       }),
     ),
   )
-  const input = { profileId: 'profile-1', email: 'jo@example.com' }
+  const input = { profileId: 'profile-1', recipientEmail: 'jo@example.com' }
 
   const failure = await sendBesideClient(
     createApolloClient(() => {}),

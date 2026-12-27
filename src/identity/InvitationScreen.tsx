@@ -301,7 +301,7 @@ function ConnectReview({ preview }: Readonly<{ preview: InvitationPreview }>) {
       />
       <ConsequenceList
         title="These Households get a new share request"
-        items={preview.profileShareOfferTargets}
+        items={preview.householdsToRequestAgain}
         empty="No Household gets a new share request."
       />
     </section>

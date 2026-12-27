@@ -70,7 +70,7 @@ export function ShareWithAnotherHousehold({
       onCodeFromLinkLeft={arriving.take}
       onRefused={onRefused}
       onForbidden={onForbidden}
-      onOffered={async (householdName) => {
+      onRequested={async (householdName) => {
         await readAgain()
         setOpen(false)
         onChanged(`Request sent to ${householdName} for an admin to review.`)

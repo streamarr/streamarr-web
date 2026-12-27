@@ -910,7 +910,11 @@ export const PreferenceSource = {
 export type PreferenceSource = typeof PreferenceSource[keyof typeof PreferenceSource];
 /** What an Account is to a Profile (ADR 0024). */
 export const ProfileAuthority = {
-  /** A ProfileManager: edits the Profile and its policy, manages its PIN, invites managers and offers it to Households. */
+  /**
+   * A ProfileManager: edits the Profile and its policy, manages its PIN, invites managers and sends
+   * share requests for it. For someone's own unrestricted Personal Profile, only that Account or a
+   * ServerAdmin sends one.
+   */
   Manages: 'MANAGES',
   /**
    * A HouseholdAdmin where the restricted Profile is available: edits its name, picture, Content
@@ -944,7 +948,7 @@ export type ProfileManagerInvitationAnswer = typeof ProfileManagerInvitationAnsw
 export const ProfileManagerInvitationStatus = {
   /** The named Account accepted it and became one of the Profile's managers. */
   Accepted: 'ACCEPTED',
-  /** The Account that sent it, or a ServerAdmin, withdrew it. */
+  /** The Account that sent it, or a ServerAdmin, canceled it. */
   Canceled: 'CANCELED',
   /** The named Account declined it. */
   Declined: 'DECLINED',
@@ -995,7 +999,7 @@ export const ProfileManagersOnlyReason = {
 export type ProfileManagersOnlyReason = typeof ProfileManagersOnlyReason[keyof typeof ProfileManagersOnlyReason];
 export const ProfileShareAnswer = {
   Accepted: 'ACCEPTED',
-  Rejected: 'REJECTED'
+  Declined: 'DECLINED'
 } as const;
 
 export type ProfileShareAnswer = typeof ProfileShareAnswer[keyof typeof ProfileShareAnswer];
@@ -1003,7 +1007,7 @@ export const ProfileShareEndedBy = {
   /** A HouseholdAdmin of the Household ended the share. */
   HouseholdSide: 'HOUSEHOLD_SIDE',
   /** A ProfileManager of the Profile ended the share. The Profile's own Account counts as one. */
-  OfferingSide: 'OFFERING_SIDE',
+  ProfileSide: 'PROFILE_SIDE',
   /** A ServerAdmin ended the share, or another operation ended it, such as an Account transfer. */
   Server: 'SERVER'
 } as const;
@@ -1012,42 +1016,45 @@ export type ProfileShareEndedBy = typeof ProfileShareEndedBy[keyof typeof Profil
 export const ProfileShareStatus = {
   /** The Profile is available in the Household. */
   Active: 'ACTIVE',
-  /** Withdrawn by the offerer, or replaced by a newer offer. */
+  /**
+   * The Account that sent the share request, the Account whose own unrestricted Personal Profile it
+   * would share, or a ServerAdmin canceled it, or a newer share request replaced it.
+   */
   Canceled: 'CANCELED',
+  /** Declined by the target Household. */
+  Declined: 'DECLINED',
   /** Ended after being active. */
   Ended: 'ENDED',
   /** Timed out before a decision. */
   Expired: 'EXPIRED',
-  /** Withdrawn by the system because the offer could no longer stand, as when its offerer lost authority or its Profile was transferred; invalidationReason says why. */
+  /** The server withdrew the share request because its Profile, its Household or the Account that sent it could no longer carry it, for example when the Profile was transferred; invalidationReason says why. */
   Invalidated: 'INVALIDATED',
-  /** Offered and awaiting the target Household's decision. */
-  Pending: 'PENDING',
-  /** Declined by the target Household. */
-  Rejected: 'REJECTED'
+  /** A share request that waits for the target Household's answer. */
+  Pending: 'PENDING'
 } as const;
 
 export type ProfileShareStatus = typeof ProfileShareStatus[keyof typeof ProfileShareStatus];
 export const RequestResolution = {
-  /** Someone with the authority accepted, rejected or declined the subject. */
+  /** Someone with the authority accepted or declined the subject. */
   Decided: 'DECIDED',
   /** The subject's expiry passed with no decision. */
   Expired: 'EXPIRED',
-  /** The proposer canceled the subject, a newer proposal replaced it, or the server invalidated it. */
+  /** Someone canceled the share request or the invitation, a newer one replaced it, or the server withdrew it. */
   Withdrawn: 'WITHDRAWN'
 } as const;
 
 export type RequestResolution = typeof RequestResolution[keyof typeof RequestResolution];
 export const ShareCodeStatus = {
-  /** Timed out before an offer presented it. */
+  /** Expired before a share request used it. */
   Expired: 'EXPIRED',
   /**
-   * Withdrawn by the system because the Account that issued it may no longer issue a share code for
-   * the Household, as a HouseholdAdmin of it or as ServerAdmin, or was disabled or deleted.
+   * The server ended it because the Account that issued it may no longer issue a share code for the
+   * Household, as a HouseholdAdmin of it or as ServerAdmin, or was disabled or deleted.
    */
   Invalidated: 'INVALIDATED',
-  /** The code still works: an offer may present it until it expires. */
+  /** The code still works: one share request may use it until it expires. */
   Live: 'LIVE',
-  /** An offer presented the code. A code admits one offer. */
+  /** A share request used the code. A code admits one share request. */
   Spent: 'SPENT',
   /** Withdrawn by a HouseholdAdmin of the Household or by a ServerAdmin. */
   Withdrawn: 'WITHDRAWN'

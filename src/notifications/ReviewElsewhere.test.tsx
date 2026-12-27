@@ -9,22 +9,25 @@ import {
   notificationEdge,
   notificationsChanged,
   notificationsPage,
-  offerNotification,
+  shareRequestNotification,
 } from '../test/notificationFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 
-const OFFERS = '/settings/household/offers'
+const PENDING_SHARE_REQUESTS = '/settings/household/pending-share-requests'
 const REVIEW = 'Review in Smith Family'
 
-/** An admin of Smith Family who watches in Cabin and is told of an offer; `marked` is what they read. */
+/**
+ * An admin of Smith Family who watches in Cabin and is told of a share request; `marked` is what
+ * they read.
+ */
 function serveVisitingAdmin(options: Parameters<typeof serveHouseholdSession>[0] = {}) {
   const session = serveHouseholdSession({ watchingIn: CABIN, ...options })
   const marked: { ids: string[]; watchingIn: string }[] = []
   server.use(
     graphql.query('Notifications', () =>
       HttpResponse.json({
-        data: notificationsPage([offerNotification(), answerNotification({ unread: true })]),
+        data: notificationsPage([shareRequestNotification(), answerNotification({ unread: true })]),
       }),
     ),
     graphql.mutation('MarkNotificationsRead', ({ variables }) => {
@@ -47,7 +50,7 @@ describe('Review while the admin visits another Household', () => {
     const { session, marked } = serveVisitingAdmin()
     const { user, router } = renderAppAt('/notifications')
     const review = await screen.findByRole('button', { name: REVIEW })
-    expect(review).toHaveAccessibleDescription(offerNotification().message)
+    expect(review).toHaveAccessibleDescription(shareRequestNotification().message)
     expect(screen.queryByRole('link', { name: 'Review' })).not.toBeInTheDocument()
 
     await user.click(review)
@@ -55,18 +58,21 @@ describe('Review while the admin visits another Household', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Pending share requests' }),
     ).toBeVisible()
-    expect(router.state.location.pathname).toBe(OFFERS)
+    expect(router.state.location.pathname).toBe(PENDING_SHARE_REQUESTS)
     expect(session).toMatchObject({
       household: SMITH_FAMILY,
       profileId: 'p-alex',
       refusedReads: [],
     })
     await waitFor(() =>
-      expect(marked).toEqual([{ ids: ['offer-of-alex'], watchingIn: 'Smith Family' }]),
+      expect(marked).toEqual([{ ids: ['share-request-for-alex'], watchingIn: 'Smith Family' }]),
     )
     router.history.back()
     await waitFor(() => expect(router.state.location.pathname).toBe('/notifications'))
-    expect(await screen.findByRole('link', { name: 'Review' })).toHaveAttribute('href', OFFERS)
+    expect(await screen.findByRole('link', { name: 'Review' })).toHaveAttribute(
+      'href',
+      PENDING_SHARE_REQUESTS,
+    )
   })
 
   it('shouldKeepANewerCountWhenTheMarkOfTheRequestAnswersAfterIt', async () => {
@@ -95,7 +101,10 @@ describe('Review while the admin visits another Household', () => {
 
     // The mark of the request arrives live, and another tab then marks what was left.
     count.unread = 0
-    const read = [offerNotification({ unread: false }), answerNotification({ unread: false })]
+    const read = [
+      shareRequestNotification({ unread: false }),
+      answerNotification({ unread: false }),
+    ]
     read.forEach((node, at) => {
       const change = notificationsChanged([notificationEdge(node, at + 1)], read.length - 1 - at)
       session.socket.publish('NotificationsChanged', change)
@@ -117,7 +126,10 @@ describe('Review while the admin visits another Household', () => {
 
     await user.click(await screen.findByRole('button', { name: REVIEW }))
     expect(await screen.findByRole('heading', { name: /enter alex/i })).toBeVisible()
-    expect(router.state.location.search).toEqual({ profile: 'p-alex', redirect: OFFERS })
+    expect(router.state.location.search).toEqual({
+      profile: 'p-alex',
+      redirect: PENDING_SHARE_REQUESTS,
+    })
     await user.type(screen.getByLabelText('PIN'), '4242')
     await user.click(screen.getByRole('button', { name: 'Unlock' }))
 
@@ -159,7 +171,7 @@ describe('Review while the admin visits another Household', () => {
     await user.click(await screen.findByRole('button', { name: REVIEW }))
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
-    expect(router.state.location.search).toEqual({ redirect: OFFERS })
+    expect(router.state.location.search).toEqual({ redirect: PENDING_SHARE_REQUESTS })
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeVisible()
     expect(marked).toEqual([])
   })
@@ -168,7 +180,10 @@ describe('Review while the admin visits another Household', () => {
     serveVisitingAdmin({ role: 'MEMBER' })
     renderAppAt('/notifications')
 
-    expect(await screen.findByRole('link', { name: 'Review' })).toHaveAttribute('href', OFFERS)
+    expect(await screen.findByRole('link', { name: 'Review' })).toHaveAttribute(
+      'href',
+      PENDING_SHARE_REQUESTS,
+    )
     expect(screen.queryByRole('button', { name: REVIEW })).not.toBeInTheDocument()
   })
 })

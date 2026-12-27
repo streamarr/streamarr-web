@@ -142,7 +142,7 @@ for (const width of [1280, 390]) {
     const state = await serveManagers(page, profiles, {
       managers: [ALEX_MANAGES, kim],
       invitations: [invitationTo(LONG_EMAIL)],
-      shares: [{ household: LONG_NAME, status: 'PENDING', offeredByReader: true }],
+      shares: [{ household: LONG_NAME, status: 'PENDING', requestedByReader: true }],
       profileName: LONG_NAME,
     })
     await page.goto(`${DETAILS}?profile=${ROBIN.id}`)

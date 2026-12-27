@@ -3,7 +3,7 @@ import { useApolloClient, useMutation } from '@apollo/client/react'
 import { useEffect, useRef, useState, type ReactNode, type Ref, type SubmitEvent } from 'react'
 import {
   LookUpShareCodeDocument,
-  OfferProfileShareDocument,
+  RequestProfileShareDocument,
   ProfileSharePreviewDocument,
   type ProfileSharePreviewQuery,
 } from '../graphql/generated/graphql'
@@ -28,35 +28,35 @@ const LOOK_UP_FAILED = "Couldn't check that code."
 
 type Effects = NonNullable<ProfileSharePreviewQuery['profileSharePreview']>
 
-/** An offer waiting for the person's word: the code that names the Household, and its effects. */
+/** A share request before it is sent: the code that names the Household, and its effects. */
 interface Review {
   code: string
   householdName: string
   effects: Effects
 }
 
-/** What the server said of a code: an offer to review, a code that does not work, or its words. */
+/** What became of a code: the share to review, a refusal or a failure in words, or no preview. */
 type Answer =
   | { kind: 'review'; review: Review }
   | { kind: 'refused'; message: string }
-  | { kind: 'cannot-offer' }
+  | { kind: 'cannot-request' }
   | { kind: 'failed'; message: string }
 
 /** A code that a lookup found, with the name of the Household it names. */
 interface LookedUp {
   code: string
   householdName: string
-  /** What the server's preview of the offer with this code said, once it has answered. */
+  /** What the server's preview of a share with this code said, once it has answered. */
   previewed?: Answer
 }
 
 const REFUSED: Answer = { kind: 'refused', message: CODE_REFUSED }
 // The server answers no preview for a code that stopped working and for a Profile that the
-// Account may not offer, and does not say which.
-const CANNOT_OFFER: Answer = { kind: 'cannot-offer' }
+// Account may not share, and does not say which.
+const CANNOT_REQUEST: Answer = { kind: 'cannot-request' }
 
 /**
- * Offers a Profile to the Household that a share code names, after a review of the offer. Every
+ * Requests to share a Profile with the Household that a share code names, after a review. Every
  * lookup counts against the Account, so the server hears of a code only when the person continues,
  * never of text that cannot be one, and only once of a code that it found.
  */
@@ -67,7 +67,7 @@ export function ShareForm({
   onCodeFromLinkLeft,
   onRefused,
   onForbidden,
-  onOffered,
+  onRequested,
   onAnswerLost,
   onCancel,
 }: Readonly<{
@@ -82,18 +82,18 @@ export function ShareForm({
   onRefused: () => unknown
   /** Called with the server's words when the Account may not share it, which can end this form. */
   onForbidden: (words: string) => void
-  /** Runs once the server took the offer, with the name of the Household it went to. */
-  onOffered: (householdName: string) => Promise<void>
+  /** Runs once the server took the share request, with the name of the Household it went to. */
+  onRequested: (householdName: string) => Promise<void>
   /**
-   * Runs when the offer failed without the server's words, so the server may have made it. The
-   * form keeps the review, and its Share Profile is the retry.
+   * Runs when the share request failed without the server's words, so the server may have made it.
+   * The form keeps the review, and its Share Profile is the retry.
    */
   onAnswerLost: () => Promise<void>
   onCancel: () => void
 }>) {
   const client = useApolloClient()
   const [lookUp] = useMutation(LookUpShareCodeDocument)
-  const [offer] = useMutation(OfferProfileShareDocument)
+  const [requestShare] = useMutation(RequestProfileShareDocument)
   const [text, setText] = useState(codeFromLink ?? '')
   // The last code the server found, so that asking about it again costs no second attempt.
   const lookedUp = useRef<LookedUp | null>(null)
@@ -156,7 +156,7 @@ export function ShareForm({
     const effects = previewed.data?.profileSharePreview
     const answer: Answer = effects
       ? { kind: 'review', review: { code, householdName: found.householdName, effects } }
-      : CANNOT_OFFER
+      : CANNOT_REQUEST
     if (lookedUp.current?.code === code)
       lookedUp.current = { ...lookedUp.current, previewed: answer }
     return answer
@@ -174,22 +174,22 @@ export function ShareForm({
     return lookedUp.current
   }
 
-  async function send(offered: Review) {
+  async function send(reviewed: Review) {
     setRefusal(null)
     onSend()
     setSent(true)
     setSending(true)
     try {
-      const { data } = await offer({
-        variables: { input: { profileId: profile.id, shareCode: offered.code } },
+      const { data } = await requestShare({
+        variables: { input: { profileId: profile.id, shareCode: reviewed.code } },
       })
-      const errors = refusalsIn(data?.offerProfileShare)
+      const errors = refusalsIn(data?.requestProfileShare)
       if (errors.length > 0) {
         setSent(false)
         show(refusalOf(errors))
         return
       }
-      await onOffered(offered.householdName)
+      await onRequested(reviewed.householdName)
     } catch (error) {
       await failed(error)
     } finally {
@@ -197,7 +197,7 @@ export function ShareForm({
     }
   }
 
-  // An outage is not a verdict: only the server's words say that it did not make the offer.
+  // An outage is not a verdict: only the server's words say that it made no share request.
   async function failed(error: unknown) {
     const words = serverFailureSentence(error)
     if (words === null) {
@@ -223,7 +223,7 @@ export function ShareForm({
         setRefusal(answer.message)
         onRefused()
         return
-      case 'cannot-offer':
+      case 'cannot-request':
         onRefused()
         setRefusal(
           `${TheProfile(profile)} can't be shared with this code. The code may have stopped working, or you may not be allowed to share ${theProfile(profile)}.`,
@@ -328,7 +328,7 @@ function ShareReview({
   )
 }
 
-/** What the offer would do that the person may not expect, marked as a caution, not a fault. */
+/** What the share would do that the person may not expect, marked as a caution, not a fault. */
 function ReviewWarning({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <p className={styles.warning}>

@@ -43,7 +43,7 @@ const CONNECT_PREVIEW = invitationPreviewFixture({
   profileName: 'Grandpa Joe',
   remainingManagers: ['Nina'],
   householdsLosingProfileAccess: ['Cabin', 'Lake House'],
-  profileShareOfferTargets: ['Cabin'],
+  householdsToRequestAgain: ['Cabin'],
 })
 
 describe('InvitationScreen', () => {
@@ -210,10 +210,10 @@ describe('InvitationScreen', () => {
     expect(screen.getByRole('button', { name: 'Create my account' })).toBeInTheDocument()
   })
 
-  it('shouldSayNoHouseholdGetsANewShareInvitationWhenTheServerListsNone', async () => {
+  it('shouldSayNoHouseholdGetsANewShareRequestWhenTheServerListsNone', async () => {
     server.use(
       http.post('/api/auth/invitation/lookup', () =>
-        HttpResponse.json({ ...CONNECT_PREVIEW, profileShareOfferTargets: [] }),
+        HttpResponse.json({ ...CONNECT_PREVIEW, householdsToRequestAgain: [] }),
       ),
     )
     renderWithProviders(<InvitationScreen initialCode={CODE} onAccepted={vi.fn()} />)

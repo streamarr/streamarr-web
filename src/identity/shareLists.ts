@@ -32,8 +32,8 @@ export interface HouseholdShareList {
   householdId: string
   /** The statuses the list asks for; every status when left out or empty. */
   statuses?: readonly ProfileShareStatus[]
-  /** Whether the list asks only for visitors: Profiles that belong to another Household. */
-  visitorsOnly?: boolean
+  /** Whether the list asks only for visiting Profiles, which belong to another Household. */
+  visitingProfilesOnly?: boolean
   /** Whether the reader is a ServerAdmin, whose list holds a share at every status. */
   serverAdmin: boolean
 }
@@ -45,8 +45,8 @@ export function keepsInProfileShares(share: LiveShare, list: ProfileShareList, n
 
 /**
  * Whether a householdShares list holds the share. A ServerAdmin's list holds it while its status
- * is one the list asks for. Anyone else's holds only offers still waiting for a decision and active
- * shares, whatever statuses it asks for. A list of visitors holds a share only while it is one.
+ * is one the list asks for. Anyone else's holds only pending share requests and active shares,
+ * whatever it asks for. A list of visiting Profiles holds it only while its Profile is one.
  */
 export function keepsInHouseholdShares(
   share: LiveShare,
@@ -55,7 +55,7 @@ export function keepsInHouseholdShares(
 ): boolean {
   const status = statusAt(share, now)
   if (share.householdId !== list.householdId || !asksFor(list.statuses, status)) return false
-  if (list.visitorsOnly && share.visitor !== true) return false
+  if (list.visitingProfilesOnly && share.visitingProfile !== true) return false
   return list.serverAdmin || status === 'PENDING' || status === 'ACTIVE'
 }
 
@@ -100,8 +100,8 @@ export function createShareListUpdater() {
 }
 
 /**
- * A share's status as the share queries count it at `now`: an offer past its expiry is EXPIRED
- * from then on, before its change says so.
+ * A share's status as the share queries count it at `now`: a share request past its expiry is
+ * EXPIRED from then on, before its change says so.
  */
 export function statusAt(
   share: Pick<LiveShare, 'status' | 'expiresAt'>,

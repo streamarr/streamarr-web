@@ -571,14 +571,14 @@ describe('Share codes', () => {
   it('shouldLeaveFocusWhereTheAdminMovedItWhenTheReadAfterTheIssueArrivesAfterDone', async () => {
     const { user, release } = await issueAndHoldTheReadAfterTheIssue()
     await user.click(screen.getByRole('button', { name: 'Done' }))
-    const shareOffers = screen.getByRole('link', { name: 'Pending share requests' })
-    act(() => shareOffers.focus())
+    const pendingShareRequests = screen.getByRole('link', { name: 'Pending share requests' })
+    act(() => pendingShareRequests.focus())
 
     release()
 
     const issueAction = screen.getByRole('button', { name: 'Issue a share code' })
     await waitFor(() => expect(issueAction).toBeEnabled())
-    expect(shareOffers).toHaveFocus()
+    expect(pendingShareRequests).toHaveFocus()
   })
 
   it('shouldKeepTheCodeOutOfTheCacheTheAddressAndTheBrowsersStorageWhenACodeIsIssued', async () => {

@@ -6,8 +6,8 @@ const UNITS = [['day', 86_400_000], ['hour', 3_600_000], MINUTE] as const
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'always' })
 
 /**
- * How long a code or an offer has left, to the nearest whole unit: "Expires in 7 days" for a code
- * issued a moment ago. A time that rounds up to the next unit says that unit: "Expires in 1 day".
+ * How long a code or a share request has left, to the nearest whole unit: "Expires in 7 days" for
+ * a code issued a moment ago. A time that rounds up to the next unit says it: "Expires in 1 day".
  */
 export function expiryLabel(expiresAt: string, now: Date): string {
   const left = new Date(expiresAt).getTime() - now.getTime()

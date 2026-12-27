@@ -52,7 +52,7 @@ function serveSharing({ watching = true } = {}) {
 }
 
 describe('/settings/profile/sharing', () => {
-  it('shouldReviewTheOfferOfALinksCodeAndTakeTheCodeOutOfTheAddressWhenASignedInPersonArrives', async () => {
+  it('shouldReviewTheShareRequestOfALinksCodeAndTakeTheCodeOutOfTheAddressWhenASignedInPersonArrives', async () => {
     const asked = serveSharing()
     const { router } = renderAppAt(ARRIVAL)
 

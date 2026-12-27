@@ -15,7 +15,7 @@ import {
   SHARED_BY_MEMBERSHIP,
   SHARED_WITH_US,
   THREE_CODES,
-  THREE_OFFERS,
+  THREE_SHARE_REQUESTS,
   TWO_ACTIVE_SHARES,
   VISITOR_TVS,
 } from './sharingPages'
@@ -93,12 +93,12 @@ async function expectEachActionBelowItsText(rows: Locator) {
   for (const gap of placements) expect(gap).toBeGreaterThanOrEqual(0)
 }
 
-test('each share offer puts its decisions below the offer at phone width', async ({
+test('each share request puts its decisions below its words at phone width', async ({
   page,
   request,
 }) => {
-  await serveSharingPages(page, request, { ShareOffers: THREE_OFFERS })
-  await page.goto('/settings/household/offers')
+  await serveSharingPages(page, request, { PendingShareRequests: THREE_SHARE_REQUESTS })
+  await page.goto('/settings/household/pending-share-requests')
 
   await expectEachActionBelowItsText(page.getByRole('listitem'))
   await expectNoSidewaysScroll(page)
@@ -116,7 +116,7 @@ test('a card holds a Household name that has no place to break', async ({ page, 
 
 // A page that lists nothing else says so in a panel of its own; a section says so in its place.
 for (const { path, sentence, section } of [
-  { path: '/settings/household/offers', sentence: 'No pending share requests.' },
+  { path: '/settings/household/pending-share-requests', sentence: 'No pending share requests.' },
   {
     path: '/settings/household/visitors',
     sentence: 'No Profile from another Household is shared with Smith Family.',
@@ -157,8 +157,8 @@ test('a pending share request is a blue card led by the name of the Profile', as
   page,
   request,
 }) => {
-  await serveSharingPages(page, request, { ShareOffers: THREE_OFFERS })
-  await page.goto('/settings/household/offers')
+  await serveSharingPages(page, request, { PendingShareRequests: THREE_SHARE_REQUESTS })
+  await page.goto('/settings/household/pending-share-requests')
   const card = page.getByRole('listitem').first()
   const name = card.getByText('Mara', { exact: true })
   const mark = card.getByText('MA', { exact: true })
@@ -190,9 +190,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     page,
     request,
   }) => {
-    await serveSharingPages(page, request, { ShareOffers: THREE_OFFERS })
+    await serveSharingPages(page, request, { PendingShareRequests: THREE_SHARE_REQUESTS })
     await page.emulateMedia({ colorScheme })
-    await page.goto('/settings/household/offers')
+    await page.goto('/settings/household/pending-share-requests')
     const card = page.getByRole('listitem').first()
 
     for (const words of ['Mara', 'Requested by Sam', 'Expires in 7 days']) {
@@ -352,7 +352,7 @@ for (const { path, name, before, confirm } of [
     confirm: 'Cancel request',
   },
   {
-    path: '/settings/household/offers',
+    path: '/settings/household/pending-share-requests',
     name: "Decline Mara's Profile",
     before: "Accept Mara's Profile",
     confirm: 'Decline',
@@ -364,12 +364,12 @@ for (const { path, name, before, confirm } of [
   }) => {
     await serveSharingPages(page, request, {
       ProfileShares: alexsShares,
-      ShareOffers: THREE_OFFERS,
+      PendingShareRequests: THREE_SHARE_REQUESTS,
     })
     // The change is never answered, so the buttons of the page stay disabled.
     await page.route('**/graphql', (route) => {
       const { operationName } = route.request().postDataJSON() as { operationName?: string }
-      if (/^(Cancel|Reject)ProfileShare$/.test(operationName ?? '')) return undefined
+      if (/^(Cancel|Decline)ProfileShare$/.test(operationName ?? '')) return undefined
       return route.fallback()
     })
     const action = page.getByRole('button', { name })
@@ -434,12 +434,12 @@ test('a hover moves the fill of a main button, on the page and on the blue card,
 }) => {
   await serveSharingPages(page, request, {
     HouseholdShareCodes: THREE_CODES,
-    ShareOffers: THREE_OFFERS,
+    PendingShareRequests: THREE_SHARE_REQUESTS,
   })
   await page.goto('/settings/household/codes')
   const issue = page.getByRole('button', { name: 'Issue a share code' })
   await expectHoverMovesTheFill(issue, 'toward its words')
-  await page.goto('/settings/household/offers')
+  await page.goto('/settings/household/pending-share-requests')
   const accept = page.getByRole('button', { name: "Accept Mara's Profile" })
   await expectHoverMovesTheFill(accept, 'toward its words')
 
@@ -544,7 +544,7 @@ test('Stop sharing and Unlink are red on the page, and Withdraw is not', async (
   }
 })
 
-/** Opens the review of an offer of Alex to Cabin, with both warnings, and returns its actions. */
+/** Opens the review of sharing Alex with Cabin, with both warnings, and returns its actions. */
 async function openTheReview(page: Page, request: APIRequestContext) {
   await serveSharingPages(page, request, {
     ProfileShares: alexsShares,

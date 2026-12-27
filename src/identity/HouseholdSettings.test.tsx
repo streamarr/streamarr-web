@@ -6,7 +6,7 @@ import { CABIN, serveHouseholdSession, SMITH_FAMILY } from '../test/householdSes
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 
-const OFFERS = '/settings/household/offers'
+const PENDING_SHARE_REQUESTS = '/settings/household/pending-share-requests'
 const ELSEWHERE = "You're watching in Cabin. These settings are for Smith Family."
 
 async function openTheMenu(user: UserEvent) {
@@ -27,7 +27,7 @@ describe('Household settings in the Profile menu', () => {
     await user.click(
       await menu.findByRole('button', { name: 'Smith Family settings, 1 pending share request' }),
     )
-    await waitFor(() => expect(router.state.location.pathname).toBe(OFFERS))
+    await waitFor(() => expect(router.state.location.pathname).toBe(PENDING_SHARE_REQUESTS))
     await waitFor(() => expect(settingsMenu()).toBeVisible())
   })
 
@@ -43,30 +43,38 @@ describe('Household settings in the Profile menu', () => {
     expect(menu.queryByText(/^Admin of/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Profile menu (Alex)' })).toBeVisible()
     await waitFor(() => expect(session.socket.isLive('NotificationsChanged')).toBe(true))
-    expect(session.socket.isLive('PendingOfferCountChanged')).toBe(false)
-    expect(session.offerCounts).toBe(0)
+    expect(session.socket.isLive('PendingShareRequestCountChanged')).toBe(false)
+    expect(session.pendingShareRequestCountReads).toBe(0)
   })
 })
 
 describe('Household settings opened while the admin visits another Household', () => {
   it('shouldShowNoSettingsAndSayWhereThePersonIsWatching', async () => {
     const session = serveHouseholdSession({ watchingIn: CABIN })
-    renderAppAt(OFFERS)
+    renderAppAt(PENDING_SHARE_REQUESTS)
 
     expect(await screen.findByText(ELSEWHERE)).toBeVisible()
     expect(screen.getByRole('button', { name: 'Switch to Smith Family' })).toBeEnabled()
     expect(settingsMenu()).not.toBeInTheDocument()
-    expect(session.offerCounts).toBe(0)
+    expect(session.pendingShareRequestCountReads).toBe(0)
   })
 
   it.each([
-    { asked: OFFERS, opens: OFFERS, region: 'Pending share requests' },
+    {
+      asked: PENDING_SHARE_REQUESTS,
+      opens: PENDING_SHARE_REQUESTS,
+      region: 'Pending share requests',
+    },
     {
       asked: '/settings/household/codes',
       opens: '/settings/household/codes',
       region: 'Share codes',
     },
-    { asked: '/settings/household', opens: OFFERS, region: 'Pending share requests' },
+    {
+      asked: '/settings/household',
+      opens: PENDING_SHARE_REQUESTS,
+      region: 'Pending share requests',
+    },
   ])('shouldOpenThePageTheyAskedForOnceTheySwitch($asked)', async ({ asked, opens, region }) => {
     const session = serveHouseholdSession({ watchingIn: CABIN })
     const { user, router } = renderAppAt(asked)
@@ -87,14 +95,14 @@ describe('Household settings opened while the admin visits another Household', (
 
   it('shouldOpenThePageTheyAskedForOnceTheyEnterTheirPin', async () => {
     serveHouseholdSession({ watchingIn: CABIN, alex: { pinConfigured: true } })
-    const { user, router } = renderAppAt(OFFERS)
+    const { user, router } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: 'Switch to Smith Family' }))
     expect(await screen.findByRole('heading', { name: /enter alex/i })).toBeVisible()
     await user.type(screen.getByLabelText('PIN'), '4242')
     await user.click(screen.getByRole('button', { name: 'Unlock' }))
 
-    await waitFor(() => expect(router.state.location.pathname).toBe(OFFERS))
+    await waitFor(() => expect(router.state.location.pathname).toBe(PENDING_SHARE_REQUESTS))
     await waitFor(() => expect(settingsMenu()).toBeVisible())
     await waitFor(() =>
       expect(screen.getByRole('region', { name: 'Pending share requests' })).toHaveFocus(),
@@ -111,7 +119,7 @@ describe('Household settings opened while the admin visits another Household', (
         ),
       ),
     )
-    const { user } = renderAppAt(OFFERS)
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
     const button = await screen.findByRole('button', { name: 'Switch to Smith Family' })
 
     await user.click(button)
@@ -129,12 +137,12 @@ describe('Household settings opened while the admin visits another Household', (
         HttpResponse.json({ code: 'AUTHENTICATION_REQUIRED' }, { status: 401 }),
       ),
     )
-    const { user, router } = renderAppAt(OFFERS)
+    const { user, router } = renderAppAt(PENDING_SHARE_REQUESTS)
 
     await user.click(await screen.findByRole('button', { name: 'Switch to Smith Family' }))
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
-    expect(router.state.location.search).toEqual({ redirect: OFFERS })
+    expect(router.state.location.search).toEqual({ redirect: PENDING_SHARE_REQUESTS })
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeVisible()
   })
 
@@ -142,7 +150,7 @@ describe('Household settings opened while the admin visits another Household', (
     'shouldOfferNoSwitchToSomeoneWhoDoesNotAdministerTheirHousehold(%o)',
     async (account) => {
       serveHouseholdSession({ watchingIn: CABIN, ...account })
-      renderAppAt(OFFERS)
+      renderAppAt(PENDING_SHARE_REQUESTS)
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'Household settings are available to Household admins using an account session.',
