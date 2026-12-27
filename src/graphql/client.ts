@@ -3,6 +3,7 @@ import {
   ApolloLink,
   HttpLink,
   InMemoryCache,
+  type DefaultContext,
   type FieldFunctionOptions,
   type FieldReadFunction,
   type Reference,
@@ -189,18 +190,35 @@ class IdentitySwitchGate {
     this.held.clear()
     entries.forEach((entry) => entry.refuse())
   }
+
+  bindToCurrent(): DefaultContext {
+    return { [IDENTITY_GENERATION]: this.generation }
+  }
 }
 
 const gates = new WeakMap<ApolloClient, IdentitySwitchGate>()
+
+function gateOf(client: ApolloClient): IdentitySwitchGate {
+  const gate = gates.get(client)
+  if (!gate) throw new Error('The client was not created by createApolloClient.')
+  return gate
+}
 
 /**
  * Starts a Household or Profile switch on a client from createApolloClient: its operations wait
  * for the switch's answer, and after a successful switch none goes out until the store resets.
  */
 export function beginIdentitySwitch(client: ApolloClient): IdentitySwitch {
-  const gate = gates.get(client)
-  if (!gate) throw new Error('The client was not created by createApolloClient.')
-  return gate.begin()
+  return gateOf(client).begin()
+}
+
+/**
+ * The context for an operation on a client from createApolloClient that may act only as the
+ * identity current now. Sent after a sign-in, a sign-out or a successful switch, the operation is
+ * refused, so that work queued under one identity never goes out as the next.
+ */
+export function boundToCurrentIdentity(client: ApolloClient): DefaultContext {
+  return gateOf(client).bindToCurrent()
 }
 
 const CSRF_RETRY_ATTEMPTED = 'csrfRetryAttempted'
