@@ -62,8 +62,8 @@ export function useLiveChanges<
     if (!followed) void subscriptions.reportMissedChangesOnceSubscribed()
     return () => {
       stopped = true
-      // A remount that subscribes before this task runs joins the same operation.
-      setTimeout(() => subscription.unsubscribe())
+      // At once: the next page may need this operation's place on a full connection.
+      subscription.unsubscribe()
     }
   }, [client, subscriptions, document, skip, followed, variables])
 }
