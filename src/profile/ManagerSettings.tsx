@@ -53,9 +53,11 @@ export function ManagerSettings({
     sayOnLeaving(`You deleted ${theProfile(profile)}.`),
   )
   const { managers, invitations } = people
-  // Only the list of managed Profiles tells whether the Profile is someone's Personal Profile, which
-  // is deleted only with its Account.
-  const deletable = profile.managed === true && !profile.personal
+  // Someone's Personal Profile is deleted only with its Account. The list of managed Profiles tells
+  // whether it is one, and its own Account among the managers does when it became one meanwhile.
+  const someonesOwn =
+    profile.personal || managers?.some(({ source }) => source === 'DERIVED') === true
+  const deletable = profile.managed === true && !someonesOwn
   // The server names the managers only to one of them and to a ServerAdmin, so a list without the
   // reader says that the reader no longer manages the Profile, and nothing of the other managers.
   const ended =

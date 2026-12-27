@@ -625,6 +625,18 @@ describe('what the person is doing when a change arrives', () => {
     expect(await screen.findByRole('button', { name: "Delete Robin's Profile" })).toBeVisible()
   })
 
+  // Only the deletion of the Account deletes such a Profile, and its owner can't stop managing it.
+  it('shouldNoLongerSpeakOfTheDeletionWhenTheProfileBecomesSomeonesOwn', async () => {
+    const { changes } = await follow(ROBIN)
+    expect(await screen.findByRole('button', { name: "Delete Robin's Profile" })).toBeVisible()
+
+    changes.manager(managerEdge({ ...KIM_MANAGES, displayName: 'Robin', source: 'DERIVED' }))
+
+    expect(await screen.findByText("Robin's own Account")).toBeVisible()
+    expect(screen.queryByText(/must stop managing it first/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Delete Profile' })).not.toBeInTheDocument()
+  })
+
   it('shouldFollowOnlyTheProfileThatThePersonChose', async () => {
     const { changes, socket, state, user } = await follow(ROBIN, { invitations: [TO_JO] })
     const ofSam = managerChangesOf(socket, SAM)
