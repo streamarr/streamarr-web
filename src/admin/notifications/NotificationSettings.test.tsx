@@ -138,6 +138,18 @@ describe('Notification settings', () => {
     },
   )
 
+  it('shouldMoveFocusToTheHeadingWhenTheAdminDismissesTheNotice', async () => {
+    serve()
+    const { user } = renderAppAt(NOTIFICATIONS)
+    await enter(user, '60')
+    await user.click(saveRetention())
+    await screen.findByText('Saved. Read notifications are kept 60 days.')
+
+    await user.click(screen.getByRole('button', { name: 'Dismiss notification' }))
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Notifications' })).toHaveFocus()
+  })
+
   it('shouldShowServerWordsBesideTheRetentionAndKeepDraftWhenServerRefusesChange', async () => {
     const state = serve()
     server.use(

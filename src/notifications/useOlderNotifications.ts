@@ -14,7 +14,7 @@ export function useOlderNotifications(
   context: DefaultContext,
 ) {
   const client = useApolloClient()
-  const [failure, setFailure] = useState<unknown>(null)
+  const [failed, setFailed] = useState<{ after: string; error: unknown } | null>(null)
   const reading = useRef<string | null>(null)
   const visit = useRef({ left: false })
 
@@ -51,13 +51,19 @@ export function useOlderNotifications(
     const after = pageInfo?.hasNextPage ? pageInfo.endCursor : null
     if (!after || reading.current === after) return
     reading.current = after
-    setFailure(null)
-    void read(after)
-      .catch(setFailure)
-      .finally(() => {
-        reading.current = null
-      })
+    setFailed(null)
+    // The list can end elsewhere by the time a page answers, and then another read has taken over.
+    const settle = (failure: typeof failed) => {
+      if (reading.current !== after) return
+      reading.current = null
+      setFailed(failure)
+    }
+    void read(after).then(
+      () => settle(null),
+      (error: unknown) => settle({ after, error }),
+    )
   }
 
-  return { failure, load }
+  // A page that failed says nothing once the list ends elsewhere, where nobody has asked yet.
+  return { failure: failed?.after === pageInfo?.endCursor ? failed?.error : null, load }
 }

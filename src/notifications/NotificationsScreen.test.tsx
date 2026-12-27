@@ -32,6 +32,7 @@ import { leaveForHome, returnThroughTheProfileMenu, type SettingsPage } from '..
 import { server } from '../test/server'
 import { signIn } from '../test/signIn'
 import { intersectionObserverInstances } from '../../vitest.setup'
+import type { Placement } from './notificationList'
 
 const NOTIFICATIONS = '/notifications'
 const NOTIFICATIONS_PAGE: SettingsPage = { area: 'Notifications', heading: 'Notifications' }
@@ -130,6 +131,22 @@ function withUntypedNodes(page: NotificationsQuery) {
 }
 
 describe('Notifications', () => {
+  it('shouldTakeTheRestOfAChangeWhenItAlsoPlacesSomethingInAWayOfALaterServer', async () => {
+    const { socket } = serve(notificationsPage([offerNotification()]))
+    renderAppAt(NOTIFICATIONS)
+    await screen.findByText(OFFER_LINE)
+    await followingNotificationChanges(socket)
+    const later = { __typename: 'MovedToArchive' } as unknown as Placement
+
+    socket.publish(
+      'NotificationsChanged',
+      notificationsChanged([later, notificationEdge(answerNotification(), 0)]),
+    )
+
+    expect(await screen.findByText(ANSWER_LINE)).toBeVisible()
+    expect(screen.getByText(OFFER_LINE)).toBeVisible()
+  })
+
   it('shouldOpenNotificationsWhenTheAccountChoosesThemInTheProfileMenu', async () => {
     serve(notificationsPage([offerNotification()]))
     server.use(
@@ -399,7 +416,11 @@ describe('Reading Notifications', () => {
   it('shouldMarkOnlyTheOpenedRequestReadWhenTheReaderChoosesReview', async () => {
     server.use(
       graphql.query('ShareOffers', () =>
-        HttpResponse.json({ data: { householdShares: { edges: [] } } }),
+        HttpResponse.json({
+          data: {
+            householdShares: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } },
+          },
+        }),
       ),
     )
     const { marks } = serve(
@@ -481,6 +502,11 @@ describe('Reading Notifications', () => {
     {
       failure: 'a network failure',
       answer: () => HttpResponse.error(),
+      message: "Couldn't mark notifications as read.",
+    },
+    {
+      failure: 'an answer without a result',
+      answer: () => HttpResponse.json({ data: { markNotificationsRead: null } }),
       message: "Couldn't mark notifications as read.",
     },
   ])(
@@ -696,6 +722,29 @@ describe('Older Notifications', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it('shouldOfferNoRetryWhenTheListReadAgainHasNoOlderNotificationsLeft', async () => {
+    serve()
+    const newest = { page: NEWEST }
+    server.use(
+      graphql.query('Notifications', ({ variables }) =>
+        (variables as { after?: string | null }).after
+          ? HttpResponse.json({ errors: [{ message: 'boom' }] })
+          : HttpResponse.json({ data: newest.page }),
+      ),
+    )
+    renderAppAt(NOTIFICATIONS)
+    await screen.findByText('“Cabin” accepted the Profile “Alex”.')
+    await reachTheEndOfTheList()
+    await screen.findByRole('alert')
+
+    newest.page = notificationsPage([answerAbout('Alex')])
+    comeBackOnline()
+
+    await waitFor(() => expect(lines()).toHaveLength(1))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  })
+
   it('shouldKeepTheOlderNotificationsItLoadedWhenTheListIsReadAgain', async () => {
     serve()
     const reads = servePages(NEWEST, OLDER)
@@ -759,6 +808,63 @@ describe('Older Notifications', () => {
       '“Cabin” accepted the Profile “Alex”.',
     ])
   })
+
+  it('shouldAskFromTheNewEndWhenTheOlderPageOfAnEarlierEndFailedFirst', async () => {
+    const { after, failure } = await openAListThatEndsElsewhereWhileAnOlderPageIsOnItsWay()
+    const answered = answerDelivered('Notifications')
+    failure.resolve()
+    await answered
+    await expect(screen.findByRole('alert', {}, { timeout: 200 })).rejects.toThrow()
+
+    await reachTheEndOfTheList()
+
+    expect(await screen.findByText('“Cabin” accepted the Profile “Leo”.')).toBeVisible()
+    expect(after).toHaveLength(2)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shouldSayNothingOfAnOlderPageThatFailsOnceTheListEndsElsewhere', async () => {
+    const { failure } = await openAListThatEndsElsewhereWhileAnOlderPageIsOnItsWay()
+
+    await reachTheEndOfTheList()
+    await screen.findByText('“Cabin” accepted the Profile “Leo”.')
+    const answered = answerDelivered('Notifications')
+    failure.resolve()
+    await answered
+
+    await expect(screen.findByRole('alert', {}, { timeout: 200 })).rejects.toThrow()
+  })
+
+  /**
+   * Opens the page and asks for the older page, which then fails once `failure` resolves. Before it
+   * does, more arrived than one page holds, so the list starts anew and ends after Ana's news.
+   */
+  async function openAListThatEndsElsewhereWhileAnOlderPageIsOnItsWay() {
+    serve()
+    const failure = deferred()
+    onTestFinished(failure.resolve)
+    const after = [] as string[]
+    const newest = { page: NEWEST }
+    const stillMore = notificationsPage([answerAbout('Leo')], { from: 3, hasNextPage: true })
+    server.use(
+      graphql.query('Notifications', async ({ variables }) => {
+        const cursor = (variables as { after?: string | null }).after
+        if (!cursor) return HttpResponse.json({ data: newest.page })
+        after.push(cursor)
+        if (after.length > 1) return HttpResponse.json({ data: stillMore })
+        await failure.promise
+        return HttpResponse.json({ errors: [{ message: 'boom' }] })
+      }),
+    )
+    renderAppAt(NOTIFICATIONS)
+    await screen.findByText('“Cabin” accepted the Profile “Alex”.')
+    await reachTheEndOfTheList()
+    await waitFor(() => expect(after).toHaveLength(1))
+    newest.page = notificationsPage([answerAbout('Ana')], { from: 0, hasNextPage: true })
+    comeBackOnline()
+    await waitFor(() => expect(lines()).toHaveLength(1))
+    return { after, failure }
+  }
 
   it('shouldShowOnlyTheNewestPageWhenThePersonReturns', async () => {
     serve()
@@ -1053,7 +1159,7 @@ describe('Notifications as they change elsewhere', () => {
       errors: [
         {
           message: 'No type.',
-          path: ['notificationsChanged', 'notifications', 0, 'edge', 'node'],
+          path: ['notificationsChanged', 'notifications', 0, 'node'],
         },
       ],
     })

@@ -8,7 +8,12 @@ import {
   type ProfileSharePreviewQuery,
 } from '../graphql/generated/graphql'
 import { requestFailureMessage, serverFailureSentence } from '../graphql/requestErrors'
-import { userErrorMessage, userErrorMessageOr, type UserErrorLike } from '../graphql/userErrors'
+import {
+  refusalsIn,
+  userErrorMessage,
+  userErrorMessageOr,
+  type UserErrorLike,
+} from '../graphql/userErrors'
 import { Icon } from '../ui/Icon'
 import { shareCodeIn } from './shareCode'
 import styles from './Sharing.module.css'
@@ -149,7 +154,7 @@ export function ShareForm({
     if (lookedUp.current?.code === code) return lookedUp.current
     const { data } = await lookUp({ variables: { input: { code } } })
     const householdName = data?.lookUpShareCode?.householdName
-    const errors = data?.lookUpShareCode?.userErrors ?? []
+    const errors = refusalsIn(data?.lookUpShareCode)
     if (errors.length > 0) return refusalOf(errors)
     if (!householdName) return REFUSED
     lookedUp.current = { code, householdName }
@@ -164,7 +169,7 @@ export function ShareForm({
       const { data } = await offer({
         variables: { input: { profileId: profile.id, shareCode: offered.code } },
       })
-      const errors = data?.offerProfileShare?.userErrors ?? []
+      const errors = refusalsIn(data?.offerProfileShare)
       if (errors.length > 0) {
         show(refusalOf(errors))
         return

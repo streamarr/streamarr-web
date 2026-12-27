@@ -5,12 +5,14 @@ import { NotificationRetention } from './NotificationRetentionSettings'
 
 /** How long the server keeps Notifications, which a ServerAdmin sets. */
 export function NotificationSettings() {
-  const { notice, count, announce, dismiss } = usePageNotice()
+  const { notice, count, heading, announce, dismiss } = usePageNotice()
 
   return (
     <>
       <div className={styles.pageHeading}>
-        <h1>Notifications</h1>
+        <h1 ref={heading} tabIndex={-1}>
+          Notifications
+        </h1>
       </div>
       <PageNotice count={count} onDismiss={dismiss}>
         {notice}

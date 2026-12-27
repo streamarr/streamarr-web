@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { graphql, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import type {
   ChangeInvitationLifetimeMutation,
   ChangeInvitationLifetimeMutationVariables,
@@ -17,6 +17,7 @@ import type {
   ShareCodeLimitSettingQuery,
 } from '../../graphql/generated/graphql'
 import { deferred } from '../../test/deferred'
+import { comeBackOnline } from '../../test/graphqlResponses'
 import { meFixture } from '../../test/meFixture'
 import { renderAppAt } from '../../test/render'
 import { server } from '../../test/server'
@@ -436,6 +437,37 @@ describe('sharing and invitation settings', () => {
     expect(field).toHaveFocus()
   })
 
+  it('shouldShowTheServersWordsWhenItRefusesTheWholeRequest', async () => {
+    serve()
+    server.use(
+      graphql.mutation('ChangeShareCodeLimit', () =>
+        HttpResponse.json({
+          data: null,
+          errors: [{ message: 'Not allowed.', extensions: { code: 'FORBIDDEN' } }],
+        }),
+      ),
+    )
+    const { user } = renderAppAt(SHARING)
+    const field = await enterLimit(user, '30')
+
+    await user.click(saveLimit())
+
+    await waitFor(() => expect(field).toHaveAccessibleDescription('Not allowed.'))
+    expect(field).toHaveValue('30')
+  })
+
+  it('shouldMoveFocusToTheHeadingWhenTheAdminDismissesTheNotice', async () => {
+    serve()
+    const { user } = renderAppAt(SHARING)
+    await enterLimit(user, '20')
+    await user.click(saveLimit())
+    await expectNotice('Saved. A Household may hold 20 live share codes.')
+
+    await user.click(screen.getByRole('button', { name: 'Dismiss notification' }))
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Sharing and invitations' })).toHaveFocus()
+  })
+
   it('shouldKeepUnconfirmedMessageWhenAdminEditsAfterUnconfirmedSave', async () => {
     serve()
     failLimitChanges()
@@ -526,6 +558,36 @@ describe('sharing and invitation settings', () => {
     expect(await limitField()).toHaveValue('30')
     await user.click(saveLimit())
     await waitFor(() => expect(state.limitChanges).toEqual([30]))
+  })
+
+  it('shouldKeepTheSavedLimitWhenAReadFromBeforeTheSaveAnswersAfterIt', async () => {
+    const state = serve()
+    const { user } = renderAppAt(SHARING)
+    expect(await limitField()).toHaveValue('10')
+    const beforeTheSave = { asked: false, answer: deferred() }
+    onTestFinished(beforeTheSave.answer.resolve)
+    server.use(
+      graphql.query<ShareCodeLimitSettingQuery>(
+        'ShareCodeLimitSetting',
+        async () => {
+          beforeTheSave.asked = true
+          await beforeTheSave.answer.promise
+          return HttpResponse.json({ data: { shareCodeLimitSetting: limitFixture() } })
+        },
+        { once: true },
+      ),
+    )
+    comeBackOnline()
+    await waitFor(() => expect(beforeTheSave.asked).toBe(true))
+    await enterLimit(user, '20')
+    await user.click(saveLimit())
+    await expectNotice('Saved. A Household may hold 20 live share codes.')
+    const reads = state.limitReads
+
+    beforeTheSave.answer.resolve()
+
+    await waitFor(() => expect(state.limitReads).toBeGreaterThan(reads))
+    await waitFor(async () => expect(await limitField()).toHaveValue('20'))
   })
 
   it('shouldIgnoreRetryWhenASaveIsInFlight', async () => {

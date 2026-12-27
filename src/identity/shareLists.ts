@@ -60,15 +60,16 @@ export function keepsInHouseholdShares(
 }
 
 /**
- * What a change does to a list. Null leaves the list as it is, for a share of another list and for
- * a place or a share that the server could not read.
+ * What a change does to a list. Null leaves the list as it is, for a share of another list, for a
+ * place or a share that the server could not read, and for a placement of a later server's.
  */
 export function placedShare(
   { share }: Pick<ShareChange, 'share'>,
   placement: SharePlacementFieldsFragment | null,
   list: Partial<Pick<LiveShare, 'householdId' | 'profileId'>>,
 ): PlacedShare | null {
-  if (placement?.__typename !== 'ProfileShareEdge') return placement
+  if (placement?.__typename === 'RemovedFromList') return placement
+  if (placement?.__typename !== 'ProfileShareEdge') return null
   if (share?.__typename !== 'ProfileShare') return null
   const { householdId = share.householdId, profileId = share.profileId } = list
   const listed = share.householdId === householdId && share.profileId === profileId

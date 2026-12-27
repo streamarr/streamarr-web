@@ -124,6 +124,16 @@ export function refusedWith(sentence: string): Response {
   })
 }
 
+/** What the server says of a change that would succeed a moment later. */
+export const SERVER_BUSY = 'Another change is in progress; try again shortly.'
+
+/** A change the server refuses for now: what it was to change stays as it is. */
+export function serverBusy(): Response {
+  return HttpResponse.json<GraphQLResponseBody<GraphQLQuery>>({
+    errors: [{ message: SERVER_BUSY, extensions: { code: 'RESOURCE_BUSY' } }],
+  })
+}
+
 /** A resolver that gives each request the next of `answers`, then repeats the last. */
 export function answersInTurn(...answers: Answer[]) {
   const handler = {

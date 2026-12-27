@@ -1,6 +1,6 @@
 import { Button, Center, Loader } from '@mantine/core'
 import { useApolloClient, useMutation, useQuery } from '@apollo/client/react'
-import { useEffect, useRef, useState, type Ref } from 'react'
+import { useEffect, useRef, useState, type Ref, type RefObject } from 'react'
 import {
   EndProfileShareDocument,
   RevokeDeviceRegistrationDocument,
@@ -14,6 +14,7 @@ import {
 import { useLiveList } from '../graphql/liveList'
 import { readQueriesAgain } from '../graphql/readAgain'
 import { requestFailureMessage } from '../graphql/requestErrors'
+import { refusalsIn } from '../graphql/userErrors'
 import settingsStyles from '../styles/settings.module.css'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { FailurePanel, FailureRow } from '../ui/Failure'
@@ -22,10 +23,16 @@ import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
 import styles from './Sharing.module.css'
 import { SharedProfileText } from './SharedProfileText'
-import { createShareListUpdater, placedShare, placedShareId, type PlacedShare } from './shareLists'
+import {
+  createShareListUpdater,
+  placedShare,
+  placedShareId,
+  type PlacedShare,
+  type ShareChange,
+} from './shareLists'
 import { SharingSection } from './SharingSection'
 import { useConfirmedChange } from './useConfirmedChange'
-import { useMe } from './useMe'
+import { readMeAgain, useMe } from './useMe'
 import { useShareChanges } from './useShareChanges'
 
 type ListedShare = SharedWithHouseholdQuery['householdShares']['edges'][number]['node']
@@ -36,6 +43,7 @@ type Household = MeQuery['me']['household']
 type Announce = (notice: string) => void
 /** Where focus that a change takes away from a row returns to the page's heading. */
 type LiveList = Ref<HTMLUListElement>
+type PageHeading = RefObject<HTMLHeadingElement | null>
 
 const DAY = new Intl.DateTimeFormat('en', { dateStyle: 'medium' })
 
@@ -57,7 +65,7 @@ export function SharedWithUsScreen() {
       <PageNotice count={count} onDismiss={dismiss}>
         {notice}
       </PageNotice>
-      <SharedWithUsContent announce={announce} liveList={liveList} />
+      <SharedWithUsContent announce={announce} liveList={liveList} heading={heading} />
     </>
   )
 }
@@ -65,7 +73,8 @@ export function SharedWithUsScreen() {
 function SharedWithUsContent({
   announce,
   liveList,
-}: Readonly<{ announce: Announce; liveList: LiveList }>) {
+  heading,
+}: Readonly<{ announce: Announce; liveList: LiveList; heading: PageHeading }>) {
   const me = useMe()
 
   if (me.loading && !me.data) {
@@ -83,8 +92,13 @@ function SharedWithUsContent({
   const { household } = me.data.me
   return (
     <div className={styles.sections}>
-      <SharedProfiles household={household} announce={announce} liveList={liveList} />
-      <VisitorTvs household={household} announce={announce} liveList={liveList} />
+      <SharedProfiles
+        household={household}
+        announce={announce}
+        liveList={liveList}
+        heading={heading}
+      />
+      <VisitorTvs household={household} announce={announce} liveList={liveList} heading={heading} />
     </div>
   )
 }
@@ -93,10 +107,12 @@ function SharedProfiles({
   household,
   announce,
   liveList,
+  heading,
 }: Readonly<{
   household: Household
   announce: Announce
   liveList: LiveList
+  heading: PageHeading
 }>) {
   const client = useApolloClient()
   const variables = { householdId: household.id }
@@ -113,7 +129,8 @@ function SharedProfiles({
   // The shares of Personal Profiles the page has listed. A change that ends one carries no
   // Profile, and a read may already have taken it out of the list, so the page remembers them.
   const personalShares = useRef(new Set<string>())
-  // The end of someone's Personal Profile's share unlinks the TVs that person linked here.
+  // The end of someone's Personal Profile's share unlinks the TVs that person linked here, and a
+  // member who becomes a visitor keeps theirs.
   const readTheTvsAgain = () => void readQueriesAgain(client, [VisitorDevicesDocument])
   useShareChanges((change) => {
     const data = client.cache.readQuery({ query: SharedWithHouseholdDocument, variables })
@@ -122,13 +139,12 @@ function SharedProfiles({
     rememberPersonalShares(personalShares.current, data?.householdShares.edges)
     const placed = placedShare(change, change.visitorsPlacement, variables)
     if (placed) liveShares.receive(placed)
-    const elsewhere =
-      change.share?.__typename === 'ProfileShare' && change.share.householdId !== household.id
-    const left = placed?.__typename === 'RemovedFromList' && !elsewhere
+    if (!placed || !mayHoldTvs(change.share, household.id)) return
+    const left = placed.__typename === 'RemovedFromList'
+    const wasPersonal = left && personalShares.current.delete(change.shareId)
     // An ended share hides its Profile facts, so an unseen one may have unlinked visitor TVs too.
-    if (!left) return
-    const wasPersonal = personalShares.current.delete(change.shareId)
-    if (wasPersonal || prior?.profile?.personalProfile !== false) readTheTvsAgain()
+    const profile = prior?.profile ?? profileOf(change.share)
+    if (wasPersonal || profile?.personalProfile !== false) readTheTvsAgain()
   })
   // Shares start and end elsewhere, so a visit shows only the server's answer.
   const query = useQuery(SharedWithHouseholdDocument, {
@@ -142,14 +158,21 @@ function SharedProfiles({
   // A share leaves the list with the answer that ends it, as the query would leave it out.
   const active = listed?.map((edge) => edge.node).filter((share) => share.status === 'ACTIVE')
   const ending = useConfirmedChange<VisitorShare>({
-    send: async (share) =>
-      (await end({ variables: { input: { shareId: share.id } } })).data?.endProfileShare
-        ?.userErrors ?? [],
+    send: async (share) => {
+      try {
+        const { data } = await end({ variables: { input: { shareId: share.id } } })
+        return refusalsIn(data?.endProfileShare)
+      } finally {
+        readMeAgain(client)
+      }
+    },
     // Ending the share of someone's Personal Profile also unlinks the TVs that person linked here.
     listsToReadAgain: [SharedWithHouseholdDocument, VisitorDevicesDocument],
     onDone: (share) => announce(`Sharing of ${share.profile.name} ended.`),
     listed: query.error ? undefined : active,
+    hasMore: query.data?.householdShares.pageInfo.hasNextPage ?? false,
     onGone: (share) => announce(`${share.profile.name} is no longer shared here.`),
+    heading,
   })
 
   useEffect(() => rememberPersonalShares(personalShares.current, listed), [listed])
@@ -174,7 +197,7 @@ function SharedProfiles({
       title={`Profiles shared with ${household.name}`}
       failure={ending.pending ? null : ending.refusal}
     >
-      {shares.length === 0 && (
+      {shares.length === 0 && !query.data.householdShares.pageInfo.hasNextPage && (
         <p className={styles.note}>
           No Profile from another Household is shared with {household.name}.
         </p>
@@ -239,7 +262,13 @@ function VisitorTvs({
   household,
   announce,
   liveList,
-}: Readonly<{ household: Household; announce: Announce; liveList: LiveList }>) {
+  heading,
+}: Readonly<{
+  household: Household
+  announce: Announce
+  liveList: LiveList
+  heading: PageHeading
+}>) {
   // Visitors link TVs elsewhere, so a visit shows only the server's answer.
   const query = useQuery(VisitorDevicesDocument, {
     variables: { householdId: household.id },
@@ -254,15 +283,19 @@ function VisitorTvs({
     .filter((tv) => !unlinked.has(tv.id))
   const unlinking = useConfirmedChange<VisitorTv>({
     send: async (tv) =>
-      (await revoke({ variables: { input: { registrationId: tv.id } } })).data
-        ?.revokeDeviceRegistration?.userErrors ?? [],
+      refusalsIn(
+        (await revoke({ variables: { input: { registrationId: tv.id } } })).data
+          ?.revokeDeviceRegistration,
+      ),
     listsToReadAgain: [VisitorDevicesDocument],
     onDone: (tv) => {
       setUnlinked((ids) => new Set(ids).add(tv.id))
       announce(`${tv.displayName} unlinked.`)
     },
     listed: query.error ? undefined : tvs,
+    hasMore: query.data?.householdDevices.pageInfo.hasNextPage ?? false,
     onGone: (tv) => announce(`${tv.displayName} is no longer linked here.`),
+    heading,
   })
 
   if (query.loading && !query.data) {
@@ -283,7 +316,9 @@ function VisitorTvs({
       title="TVs linked by visitors"
       failure={unlinking.pending ? null : unlinking.refusal}
     >
-      {tvs.length === 0 && <p className={styles.note}>No visitor has linked a TV here.</p>}
+      {tvs.length === 0 && !query.data.householdDevices.pageInfo.hasNextPage && (
+        <p className={styles.note}>No visitor has linked a TV here.</p>
+      )}
       <ul ref={liveList} className={styles.rows}>
         {tvs.map((tv) => (
           <li key={tv.id} className={styles.row}>
@@ -412,6 +447,17 @@ function rememberPersonalShares(
   for (const { node } of edges) {
     if (node.profile?.personalProfile) remembered.add(node.id)
   }
+}
+
+/** Whether the share is or was active here: nobody links a TV by a request. Unknown when unread. */
+function mayHoldTvs(share: ShareChange['share'], householdId: string): boolean {
+  if (share?.__typename !== 'ProfileShare') return true
+  const available = share.status === 'ACTIVE' || share.status === 'ENDED'
+  return available && share.householdId === householdId
+}
+
+function profileOf(share: ShareChange['share']) {
+  return share?.__typename === 'ProfileShare' ? share.profile : null
 }
 
 function namesItsProfile(share: ListedShare): share is VisitorShare {

@@ -1,6 +1,8 @@
+import type { ObservableQuery, OperationVariables } from '@apollo/client'
 import { Button, Center, Loader, NumberInput, Select } from '@mantine/core'
 import { useRef, useState, type ReactNode } from 'react'
-import { requestFailureMessage } from '../../graphql/requestErrors'
+import { isReading, refetchAfterReadsInFlight } from '../../graphql/readAgain'
+import { requestFailureMessage, serverFailureSentence } from '../../graphql/requestErrors'
 import { userErrorMessage, type UserErrorLike } from '../../graphql/userErrors'
 import settingsStyles from '../../styles/settings.module.css'
 import { FailureRow } from '../../ui/Failure'
@@ -24,10 +26,11 @@ export type SaveAnswer =
   { kind: 'saved'; value: number } | { kind: 'refused'; message: string } | { kind: 'unconfirmed' }
 
 /** The read of a setting, as its query gives it. */
-export interface SettingRead {
+export interface SettingRead<TData, TVariables extends OperationVariables> {
   error?: unknown
   loading: boolean
   refetch: () => Promise<unknown>
+  observable: ObservableQuery<TData, TVariables>
 }
 
 /** What the page calls a setting. */
@@ -64,7 +67,7 @@ export function answerOf(
  * shows what the server last confirmed, in the largest unit that holds it whole, until the admin
  * edits it. A refused or unconfirmed save keeps the edit and says why beside it.
  */
-export function AmountSetting({
+export function AmountSetting<TData, TVariables extends OperationVariables>({
   words,
   units,
   stored,
@@ -76,16 +79,24 @@ export function AmountSetting({
   words: SettingWords
   units: Units
   stored: StoredAmount | undefined
-  read: SettingRead
+  read: SettingRead<TData, TVariables>
   saving: boolean
   save: (amount: number) => Promise<SaveAnswer>
   onSaved: (notice: string) => void
 }>) {
-  // A read that answers after a save could put the older value back, so reads and saves never
-  // overlap: Save waits for a read in flight, and Retry waits for a save in flight.
+  // A read that answers after a save could put the older value back, so Save waits for the query's
+  // own read, and Retry for a save. A read beside the query doesn't show, so another follows it.
   function retry() {
     if (saving) return
     read.refetch().catch(() => undefined)
+  }
+
+  async function saveAfterReads(amount: number): Promise<SaveAnswer> {
+    const answer = await save(amount)
+    if (isReading(read.observable)) {
+      void refetchAfterReadsInFlight(read.observable).catch(() => undefined)
+    }
+    return answer
   }
 
   if (!stored && read.error)
@@ -114,7 +125,7 @@ export function AmountSetting({
         stored={stored}
         busy={saving || read.loading}
         saving={saving}
-        save={save}
+        save={saveAfterReads}
         onSaved={onSaved}
       />
     </>
@@ -166,8 +177,9 @@ function AmountForm({
   async function attempt(next: number): Promise<SaveAnswer> {
     try {
       return await save(next)
-    } catch {
-      return { kind: 'unconfirmed' }
+    } catch (error) {
+      const words = serverFailureSentence(error)
+      return words === null ? { kind: 'unconfirmed' } : { kind: 'refused', message: words }
     }
   }
 

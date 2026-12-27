@@ -56,7 +56,13 @@ async function fixture(page: Page) {
       return reply({ libraries: [] })
     if (operationName === 'UnreadNotificationCount') return reply({ unreadNotificationCount: 0 })
     if (operationName === 'ShareOffers')
-      return reply({ householdShares: { __typename: 'ProfileShareConnection', edges: [] } })
+      return reply({
+        householdShares: {
+          __typename: 'ProfileShareConnection',
+          edges: [],
+          pageInfo: { hasNextPage: false, endCursor: null },
+        },
+      })
     if (operationName === 'ShareCodeLimitSetting')
       return reply({ shareCodeLimitSetting: state.limit })
     if (operationName === 'ChangeShareCodeLimit') {

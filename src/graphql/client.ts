@@ -13,6 +13,7 @@ import { Kind, OperationTypeNode } from 'graphql'
 import { map, Observable, type Subscription, throwError } from 'rxjs'
 import { csrfHeaders, isCsrfRejection } from '../auth/csrf'
 import generatedIntrospection from './generated/possibleTypes.json'
+import type { ShareCodeStatus } from './generated/graphql'
 import { decideAuthRoute, extractAuthContext } from './errorRouting'
 import { liveListLink } from './liveList'
 import { notificationsField } from '../notifications/notificationList'
@@ -72,6 +73,15 @@ const readableRecentlyAddedNode: FieldReadFunction<Reference | null> = (node, op
   if (!node || !options.canRead(node)) return null
   const item = options.readField<Reference | null>('item', node)
   return item && !isReadableTitle(item, options) ? null : node
+}
+
+/**
+ * A share code's status only goes forward, so a read from before can't undo it. A use, a withdrawal
+ * and an invalidation are final. The server works out an expiry as it reads, so they can follow it.
+ */
+function laterStatus(known: ShareCodeStatus | undefined, read: ShareCodeStatus): ShareCodeStatus {
+  if (known === undefined || known === 'LIVE') return read
+  return known === 'EXPIRED' && read !== 'LIVE' ? read : known
 }
 
 function discardResponsesSentBeforeStoreReset(cache: ResetCountingCache) {
@@ -289,6 +299,7 @@ export function createApolloClient(
           notifications: notificationsField,
         },
       },
+      ShareCode: { fields: { status: { merge: laterStatus } } },
       // One Me per session, which screens read in parts: each part adds to it, never replaces it.
       Me: { merge: true },
       Library: {

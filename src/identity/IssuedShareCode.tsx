@@ -1,5 +1,5 @@
 import { Button } from '@mantine/core'
-import { type Ref, useEffect, useId, useRef, useState } from 'react'
+import { type Ref, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ShareCodeStatus } from '../graphql/generated/graphql'
 import { requestFailureMessage } from '../graphql/requestErrors'
 import { shareCodeLink } from './shareCode'
@@ -43,6 +43,7 @@ export function IssuedShareCode({
 }>) {
   const [failure, setFailure] = useState<string | null>(null)
   const shown = useRef<HTMLParagraphElement>(null)
+  const copyActions = useRef<HTMLDivElement>(null)
   const sentence = useId()
   const live = status === 'LIVE' && code !== null
 
@@ -50,6 +51,13 @@ export function IssuedShareCode({
   useEffect(() => {
     shown.current?.focus()
   }, [])
+
+  // The copy actions stop with the code, and the browser drops the focus of one that had it.
+  useLayoutEffect(() => {
+    const focused = document.activeElement
+    if (live || !copyActions.current?.contains(focused)) return
+    if (focused?.matches(':disabled')) shown.current?.focus()
+  }, [live])
 
   async function copy(text: string, notice: string, failed: string) {
     setFailure(null)
@@ -69,7 +77,7 @@ export function IssuedShareCode({
         className={live ? styles.code : styles.once}
         tabIndex={-1}
         aria-describedby={live ? sentence : undefined}
-        role={live ? undefined : 'status'}
+        aria-live="polite"
       >
         {live ? code : endedCodeMessage(status)}
       </p>
@@ -94,7 +102,7 @@ export function IssuedShareCode({
         </div>
       )}
       {/* At phone width, as in the review of an offer: Copy code across a line, the others under it. */}
-      <div className={`${sharingStyles.actions} ${sharingStyles.leadingActions}`}>
+      <div ref={copyActions} className={`${sharingStyles.actions} ${sharingStyles.leadingActions}`}>
         <Button
           disabled={!live}
           onClick={() =>

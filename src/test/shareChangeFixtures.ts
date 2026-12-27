@@ -47,6 +47,7 @@ export function liveShare(overrides: Partial<LiveShareFixture> = {}): LiveShareF
 
 /** The fields that the target Household's admins no longer see once a share is over. */
 export const HIDDEN_ONCE_OVER = {
+  expiresAt: null,
   profile: null,
   visitor: null,
   offeredByDisplayName: null,
@@ -72,7 +73,8 @@ export function shareChanged(shareId: string, share: LiveShare | null) {
         offersPlacement: placement(pending),
         visitorsPlacement: placement(share?.status === 'ACTIVE' && share.visitor === true),
         profileLivePlacement: placement(live),
-        profileEarlierPlacement: placement(share !== null && !live),
+        // Whoever no longer sees the Profile has no list of what became of its shares.
+        profileEarlierPlacement: placement(!live && share?.profile != null),
       },
     },
   }

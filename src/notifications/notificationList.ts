@@ -84,8 +84,8 @@ interface StoredList<TEdge extends { orderKey: string }> {
 
 /**
  * What the cache keeps when a list is written over the one it holds. A read of the newest page
- * keeps the older pages after it, so a list read again keeps what the reader has scrolled through.
- * Any other write holds the whole list and takes its place.
+ * keeps the older pages after it, so a list read again keeps what the reader has scrolled through,
+ * unless more arrived than the page holds. Any other write holds the whole list, or starts it anew.
  */
 export function keepOlderPages<TEdge extends { orderKey: string }>(
   existing: StoredList<TEdge> | undefined,
@@ -95,6 +95,8 @@ export function keepOlderPages<TEdge extends { orderKey: string }>(
   const last = incoming.edges.findLast((edge) => edge !== null)
   if (!existing || !last || !incoming.pageInfo.hasNextPage) return incoming
   if (existing.pageInfo.endCursor === incoming.pageInfo.endCursor) return incoming
+  // Rows that the list lacks may follow a last row that it doesn't hold.
+  if (!existing.edges.some((edge) => edge?.orderKey === last.orderKey)) return incoming
   const held = new Set(incoming.edges.map((edge) => edge && idOf(edge)))
   const older = existing.edges.filter(
     (edge) => edge !== null && edge.orderKey > last.orderKey && !held.has(idOf(edge)),

@@ -380,4 +380,21 @@ describe('apollo client', () => {
       },
     })
   })
+
+  // The server works out EXPIRED as it reads, so a withdrawal on its way can still come after it.
+  it('shouldKeepTheLatestEndOfAShareCodeWhenAReadStillSaysItIsLive', () => {
+    const { cache } = createApolloClient(vi.fn())
+    const fragment = gql`
+      fragment CodeStatus on ShareCode {
+        id
+        status
+      }
+    `
+    const known = ['EXPIRED', 'WITHDRAWN', 'LIVE'].map((status) => {
+      cache.writeFragment({ fragment, data: { __typename: 'ShareCode', id: 'c1', status } })
+      return cache.readFragment<{ status: string }>({ fragment, id: 'ShareCode:c1' })?.status
+    })
+
+    expect(known).toEqual(['EXPIRED', 'WITHDRAWN', 'WITHDRAWN'])
+  })
 })

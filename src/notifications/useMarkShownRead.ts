@@ -6,7 +6,7 @@ import {
 } from '../graphql/generated/graphql'
 import { boundToCurrentIdentity } from '../graphql/client'
 import { requestFailureMessage } from '../graphql/requestErrors'
-import { userErrorMessage } from '../graphql/userErrors'
+import { refusalsIn, userErrorMessage } from '../graphql/userErrors'
 
 type Shown = Pick<NotificationFieldsFragment, '__typename' | 'id' | 'unread'>
 
@@ -36,9 +36,9 @@ export function useMarkShownRead(markSent: () => (count: number) => void) {
               }
             },
           })
+          const [refusal] = refusalsIn(data?.markNotificationsRead)
           const count = data?.markNotificationsRead?.unreadNotificationCount
           if (typeof count === 'number') answered(count)
-          const refusal = data?.markNotificationsRead?.userErrors[0]
           return refusal ? userErrorMessage(refusal) : null
         } catch (error: unknown) {
           return requestFailureMessage(error, "Couldn't mark notifications as read.")

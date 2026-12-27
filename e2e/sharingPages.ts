@@ -79,7 +79,7 @@ export const THREE_OFFERS = {
       offeredBy: 'Mara',
       overrides: {
         expiresAt: inDays(3),
-        profile: sharedProfile('profile-leo', 'Leo', { kind: 'CHILD', restricted: true }),
+        profile: sharedProfile('profile-leo', 'Leo', { kind: 'KID', restricted: true }),
       },
     }),
     offer({ id: 'alex', name: 'Alex', offeredBy: 'Leo', overrides: { expiresAt: inDays(1) } }),
@@ -178,7 +178,7 @@ export const SHARED_WITH_US = {
       name: 'Leo',
       offeredBy: 'Mara',
       overrides: {
-        profile: sharedProfile('profile-leo', 'Leo', { kind: 'CHILD', restricted: true }),
+        profile: sharedProfile('profile-leo', 'Leo', { kind: 'KID', restricted: true }),
       },
     }),
   ]),

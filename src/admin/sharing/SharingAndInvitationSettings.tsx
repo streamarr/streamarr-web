@@ -55,7 +55,7 @@ const INVITATION_LIFETIME: SettingWords = {
 
 /** The server-wide rules for share codes, invitations and offers, which a ServerAdmin sets. */
 export function SharingAndInvitationSettings() {
-  const { notice, count, announce, dismiss } = usePageNotice()
+  const { notice, count, heading, announce, dismiss } = usePageNotice()
   // A save leaves the page as it was, so its notice keeps focus where the admin is.
   const onSaved = (text: string) => announce(text, { inPlace: true })
 
@@ -63,7 +63,9 @@ export function SharingAndInvitationSettings() {
     <>
       <div className={styles.pageHeading}>
         <div className={sectionStyles.heading}>
-          <h1>Sharing and invitations</h1>
+          <h1 ref={heading} tabIndex={-1}>
+            Sharing and invitations
+          </h1>
           {/* The server reads a lifetime and the limit when it issues a code, an invitation or an
               offer. */}
           <p className={sectionStyles.fact}>A change applies to what is issued after it.</p>

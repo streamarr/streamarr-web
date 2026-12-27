@@ -1,6 +1,7 @@
 import { screen, waitFor } from '@testing-library/react'
 import { graphql, http, HttpResponse } from 'msw'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { deferred } from '../test/deferred'
 import { failsOnceThen } from '../test/graphqlResponses'
 import { HOUSEHOLD_ID, meFixture, PROFILE_ID, profileFixture } from '../test/meFixture'
 import { renderWithProviders } from '../test/render'
@@ -51,6 +52,57 @@ describe('Picker', () => {
     await user.click(await screen.findByRole('button', { name: /Alex/ }))
 
     await waitFor(() => expect(onProfileSelected).toHaveBeenCalledWith(TOKENS))
+  })
+
+  it('shouldTakeNoOtherChoiceWhileOneIsOnItsWay', async () => {
+    const answer = deferred()
+    onTestFinished(answer.resolve)
+    const chosen: string[] = []
+    server.use(
+      graphql.query('Me', () =>
+        HttpResponse.json({
+          data: {
+            me: meFixture({
+              profiles: [
+                profileFixture(),
+                profileFixture({ id: 'p-mara', name: 'Mara', personal: false }),
+                profileFixture({
+                  id: 'p-toni',
+                  name: 'Toni',
+                  personal: false,
+                  pinConfigured: true,
+                }),
+              ],
+              usableHouseholds: [
+                { id: HOUSEHOLD_ID, name: 'Smith Family', membership: true },
+                { id: OTHER_HOUSEHOLD_ID, name: 'Cabin', membership: false },
+              ],
+            }),
+          },
+        }),
+      ),
+      http.post('/api/auth/select-profile', async ({ request }) => {
+        chosen.push(((await request.json()) as { profileId: string }).profileId)
+        await answer.promise
+        return HttpResponse.json(TOKENS)
+      }),
+      http.post('/api/auth/select-household', () => {
+        chosen.push('Cabin')
+        return HttpResponse.json(TOKENS)
+      }),
+    )
+    const onProfileSelected = vi.fn()
+    const { user } = renderWithProviders(<PickerHarness onProfileSelected={onProfileSelected} />)
+    await user.click(await screen.findByRole('button', { name: /Alex/ }))
+
+    await user.click(screen.getByRole('button', { name: /Mara/ }))
+    await user.click(screen.getByText('Cabin'))
+    await user.click(screen.getByRole('button', { name: /Toni/ }))
+
+    expect(screen.queryByLabelText('PIN')).not.toBeInTheDocument()
+    answer.resolve()
+    await waitFor(() => expect(onProfileSelected).toHaveBeenCalledOnce())
+    expect(chosen).toEqual([PROFILE_ID])
   })
 
   it('shouldGateAProtectedProfileBehindItsPin', async () => {

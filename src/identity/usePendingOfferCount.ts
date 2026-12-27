@@ -6,7 +6,6 @@ import {
   type PendingOfferCountQuery,
 } from '../graphql/generated/graphql'
 import { useLiveList } from '../graphql/liveList'
-import { responsePathHasError } from '../graphql/responseErrors'
 import { useLiveChanges } from '../graphql/useLiveChanges'
 
 /** The server's whole waiting-offer count, kept current even before the first read succeeds. */
@@ -27,8 +26,7 @@ export function usePendingOfferCount({
   })
   useLiveChanges(
     PendingOfferCountChangedDocument,
-    ({ data, error }) => {
-      if (responsePathHasError(error, ['profileShareChanged', 'pendingOfferCount'])) return
+    ({ data }) => {
       const count = data?.profileShareChanged?.pendingOfferCount
       if (typeof count === 'number') live.receive(count)
     },

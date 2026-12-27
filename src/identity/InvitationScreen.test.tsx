@@ -10,11 +10,11 @@ const CODE = 'pub-1234.super-secret'
 const PREVIEW = invitationPreviewFixture()
 const TOKENS = { accessTokenExpiresAt: '2026-08-20T12:10:00Z', scope: 'account' }
 
-function serverKnowsTheCode() {
+function serverKnowsTheCode(preview = PREVIEW) {
   server.use(
     http.post('/api/auth/invitation/lookup', async ({ request }) => {
       expect(await request.json()).toEqual({ code: CODE })
-      return HttpResponse.json(PREVIEW)
+      return HttpResponse.json(preview)
     }),
   )
 }
@@ -134,6 +134,13 @@ describe('InvitationScreen', () => {
     const invited = await screen.findByRole('region', { name: 'Kai' })
     expect(within(invited).getByText('Member')).toBeInTheDocument()
     expect(within(invited).queryByText('MEMBER')).not.toBeInTheDocument()
+  })
+
+  it('shouldNameAKidsProfileAsThePickerDoesWhenAnInvitationIsReviewed', async () => {
+    serverKnowsTheCode(invitationPreviewFixture({ profileKind: 'KID' }))
+    renderWithProviders(<InvitationScreen initialCode={CODE} onAccepted={vi.fn()} />)
+
+    expect(await screen.findByText('Kids')).toBeVisible()
   })
 
   it('shouldNameTheConnectingSectionWhenAnExistingProfileIsLinked', async () => {
