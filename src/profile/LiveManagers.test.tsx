@@ -293,6 +293,29 @@ describe('the open list of a Profile’s managers', () => {
     expect(changes.isFollowed()).toBe(true)
   })
 
+  it('shouldFollowTheListsAgainWhenThePersonManagesTheProfileAgainRightAfterARefusal', async () => {
+    const { changes } = await follow(ROBIN)
+
+    // The server refuses for good, and the reads that follow find the person managing it again.
+    changes.refuse()
+
+    await changes.followed()
+    changes.manager(managerEdge(KIM_MANAGES))
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Kim']))
+  })
+
+  it('shouldFollowTheListsAgainWhenARetrySucceedsAfterARefusalAndAFailedRead', async () => {
+    const { changes, user } = await follow(ROBIN)
+    server.use(graphql.query('ProfileManagers', networkFailure, { once: true }))
+
+    changes.refuse()
+    await user.click(await screen.findByRole('button', { name: 'Retry' }))
+
+    await changes.followed()
+    changes.manager(managerEdge(KIM_MANAGES))
+    await waitFor(async () => expect(await listed()).toEqual(['Alex', 'Kim']))
+  })
+
   it('shouldApplyAChangeAlsoAfterAReadThatFailed', async () => {
     const { changes, user } = await follow(ROBIN, {
       managers: [ALEX_MANAGES, KIM_MANAGES],
@@ -666,6 +689,19 @@ describe('the end of the person’s own management while its list is open', () =
     await status('You no longer manage Robin.')
     expect(seen().filter((text) => text.includes('no longer waits for an answer'))).toEqual([])
     expect(screen.queryByRole('region', { name: 'Managers' })).not.toBeInTheDocument()
+  })
+
+  it('shouldSaySoAndFollowNothingWhenTheServerRefusesTheChanges', async () => {
+    const { changes, socket, state } = await follow(ROBIN, { options: { watching: ROBIN } })
+    state.managed = [ALEX, SAM]
+    failReadsOfTheRight()
+    const before = socket.state.subscribes.length
+
+    changes.refuse()
+
+    await status('You no longer manage Robin.')
+    expect(changes.isFollowed()).toBe(false)
+    expect(socket.state.subscribes.slice(before)).toEqual([])
   })
 
   // A ServerAdmin still reads the list, so the change that ends their management arrives.
