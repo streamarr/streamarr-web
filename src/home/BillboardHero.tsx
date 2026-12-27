@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import type { CSSProperties } from 'react'
+import { accentVariables } from '../media/ambientTheme'
 import { MediaImage } from '../media/MediaImage'
 import type { BillboardContent } from './billboardContent'
 import styles from './BillboardHero.module.css'
@@ -10,7 +11,7 @@ export function BillboardHero({ content }: Readonly<{ content: BillboardContent 
   return (
     <div
       className={styles.hero}
-      style={accentVariables(content)}
+      style={accentOf(content)}
       data-testid="billboard-hero"
       data-color-scheme="dark"
     >
@@ -53,12 +54,6 @@ export function BillboardHero({ content }: Readonly<{ content: BillboardContent 
 
 // The primary action takes the featured title's accent; without one it keeps the neutral
 // selection color (principle 10.3). Only the action reads these, so Home itself stays neutral.
-function accentVariables({ ambientTheme }: BillboardContent): CSSProperties | undefined {
-  if (!ambientTheme) {
-    return undefined
-  }
-  return {
-    '--ambient-accent': ambientTheme.accent,
-    '--ambient-on-accent': ambientTheme.onAccent,
-  } as CSSProperties
+function accentOf({ ambientTheme }: BillboardContent): CSSProperties | undefined {
+  return ambientTheme ? (accentVariables(ambientTheme) as CSSProperties) : undefined
 }

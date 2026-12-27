@@ -8,6 +8,9 @@ import sharingStyles from './Sharing.module.css'
 
 const UNTIL = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' })
 
+/** What the page says once a copy worked, or that it failed and what the person can do instead. */
+type CopyWords = Readonly<{ notice: string; failed: string; instead: string }>
+
 /** The browser's clipboard, or null where it gives none, as on a page served over plain http. */
 export type CodeClipboard = Pick<Clipboard, 'writeText'> | null
 
@@ -59,15 +62,22 @@ export function IssuedShareCode({
     if (focused?.matches(':disabled')) shown.current?.focus()
   }, [live])
 
-  async function copy(text: string, notice: string, failed: string) {
+  async function copy(text: string, { notice, failed, instead }: CopyWords) {
     setFailure(null)
-    if (await copied(clipboard, text)) {
+    const refusal = await copyRefusal(clipboard, text)
+    if (refusal === null) {
       onCopied(notice)
       return
     }
-    setFailure(failed)
-    // Selected, so the person can copy the code themselves.
-    if (shown.current) document.getSelection()?.selectAllChildren(shown.current)
+    // The older way to copy needs a selection. If it fails too, the person copies the selected code.
+    const selection = document.getSelection()
+    if (shown.current) selection?.selectAllChildren(shown.current)
+    if (copyInPlaceOfSelection(text)) {
+      selection?.removeAllRanges()
+      onCopied(notice)
+      return
+    }
+    setFailure(`${failed} ${refusal} ${instead}`)
   }
 
   return (
@@ -101,17 +111,17 @@ export function IssuedShareCode({
           </Button>
         </div>
       )}
-      {/* At phone width, as in the review of an offer: Copy code across a line, the others under it. */}
+      {/* At phone width: Copy code across a line, the others under it. */}
       <div ref={copyActions} className={`${sharingStyles.actions} ${sharingStyles.leadingActions}`}>
         <Button
           disabled={!live}
           onClick={() =>
             code !== null &&
-            void copy(
-              code,
-              'Code copied.',
-              "Couldn't copy the code. Select it and copy it yourself.",
-            )
+            void copy(code, {
+              notice: 'Code copied.',
+              failed: "Couldn't copy the code.",
+              instead: 'The code is selected, so you can copy it yourself.',
+            })
           }
         >
           Copy code
@@ -121,11 +131,11 @@ export function IssuedShareCode({
           disabled={!live}
           onClick={() =>
             code !== null &&
-            void copy(
-              shareCodeLink(code, origin),
-              'Link copied.',
-              "Couldn't copy the link. Select the code and give it instead.",
-            )
+            void copy(shareCodeLink(code, origin), {
+              notice: 'Link copied.',
+              failed: "Couldn't copy the link.",
+              instead: 'The code is selected, so you can copy it and give that instead.',
+            })
           }
         >
           Copy link
@@ -141,7 +151,7 @@ export function IssuedShareCode({
 function endedCodeMessage(status: ShareCodeStatus | null): string {
   switch (status) {
     case 'SPENT':
-      return 'Someone used this share code to offer a Profile. Check Share invitations for any offers waiting for your answer.'
+      return 'Someone used this code to request sharing a Profile with your Household. Accept or decline it in Pending share requests.'
     case 'WITHDRAWN':
       return 'This share code was withdrawn. To share again, issue a new share code.'
     case 'EXPIRED':
@@ -153,12 +163,39 @@ function endedCodeMessage(status: ShareCodeStatus | null): string {
   }
 }
 
-async function copied(clipboard: CodeClipboard, text: string): Promise<boolean> {
-  if (!clipboard) return false
+/** Copies the text to the clipboard, and answers null, or why the browser did not copy it. */
+async function copyRefusal(clipboard: CodeClipboard, text: string): Promise<string | null> {
+  if (!clipboard) return 'This page uses HTTP, and your browser lets a page copy only over HTTPS.'
   try {
     await clipboard.writeText(text)
-    return true
-  } catch {
-    return false
+    return null
+  } catch (error) {
+    return isBlocked(error)
+      ? 'Your browser blocked this site from using the clipboard.'
+      : 'Your browser could not reach the clipboard.'
   }
+}
+
+function isBlocked(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'NotAllowedError'
+}
+
+/**
+ * Copies the text the older way, which also works on a page served over plain http: the browser
+ * copies what is selected, and the page puts the text in its place. Answers whether it was copied.
+ */
+function copyInPlaceOfSelection(text: string): boolean {
+  // The method is deprecated, so a browser may come without it.
+  const page: { execCommand?: (command: 'copy') => boolean } = document
+  let placed = false
+  const place = (event: ClipboardEvent) => {
+    if (!event.clipboardData) return
+    event.clipboardData.setData('text/plain', text)
+    event.preventDefault()
+    placed = true
+  }
+  document.addEventListener('copy', place)
+  const copied = page.execCommand?.('copy') ?? false
+  document.removeEventListener('copy', place)
+  return copied && placed
 }

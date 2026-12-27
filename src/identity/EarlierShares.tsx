@@ -43,7 +43,7 @@ export function EarlierShares({
         onClick={onToggle}
       >
         <Icon name={open ? 'chevron-up' : 'chevron-down'} size={16} />
-        Earlier invitations and shares
+        Earlier share requests
       </button>
       {open && (
         <EarlierList
@@ -87,14 +87,14 @@ function EarlierList({
   if (loading && shares.length === 0) {
     return (
       <Center id={id} h={80}>
-        <Loader role="status" aria-label="Loading earlier offers and shares" />
+        <Loader role="status" aria-label="Loading earlier share requests" />
       </Center>
     )
   }
   if (shares.length === 0) {
     return (
       <p id={id} className={styles.note}>
-        No earlier offers or shares.
+        No earlier share requests.
       </p>
     )
   }
@@ -130,9 +130,13 @@ function outcome(share: ProfileShareRow): string {
     case 'REJECTED':
       return 'Declined'
     case 'ENDED':
-      return share.endedAt ? `Ended ${DAY.format(new Date(share.endedAt))}` : 'Ended'
+      return share.endedAt
+        ? `Shared until ${DAY.format(new Date(share.endedAt))}`
+        : 'No longer shared'
     case 'INVALIDATED':
-      return share.invalidationReason ? `Withdrawn: ${share.invalidationReason}` : 'Withdrawn'
+      return share.invalidationReason
+        ? `No longer valid: ${share.invalidationReason}`
+        : 'No longer valid'
     default:
       return enumLabel(share.status)
   }

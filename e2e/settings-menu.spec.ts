@@ -1,13 +1,10 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 import { STUB_URL } from './ports'
 
 // The settings menu is at its narrowest beside the page between 761 and 1200 pixels.
 test.use({ serviceWorkers: 'block', viewport: { width: 1024, height: 768 } })
 
-test('the Household settings menu shows its title on one line where the menu is narrowest', async ({
-  page,
-  request,
-}) => {
+test.beforeEach(async ({ page, request }) => {
   await request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })
   await request.post(`${STUB_URL}/api/auth/refresh`)
   await page.route('**/graphql', async (route) => {
@@ -25,17 +22,41 @@ test('the Household settings menu shows its title on one line where the menu is 
       },
     })
   })
+})
 
+test('the Household settings menu shows its title on one line where the menu is narrowest', async ({
+  page,
+}) => {
   await page.goto('/settings/household/offers')
   const title = page
     .getByRole('navigation', { name: 'Household settings' })
     .getByText('Household settings', { exact: true })
   await expect(title).toBeVisible()
 
-  const lineCount = await title.evaluate((element) => {
-    const text = document.createRange()
-    text.selectNodeContents(element)
-    return text.getClientRects().length
-  })
-  expect(lineCount).toBe(1)
+  expect(await linesOf(title)).toBe(1)
 })
+
+for (const width of [768, 1024, 1280]) {
+  test(`the Household settings menu shows each page's name on one line at ${width} pixels wide`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 768 })
+    await page.goto('/settings/household/offers')
+    const menu = page.getByRole('navigation', { name: 'Household settings' })
+
+    for (const name of ['Share codes', 'Pending share requests', 'Shared with us']) {
+      const entry = menu.getByRole('link', { name, exact: true })
+      await expect(entry).toBeVisible()
+      expect(await linesOf(entry), name).toBe(1)
+    }
+  })
+}
+
+/** On how many lines the element's text stands. */
+function linesOf(text: Locator) {
+  return text.evaluate((element) => {
+    const range = document.createRange()
+    range.selectNodeContents(element.lastChild ?? element)
+    return range.getClientRects().length
+  })
+}

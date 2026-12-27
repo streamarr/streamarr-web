@@ -1,0 +1,92 @@
+/* A pending share request, on the brand blue. */
+.request {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-16);
+  padding: var(--spacing-20);
+  border-radius: var(--radius-xl);
+  background: var(--selection-active);
+  color: var(--text-on-selection);
+
+  & + *,
+  * + & {
+    margin-top: var(--spacing-14);
+  }
+
+  /* Inside the card, blue and white change places, so the buttons, the text and the focus ring of
+     the page all stay visible on it. */
+  & > :is(.subject, .decision) {
+    --selection-active: var(--color-white);
+    --text-on-selection: var(--color-blue-deep);
+    --indicator-active-track: var(--color-white);
+    --text-primary: var(--color-white);
+    --text-secondary: color-mix(in srgb, var(--color-white) 84%, transparent);
+    --text-tertiary: color-mix(in srgb, var(--color-white) 60%, transparent);
+    --surface-panel: color-mix(in srgb, var(--color-white) 8%, transparent);
+    --surface-panel-strong: color-mix(in srgb, var(--color-white) 16%, transparent);
+    --surface-panel-heavy: color-mix(in srgb, var(--color-white) 24%, transparent);
+  }
+}
+
+.subject {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-16);
+  min-width: 0;
+}
+
+.mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-lg);
+  background: var(--selection-active);
+  color: var(--text-on-selection);
+  font-size: var(--font-size-subtitle);
+  font-weight: var(--font-weight-semibold);
+}
+
+.words {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
+  min-width: 0;
+}
+
+.name {
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-4) var(--spacing-12);
+}
+
+.facts,
+.expiry {
+  color: var(--text-secondary);
+  font-size: var(--font-size-body);
+}
+
+.decision {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-12) var(--spacing-20);
+}
+
+/* At phone width the decision goes under the name, so the name keeps the card's width. */
+@media (max-width: 760px) {
+  .request {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

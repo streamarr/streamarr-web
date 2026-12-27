@@ -143,8 +143,12 @@ function serveLists(shares: ShareNode[], devices: DeviceNode[]) {
   server.use(
     graphql.query('Me', () => HttpResponse.json({ data: { me: meFixture() } })),
     graphql.query('Libraries', () => HttpResponse.json({ data: { libraries: [] } })),
-    // Household settings open on Share offers, the way back to this page.
-    graphql.query('ShareOffers', () => HttpResponse.json({ data: sharesData() })),
+    // Household settings open on Share codes, the way back to this page.
+    graphql.query('HouseholdShareCodes', () =>
+      HttpResponse.json({
+        data: { householdShareCodes: { __typename: 'ShareCodeConnection', edges: [] } },
+      }),
+    ),
     graphql.query('SharedWithHousehold', ({ variables }) => {
       expect(variables).toEqual({ householdId: HOUSEHOLD_ID })
       return HttpResponse.json({ data: sharesData(shares) })
@@ -254,9 +258,11 @@ describe('Shared with us', () => {
     await user.click(await within(profiles).findByRole('button', { name: 'Load more Profiles' }))
 
     expect(
-      await within(profiles).findByRole('button', { name: 'End share of Visitor 51' }),
+      await within(profiles).findByRole('button', { name: "Stop sharing Visitor 51's Profile" }),
     ).toBeEnabled()
-    expect(within(profiles).getByRole('button', { name: 'End share of Visitor 1' })).toBeEnabled()
+    expect(
+      within(profiles).getByRole('button', { name: "Stop sharing Visitor 1's Profile" }),
+    ).toBeEnabled()
     expect(
       within(profiles).queryByRole('button', { name: 'Load more Profiles' }),
     ).not.toBeInTheDocument()
@@ -304,7 +310,7 @@ describe('Shared with us', () => {
     expect(within(tvs).queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('shouldListSharedWithUsAfterShareCodesWhenHouseholdSettingsOpen', async () => {
+  it('shouldListSharedWithUsLastWhenHouseholdSettingsOpen', async () => {
     serve()
     renderAppAt(VISITORS)
 
@@ -313,7 +319,7 @@ describe('Shared with us', () => {
       within(menu)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Share invitations', 'Share codes', 'Shared with us'])
+    ).toEqual(['Share codes', 'Pending share requests', 'Shared with us'])
     expect(within(menu).getByRole('link', { name: 'Shared with us' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -374,11 +380,13 @@ describe('Shared with us', () => {
     )
     const { user } = renderAppAt(VISITORS)
 
-    await user.click(await screen.findByRole('button', { name: 'End share of Alex' }))
+    await user.click(await screen.findByRole('button', { name: "Stop sharing Alex's Profile" }))
 
-    const dialog = screen.getByRole('dialog', { name: 'End the share of Alex?' })
+    const dialog = screen.getByRole('dialog', {
+      name: "Stop sharing Alex's Profile with Smith Family?",
+    })
     expect(dialog).toHaveTextContent(
-      'Alex stops being available in Smith Family, and anyone using it here returns to the Profile picker.',
+      "Alex's Profile stops being available in Smith Family, and anyone using it here returns to the Profile picker.",
     )
     expect(dialog).not.toHaveTextContent('TV')
 
@@ -392,7 +400,7 @@ describe('Shared with us', () => {
     serve([share({ profile: sharedProfile({ personalProfile: true }) })])
     const { user } = renderAppAt(VISITORS)
 
-    await user.click(await screen.findByRole('button', { name: 'End share of Alex' }))
+    await user.click(await screen.findByRole('button', { name: "Stop sharing Alex's Profile" }))
 
     expect(screen.getByRole('dialog')).toHaveTextContent(
       "This is someone's Personal Profile, so that person can no longer use Smith Family, and the TVs they linked here are unlinked.",
@@ -400,8 +408,8 @@ describe('Shared with us', () => {
   })
 
   it.each<[string, WayOut]>([
-    ['End share of Alex', 'Cancel'],
-    ['End share of Alex', 'Escape'],
+    ["Stop sharing Alex's Profile", 'Cancel'],
+    ["Stop sharing Alex's Profile", 'Escape'],
     ['Unlink Living room TV', 'Cancel'],
     ['Unlink Living room TV', 'Escape'],
   ])(
@@ -432,10 +440,12 @@ describe('Shared with us', () => {
     )
     const { user } = renderAppAt(VISITORS)
 
-    await user.click(await screen.findByRole('button', { name: 'End share of Alex' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
+    await user.click(await screen.findByRole('button', { name: "Stop sharing Alex's Profile" }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
+    )
 
-    await noticed('Sharing of Alex ended.')
+    await noticed("You stopped sharing Alex's Profile with Smith Family.")
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(
       await screen.findByText('No Profile from another Household is shared with Smith Family.'),
@@ -458,9 +468,11 @@ describe('Shared with us', () => {
       }),
     )
     const { user } = renderAppAt(VISITORS)
-    await user.click(await screen.findByRole('button', { name: 'End share of Alex' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
-    await noticed('Sharing of Alex ended.')
+    await user.click(await screen.findByRole('button', { name: "Stop sharing Alex's Profile" }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
+    )
+    await noticed("You stopped sharing Alex's Profile with Smith Family.")
 
     await user.click(screen.getByRole('button', { name: /^Profile menu/ }))
 
@@ -500,9 +512,11 @@ describe('Shared with us', () => {
     const tvs = await devicesRegion()
     await within(tvs).findByRole('button', { name: 'Unlink Living room TV' })
 
-    await user.click(await screen.findByRole('button', { name: 'End share of Alex' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
-    await noticed('Sharing of Alex ended.')
+    await user.click(await screen.findByRole('button', { name: "Stop sharing Alex's Profile" }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
+    )
+    await noticed("You stopped sharing Alex's Profile with Smith Family.")
 
     await waitFor(() =>
       expect(
@@ -529,18 +543,20 @@ describe('Shared with us', () => {
       ),
     )
     const { user } = renderAppAt(VISITORS)
-    const endAlex = await screen.findByRole('button', { name: 'End share of Alex' })
+    const endAlex = await screen.findByRole('button', { name: "Stop sharing Alex's Profile" })
     comeBackOnline()
     await waitFor(() => expect(shares.calls).toBe(2))
 
     await user.click(endAlex)
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
+    )
     // The page reads the TVs again, and the shares too, once the server takes the end. So the read
     // of the shares after the end has started by the time the server sees the third read of TVs.
     await waitFor(() => expect(devices.calls).toBe(3))
     fromBefore.release()
 
-    await noticed('Sharing of Alex ended.')
+    await noticed("You stopped sharing Alex's Profile with Smith Family.")
     expect(
       await screen.findByText('No Profile from another Household is shared with Smith Family.'),
     ).toBeVisible()
@@ -562,10 +578,12 @@ describe('Shared with us', () => {
     const { user } = renderAppAt(VISITORS)
     await screen.findByRole('button', { name: 'Unlink Living room TV' })
 
-    await user.click(await screen.findByRole('button', { name: 'End share of Alex' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
+    await user.click(await screen.findByRole('button', { name: "Stop sharing Alex's Profile" }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
+    )
 
-    await noticed('Sharing of Alex ended.')
+    await noticed("You stopped sharing Alex's Profile with Smith Family.")
     expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
   })
 
@@ -584,12 +602,14 @@ describe('Shared with us', () => {
     const { user } = renderAppAt(VISITORS)
     await screen.findByRole('button', { name: 'Unlink Living room TV' })
 
-    await user.click(await screen.findByRole('button', { name: 'End share of Alex' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
+    await user.click(await screen.findByRole('button', { name: "Stop sharing Alex's Profile" }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
+    )
 
     expect(await screen.findByText("Couldn't load the TVs linked here.")).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Unlink Living room TV' })).not.toBeInTheDocument()
-    await noticed('Sharing of Alex ended.')
+    await noticed("You stopped sharing Alex's Profile with Smith Family.")
   })
 
   it('shouldTakeTheShareOutAndCloseTheConfirmationWhenTheSharesAreStillBeingReadAgain', async () => {
@@ -604,16 +624,18 @@ describe('Shared with us', () => {
       }),
     )
     const { user } = renderAppAt(VISITORS)
-    const end = await screen.findByRole('button', { name: 'End share of Alex' })
+    const end = await screen.findByRole('button', { name: "Stop sharing Alex's Profile" })
     await user.click(end)
     const focuses = focusesOf(end)
     const reread = reads.holdNext()
 
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
+    )
     await reread.arrived
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await noticed('Sharing of Alex ended.')
+    await noticed("You stopped sharing Alex's Profile with Smith Family.")
     expect(
       screen.getByText('No Profile from another Household is shared with Smith Family.'),
     ).toBeVisible()
@@ -638,14 +660,16 @@ describe('Shared with us', () => {
       }),
     )
     const { user } = renderAppAt(VISITORS)
-    await user.click(await screen.findByRole('button', { name: 'End share of Alex' }))
+    await user.click(await screen.findByRole('button', { name: "Stop sharing Alex's Profile" }))
     const reread = reads.holdNext()
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
+    )
     await reread.arrived
-    await noticed('Sharing of Alex ended.')
+    await noticed("You stopped sharing Alex's Profile with Smith Family.")
 
-    await user.click(screen.getByRole('button', { name: 'End share of Mara' }))
-    const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' })
+    await user.click(screen.getByRole('button', { name: "Stop sharing Mara's Profile" }))
+    const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' })
     expect(confirm).toBeDisabled()
     reread.release()
     await waitFor(() => expect(confirm).toBeEnabled())
@@ -656,12 +680,12 @@ describe('Shared with us', () => {
     server.use(graphql.mutation('EndProfileShare', serverBusy))
     const { user } = renderAppAt(VISITORS)
 
-    await user.click(await screen.findByRole('button', { name: 'End share of Alex' }))
+    await user.click(await screen.findByRole('button', { name: "Stop sharing Alex's Profile" }))
     const dialog = screen.getByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'End share' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Stop sharing' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
-    expect(within(dialog).getByRole('button', { name: 'End share' })).toBeEnabled()
+    expect(within(dialog).getByRole('button', { name: 'Stop sharing' })).toBeEnabled()
   })
 
   it('shouldOfferNoEndWhenAccountMembershipRequiresTheShare', async () => {
@@ -969,14 +993,16 @@ describe('Shared with us', () => {
     )
     const { user } = renderAppAt(VISITORS)
 
-    await user.click(await screen.findByRole('button', { name: 'End share of Alex' }))
+    await user.click(await screen.findByRole('button', { name: "Stop sharing Alex's Profile" }))
     const dialog = screen.getByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'End share' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Stop sharing' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       /^Couldn't update sharing\.$/,
     )
-    expect(screen.queryByText('Sharing of Alex ended.')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("You stopped sharing Alex's Profile with Smith Family."),
+    ).not.toBeInTheDocument()
   })
 
   it('shouldKeepTheConfirmationWithTheServersWordsWhenReadingTheTvsAfterARefusalFails', async () => {
@@ -1022,7 +1048,7 @@ describe('Shared with us', () => {
     tvs.push(device())
     await returnThroughTheProfileMenu(user, SHARED_WITH_US)
 
-    expect(await screen.findByRole('button', { name: 'End share of Alex' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: "Stop sharing Alex's Profile" })).toBeEnabled()
     expect(await screen.findByRole('button', { name: 'Unlink Living room TV' })).toBeEnabled()
   })
 
@@ -1068,7 +1094,7 @@ describe('Shared with us', () => {
 
       await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
       expect(list.calls).toBe(2)
-      expect(screen.getByRole('button', { name: 'End share of Alex' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: "Stop sharing Alex's Profile" })).toBeEnabled()
       expect(screen.getByRole('button', { name: 'Unlink Living room TV' })).toBeEnabled()
     },
   )
@@ -1086,14 +1112,14 @@ describe('Shared with us as shares change elsewhere', () => {
   async function openWithAShareOfAlex(tvs: DeviceNode[] = [], alex = share()) {
     const socket = serve([alex], tvs)
     const rendered = renderAppAt(VISITORS)
-    await screen.findByRole('button', { name: 'End share of Alex' })
+    await screen.findByRole('button', { name: "Stop sharing Alex's Profile" })
     await followingShareChanges(socket)
     return { socket, ...rendered }
   }
 
   function sharedNames() {
     return screen
-      .getAllByRole('button', { name: /^End share of / })
+      .getAllByRole('button', { name: /^Stop sharing / })
       .map((end) => end.getAttribute('aria-label'))
   }
 
@@ -1131,15 +1157,17 @@ describe('Shared with us as shares change elsewhere', () => {
     )
     const { user } = renderAppAt(VISITORS)
     await user.click(await screen.findByRole('button', { name: 'Load more Profiles' }))
-    await screen.findByRole('button', { name: 'End share of Middle' })
+    await screen.findByRole('button', { name: "Stop sharing Middle's Profile" })
     await user.click(screen.getByRole('button', { name: 'Load more Profiles' }))
     await waitFor(() => expect(waiting).toBe(true))
     await leaveForHomeAndReturn(user, SHARED_WITH_US)
-    await screen.findByRole('button', { name: 'End share of Tail' })
+    await screen.findByRole('button', { name: "Stop sharing Tail's Profile" })
     await followingShareChanges(socket)
     socket.publish('ProfileShareChanged', shareChanged(tail.id, null))
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'End share of Tail' })).not.toBeInTheDocument(),
+      expect(
+        screen.queryByRole('button', { name: "Stop sharing Tail's Profile" }),
+      ).not.toBeInTheDocument(),
     )
     const delivered = answerDelivered('SharedWithHousehold')
     await act(async () => {
@@ -1148,8 +1176,10 @@ describe('Shared with us as shares change elsewhere', () => {
     })
     socket.publish('ProfileShareChanged', positionedShareChanged(robin, 'm0000005'))
 
-    expect(await screen.findByRole('button', { name: 'End share of Robin' })).toBeEnabled()
-    expect(sharedNames()).toEqual(['End share of Alex', 'End share of Robin'])
+    expect(
+      await screen.findByRole('button', { name: "Stop sharing Robin's Profile" }),
+    ).toBeEnabled()
+    expect(sharedNames()).toEqual(["Stop sharing Alex's Profile", "Stop sharing Robin's Profile"])
     expect(screen.getByRole('button', { name: 'Load more Profiles' })).toBeEnabled()
   })
 
@@ -1158,7 +1188,12 @@ describe('Shared with us as shares change elsewhere', () => {
 
     socket.publish('ProfileShareChanged', positionedShareChanged(robin, 'z'))
 
-    await waitFor(() => expect(sharedNames()).toEqual(['End share of Alex', 'End share of Robin']))
+    await waitFor(() =>
+      expect(sharedNames()).toEqual([
+        "Stop sharing Alex's Profile",
+        "Stop sharing Robin's Profile",
+      ]),
+    )
   })
 
   it('shouldKeepAnUpdateBeyondTheLoadedPageOutsideTheListWhenMoreSharesRemain', async () => {
@@ -1167,7 +1202,7 @@ describe('Shared with us as shares change elsewhere', () => {
     data.householdShares.pageInfo.hasNextPage = true
     server.use(graphql.query('SharedWithHousehold', () => HttpResponse.json({ data })))
     renderAppAt(VISITORS)
-    await screen.findByRole('button', { name: 'End share of Alex' })
+    await screen.findByRole('button', { name: "Stop sharing Alex's Profile" })
     await followingShareChanges(socket)
 
     socket.publish('ProfileShareChanged', positionedShareChanged(robin, 'z'))
@@ -1182,8 +1217,10 @@ describe('Shared with us as shares change elsewhere', () => {
       ),
     )
 
-    await screen.findByRole('button', { name: 'End share of Alex updated' })
-    expect(screen.queryByRole('button', { name: 'End share of Robin' })).not.toBeInTheDocument()
+    await screen.findByRole('button', { name: "Stop sharing Alex updated's Profile" })
+    expect(
+      screen.queryByRole('button', { name: "Stop sharing Robin's Profile" }),
+    ).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Load more Profiles' })).toBeEnabled()
   })
 
@@ -1227,7 +1264,12 @@ describe('Shared with us as shares change elsewhere', () => {
 
     socket.publish('ProfileShareChanged', shareChanged(robin.id, robin))
 
-    await waitFor(() => expect(sharedNames()).toEqual(['End share of Robin', 'End share of Alex']))
+    await waitFor(() =>
+      expect(sharedNames()).toEqual([
+        "Stop sharing Robin's Profile",
+        "Stop sharing Alex's Profile",
+      ]),
+    )
   })
 
   it('shouldTakeAShareOutWhenItEndsElsewhere', async () => {
@@ -1245,7 +1287,7 @@ describe('Shared with us as shares change elsewhere', () => {
 
   it('shouldCloseTheConfirmationAndSaySoWhenTheShareEndsElsewhereMeanwhile', async () => {
     const { socket, user } = await openWithAShareOfAlex()
-    await user.click(screen.getByRole('button', { name: 'End share of Alex' }))
+    await user.click(screen.getByRole('button', { name: "Stop sharing Alex's Profile" }))
 
     socket.publish(
       'ProfileShareChanged',
@@ -1253,7 +1295,7 @@ describe('Shared with us as shares change elsewhere', () => {
     )
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await noticed('Alex is no longer shared here.')
+    await noticed("Alex's Profile is no longer shared with Smith Family.")
     expect(screen.getByRole('heading', { level: 1, name: 'Shared with us' })).toHaveFocus()
   })
 
@@ -1272,7 +1314,7 @@ describe('Shared with us as shares change elsewhere', () => {
 
   it('shouldMoveFocusToTheHeadingWhenTheShareTheAdminIsOnEndsElsewhere', async () => {
     const { socket } = await openWithAShareOfAlex()
-    act(() => screen.getByRole('button', { name: 'End share of Alex' }).focus())
+    act(() => screen.getByRole('button', { name: "Stop sharing Alex's Profile" }).focus())
 
     socket.publish(
       'ProfileShareChanged',
@@ -1370,7 +1412,7 @@ describe('Shared with us as shares change elsewhere', () => {
 
     socket.publish('ProfileShareChanged', shareChanged(robin.id, { ...robin, status: 'PENDING' }))
     socket.publish('ProfileShareChanged', shareChanged(robin.id, robin))
-    await screen.findByRole('button', { name: 'End share of Robin' })
+    await screen.findByRole('button', { name: "Stop sharing Robin's Profile" })
 
     expect(screen.getByRole('button', { name: 'Unlink Attic TV' })).toBeVisible()
     expect(reads.first).toBe(readsBefore)
@@ -1388,7 +1430,7 @@ describe('Shared with us as shares change elsewhere', () => {
       ),
     )
     const { user } = renderAppAt(VISITORS)
-    await screen.findByRole('button', { name: 'End share of Alex' })
+    await screen.findByRole('button', { name: "Stop sharing Alex's Profile" })
     await followingShareChanges(socket)
 
     socket.publish(
@@ -1396,7 +1438,9 @@ describe('Shared with us as shares change elsewhere', () => {
       shareChanged(SHARE_ID, liveShare({ status: 'ENDED', ...HIDDEN_ONCE_OVER })),
     )
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'End share of Alex' })).not.toBeInTheDocument(),
+      expect(
+        screen.queryByRole('button', { name: "Stop sharing Alex's Profile" }),
+      ).not.toBeInTheDocument(),
     )
     await user.click(screen.getByRole('button', { name: 'Unlink Living room TV' }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Unlink' }))
@@ -1489,9 +1533,11 @@ describe('Shared with us as shares change elsewhere', () => {
     const { user } = renderAppAt(VISITORS)
     await screen.findByRole('button', { name: 'Unlink Living room TV' })
     await followingShareChanges(socket)
-    await user.click(await screen.findByRole('button', { name: 'End share of Mara' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'End share' }))
-    await noticed('Sharing of Mara ended.')
+    await user.click(await screen.findByRole('button', { name: "Stop sharing Mara's Profile" }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
+    )
+    await noticed("You stopped sharing Mara's Profile with Smith Family.")
     expect(screen.getByRole('button', { name: 'Unlink Living room TV' })).toBeVisible()
     tvs.splice(0)
 
@@ -1515,7 +1561,7 @@ describe('Shared with us as shares change elsewhere', () => {
     const reads = readsThatCanBeHeld(() => sharesData(held.shares))
     server.use(graphql.query('SharedWithHousehold', reads.resolver))
     const { apolloClient } = renderAppAt(VISITORS)
-    await screen.findByRole('button', { name: 'End share of Alex' })
+    await screen.findByRole('button', { name: "Stop sharing Alex's Profile" })
     await followingShareChanges(socket)
     // While the browser is offline, Leo's Personal Profile is shared here and Leo links a TV.
     held.shares = [leo, share()]
@@ -1549,7 +1595,7 @@ describe('Shared with us as shares change elsewhere', () => {
     read.release()
 
     expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
-    expect(sharedNames()).toEqual(['End share of Alex'])
+    expect(sharedNames()).toEqual(["Stop sharing Alex's Profile"])
   })
 
   it('shouldLeaveOutAProfileOfTheHouseholdsOwnWhenItsShareChanges', async () => {
@@ -1564,7 +1610,12 @@ describe('Shared with us as shares change elsewhere', () => {
     )
     socket.publish('ProfileShareChanged', shareChanged(robin.id, robin))
 
-    await waitFor(() => expect(sharedNames()).toEqual(['End share of Robin', 'End share of Alex']))
+    await waitFor(() =>
+      expect(sharedNames()).toEqual([
+        "Stop sharing Robin's Profile",
+        "Stop sharing Alex's Profile",
+      ]),
+    )
   })
 
   describe('while a read of the shares is on its way', () => {
@@ -1587,7 +1638,7 @@ describe('Shared with us as shares change elsewhere', () => {
       const reads = readsThatCanBeHeld(() => sharesData(held.shares))
       server.use(graphql.query('SharedWithHousehold', reads.resolver))
       renderAppAt(VISITORS)
-      await screen.findByRole('button', { name: 'End share of Alex' })
+      await screen.findByRole('button', { name: "Stop sharing Alex's Profile" })
       await followingShareChanges(socket)
       // Mara's share shows that the held read has answered.
       held.shares = [mara, ...held.shares]
@@ -1602,11 +1653,15 @@ describe('Shared with us as shares change elsewhere', () => {
 
       held.shares = [leo, ...held.shares]
       socket.publish('ProfileShareChanged', shareChanged(leo.id, leo))
-      await screen.findByRole('button', { name: 'End share of Leo' })
+      await screen.findByRole('button', { name: "Stop sharing Leo's Profile" })
       release()
 
-      await screen.findByRole('button', { name: 'End share of Mara' })
-      expect(sharedNames()).toEqual(['End share of Leo', 'End share of Mara', 'End share of Alex'])
+      await screen.findByRole('button', { name: "Stop sharing Mara's Profile" })
+      expect(sharedNames()).toEqual([
+        "Stop sharing Leo's Profile",
+        "Stop sharing Mara's Profile",
+        "Stop sharing Alex's Profile",
+      ])
     })
 
     it('shouldLeaveOutAShareThatEndedElsewhereWhenAReadSentBeforeItsEndAnswers', async () => {
@@ -1618,12 +1673,14 @@ describe('Shared with us as shares change elsewhere', () => {
         shareChanged(SHARE_ID, liveShare({ status: 'ENDED', ...HIDDEN_ONCE_OVER })),
       )
       await waitFor(() =>
-        expect(screen.queryByRole('button', { name: 'End share of Alex' })).not.toBeInTheDocument(),
+        expect(
+          screen.queryByRole('button', { name: "Stop sharing Alex's Profile" }),
+        ).not.toBeInTheDocument(),
       )
       release()
 
-      await screen.findByRole('button', { name: 'End share of Mara' })
-      expect(sharedNames()).toEqual(['End share of Mara'])
+      await screen.findByRole('button', { name: "Stop sharing Mara's Profile" })
+      expect(sharedNames()).toEqual(["Stop sharing Mara's Profile"])
     })
   })
 

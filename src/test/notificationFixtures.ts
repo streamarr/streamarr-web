@@ -23,7 +23,7 @@ export function offerNotification(overrides: Partial<OfferNode> = {}): OfferNode
   return {
     __typename: 'ProfileShareOfferedNotification',
     id: 'offer-of-alex',
-    message: '“Sam” offered the Profile “Alex” to your Household.',
+    message: 'Review the request to share the Profile “Alex” with your Household.',
     latestEventAt: hoursAgo(1),
     unread: true,
     expiresAt: new Date(Date.now() + 7 * 24 * HOUR).toISOString(),
@@ -38,7 +38,7 @@ export function answerNotification(overrides: Partial<NewsNode> = {}): NewsNode 
   return {
     __typename: 'ProfileShareAnsweredNotification',
     id: 'answer-for-leo',
-    message: '“Cabin” accepted the Profile “Leo”.',
+    message: 'The Profile “Leo” is now shared with “Cabin”.',
     latestEventAt: hoursAgo(2),
     unread: false,
     ...overrides,

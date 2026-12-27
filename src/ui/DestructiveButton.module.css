@@ -19,6 +19,13 @@
 .button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--semantic-error) 18%, var(--color-ground));
 }
+.inverted:not(:disabled) {
+  background: var(--semantic-error-text);
+  color: color-mix(in srgb, var(--semantic-error) 12%, var(--color-ground));
+}
+.inverted:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--semantic-error-text) 88%, black);
+}
 .button:disabled {
   background: var(--surface-panel);
   color: var(--text-tertiary);

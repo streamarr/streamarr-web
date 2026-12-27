@@ -196,7 +196,7 @@ function ProfileSharing({
           loading={over.query.loading && !over.query.data}
           failure={
             over.query.error
-              ? requestFailureMessage(over.query.error, "Couldn't load earlier offers and shares.")
+              ? requestFailureMessage(over.query.error, "Couldn't load earlier share requests.")
               : null
           }
           onRetry={() => over.query.refetch()}

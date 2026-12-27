@@ -23,9 +23,10 @@ export const theme = createTheme({
   },
   primaryColor: 'streamarr',
   components: {
-    // 42px controls everywhere: Mantine's md, so a button beside an input shares its height.
+    // 42px controls everywhere: Mantine's md, so a button beside an input shares its height. Mantine
+    // tells the stylesheet only a variant that it was given, so the default is given here.
     Button: Button.extend({
-      defaultProps: { size: 'md' },
+      defaultProps: { size: 'md', variant: 'filled' },
       classNames: { root: buttonStyles.button },
     }),
     TextInput: TextInput.extend({ defaultProps: { size: 'md' } }),

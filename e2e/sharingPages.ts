@@ -86,6 +86,8 @@ export const THREE_OFFERS = {
   ]),
 }
 
+export const NO_OFFERS = { householdShares: connection('ProfileShareConnection', []) }
+
 function shareCode(id: string, issuedBy: string | null, daysLeft: number) {
   return {
     __typename: 'ShareCode',
@@ -231,6 +233,14 @@ export function alexsShares(variables: Record<string, unknown>) {
     profileShare({ id: 'lake-house', household: 'Lake House', status: 'PENDING' }),
   ].filter((share) => statuses.includes(share.status))
   return { profileShares: connection('ProfileShareConnection', shares) }
+}
+
+/** Alex's Profile shared with two Households, with no request pending. */
+export const TWO_ACTIVE_SHARES = {
+  profileShares: connection('ProfileShareConnection', [
+    profileShare({ id: 'cabin', household: 'Cabin', status: 'ACTIVE' }),
+    profileShare({ id: 'lake-house', household: 'Lake House', status: 'ACTIVE' }),
+  ]),
 }
 
 export const CODE_FOUND = {

@@ -12,7 +12,7 @@ export function focusesOf(element: HTMLElement): { count: number } {
 }
 
 /** The ways to leave a confirmation without confirming: its dismiss button, by name, or Escape. */
-export type WayOut = 'Cancel' | 'Keep offer' | 'Escape'
+export type WayOut = 'Cancel' | 'Go back' | 'Escape'
 
 /** Leaves the open confirmation by `way`, and waits until it has closed. */
 export async function leaveTheConfirmation(user: UserEvent, way: WayOut) {

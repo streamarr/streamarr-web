@@ -9,7 +9,12 @@ import {
 } from '../src/test/recentlyAddedFixtures'
 import { expect, test, type Page } from '@playwright/test'
 import type { HomeQuery } from '../src/graphql/generated/graphql'
-import { actionButtonRadius, cornerRadii } from './actionButton'
+import {
+  actionButtonRadius,
+  BARELY_READABLE,
+  cornerRadii,
+  expectHoverMovesTheFill,
+} from './actionButton'
 import { routeGraphqlSocket } from './graphqlSocket'
 import { STUB_URL } from './ports'
 
@@ -176,7 +181,8 @@ test('the billboard action takes the selection color when the title has no ambie
   await expect(action).toHaveCSS('color', await resolvedColor(page, '--color-white'))
 })
 
-test("the billboard action takes the featured title's accent", async ({ page }) => {
+/** Reloads Home with a featured title of these colors. */
+async function featureTitleOf(page: Page, colors: { accent: string; onAccent: string }) {
   const featured = {
     ...movie(0),
     images: [
@@ -195,8 +201,7 @@ test("the billboard action takes the featured title's accent", async ({ page }) 
             base: '#071f1b',
             panel: '#0e3b34',
             selected: '#123f38',
-            accent: '#6fe0bf',
-            onAccent: '#06231c',
+            ...colors,
             textPrimary: '#ffffff',
             textSecondary: '#b9d6cf',
           },
@@ -218,6 +223,10 @@ test("the billboard action takes the featured title's accent", async ({ page }) 
     return route.fallback()
   })
   await page.reload()
+}
+
+test("the billboard action takes the featured title's accent", async ({ page }) => {
+  await featureTitleOf(page, { accent: '#6fe0bf', onAccent: '#06231c' })
 
   const action = page
     .getByTestId('billboard-hero')
@@ -226,6 +235,20 @@ test("the billboard action takes the featured title's accent", async ({ page }) 
   await expect(action).toHaveCSS('background-image', 'none')
   await expect(action).toHaveCSS('background-color', 'rgb(111, 224, 191)')
   await expect(action).toHaveCSS('color', 'rgb(6, 35, 28)')
+})
+
+test("a hover moves the billboard action toward its words, and a title's own color away from them", async ({
+  page,
+}) => {
+  const action = page
+    .getByTestId('billboard-hero')
+    .getByRole('link', { name: 'Resume', exact: true })
+  await expectHoverMovesTheFill(action, 'toward its words')
+
+  for (const colors of BARELY_READABLE) {
+    await featureTitleOf(page, colors)
+    await expectHoverMovesTheFill(action, 'away from its words')
+  }
 })
 
 // A custom property's color as the browser computes it, for comparing with a computed style.

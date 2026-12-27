@@ -72,7 +72,7 @@ export function PinGate({
             Unlock
           </Button>
           <Button type="button" variant="subtle" onClick={onSwitchProfile} disabled={busy}>
-            Switch profile
+            Switch Profile
           </Button>
         </div>
       </div>

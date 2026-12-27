@@ -46,11 +46,11 @@ describe('ConfirmDialog', () => {
   })
 
   it('shouldDismissWithTheGivenLabelWhenTheCallerNamesTheDismissButton', async () => {
-    const { user, onConfirm, onClose } = renderDialog({ dismissLabel: 'Keep offer' })
+    const { user, onConfirm, onClose } = renderDialog({ dismissLabel: 'Go back' })
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
 
-    await user.click(within(dialog).getByRole('button', { name: 'Keep offer' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Go back' }))
 
     expect(onClose).toHaveBeenCalledOnce()
     expect(onConfirm).not.toHaveBeenCalled()

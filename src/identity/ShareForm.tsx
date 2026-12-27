@@ -76,7 +76,7 @@ export function ShareForm({
   onOffered: (householdName: string) => Promise<void>
   /**
    * Runs when the offer failed without the server's words, so the server may have made it. The
-   * form keeps the review, and its Offer share is the retry.
+   * form keeps the review, and its Share Profile is the retry.
    */
   onAnswerLost: () => Promise<void>
   onCancel: () => void
@@ -204,7 +204,7 @@ export function ShareForm({
         return
       case 'cannot-offer':
         setRefusal(
-          `This offer cannot be made. The code may have stopped working, or you may not be able to share ${profile.name}.`,
+          "Your Profile can't be shared with this code. The code may have stopped working, or you may not be allowed to share your Profile.",
         )
         return
       case 'review':
@@ -219,11 +219,6 @@ export function ShareForm({
     refusals.current += 1
     setFieldError({ reason, count: refusals.current })
     field.current?.focus()
-  }
-
-  function back() {
-    setRefusal(null)
-    setReview(null)
   }
 
   function submit(event: SubmitEvent) {
@@ -263,15 +258,10 @@ export function ShareForm({
           {refusal}
         </p>
       )}
-      <div className={review ? `${styles.actions} ${styles.leadingActions}` : styles.actions}>
+      <div className={styles.actions}>
         <Button type="submit" loading={sending}>
-          {review ? 'Send invitation' : 'Continue'}
+          {review ? 'Share Profile' : 'Continue'}
         </Button>
-        {review && (
-          <Button variant="default" disabled={sending} onClick={back}>
-            Back
-          </Button>
-        )}
         <Button variant="default" disabled={sending} onClick={onCancel}>
           Cancel
         </Button>
@@ -288,17 +278,15 @@ function ShareReview({
   return (
     <div className={styles.review}>
       <h3 ref={questionRef} tabIndex={-1} className={styles.question}>
-        Offer {profileName} to {householdName}?
+        Share your Profile with {householdName}?
       </h3>
       {effects.wouldLock && (
-        <ReviewWarning>
-          {profileName}'s Profile would be locked there until it has a PIN.
-        </ReviewWarning>
+        <ReviewWarning>Your Profile would be locked there until it has a PIN.</ReviewWarning>
       )}
       {effects.nameConflict && (
         <ReviewWarning>
           Another Profile there is already named {profileName}. An admin there cannot accept the
-          share invitation until one of them is renamed.
+          request until one of them is renamed.
         </ReviewWarning>
       )}
       <p>An admin of {householdName} must accept it. The code works once.</p>

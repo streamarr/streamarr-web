@@ -25,6 +25,8 @@ import styles from './Invitation.module.css'
 
 const FAILURE_MESSAGE = 'Something went wrong. Please try again.'
 
+const ACCEPT_BY = new Intl.DateTimeFormat('en', { dateStyle: 'long', timeStyle: 'short' })
+
 type Phase =
   | { at: 'code' }
   | { at: 'looking' }
@@ -171,7 +173,7 @@ function InvitationReview({
     <form onSubmit={accept}>
       <Stack maw={480}>
         <AuthTitle>Create your account</AuthTitle>
-        <AuthLede>You were invited to {preview.householdName}.</AuthLede>
+        <AuthLede>You were invited to the “{preview.householdName}” Household.</AuthLede>
         <section className={styles.panel} aria-labelledby={profileTitleId}>
           <h2 id={profileTitleId} className={styles.panelTitle}>
             {preview.profileName}
@@ -182,8 +184,8 @@ function InvitationReview({
             {preview.mode === 'LINK' && <span>Your existing Profile</span>}
           </p>
           <p className={styles.note}>
-            Your account will use {preview.recipientEmail}. The invitation expires{' '}
-            {new Date(preview.expiresAt).toLocaleString()}.
+            You'll sign in with {preview.recipientEmail}. Accept this invitation by{' '}
+            {ACCEPT_BY.format(new Date(preview.expiresAt))}.
           </p>
         </section>
         {preview.mode === 'LINK' && <ConnectReview preview={preview} />}
@@ -257,9 +259,9 @@ function ConnectReview({ preview }: Readonly<{ preview: InvitationPreview }>) {
         empty="It isn't visiting any other Household."
       />
       <ConsequenceList
-        title="These Households get a new share invitation"
+        title="These Households get a new share request"
         items={preview.profileShareOfferTargets}
-        empty="No Household gets a new share invitation."
+        empty="No Household gets a new share request."
       />
     </section>
   )

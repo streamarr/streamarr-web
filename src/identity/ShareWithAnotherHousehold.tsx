@@ -7,7 +7,7 @@ import styles from './Sharing.module.css'
 
 // The page's notice sits above the list it points at, and stays if reading the list fails.
 const ANSWER_LOST =
-  "We couldn't tell whether your share invitation was sent. The list below shows every share."
+  "We couldn't tell whether your request was sent. If it was, it is in the list below."
 
 /**
  * The action that shares a Profile with another Household. Its form opens in its place, so the
@@ -60,7 +60,7 @@ export function ShareWithAnotherHousehold({
       onOffered={async (householdName) => {
         await readAgain()
         setOpen(false)
-        onChanged(`Invitation sent to ${householdName}. An admin there must accept it.`)
+        onChanged(`Request sent to ${householdName} for an admin to review.`)
       }}
       onAnswerLost={async () => {
         await readAgain()

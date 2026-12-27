@@ -53,7 +53,7 @@ export function SetupForm({
       <Stack maw={420}>
         <AuthTitle>Set up your server</AuthTitle>
         <Text c="dimmed" size="sm">
-          Create the first admin account, household, and profile.
+          Create the first admin account, Household, and Profile.
         </Text>
         {error && (
           <Alert color="red" role="alert">

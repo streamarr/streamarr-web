@@ -1,4 +1,3 @@
-import { Button } from '@mantine/core'
 import { useMutation } from '@apollo/client/react'
 import { useEffect, useEffectEvent, useRef, type ReactNode, type Ref } from 'react'
 import {
@@ -9,10 +8,14 @@ import {
 import { refusalOfFailure, type Refusal } from '../graphql/requestErrors'
 import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { DestructiveButton } from '../ui/DestructiveButton'
 import { FailureRow } from '../ui/Failure'
+import { ShareRequest } from './ShareRequest'
 import { ShareWithAnotherHousehold } from './ShareWithAnotherHousehold'
 import { SharingSection } from './SharingSection'
-import { expiryLabel, UPDATE_FAILED_MESSAGE } from './shareText'
+import { statusAt } from './shareLists'
+import { UPDATE_FAILED_MESSAGE } from './shareText'
+import { useNow } from './useNow'
 import styles from './Sharing.module.css'
 
 export type ProfileShareRow = ProfileSharesQuery['profileShares']['edges'][number]['node']
@@ -101,7 +104,7 @@ export function WhereShared({
     onRefusalChange(null)
     // The share has left the list, so its name comes from the row the confirmation kept.
     onChanged(
-      `Sharing with ${ending.household?.name ?? householdName(ending.householdId)} has already ended.`,
+      `Your Profile is no longer shared with ${ending.household?.name ?? householdName(ending.householdId)}.`,
     )
   })
 
@@ -109,19 +112,19 @@ export function WhereShared({
     if (endedElsewhere) sayEnded()
   }, [endedElsewhere])
 
+  const now = useNow([canceling?.expiresAt ?? null])
   // An offer that is accepted, canceled or runs out elsewhere while its confirmation is open no
   // longer waits, so the confirmation closes and the page says so.
   const canceledElsewhere =
     canceling !== null &&
     changing === null &&
-    !hasMore &&
     !refusal?.byServer &&
-    !shares.some((share) => share.id === canceling.id && share.status === 'PENDING')
+    !stillWaits(canceling, shares, { hasMore, now })
   function sayNotPending(share: ProfileShareRow) {
     onCancelingChange(null)
     onRefusalChange(null)
     onChanged(
-      `The offer to ${share.household?.name ?? householdName(share.householdId)} is no longer waiting.`,
+      `The request to ${share.household?.name ?? householdName(share.householdId)} is no longer pending.`,
     )
   }
   const sayNoLongerWaiting = useEffectEvent(() => {
@@ -180,7 +183,7 @@ export function WhereShared({
   function cancelOffer(share: ProfileShareRow) {
     return change(share, () => {
       onCancelingChange(null)
-      onChanged(`Invitation to ${householdName(share.householdId)} canceled.`)
+      onChanged(`Request to ${householdName(share.householdId)} canceled.`)
     })
   }
 
@@ -201,54 +204,53 @@ export function WhereShared({
   function endShare(share: ProfileShareRow) {
     return change(share, () => {
       onEndingChange(null)
-      onChanged(`Sharing with ${householdName(share.householdId)} ended.`)
+      onChanged(`You stopped sharing your Profile with ${householdName(share.householdId)}.`)
     })
   }
 
   return (
     <SharingSection
-      title={`Where ${profile.name}'s Profile is shared`}
+      title="Where your Profile is shared"
       failure={ending || canceling ? null : (refusal?.words ?? null)}
       heading={heading}
     >
       {readFailure && <FailureRow onRetry={readAgain}>{readFailure}</FailureRow>}
       {shares.length === 0 && (
-        <p className={styles.note}>{profile.name}'s Profile isn't shared with another Household.</p>
+        <p className={styles.note}>Your Profile isn't shared with another Household.</p>
       )}
       <ul ref={liveList} className={styles.rows}>
         {shares.map((share) => {
           const household = householdName(share.householdId)
-          const pending = share.status === 'PENDING'
-          return (
-            <li key={share.id} className={styles.row}>
-              <span className={styles.rowText}>
-                {household}
-                {pending && <span className={styles.status}>Waiting for an admin there</span>}
-                {pending && share.expiresAt && (
-                  <span className={styles.status}>{expiryLabel(share.expiresAt, new Date())}</span>
-                )}
-              </span>
-              {pending ? (
-                <Button
+          if (share.status === 'PENDING')
+            return (
+              <ShareRequest
+                key={share.id}
+                name={household}
+                facts={[`Waiting for an admin of ${household} to accept`]}
+                expiresAt={share.expiresAt}
+              >
+                <DestructiveButton
+                  inverted
                   ref={rowAction(share.id)}
-                  variant="default"
-                  aria-label={`Cancel invitation to ${household}`}
+                  aria-label={`Cancel request to ${household}`}
                   disabled={changing !== null}
                   onClick={() => ask(share, onCancelingChange)}
                 >
-                  Cancel invitation
-                </Button>
-              ) : (
-                <Button
-                  ref={rowAction(share.id)}
-                  variant="default"
-                  aria-label={`End share with ${household}`}
-                  disabled={changing !== null}
-                  onClick={() => ask(share, onEndingChange)}
-                >
-                  End share
-                </Button>
-              )}
+                  Cancel request
+                </DestructiveButton>
+              </ShareRequest>
+            )
+          return (
+            <li key={share.id} className={styles.row}>
+              <span className={styles.rowText}>{household}</span>
+              <DestructiveButton
+                ref={rowAction(share.id)}
+                aria-label={`Stop sharing with ${household}`}
+                disabled={changing !== null}
+                onClick={() => ask(share, onEndingChange)}
+              >
+                Stop sharing
+              </DestructiveButton>
             </li>
           )
         })}
@@ -262,13 +264,9 @@ export function WhereShared({
       {earlier}
       <ConfirmDialog
         opened={ending !== null}
-        title={`End sharing with ${ending ? householdName(ending.householdId) : ''}?`}
-        body={
-          ending
-            ? `${profile.name}'s Profile stops being available in ${householdName(ending.householdId)}. The TVs you linked there are unlinked, and your sessions there return to ${ownHouseholdName}. To share ${profile.name}'s Profile with ${householdName(ending.householdId)} again, send a new invitation. An admin there must accept it.`
-            : ''
-        }
-        confirmLabel="End share"
+        title={`Stop sharing your Profile with ${ending ? householdName(ending.householdId) : ''}?`}
+        body={ending ? endConsequence(householdName(ending.householdId), ownHouseholdName) : ''}
+        confirmLabel="Stop sharing"
         destructive
         icon={null}
         pending={ending !== null && changing === ending.id}
@@ -289,14 +287,14 @@ export function WhereShared({
       {/* The offer spent its share code, which stays spent: offering again takes a new one. */}
       <ConfirmDialog
         opened={canceling !== null}
-        title={`Cancel the offer to ${canceling ? householdName(canceling.householdId) : ''}?`}
+        title={`Cancel the request to ${canceling ? householdName(canceling.householdId) : ''}?`}
         body={
           canceling
-            ? `To offer ${profile.name} again you need a new share code from ${householdName(canceling.householdId)}.`
+            ? `To share your Profile there again, you need a new share code from ${householdName(canceling.householdId)}.`
             : ''
         }
-        confirmLabel="Cancel invitation"
-        dismissLabel="Keep offer"
+        confirmLabel="Cancel request"
+        dismissLabel="Go back"
         destructive
         icon={null}
         pending={canceling !== null && changing === canceling.id}
@@ -313,4 +311,22 @@ export function WhereShared({
       />
     </SharingSection>
   )
+}
+
+/**
+ * Whether the offer waits as far as the page knows: as the list shows it, or, when it is missing
+ * from a list that goes on past what it shows, until its time runs out.
+ */
+function stillWaits(
+  offer: ProfileShareRow,
+  listed: readonly ProfileShareRow[],
+  { hasMore, now }: { hasMore: boolean; now: Date },
+): boolean {
+  const shown = listed.find((share) => share.id === offer.id)
+  return (shown !== undefined || hasMore) && statusAt(shown ?? offer, now) === 'PENDING'
+}
+
+/** What stopping the share does, and what sharing with that Household again takes. */
+function endConsequence(household: string, ownHousehold: string): string {
+  return `Your Profile stops being available in ${household}. The TVs you linked there are unlinked, and your sessions there return to ${ownHousehold}. To share your Profile with ${household} again, get a new share code from ${household} and send a new request. An admin of ${household} must accept it.`
 }

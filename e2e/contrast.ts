@@ -35,7 +35,7 @@ export async function paintedText(element: Locator): Promise<PaintedText> {
 /**
  * WCAG 2 contrast ratio of text against the nearest opaque background behind it, compositing the
  * text's alpha and every translucent background between. Throws rather than guess when no
- * background is opaque, a layer's opacity is below 1, or a color is not in `rgb()` or `rgba()`.
+ * background is opaque, a layer's opacity is below 1, or a color is not in sRGB.
  */
 export function textContrast({ color, layers }: PaintedText): number {
   const seeThrough = layers.find(({ opacity }) => opacity !== '1')
@@ -59,10 +59,11 @@ interface Paint {
 }
 
 function parse(computed: string): Paint {
-  const [red, green, blue, alpha = 1] = (/^rgba?\(([^)]+)\)$/.exec(computed)?.[1] ?? '')
-    .split(',')
-    .map(Number)
-  const paint = { channels: [red, green, blue], alpha }
+  const plain = /^rgba?\(([^)]+)\)$/.exec(computed)?.[1].split(',')
+  // How the browser reports a `color-mix()`: each channel from 0 to 1.
+  const mixed = /^color\(srgb ([^)]+)\)$/.exec(computed)?.[1].split(/[ /]+/)
+  const [red, green, blue, alpha = 1] = (mixed ?? plain ?? []).map(Number)
+  const paint = { channels: [red, green, blue].map((part) => (mixed ? part * 255 : part)), alpha }
   if (![...paint.channels, alpha].every(Number.isFinite)) {
     throw new Error(`Cannot read the computed color ${computed}`)
   }

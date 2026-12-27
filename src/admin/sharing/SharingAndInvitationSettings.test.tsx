@@ -216,15 +216,17 @@ function saveShareCodeLifetime() {
 }
 
 async function invitationLifetimeField() {
-  return screen.findByRole('textbox', { name: 'An invitation or an offer waits' })
+  return screen.findByRole('textbox', { name: 'An invitation or a share request waits' })
 }
 
 function invitationLifetimeUnit() {
-  return screen.getByRole('combobox', { name: 'An invitation or an offer waits, unit' })
+  return screen.getByRole('combobox', { name: 'An invitation or a share request waits, unit' })
 }
 
 function saveInvitationLifetime() {
-  return screen.getByRole('button', { name: 'Save how long an invitation or an offer waits' })
+  return screen.getByRole('button', {
+    name: 'Save how long an invitation or a share request waits',
+  })
 }
 
 async function enter(user: UserEvent, field: HTMLElement, value: string) {
@@ -771,7 +773,7 @@ describe('sharing and invitation settings', () => {
     await chooseUnit(user, invitationLifetimeUnit(), 'hours')
     await enter(user, field, '12')
     await user.click(saveInvitationLifetime())
-    await expectNotice('Saved. An invitation or an offer waits 12 hours.')
+    await expectNotice('Saved. An invitation or a share request waits 12 hours.')
     expect(state.invitationLifetimeChanges).toEqual([12])
     expect(state.shareCodeLifetimeChanges).toEqual([])
     expect(field).toHaveValue('12')
@@ -812,7 +814,7 @@ describe('sharing and invitation settings', () => {
     )
     const { user } = renderAppAt(SHARING)
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      "Couldn't load how long an invitation or an offer waits.",
+      "Couldn't load how long an invitation or a share request waits.",
     )
     await user.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await invitationLifetimeField()).toHaveValue('7')

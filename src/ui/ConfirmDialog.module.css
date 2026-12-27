@@ -90,6 +90,7 @@
 }
 
 .confirm {
+  composes: titleAction from '../styles/button.module.css';
   background: var(--ambient-accent, var(--selection-active));
   color: var(--ambient-on-accent, var(--text-on-selection));
   font-weight: var(--font-weight-semibold);

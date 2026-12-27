@@ -17,6 +17,7 @@ import { requestFailureMessage } from '../graphql/requestErrors'
 import { refusalsIn } from '../graphql/userErrors'
 import settingsStyles from '../styles/settings.module.css'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { DestructiveButton } from '../ui/DestructiveButton'
 import { FailurePanel, FailureRow } from '../ui/Failure'
 import { PageNotice } from '../ui/PageNotice'
 import { useFocusFallback } from '../ui/useFocusFallback'
@@ -168,10 +169,12 @@ function SharedProfiles({
     },
     // Ending the share of someone's Personal Profile also unlinks the TVs that person linked here.
     listsToReadAgain: [SharedWithHouseholdDocument, VisitorDevicesDocument],
-    onDone: (share) => announce(`Sharing of ${share.profile.name} ended.`),
+    onDone: (share) =>
+      announce(`You stopped sharing ${share.profile.name}'s Profile with ${household.name}.`),
     listed: query.error ? undefined : active,
     hasMore: query.data?.householdShares.pageInfo.hasNextPage ?? false,
-    onGone: (share) => announce(`${share.profile.name} is no longer shared here.`),
+    onGone: (share) =>
+      announce(`${share.profile.name}'s Profile is no longer shared with ${household.name}.`),
     heading,
   })
 
@@ -211,14 +214,13 @@ function SharedProfiles({
             />
             {/* Account membership keeps this share, and the server refuses to end it. */}
             {!share.requiredByAccountMembership && (
-              <Button
-                variant="default"
-                aria-label={`End share of ${share.profile.name}`}
+              <DestructiveButton
+                aria-label={`Stop sharing ${share.profile.name}'s Profile`}
                 disabled={ending.sending}
                 onClick={() => ending.ask(share)}
               >
-                End share
-              </Button>
+                Stop sharing
+              </DestructiveButton>
             )}
           </li>
         ))}
@@ -243,9 +245,13 @@ function SharedProfiles({
       />
       <ConfirmDialog
         opened={ending.pending !== null}
-        title={ending.pending ? `End the share of ${ending.pending.profile.name}?` : ''}
+        title={
+          ending.pending
+            ? `Stop sharing ${ending.pending.profile.name}'s Profile with ${household.name}?`
+            : ''
+        }
         body={ending.pending ? endConsequence(ending.pending.profile, household.name) : ''}
-        confirmLabel="End share"
+        confirmLabel="Stop sharing"
         destructive
         icon={null}
         pending={ending.sending}
@@ -331,14 +337,13 @@ function VisitorTvs({
               </span>
               <span className={styles.status}>{DAY.format(new Date(tv.pairedAt))}</span>
             </span>
-            <Button
-              variant="default"
+            <DestructiveButton
               aria-label={`Unlink ${tv.displayName}`}
               disabled={unlinking.sending}
               onClick={() => unlinking.ask(tv)}
             >
               Unlink
-            </Button>
+            </DestructiveButton>
           </li>
         ))}
       </ul>
@@ -435,7 +440,7 @@ function MoreRows({
 
 /** What ending the share stops, as the server does it for this Profile. */
 function endConsequence(profile: SharedProfileFieldsFragment, household: string): string {
-  const stops = `${profile.name} stops being available in ${household}, and anyone using it here returns to the Profile picker.`
+  const stops = `${profile.name}'s Profile stops being available in ${household}, and anyone using it here returns to the Profile picker.`
   if (!profile.personalProfile) return stops
   return `${stops} This is someone's Personal Profile, so that person can no longer use ${household}, and the TVs they linked here are unlinked.`
 }

@@ -128,7 +128,7 @@ describe('ProfileMenu', () => {
     await openMenu(user)
     await user.click(screen.getByRole('button', { name: 'Sam' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/^Couldn't switch profiles\.$/)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Couldn't switch Profiles\.$/)
   })
 
   it('shouldHandASessionEvictionToTheCaller', async () => {

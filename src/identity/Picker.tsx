@@ -48,7 +48,7 @@ export function Picker({
   if (error || !data) {
     return (
       <FailurePanel layout="ceremony" onRetry={refetch}>
-        {requestFailureMessage(error, "Couldn't load your profiles.")}
+        {requestFailureMessage(error, "Couldn't load your Profiles.")}
       </FailurePanel>
     )
   }
