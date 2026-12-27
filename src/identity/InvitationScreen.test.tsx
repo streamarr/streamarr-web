@@ -149,6 +149,24 @@ describe('InvitationScreen', () => {
     expect(accepted).toEqual([longest])
   })
 
+  it('shouldCreateNoAccountWhenThePasswordsDiffer', async () => {
+    const accepted = serverAcceptsTheInvitation()
+    const { user } = await reviewTheInvitation()
+    const confirm = screen.getByLabelText(/^confirm password/i)
+    await user.type(screen.getByRole('textbox', { name: 'Your name' }), 'Robin')
+    await user.type(screen.getByLabelText(/^choose a password/i), 'a strong passphrase')
+
+    await user.type(confirm, 'a strong passphrasf{Enter}')
+
+    expect(confirm).toHaveAccessibleDescription("Passwords don't match")
+    expect(screen.getByRole('button', { name: 'Create my account' })).toBeDisabled()
+    expect(accepted).toEqual([])
+
+    await user.type(confirm, '{Backspace}e{Enter}')
+
+    await waitFor(() => expect(accepted).toEqual(['Robin']))
+  })
+
   it('shouldSayHowThePersonSignsInAndWhenToAcceptByInTheirOwnTimeWhenAnInvitationIsReviewed', async () => {
     const expiresAt = new Date(2027, 0, 1, 9, 39, 12).toISOString()
     server.use(

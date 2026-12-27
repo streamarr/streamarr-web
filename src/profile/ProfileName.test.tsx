@@ -129,6 +129,9 @@ describe('renaming a Profile', () => {
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(save()).toBeEnabled()
+    await user.keyboard('{Enter}')
+    expect(await heading('N'.repeat(100))).toBeVisible()
+    expect(state.detailChanges).toEqual([['name', 'Robin', 'N'.repeat(100)]])
   })
 
   it('shouldSaveANameOf100CharactersWithoutTheSpacesAroundIt', async () => {
@@ -146,11 +149,10 @@ describe('renaming a Profile', () => {
   })
 
   it.each([
-    ['', ''],
-    [' ', ' '],
-  ])('shouldNotComplainOfALongNameThatTheProfileAlreadyHas', async (before, after) => {
+    ['without spaces around it', 'N'.repeat(101)],
     // The setup once stored a name with the spaces around it.
-    const given = before + 'N'.repeat(101) + after
+    ['with spaces around it', ` ${'N'.repeat(101)} `],
+  ])('shouldNotComplainOfALongNameThatTheProfileAlreadyHas(%s)', async (_case, given) => {
     serveSettingsProfiles({ managed: [ALEX, { ...ROBIN, name: given }] })
     const { user } = renderAppAt(detailsOf(ROBIN))
 

@@ -51,7 +51,7 @@ describe('SetupForm', () => {
   })
 
   it.each(['Display name', 'Household name', 'Profile name'])(
-    'shouldKeepAPastedNameWholeAndSayThatItIsTooLongWhenItHasMoreThan100Characters',
+    'shouldKeepAPastedNameWholeAndSayThatItIsTooLongWhenItHasMoreThan100Characters(%s)',
     async (label) => {
       const sent = vi.fn()
       server.use(
