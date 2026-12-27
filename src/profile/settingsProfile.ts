@@ -21,6 +21,11 @@ export interface SettingsProfile {
   /** Whether it is the Personal Profile of an Account, the reader's own or someone else's. */
   personal: boolean
   restricted: boolean
+  /**
+   * The name of the Household that the session watches in, when that one locks the Profile until it
+   * has a PIN.
+   */
+  lockedIn: string | null
 }
 
 type Named = Pick<SettingsProfile, 'name' | 'own'>
@@ -54,7 +59,8 @@ export function settingsProfiles(
   managed: ManagedProfiles['profiles'],
 ): SettingsProfile[] {
   // Where the answer doesn't say which one is the reader's own, every Profile goes by its name.
-  const own = me.selectableProfiles.edges.map(({ node }) => node).find(({ personal }) => personal)
+  const selectable = me.selectableProfiles.edges.map(({ node }) => node)
+  const own = selectable.find(({ personal }) => personal)
   const watched = me.selectedProfile
   // Until the list is read, nothing but the session's own answer says who there is to choose from.
   const known = managed ?? (own && !watched ? [own] : [])
@@ -73,6 +79,9 @@ export function settingsProfiles(
         householdId: household?.id ?? null,
         personal: id === own?.id || (administered?.linked ?? false),
         restricted: administered?.restricted ?? false,
+        lockedIn: selectable.some((each) => each.id === id && each.locked)
+          ? me.contextHousehold.name
+          : null,
       }
     })
     .sort(ownFirstThenByName)

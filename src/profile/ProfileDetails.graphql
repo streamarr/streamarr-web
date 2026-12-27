@@ -30,3 +30,37 @@ mutation RenameProfile($input: RenameProfileInput!) {
     }
   }
 }
+
+mutation SetProfilePin($input: SetProfilePinInput!) {
+  setProfilePin(input: $input) {
+    profile {
+      ...ProfileDetailsFields
+    }
+    userErrors {
+      __typename
+      ... on MutationError {
+        message
+      }
+      ... on ProfileManagersOnlyError {
+        reason
+      }
+    }
+  }
+}
+
+mutation RemoveProfilePin($input: RemoveProfilePinInput!) {
+  removeProfilePin(input: $input) {
+    profile {
+      ...ProfileDetailsFields
+    }
+    userErrors {
+      __typename
+      ... on MutationError {
+        message
+      }
+      ... on ProfileManagersOnlyError {
+        reason
+      }
+    }
+  }
+}

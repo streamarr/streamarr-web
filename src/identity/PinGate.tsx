@@ -10,7 +10,8 @@ import styles from './PinGate.module.css'
 const PIN_SHAPE = /^\d{4,8}$/
 const FAILURE_MESSAGE = "Couldn't select that Profile."
 
-// PINs ride the REST ceremony, never GraphQL: the server verifies, throttles, and refuses.
+// A PIN that selects a Profile rides the REST ceremony, where the server verifies, throttles, and
+// refuses it. Only Profile settings send one through GraphQL, to set it.
 export function PinGate({
   profileName,
   paletteIndex,

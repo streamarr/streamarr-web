@@ -39,6 +39,37 @@
   margin-top: var(--spacing-6);
 }
 
+.fieldLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-6);
+  min-height: 28px;
+  font-size: var(--font-size-label);
+  font-weight: var(--font-weight-medium);
+}
+
+/* No larger than the name of the setting that it is about. */
+.form .question {
+  font-size: var(--font-size-emphasis);
+  font-weight: var(--font-weight-semibold);
+}
+
+.failure {
+  color: var(--semantic-error-text);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-prose);
+}
+
+.locked {
+  display: flex;
+  gap: var(--spacing-8);
+  line-height: var(--line-height-prose);
+
+  & svg {
+    margin-top: 3px;
+  }
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

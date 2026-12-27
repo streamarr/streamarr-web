@@ -3,8 +3,12 @@ import type {
   ProfileDetailsFieldsFragment,
   ProfileDetailsQuery,
   ProfileDetailsQueryVariables,
+  RemoveProfilePinMutation,
+  RemoveProfilePinMutationVariables,
   RenameProfileMutation,
   RenameProfileMutationVariables,
+  SetProfilePinMutation,
+  SetProfilePinMutationVariables,
 } from '../graphql/generated/graphql'
 import type { TestProfile } from './settingsProfiles'
 
@@ -12,11 +16,13 @@ import type { TestProfile } from './settingsProfiles'
 export interface ServedProfiles {
   managed: TestProfile[]
   selectable: TestProfile[]
-  /** Each change of a name that reached the server, with the Profile that it was for. */
+  /** Each change of a name or a PIN that reached the server, with the Profile that it names. */
   detailChanges: string[][]
+  /** Why the server refuses to remove a PIN, or null when no Household needs one. */
+  pinNeeded: string | null
 }
 
-/** Answers the Profile section, and changes names for those who may. */
+/** Answers the Profile section, and changes names and PINs for those who may. */
 export function profileDetailsHandlers(state: ServedProfiles) {
   const find = (id: string) =>
     [...state.managed, ...state.selectable].find((each) => each.id === id)
@@ -84,6 +90,44 @@ export function profileDetailsHandlers(state: ServedProfiles) {
         change(id, { name: input.name })
         return HttpResponse.json({
           data: { renameProfile: { profile: details(id), userErrors: [] } },
+        })
+      },
+    ),
+    graphql.mutation<SetProfilePinMutation, SetProfilePinMutationVariables>(
+      'SetProfilePin',
+      ({ variables: { input } }) => {
+        const id = String(input.profileId)
+        state.detailChanges.push(['pin', nameOf(id), input.pin])
+        const refusal = refusalFor(id)
+        if (refusal) {
+          return HttpResponse.json({
+            data: { setProfilePin: { profile: null, userErrors: [refusal] } },
+          })
+        }
+        change(id, { pin: true })
+        return HttpResponse.json({
+          data: { setProfilePin: { profile: details(id), userErrors: [] } },
+        })
+      },
+    ),
+    graphql.mutation<RemoveProfilePinMutation, RemoveProfilePinMutationVariables>(
+      'RemoveProfilePin',
+      ({ variables: { input } }) => {
+        const id = String(input.profileId)
+        state.detailChanges.push(['no pin', nameOf(id)])
+        const refusal =
+          refusalFor(id) ??
+          (state.pinNeeded === null
+            ? null
+            : { __typename: 'ProfilePinRequiredError' as const, message: state.pinNeeded })
+        if (refusal) {
+          return HttpResponse.json({
+            data: { removeProfilePin: { profile: null, userErrors: [refusal] } },
+          })
+        }
+        change(id, { pin: false })
+        return HttpResponse.json({
+          data: { removeProfilePin: { profile: details(id), userErrors: [] } },
         })
       },
     ),

@@ -92,6 +92,7 @@ const OWN_PROFILE = {
   householdId: HOUSEHOLD_ID,
   personal: true,
   restricted: false,
+  lockedIn: null,
 }
 
 /** The page about the person's own Profile. */

@@ -8,6 +8,8 @@ export interface ManagedProfile {
   household: string
   /** Whether it has a PIN. */
   pin?: boolean
+  /** Whether the Household that the person watches in locks it for want of a PIN. */
+  locked?: boolean
 }
 
 const HOME = 'Smith Family'
@@ -38,17 +40,19 @@ export async function serveSettingsProfiles(
   const profiles = managed.map((profile) => ({ ...profile }))
   const asIs = (profile: ManagedProfile) => profiles.find(({ id }) => id === profile.id) ?? profile
   const selectable = () =>
-    [ALEX, ...(watching === ALEX ? [] : [watching])].map(asIs).map(({ id, name, pin = false }) => ({
-      __typename: 'SelectableProfile',
-      id,
-      name,
-      picture: null,
-      kind: 'ADULT',
-      personal: id === ALEX.id,
-      pinConfigured: pin,
-      locked: false,
-      selected: id === watching.id,
-    }))
+    [ALEX, ...(watching === ALEX ? [] : [watching])]
+      .map(asIs)
+      .map(({ id, name, pin = false, locked = false }) => ({
+        __typename: 'SelectableProfile',
+        id,
+        name,
+        picture: null,
+        kind: 'ADULT',
+        personal: id === ALEX.id,
+        pinConfigured: pin,
+        locked: locked && !pin,
+        selected: id === watching.id,
+      }))
   const me = () => ({
     __typename: 'Me',
     accountId: 'account-1',
@@ -97,7 +101,7 @@ export async function serveSettingsProfiles(
   await page.route('**/graphql', (route) => {
     const { operationName, variables } = route.request().postDataJSON() as {
       operationName?: string
-      variables?: { profileId?: string; input?: { profileId: string; name: string } }
+      variables?: { profileId?: string; input?: { profileId: string; name?: string } }
     }
     if (operationName === 'Me') return route.fulfill({ json: { data: { me: me() } } })
     if (operationName === 'ManagedProfiles')
@@ -110,11 +114,12 @@ export async function serveSettingsProfiles(
       return route.fulfill({
         json: { data: { profileAdministration: detailsOf(profiles, variables?.profileId) } },
       })
-    const renamed = profiles.find(({ id }) => id === variables?.input?.profileId)
-    if (operationName === 'RenameProfile' && renamed && variables?.input) {
-      renamed.name = variables.input.name
-      const profile = detailsOf(profiles, renamed.id)
-      return route.fulfill({ json: { data: { renameProfile: { profile, userErrors: [] } } } })
+    const change = CHANGES.get(operationName ?? '')
+    const changed = profiles.find(({ id }) => id === variables?.input?.profileId)
+    if (change && changed && variables?.input) {
+      Object.assign(changed, change.to(variables.input))
+      const profile = detailsOf(profiles, changed.id)
+      return route.fulfill({ json: { data: { [change.field]: { profile, userErrors: [] } } } })
     }
     if (operationName === 'ProfileShares')
       return route.fulfill({ json: { data: { profileShares: shares } } })
@@ -122,6 +127,16 @@ export async function serveSettingsProfiles(
   })
   return profiles
 }
+
+/** What each change of the Profile section makes of the Profile. */
+const CHANGES = new Map([
+  [
+    'RenameProfile',
+    { field: 'renameProfile', to: ({ name }: { name?: string }): object => ({ name }) },
+  ],
+  ['SetProfilePin', { field: 'setProfilePin', to: () => ({ pin: true }) }],
+  ['RemoveProfilePin', { field: 'removeProfilePin', to: () => ({ pin: false }) }],
+])
 
 // A Profile that the Account doesn't manage is one that it only watches as.
 function detailsOf(managed: ManagedProfile[], profileId?: string) {
