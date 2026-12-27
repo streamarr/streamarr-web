@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest'
 import {
   SharedWithHouseholdDocument,
   type SharedWithHouseholdQuery,
-  type VisitorDevicesQuery,
 } from '../graphql/generated/graphql'
 import { focusesOf, leaveTheConfirmation, type WayOut } from '../test/focus'
 import {
@@ -38,6 +37,7 @@ import {
   liveShare,
   shareChanged,
 } from '../test/shareChangeFixtures'
+import { device, DEVICE_ID, devicesData, type DeviceNode } from '../test/visitorDeviceFixtures'
 import { SharedWithUsScreen } from './SharedWithUsScreen'
 
 type ShareFields = SharedWithHouseholdQuery['householdShares']['edges'][number]['node']
@@ -45,9 +45,6 @@ type SharedProfile = NonNullable<ShareFields['profile']> & { __typename: 'Profil
 type ShareNode = Omit<ShareFields, 'profile'> & {
   __typename: 'ProfileShare'
   profile: SharedProfile | null
-}
-type DeviceNode = VisitorDevicesQuery['householdDevices']['edges'][number]['node'] & {
-  __typename: 'DeviceRegistrationDetails'
 }
 
 const VISITORS = '/settings/household/visitors'
@@ -57,7 +54,6 @@ const SHARED_WITH_US: SettingsPage = {
   section: 'Shared with Smith Family',
 }
 const SHARE_ID = '77777777-7777-7777-7777-777777777777'
-const DEVICE_ID = '66666666-6666-6666-6666-666666666666'
 
 function sharedProfile(overrides: Partial<SharedProfile> = {}): SharedProfile {
   return {
@@ -87,20 +83,6 @@ function share(overrides: Partial<ShareNode> = {}): ShareNode {
   }
 }
 
-function device(overrides: Partial<DeviceNode> = {}): DeviceNode {
-  return {
-    __typename: 'DeviceRegistrationDetails',
-    id: DEVICE_ID,
-    householdId: HOUSEHOLD_ID,
-    displayName: 'Living room TV',
-    authorizingAccountDisplayName: 'Sam',
-    status: 'ACTIVE',
-    // A local time, so that the page's date reads the same in every time zone.
-    pairedAt: new Date(2026, 10, 11, 12).toISOString(),
-    ...overrides,
-  }
-}
-
 function sharesData(shares: ShareNode[] = [], firstIndex = 0) {
   return {
     householdShares: {
@@ -112,20 +94,6 @@ function sharesData(shares: ShareNode[] = [], firstIndex = 0) {
         node,
       })),
       pageInfo: { hasNextPage: false, endCursor: shares.at(-1)?.id ?? null },
-    },
-  }
-}
-
-function devicesData(devices: DeviceNode[] = [], hasNextPage = false) {
-  return {
-    householdDevices: {
-      __typename: 'DeviceRegistrationConnection',
-      edges: devices.map((node) => ({
-        __typename: 'DeviceRegistrationEdge',
-        cursor: node.id,
-        node,
-      })),
-      pageInfo: { hasNextPage, endCursor: devices.at(-1)?.id ?? null },
     },
   }
 }
