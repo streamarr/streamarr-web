@@ -1,7 +1,4 @@
-import type {
-  OrderedEdgeFieldsFragment,
-  SharePlacementFieldsFragment,
-} from '../graphql/generated/graphql'
+import type { OrderedEdgeFieldsFragment } from '../graphql/generated/graphql'
 
 // `MediaConnection.edges` and `MediaEdge.node` are nullable in the server contract.
 export function definedEdges<TEdge extends { cursor: string; node: unknown }>(
@@ -38,7 +35,10 @@ export function withoutNode<TEdge extends { node: { id: string } }>(
 }
 
 /** What a change says of an item that isn't in the list. */
-type Removal = Extract<SharePlacementFieldsFragment, { __typename: 'RemovedFromList' }>
+interface Removal {
+  __typename: 'RemovedFromList'
+  nodeId: string
+}
 
 /**
  * Applies server-ordered changes within the loaded pages of a list whose items `idOf` names as the
