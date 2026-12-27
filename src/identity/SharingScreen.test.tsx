@@ -23,7 +23,7 @@ import {
 } from '../test/graphqlResponses'
 import { focusesOf, leaveTheConfirmation, type WayOut } from '../test/focus'
 import { serveGraphqlSocket } from '../test/graphqlSocket'
-import { profileLanguagesFixture } from '../test/languageFixtures'
+import { languageSettingsFixture } from '../test/languageFixtures'
 import { HOUSEHOLD_ID, meFixture, PROFILE_ID, profileFixture } from '../test/meFixture'
 import { renderAppAt, renderWithProviders } from '../test/render'
 import { leaveForHome, returnThroughTheProfileMenu, type SettingsPage } from '../test/returnVisits'
@@ -239,9 +239,7 @@ function serveReturnVisits(shares: ShareNode[]) {
   serve(shares, account)
   server.use(
     graphql.query('LanguageSettings', () =>
-      HttpResponse.json({
-        data: { me: { __typename: 'Me', languagePreferences: profileLanguagesFixture() } },
-      }),
+      HttpResponse.json({ data: languageSettingsFixture({ selectedId: PROFILE_ID }) }),
     ),
   )
 }

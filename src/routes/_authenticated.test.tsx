@@ -4,7 +4,7 @@ import { HttpResponse, graphql, http } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
-import { meFixture, profileFixture } from '../test/meFixture'
+import { meFixture, PROFILE_ID, profileFixture } from '../test/meFixture'
 
 // Once signed in, the chrome mounts Home + TopBar, which fire their own queries.
 function homeHandlers() {
@@ -206,7 +206,9 @@ describe('the authenticated layout', () => {
     const { router } = renderAppAt('/settings/profile/sharing')
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/select-profile'))
-    expect(router.state.location.search).toEqual({ redirect: '/settings/profile/sharing' })
+    expect(router.state.location.search).toEqual({
+      redirect: `/settings/profile/sharing?profile=${PROFILE_ID}`,
+    })
   })
 
   it('shouldHideSignOutFromAVisitorWhoIsNotSignedIn', async () => {

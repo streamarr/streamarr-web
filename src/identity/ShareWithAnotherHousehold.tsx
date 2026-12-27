@@ -1,5 +1,6 @@
 import { Button } from '@mantine/core'
 import { useEffect, useRef, useState } from 'react'
+import type { SettingsProfile } from '../profile/settingsProfile'
 import { Icon } from '../ui/Icon'
 import { useArrivingShareCode } from './arrivingShareCode'
 import { ShareForm } from './ShareForm'
@@ -19,7 +20,7 @@ export function ShareWithAnotherHousehold({
   onSend,
   onChanged,
 }: Readonly<{
-  profile: Readonly<{ id: string; name: string }>
+  profile: SettingsProfile
   readAgain: () => Promise<unknown>
   /** Called when the person sends the share, before the server answers. */
   onSend: () => void

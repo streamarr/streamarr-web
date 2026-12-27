@@ -2,9 +2,9 @@ import { act, screen, waitFor } from '@testing-library/react'
 import { graphql, http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { shareCodeLink } from '../../identity/shareCode'
-import { meFixture, profileFixture } from '../../test/meFixture'
+import { meFixture, PROFILE_ID, profileFixture } from '../../test/meFixture'
 import { renderAppAt } from '../../test/render'
-import { menuCountReads, server } from '../../test/server'
+import { managedProfilesRead, menuCountReads, server } from '../../test/server'
 import { SENT_SHARE_CODE, serveShareCodeQuestions, SHARE_CODE } from '../../test/shareCodeFixtures'
 import { signIn } from '../../test/signIn'
 
@@ -31,6 +31,7 @@ function serveSharing() {
       }),
     ),
     ...menuCountReads,
+    managedProfilesRead,
   )
   return serveShareCodeQuestions()
 }
@@ -45,7 +46,7 @@ describe('/settings/profile/sharing', () => {
     await waitFor(() => expect(question).toHaveFocus())
     expect(asked.lookUps).toEqual([{ input: { code: SENT_SHARE_CODE } }])
     // Taken out through the router, so the history entry keeps its index and key.
-    await waitFor(() => expect(router.state.location.searchStr).toBe(''))
+    await waitFor(() => expect(router.state.location.search).toEqual({ profile: PROFILE_ID }))
     expect(router.state.location.pathname).toBe(SHARING)
     expect(typeof router.state.location.state.__TSR_index).toBe('number')
     expect(router.history).toHaveLength(1)
@@ -55,7 +56,7 @@ describe('/settings/profile/sharing', () => {
     const asked = serveSharing()
     const { router, unmount } = renderAppAt(ARRIVAL)
     await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' })
-    await waitFor(() => expect(router.state.location.searchStr).toBe(''))
+    await waitFor(() => expect(router.state.location.search).toEqual({ profile: PROFILE_ID }))
     const reloaded = router.state.location.href
     unmount()
 
@@ -135,7 +136,7 @@ describe('/settings/profile/sharing', () => {
       await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' }),
     ).toBeVisible()
     expect(asked.lookUps).toEqual([{ input: { code: SENT_SHARE_CODE } }])
-    await waitFor(() => expect(router.state.location.searchStr).toBe(''))
+    await waitFor(() => expect(router.state.location.search).toEqual({ profile: PROFILE_ID }))
   })
 
   it('shouldGoBackToThePageBeforeTheLinkWhenThePersonHadToSignIn', async () => {
@@ -156,7 +157,7 @@ describe('/settings/profile/sharing', () => {
     )
     await signIn(user)
     await screen.findByRole('heading', { name: 'Share your Profile with Cabin?' })
-    await waitFor(() => expect(router.state.location.searchStr).toBe(''))
+    await waitFor(() => expect(router.state.location.search).toEqual({ profile: PROFILE_ID }))
 
     const visited: string[] = []
     router.history.subscribe(({ location }) => visited.push(location.href))

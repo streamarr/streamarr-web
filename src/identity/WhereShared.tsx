@@ -7,6 +7,7 @@ import {
 } from '../graphql/generated/graphql'
 import { refusalOfFailure, type Refusal } from '../graphql/requestErrors'
 import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
+import { theProfile, TheProfile, type SettingsProfile } from '../profile/settingsProfile'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { DestructiveButton } from '../ui/DestructiveButton'
 import { EmptyState } from '../ui/EmptyState'
@@ -48,7 +49,7 @@ export function WhereShared({
   liveList,
   earlier,
 }: Readonly<{
-  profile: Readonly<{ id: string; name: string }>
+  profile: SettingsProfile
   /** The offers that wait for a decision and the active shares. */
   shares: readonly ProfileShareRow[]
   /** Whether the list goes on past `shares`, so that a share missing from them can still be there. */
@@ -107,7 +108,7 @@ export function WhereShared({
     onRefusalChange(null)
     // The share has left the list, so its name comes from the row the confirmation kept.
     onChanged(
-      `Your Profile is no longer shared with ${ending.household?.name ?? householdName(ending.householdId)}.`,
+      `${TheProfile(profile)} is no longer shared with ${ending.household?.name ?? householdName(ending.householdId)}.`,
     )
   })
 
@@ -208,19 +209,21 @@ export function WhereShared({
   function endShare(share: ProfileShareRow) {
     return change(share, () => {
       onEndingChange(null)
-      onChanged(`You stopped sharing your Profile with ${householdName(share.householdId)}.`)
+      onChanged(
+        `You stopped sharing ${theProfile(profile)} with ${householdName(share.householdId)}.`,
+      )
     })
   }
 
   return (
     <SharingSection
-      title="Where your Profile is shared"
+      title={`Where ${theProfile(profile)} is shared`}
       failure={ending || canceling ? null : (refusal?.words ?? null)}
       heading={heading}
     >
       {readFailure && <FailureRow onRetry={readAgain}>{readFailure}</FailureRow>}
       {shares.length === 0 && (
-        <EmptyState icon="sharing">Your Profile isn't shared with another Household.</EmptyState>
+        <EmptyState icon="sharing">{`${TheProfile(profile)} isn't shared with another Household.`}</EmptyState>
       )}
       <ul ref={liveList} className={styles.rows}>
         {shares.map((share) => {
@@ -268,7 +271,7 @@ export function WhereShared({
       {earlier}
       <ConfirmDialog
         opened={ending !== null}
-        title={`Stop sharing your Profile with ${ending ? householdName(ending.householdId) : ''}?`}
+        title={`Stop sharing ${theProfile(profile)} with ${ending ? householdName(ending.householdId) : ''}?`}
         body={ending ? endConsequence(householdName(ending.householdId), ownHouseholdName) : ''}
         confirmLabel="Stop sharing"
         destructive
@@ -294,7 +297,7 @@ export function WhereShared({
         title={`Cancel the request to ${canceling ? householdName(canceling.householdId) : ''}?`}
         body={
           canceling
-            ? `To share your Profile there again, you need a new share code from ${householdName(canceling.householdId)}.`
+            ? `To share ${theProfile(profile)} there again, you need a new share code from ${householdName(canceling.householdId)}.`
             : ''
         }
         confirmLabel="Cancel request"

@@ -1,28 +1,35 @@
+import type { ApolloCache } from '@apollo/client'
 import { useApolloClient, useMutation, useQuery } from '@apollo/client/react'
 import { ActionIcon, Center, Input, Loader, Radio, Select } from '@mantine/core'
 import { useId, useState } from 'react'
 import {
   LanguageSettingsDocument,
   SetLanguagePreferencesDocument,
+  SetProfileLanguagePreferencesDocument,
   type Language,
+  type LanguageSettingsQuery,
   type ProfileLanguagePreferencesFieldsFragment,
 } from '../graphql/generated/graphql'
 import { isReading } from '../graphql/readAgain'
 import { requestFailureMessage } from '../graphql/requestErrors'
 import { userErrorMessage } from '../graphql/userErrors'
+import { useLandingNotice } from '../profile/landingNotice'
+import { ProfileHeading } from '../profile/ProfileHeading'
+import { whose, Whose, type SettingsProfile } from '../profile/settingsProfile'
 import { FailureRow } from '../ui/Failure'
 import { Icon } from '../ui/Icon'
+import { PageNotice } from '../ui/PageNotice'
+import { usePageNotice } from '../ui/usePageNotice'
 import settingsStyles from '../styles/settings.module.css'
 import { languageListing, languageName } from './languages'
 import { SUBTITLE_MODES } from './subtitleModes'
 import styles from './LanguageSettings.module.css'
 
-type Preferences = Omit<ProfileLanguagePreferencesFieldsFragment, '__typename'>
+type Saved = ProfileLanguagePreferencesFieldsFragment
+type Preferences = Omit<Saved, '__typename'>
 
 // The most audio languages a Profile keeps (ADR 0043).
 const MAX_AUDIO_LANGUAGES = 5
-const UNSAVED = "Couldn't save your languages. Try again."
-const STILL_READING = "Your languages were still loading, so that change wasn't saved."
 
 const NO_SUBTITLE_LANGUAGE = { value: 'none', label: 'None' }
 
@@ -57,22 +64,25 @@ const GROUP_CLASS_NAMES = {
 }
 
 /**
- * The selected Profile's own language preferences. Each change saves at once, and the screen shows
- * what the server last confirmed: a refused or failed change leaves it as it was.
+ * A Profile's own language preferences. Each change saves at once, and the screen shows what the
+ * server last confirmed: a refused or failed change leaves it as it was.
  */
-export function LanguageSettings() {
+export function LanguageSettings({ profile }: Readonly<{ profile: SettingsProfile }>) {
   const query = useQuery(LanguageSettingsDocument, {
+    variables: { profileId: profile.id },
     fetchPolicy: 'cache-and-network',
     notifyOnNetworkStatusChange: true,
   })
   const client = useApolloClient()
-  const [save, { loading: saving }] = useMutation(SetLanguagePreferencesDocument)
+  const preferences = preferencesOf(profile.id, query.data)
+  const { save, saving } = useSavedLanguages(profile.id, preferences?.managed ?? false)
   // A save sends every field from the screen, so none starts while a read may still replace what
   // the screen shows with an answer older than the save.
   const busy = saving || query.loading
   const [refusal, setRefusal] = useState<string | null>(null)
-  // Never the answer of an earlier read: after a Profile switch, it is the other Profile's.
-  const data = query.data
+  const { notice, count, heading, announce, dismiss } = usePageNotice()
+  useLandingNotice(announce)
+  const unsaved = `Couldn't save ${whose(profile)} languages. Try again.`
 
   async function change(next: Preferences) {
     if (saving) {
@@ -80,43 +90,35 @@ export function LanguageSettings() {
     }
     // A revalidation reads beside the query without marking it loading, so it is asked here.
     if ([...client.getObservableQueries([LanguageSettingsDocument])].some(isReading)) {
-      setRefusal(STILL_READING)
+      setRefusal(`${Whose(profile)} languages were still loading, so that change wasn't saved.`)
       return
     }
     setRefusal(null)
     try {
-      const { data: result } = await save({
-        variables: { input: next },
-        update(cache, { data: answer }) {
-          const saved = answer?.setLanguagePreferences?.languagePreferences
-          if (saved) {
-            cache.updateQuery({ query: LanguageSettingsDocument }, (current) =>
-              current ? { me: { ...current.me, languagePreferences: saved } } : current,
-            )
-          }
-        },
-      })
-      const payload = result?.setLanguagePreferences
+      const payload = await save(next)
       if (payload?.userErrors.length) {
         setRefusal(payload.userErrors.map(userErrorMessage).join(' '))
         return
       }
       if (!payload?.languagePreferences) {
-        setRefusal(UNSAVED)
+        setRefusal(unsaved)
       }
     } catch (error) {
-      setRefusal(requestFailureMessage(error, UNSAVED))
+      setRefusal(requestFailureMessage(error, unsaved))
     }
   }
 
   return (
     <div className={styles.page}>
-      <div className={settingsStyles.pageHeading}>
-        <h1>Languages</h1>
-      </div>
+      <ProfileHeading profile={profile} headingRef={heading}>
+        {Whose(profile)} languages
+      </ProfileHeading>
+      <PageNotice count={count} onDismiss={dismiss}>
+        {notice}
+      </PageNotice>
       <LanguageSettingsContent
-        loaded={data !== undefined}
-        saved={data?.me.languagePreferences ?? null}
+        whose={whose(profile)}
+        saved={preferences?.saved ?? null}
         error={query.error}
         onRetry={query.refetch}
         busy={busy}
@@ -127,8 +129,66 @@ export function LanguageSettings() {
   )
 }
 
+/**
+ * The Profile's preferences in an answer, and whether the Account manages the Profile. The
+ * session's own are the Profile's only while the session has it selected.
+ */
+function preferencesOf(profileId: string, data: LanguageSettingsQuery | undefined) {
+  const administration = data?.profileAdministration
+  if (administration?.readerAuthority === 'MANAGES')
+    return { managed: true, saved: administration.languagePreferences }
+  const selected = data?.me.selectedProfile?.id === profileId
+  return selected ? { managed: false, saved: data.me.languagePreferences } : null
+}
+
+/**
+ * Saves a Profile's preferences and keeps what the server saved. A manager's change names the
+ * Profile; without that right, only the session that watches as the Profile may change them.
+ */
+function useSavedLanguages(profileId: string, managed: boolean) {
+  const [saveForProfile, forProfile] = useMutation(SetProfileLanguagePreferencesDocument)
+  const [saveForSession, forSession] = useMutation(SetLanguagePreferencesDocument)
+
+  function keep(cache: ApolloCache, saved: Saved | null | undefined) {
+    if (!saved) return
+    cache.updateQuery(
+      { query: LanguageSettingsDocument, variables: { profileId } },
+      (current) =>
+        current && {
+          me:
+            current.me.selectedProfile?.id === profileId
+              ? { ...current.me, languagePreferences: saved }
+              : current.me,
+          profileAdministration: current.profileAdministration && {
+            ...current.profileAdministration,
+            languagePreferences: saved,
+          },
+        },
+    )
+  }
+
+  async function save(next: Preferences) {
+    if (managed) {
+      const { data } = await saveForProfile({
+        variables: { input: { profileId, ...next } },
+        update: (cache, { data: answer }) =>
+          keep(cache, answer?.setProfileLanguagePreferences?.languagePreferences),
+      })
+      return data?.setProfileLanguagePreferences
+    }
+    const { data } = await saveForSession({
+      variables: { input: next },
+      update: (cache, { data: answer }) =>
+        keep(cache, answer?.setLanguagePreferences?.languagePreferences),
+    })
+    return data?.setLanguagePreferences
+  }
+
+  return { save, saving: forProfile.loading || forSession.loading }
+}
+
 function LanguageSettingsContent({
-  loaded,
+  whose,
   saved,
   error,
   onRetry,
@@ -136,8 +196,9 @@ function LanguageSettingsContent({
   refusal,
   onChange,
 }: Readonly<{
-  loaded: boolean
-  saved: ProfileLanguagePreferencesFieldsFragment | null
+  /** "your", or "Robin's". */
+  whose: string
+  saved: Saved | null
   error: unknown
   onRetry: () => Promise<unknown>
   /** While a save or a read is in flight: the controls take no change. */
@@ -148,19 +209,16 @@ function LanguageSettingsContent({
   if (error) {
     return (
       <FailureRow onRetry={onRetry}>
-        {requestFailureMessage(error, "Couldn't load your languages.")}
+        {requestFailureMessage(error, `Couldn't load ${whose} languages.`)}
       </FailureRow>
     )
   }
-  if (!loaded) {
+  if (!saved) {
     return (
       <Center h={200}>
-        <Loader role="status" aria-label="Loading your languages" />
+        <Loader role="status" aria-label={`Loading ${whose} languages`} />
       </Center>
     )
-  }
-  if (!saved) {
-    return <p>Choose a Profile to set its languages.</p>
   }
 
   const { audioLanguages, subtitleLanguage, subtitleMode } = saved
