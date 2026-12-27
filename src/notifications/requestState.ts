@@ -1,8 +1,8 @@
-import type { NotificationFieldsFragment } from '../graphql/generated/graphql'
+import type { ShownNotification } from './notificationList'
 
 /** The kinds of Request that this client opens. */
 type OpenableRequest = Extract<
-  NotificationFieldsFragment,
+  ShownNotification,
   {
     __typename: 'ProfileShareRequestedNotification' | 'ProfileManagerInvitationReceivedNotification'
   }
@@ -10,7 +10,7 @@ type OpenableRequest = Extract<
 
 /** Whether this client opens the Request `notification`: about a share request or an invitation. */
 export function isOpenableRequest(
-  notification: NotificationFieldsFragment,
+  notification: ShownNotification,
 ): notification is OpenableRequest {
   return (
     notification.__typename === 'ProfileShareRequestedNotification' ||
@@ -27,7 +27,7 @@ export function waitsForDecision(request: OpenableRequest, now: Date): boolean {
 }
 
 /** The moment a waiting Request expires, when it has one. */
-export function expiryOfWaiting(notification: NotificationFieldsFragment): string | null {
+export function expiryOfWaiting(notification: ShownNotification): string | null {
   if (!isOpenableRequest(notification) || notification.resolution !== null) return null
   return notification.expiresAt
 }

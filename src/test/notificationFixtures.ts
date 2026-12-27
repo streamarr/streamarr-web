@@ -5,18 +5,18 @@ import type {
   NotificationsChangedSubscription,
   NotificationsQuery,
 } from '../graphql/generated/graphql'
+import type { ShownNotification } from '../notifications/notificationList'
 import type { serveGraphqlSocket } from './graphqlSocket'
 
-export type NotificationFixture = NonNullable<NotificationEdgeFieldsFragment['node']>
 type ShareRequestNode = Extract<
-  NotificationFixture,
+  ShownNotification,
   { __typename: 'ProfileShareRequestedNotification' }
 >
 type InvitationNode = Extract<
-  NotificationFixture,
+  ShownNotification,
   { __typename: 'ProfileManagerInvitationReceivedNotification' }
 >
-type NewsNode = Extract<NotificationFixture, { __typename: 'ProfileShareAnsweredNotification' }>
+type NewsNode = Extract<ShownNotification, { __typename: 'ProfileShareAnsweredNotification' }>
 
 const HOUR = 60 * 60 * 1000
 
@@ -74,7 +74,7 @@ type Edge = NotificationEdgeFieldsFragment & { __typename: 'NotificationEdge' }
  * The edge of `node` at position `at` of the list: its cursor and order key follow the position,
  * so that a list built from edges at rising positions is newest first.
  */
-export function notificationEdge(node: NotificationFixture | null, at: number): Edge {
+export function notificationEdge(node: ShownNotification | null, at: number): Edge {
   const position = String(at).padStart(3, '0')
   return {
     __typename: 'NotificationEdge',
@@ -86,7 +86,7 @@ export function notificationEdge(node: NotificationFixture | null, at: number): 
 
 /** A page of the list: `nodes` from position `from`, newest first. */
 export function notificationsPage(
-  nodes: (NotificationFixture | null)[],
+  nodes: (ShownNotification | null)[],
   { from = 1, hasNextPage = false }: { from?: number; hasNextPage?: boolean } = {},
 ): NotificationsQuery {
   const edges = nodes.map((node, index) => notificationEdge(node, from + index))
