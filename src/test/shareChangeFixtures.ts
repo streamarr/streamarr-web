@@ -59,18 +59,20 @@ export function shareChanged(shareId: string, share: LiveShare | null) {
     listed
       ? { __typename: 'ProfileShareEdge' as const, cursor: shareId, orderKey: 'a' }
       : removedFromList(shareId)
-  const waiting =
+  const pending =
     share?.status === 'PENDING' &&
     (share.expiresAt === null || Date.parse(share.expiresAt) > Date.now())
+  const live = pending || share?.status === 'ACTIVE'
   return {
     data: {
       profileShareChanged: {
         __typename: 'ProfileShareChange',
         shareId,
         share: share ?? { __typename: 'RemovedProfileShare' as const, shareId },
-        offersPlacement: placement(waiting),
+        offersPlacement: placement(pending),
         visitorsPlacement: placement(share?.status === 'ACTIVE' && share.visitor === true),
-        profilePlacement: placement(share !== null),
+        profileLivePlacement: placement(live),
+        profileEarlierPlacement: placement(share !== null && !live),
       },
     },
   }

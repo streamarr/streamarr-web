@@ -12,6 +12,13 @@ export type ShareChange = NonNullable<ProfileShareChangedSubscription['profileSh
 export type LiveShare = Extract<ShareChange['share'], { __typename: 'ProfileShare' }>
 type ShareEdge = Extract<SharePlacementFieldsFragment, { __typename: 'ProfileShareEdge' }>
 type RemovedShare = Extract<SharePlacementFieldsFragment, { __typename: 'RemovedFromList' }>
+/** What a change does to one list: the share at its place there, or its removal. */
+export type PlacedShare = (ShareEdge & { node: LiveShare }) | RemovedShare
+
+/** The key a placement applies by: a share's later place in a list replaces its earlier one. */
+export function placedShareId(placed: PlacedShare): string {
+  return placed.__typename === 'RemovedFromList' ? placed.nodeId : placed.node.id
+}
 
 /** A profileShares list: one Profile's shares, in the statuses it asks for. */
 export interface ProfileShareList {
@@ -33,7 +40,7 @@ export interface HouseholdShareList {
 
 /** Whether a profileShares list holds the share: while its status is one the list asks for. */
 export function keepsInProfileShares(share: LiveShare, list: ProfileShareList, now: Date): boolean {
-  return share.profileId === list.profileId && asksFor(list.statuses, listedStatus(share, now))
+  return share.profileId === list.profileId && asksFor(list.statuses, statusAt(share, now))
 }
 
 /**
@@ -46,21 +53,21 @@ export function keepsInHouseholdShares(
   list: HouseholdShareList,
   now: Date,
 ): boolean {
-  const status = listedStatus(share, now)
+  const status = statusAt(share, now)
   if (share.householdId !== list.householdId || !asksFor(list.statuses, status)) return false
   if (list.visitorsOnly && share.visitor !== true) return false
   return list.serverAdmin || status === 'PENDING' || status === 'ACTIVE'
 }
 
 /**
- * What a change does to a list: the share at its place there, or its removal. Null leaves the list
- * as it is, for a share of another list and for a place or a share that the server could not read.
+ * What a change does to a list. Null leaves the list as it is, for a share of another list and for
+ * a place or a share that the server could not read.
  */
 export function placedShare(
   { share }: Pick<ShareChange, 'share'>,
   placement: SharePlacementFieldsFragment | null,
   list: Partial<Pick<LiveShare, 'householdId' | 'profileId'>>,
-): (ShareEdge & { node: LiveShare }) | RemovedShare | null {
+): PlacedShare | null {
   if (placement?.__typename !== 'ProfileShareEdge') return placement
   if (share?.__typename !== 'ProfileShare') return null
   const { householdId = share.householdId, profileId = share.profileId } = list
@@ -69,31 +76,36 @@ export function placedShare(
 }
 
 /**
- * Applies server-ordered changes within the loaded pages. The last loaded order key survives a
- * change removing that row; a new query or continuation supplies the next page boundary.
+ * Applies server-ordered changes within the loaded pages. Each page boundary survives removal
+ * of its last row and replay against other pages whose reads are still in flight.
  */
 export function createShareListUpdater() {
-  let endCursor: string | null | undefined
-  let lastOrderKey: string | null = null
+  const boundaries = new Map<string, string>()
 
   return function apply<TEdge extends OrderedEdgeFieldsFragment & { node: { id: string } }>(
     list: { edges: TEdge[]; pageInfo: { endCursor: string | null; hasNextPage: boolean } },
     change: (TEdge & ShareEdge) | RemovedShare,
   ): TEdge[] {
-    if (list.pageInfo.endCursor !== endCursor) {
-      endCursor = list.pageInfo.endCursor
-      lastOrderKey = list.edges.find((edge) => edge.cursor === endCursor)?.orderKey ?? null
-    }
+    const endCursor = list.pageInfo.endCursor
+    const tail = list.edges.find((edge) => edge.cursor === endCursor)
+    if (endCursor !== null && tail) boundaries.set(endCursor, tail.orderKey)
     if (change.__typename === 'RemovedFromList') return withoutNode(list.edges, change.nodeId)
+    const lastOrderKey = endCursor === null ? undefined : boundaries.get(endCursor)
     const beyondLoaded =
-      list.pageInfo.hasNextPage && (lastOrderKey === null || change.orderKey > lastOrderKey)
+      list.pageInfo.hasNextPage && (lastOrderKey === undefined || change.orderKey > lastOrderKey)
     if (beyondLoaded) return withoutNode(list.edges, change.node.id)
     return placeOrderedEdge(list.edges, change)
   }
 }
 
-// The share queries count an offer past its expiry as EXPIRED before its change says so.
-function listedStatus(share: LiveShare, now: Date): ProfileShareStatus {
+/**
+ * A share's status as the share queries count it at `now`: an offer past its expiry is EXPIRED
+ * from then on, before its change says so.
+ */
+export function statusAt(
+  share: Pick<LiveShare, 'status' | 'expiresAt'>,
+  now: Date,
+): ProfileShareStatus {
   const expired =
     share.status === 'PENDING' &&
     share.expiresAt !== null &&
