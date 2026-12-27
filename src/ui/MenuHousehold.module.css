@@ -1,0 +1,74 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0 0 var(--spacing-6);
+  padding: var(--spacing-4);
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--surface-panel);
+
+  /* Forced colours take the panel's grey away, and with it what belongs to the Household. */
+  @media (forced-colors: active) {
+    outline: 1px solid;
+  }
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-8);
+  min-height: 32px;
+  padding: var(--spacing-4) var(--spacing-8) var(--spacing-4) var(--spacing-10);
+}
+
+.title {
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-4);
+  flex: none;
+  min-height: 28px;
+  margin-left: auto;
+  padding: var(--spacing-4) var(--spacing-8) var(--spacing-4) var(--spacing-12);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-panel-heavy);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+
+  &:hover {
+    background: color-mix(in srgb, var(--surface-panel-heavy) 80%, var(--text-primary));
+  }
+
+  &:not(:has(svg)) {
+    padding-inline: var(--spacing-12);
+  }
+
+  @media (pointer: coarse) {
+    min-height: 44px;
+  }
+
+  @media (forced-colors: active) {
+    outline: 1px solid;
+  }
+}
+
+.refusal {
+  margin: 0;
+  padding: var(--spacing-6) var(--spacing-10);
+  color: var(--semantic-error-text);
+  font-size: var(--font-size-body);
+  line-height: 1.4;
+}

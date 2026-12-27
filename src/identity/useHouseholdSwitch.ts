@@ -1,6 +1,7 @@
-import { useNavigate } from '@tanstack/react-router'
+import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useAuth } from '../auth/AuthProvider'
 import { isSessionRefusal, refusalMessage } from '../auth/refusals'
+import { backTo } from '../auth/resume'
 import { useSignInAgain } from '../auth/useSignInAgain'
 import type { MeQuery } from '../graphql/generated/graphql'
 
@@ -11,7 +12,8 @@ interface SwitchOutcome {
 }
 
 /**
- * Switches the Household that the person watches in, and opens `page` there when one is given.
+ * Switches the Household that the person watches in, and opens `page` there. Without one, the
+ * page that is open stays.
  */
 export type SwitchHousehold = (householdId: string, page?: string) => Promise<SwitchOutcome>
 
@@ -22,6 +24,7 @@ export type SwitchHousehold = (householdId: string, page?: string) => Promise<Sw
 export function useHouseholdSwitch(me: MeQuery['me']): SwitchHousehold {
   const { selectHousehold } = useAuth()
   const navigate = useNavigate()
+  const router = useRouter()
   const signInAgain = useSignInAgain()
   const selected = me.selectableProfiles.edges
     .map((edge) => edge.node)
@@ -33,7 +36,8 @@ export function useHouseholdSwitch(me: MeQuery['me']): SwitchHousehold {
         profileId: selected?.pinConfigured ? undefined : selected?.id,
         openNext: ({ profileSelected }) => {
           if (!profileSelected) {
-            const search = { profile: selected?.id, redirect: page }
+            const next = backTo(page ?? router.state.location.href)
+            const search = { profile: selected?.id, ...next }
             return navigate({ to: '/select-profile', search })
           }
           return page === undefined ? undefined : navigate({ href: page })

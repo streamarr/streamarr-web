@@ -25,6 +25,8 @@ import {
   LogOut,
   Maximize,
   Minimize,
+  Monitor,
+  Moon,
   Pause,
   Play,
   Plus,
@@ -35,6 +37,7 @@ import {
   Settings,
   Share2,
   SlidersHorizontal,
+  Sun,
   TriangleAlert,
   TvMinimal,
   UsersRound,
@@ -88,6 +91,9 @@ const icons = {
   close: X,
   'ends-at': Clock,
   notifications: Bell,
+  'appearance-system': Monitor,
+  'appearance-light': Sun,
+  'appearance-dark': Moon,
 } as const
 
 /** Approved semantic names from streamarr-ux's ICONOGRAPHY.md. */

@@ -1796,6 +1796,32 @@ describe('Sharing', () => {
     expectOnlyTheFieldsErrorAnnounced(field, REWORDED_CODE_REFUSAL)
   })
 
+  it('shouldOfferTheHouseholdNoLongerInTheProfileMenuWhenTheShareIntoItEnds', async () => {
+    const held = serveHeldShares([share({ status: 'ACTIVE' })])
+    const account = { me: me([SMITH_FAMILY, CABIN]) }
+    server.use(
+      graphql.query('Me', () => HttpResponse.json({ data: account })),
+      graphql.mutation('EndProfileShare', () => {
+        held.shares = [share({ status: 'ENDED' })]
+        account.me = me([SMITH_FAMILY])
+        return HttpResponse.json({ data: { endProfileShare: endedPayload() } })
+      }),
+    )
+    const { user } = renderAppAt(SHARING)
+    await user.click(await screen.findByRole('button', { name: 'Stop sharing with Cabin' }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
+    )
+    await screen.findByText('You stopped sharing your Profile with Cabin.')
+
+    await user.click(screen.getByRole('button', { name: /^Profile menu/ }))
+
+    const menu = within(await screen.findByTestId('profile-menu'))
+    await waitFor(() =>
+      expect(menu.queryByRole('button', { name: 'Switch Household' })).not.toBeInTheDocument(),
+    )
+  })
+
   it('shouldNotSayTheRequestWasCanceledWhenItsTimeRanOutFirst', async () => {
     const held = serveHeldShares([share()])
     server.use(

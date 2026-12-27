@@ -20,7 +20,7 @@ const refusal = (status: number, code: string, message: string) =>
 export function serveHouseholdSession({
   watchingIn = SMITH_FAMILY,
   alex = {},
-  alexIsSharedWithCabin = true,
+  watchingAs = 'p-alex',
   role = 'ADMIN',
   deviceBound = false,
   households = [SMITH_FAMILY, CABIN],
@@ -28,7 +28,8 @@ export function serveHouseholdSession({
   watchingIn?: typeof SMITH_FAMILY
   /** What differs about Alex, the Account's own Profile, which is selected. */
   alex?: Partial<MeFixtureProfile>
-  alexIsSharedWithCabin?: boolean
+  /** The selected Profile: Alex, or Leo, who is available only in Smith Family. */
+  watchingAs?: 'p-alex' | 'p-leo'
   role?: MeQuery['me']['householdRole']
   deviceBound?: boolean
   households?: (typeof SMITH_FAMILY)[]
@@ -36,7 +37,7 @@ export function serveHouseholdSession({
   const socket = serveGraphqlSocket()
   const session = {
     household: watchingIn,
-    profileId: 'p-alex' as string | null,
+    profileId: watchingAs as string | null,
     requests: [] as string[],
     refusedReads: [] as string[],
     offerCounts: 0,
@@ -44,9 +45,10 @@ export function serveHouseholdSession({
   }
   const own = profileFixture({ id: 'p-alex', name: 'Alex', ...alex })
   const mara = profileFixture({ id: 'p-mara', name: 'Mara', personal: false })
+  const leo = profileFixture({ id: 'p-leo', name: 'Leo', personal: false })
   const available = () => {
-    if (session.household.id === SMITH_FAMILY.id) return [own]
-    return alexIsSharedWithCabin ? [mara, own] : [mara]
+    if (session.household.id !== SMITH_FAMILY.id) return [mara, own]
+    return watchingAs === 'p-leo' ? [own, leo] : [own]
   }
   const me = () =>
     meFixture({

@@ -1,4 +1,4 @@
-import { useMutation } from '@apollo/client/react'
+import { useApolloClient, useMutation } from '@apollo/client/react'
 import { useEffect, useEffectEvent, useRef, type ReactNode, type Ref } from 'react'
 import {
   CancelProfileShareDocument,
@@ -16,6 +16,7 @@ import { ShareWithAnotherHousehold } from './ShareWithAnotherHousehold'
 import { SharingSection } from './SharingSection'
 import { statusAt } from './shareLists'
 import { UPDATE_FAILED_MESSAGE } from './shareText'
+import { readMeAgain } from './useMe'
 import { useNow } from './useNow'
 import styles from './Sharing.module.css'
 
@@ -83,6 +84,7 @@ export function WhereShared({
   /** The offers and shares that are over, behind their disclosure. */
   earlier: ReactNode
 }>) {
+  const client = useApolloClient()
   const [cancel] = useMutation(CancelProfileShareDocument)
   const [end] = useMutation(EndProfileShareDocument)
   /** Each live share's action, where focus returns when its confirmation closes. */
@@ -148,6 +150,7 @@ export function WhereShared({
     try {
       await sendAndSettle(share, onTaken)
       onChangingChange(null)
+      if (share.status === 'ACTIVE') readMeAgain(client)
       await readAgain()
     } finally {
       onRereadingChange(false)
