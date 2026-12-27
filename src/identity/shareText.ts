@@ -23,3 +23,15 @@ export function expiryLabel(expiresAt: string, now: Date): string {
 function largestUnitIn(time: number): (typeof UNITS)[number] {
   return UNITS.find(([, size]) => time >= size) ?? MINUTE
 }
+
+/** What is true of a Profile that a share brings, led by who brought it when the server says so. */
+export function profileFacts(
+  profile: Readonly<{ personalProfile: boolean; restricted: boolean }>,
+  byline: string | null | undefined,
+): string[] {
+  return [
+    ...(byline ? [byline] : []),
+    ...(profile.personalProfile ? ['Personal Profile'] : []),
+    ...(profile.restricted ? ['Restricted'] : []),
+  ]
+}

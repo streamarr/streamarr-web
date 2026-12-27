@@ -168,6 +168,10 @@ function devicesRegion() {
   return screen.findByRole('region', { name: 'TVs linked by visitors' })
 }
 
+function sectionsInThePanel() {
+  return within(screen.getByTestId('shared-with-us')).getAllByRole('region')
+}
+
 function unlinkRefused(typename: string, message: string) {
   return {
     revokeDeviceRegistration: {
@@ -337,14 +341,55 @@ describe('Shared with us', () => {
     renderAppAt(VISITORS)
 
     expect(
-      within(await sharesRegion()).getByText(
+      await within(await sharesRegion()).findByText(
         'No Profile from another Household is shared with Smith Family.',
       ),
     ).toBeVisible()
     expect(
-      within(await devicesRegion()).getByText('No visitor has linked a TV here.'),
+      await within(await devicesRegion()).findByText('No visitor has linked a TV here.'),
     ).toBeVisible()
   })
+
+  it('shouldPutBothSectionsInOnePanelWhenBothListsAreRead', async () => {
+    serve([share()], [device()])
+    renderAppAt(VISITORS)
+    await screen.findByRole('button', { name: "Stop sharing Alex's Profile" })
+    await screen.findByRole('button', { name: 'Unlink Living room TV' })
+
+    expect(sectionsInThePanel()).toEqual([await sharesRegion(), await devicesRegion()])
+  })
+
+  it.each([
+    ['SharedWithHousehold', 'Loading shared Profiles', 'Unlink Living room TV'],
+    ['VisitorDevices', 'Loading linked TVs', "Stop sharing Alex's Profile"],
+  ])(
+    'shouldKeepBothSectionsInOnePanelWhenOneListIsStillBeingRead(%s)',
+    async (operationName, loading, actionOfTheOther) => {
+      serve([share()], [device()])
+      server.use(graphql.query(operationName, () => delay('infinite')))
+      renderAppAt(VISITORS)
+      await screen.findByRole('button', { name: actionOfTheOther })
+
+      expect(screen.getByRole('status', { name: loading })).toBeVisible()
+      expect(sectionsInThePanel()).toEqual([await sharesRegion(), await devicesRegion()])
+    },
+  )
+
+  it.each([
+    ['SharedWithHousehold', 'Unlink Living room TV'],
+    ['VisitorDevices', "Stop sharing Alex's Profile"],
+  ])(
+    'shouldKeepBothSectionsInOnePanelWhenOneListCannotBeRead(%s)',
+    async (operationName, actionOfTheOther) => {
+      serve([share()], [device()])
+      server.use(graphql.query(operationName, networkFailure))
+      renderAppAt(VISITORS)
+      await screen.findByRole('button', { name: actionOfTheOther })
+      await screen.findByRole('button', { name: 'Retry' })
+
+      expect(sectionsInThePanel()).toEqual([await sharesRegion(), await devicesRegion()])
+    },
+  )
 
   it('shouldShowWhoSharedEachProfileAndWhatItIsWhenProfilesAreSharedHere', async () => {
     serve([

@@ -59,20 +59,6 @@ export function PinGateAvatar({
   )
 }
 
-/**
- * A Profile's mark beside its name in a list row; the name beside it says who it is. Its colour
- * is the Profile's own, so the Profile keeps it in whichever row and list it appears.
- */
-export function RowAvatar({
-  profile,
-}: Readonly<{ profile: Readonly<{ id: string; name: string }> }>) {
-  return (
-    <span className={styles.rowAvatar} style={{ background: profileColor(profile.id) }} aria-hidden>
-      {initials(profile.name)}
-    </span>
-  )
-}
-
 export function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   const first = parts[0]?.[0] ?? '?'

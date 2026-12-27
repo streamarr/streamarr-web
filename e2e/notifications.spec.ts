@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expectEmptyState } from './emptyState'
 import { routeGraphqlSocket } from './graphqlSocket'
 import { serveSharingPages } from './sharingPages'
 import { tokenColour } from './tokenColour'
@@ -292,4 +293,22 @@ test('how a Request ended sits on the line of its first row of text', async ({ p
   const ending = labelBox.y + labelBox.height / 2
   const firstRow = lineBox.y + lineHeight / 2
   expect(ending).toBeCloseTo(firstRow, 0)
+})
+
+test('Notifications without an entry says so under a glyph, in the middle of a panel', async ({
+  page,
+  request,
+}) => {
+  await serveSharingPages(page, request, {
+    Notifications: {
+      notifications: {
+        __typename: 'NotificationConnection',
+        edges: [],
+        pageInfo: { __typename: 'PageInfo', hasNextPage: false, endCursor: null },
+      },
+    },
+  })
+  await page.goto('/notifications')
+
+  await expectEmptyState(page.getByText('No notifications.'))
 })

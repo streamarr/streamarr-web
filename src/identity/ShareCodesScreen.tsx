@@ -18,6 +18,7 @@ import {
 } from '../graphql/requestErrors'
 import { refusalsIn, userErrorMessage } from '../graphql/userErrors'
 import settingsStyles from '../styles/settings.module.css'
+import { EmptyState } from '../ui/EmptyState'
 import { FailurePanel, FailureRow } from '../ui/Failure'
 import { Icon } from '../ui/Icon'
 import { PageNotice } from '../ui/PageNotice'
@@ -428,10 +429,10 @@ function LiveShareCodes({
   return (
     <SharingSection title="Live codes" failure={refusal}>
       {codes.length === 0 && (
-        <p className={sharingStyles.note}>
+        <EmptyState icon="share-code">
           No live share codes. To let someone in another Household request sharing a Profile with{' '}
           {householdName}, issue a share code and give it to them.
-        </p>
+        </EmptyState>
       )}
       <ul className={sharingStyles.rows}>
         {codes.map((code) => (

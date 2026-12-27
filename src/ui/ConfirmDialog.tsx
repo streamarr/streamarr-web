@@ -60,6 +60,7 @@ export function ConfirmDialog({
       centered
       withCloseButton={false}
       withinPortal={false}
+      removeScrollProps={{ className: styles.place }}
       size={440}
       transitionProps={{ duration: 0 }}
       classNames={{

@@ -86,7 +86,7 @@ export const THREE_OFFERS = {
   ]),
 }
 
-export const NO_OFFERS = { householdShares: connection('ProfileShareConnection', []) }
+const NO_OFFERS = { householdShares: connection('ProfileShareConnection', []) }
 
 function shareCode(id: string, issuedBy: string | null, daysLeft: number) {
   return {
@@ -100,7 +100,7 @@ function shareCode(id: string, issuedBy: string | null, daysLeft: number) {
   }
 }
 
-export const NO_CODES = { householdShareCodes: connection('ShareCodeConnection', []) }
+const NO_CODES = { householdShareCodes: connection('ShareCodeConnection', []) }
 
 export const THREE_CODES = {
   householdShareCodes: connection('ShareCodeConnection', [
@@ -186,6 +186,18 @@ export const SHARED_WITH_US = {
   ]),
 }
 
+/** A Profile shared with us by an Account's membership, which no admin can stop. */
+export const SHARED_BY_MEMBERSHIP = {
+  householdShares: connection('ProfileShareConnection', [
+    visitorShare({
+      id: 'mara',
+      name: 'Mara',
+      offeredBy: 'Sam',
+      overrides: { requiredByAccountMembership: true },
+    }),
+  ]),
+}
+
 export const VISITOR_TVS = {
   householdDevices: connection('DeviceRegistrationConnection', [
     {
@@ -235,12 +247,28 @@ export function alexsShares(variables: Record<string, unknown>) {
   return { profileShares: connection('ProfileShareConnection', shares) }
 }
 
+/** A request to a Household whose name has no place to break, as the server allows. */
+export const LONG_NAMED_REQUEST = {
+  profileShares: connection('ProfileShareConnection', [
+    profileShare({ id: 'long', household: 'W'.repeat(40), status: 'PENDING' }),
+  ]),
+}
+
 /** Alex's Profile shared with two Households, with no request pending. */
 export const TWO_ACTIVE_SHARES = {
   profileShares: connection('ProfileShareConnection', [
     profileShare({ id: 'cabin', household: 'Cabin', status: 'ACTIVE' }),
     profileShare({ id: 'lake-house', household: 'Lake House', status: 'ACTIVE' }),
   ]),
+}
+
+/** A Household and a Profile that share nothing and wait for nothing. */
+export const NOTHING_SHARED = {
+  ShareOffers: NO_OFFERS,
+  SharedWithHousehold: NO_OFFERS,
+  VisitorDevices: { householdDevices: connection('DeviceRegistrationConnection', []) },
+  HouseholdShareCodes: NO_CODES,
+  ProfileShares: { profileShares: connection('ProfileShareConnection', []) },
 }
 
 export const CODE_FOUND = {
@@ -268,12 +296,18 @@ export const BOTH_WARNINGS = {
   },
 }
 
-/** Signs in to the stub and answers the sharing pages' questions from `answers`. */
+/**
+ * Signs in to the stub and answers the sharing pages' questions from `answers`. `alterMe` changes
+ * the JSON text of the Account that the pages read.
+ */
 export async function serveSharingPages(
   page: Page,
   request: APIRequestContext,
   answers: Record<string, Answer>,
+  alterMe = (me: string) => me,
 ) {
+  // Asked of the stub once: a page that asks again as its test ends would leave that request open.
+  let me: Promise<object> | undefined
   await request.post(`${STUB_URL}/__test/mode`, { data: { mode: 'renewable' } })
   await request.post(`${STUB_URL}/api/auth/refresh`)
   await page.route('**/graphql', async (route) => {
@@ -281,7 +315,10 @@ export async function serveSharingPages(
       operationName?: string
       variables?: Record<string, unknown>
     }
-    if (operationName === 'Me') return route.fulfill({ json: await smithFamily(route) })
+    if (operationName === 'Me') {
+      me ??= smithFamily(route, alterMe)
+      return route.fulfill({ json: await me })
+    }
     const answer = operationName === undefined ? undefined : answers[operationName]
     if (answer === undefined) return route.fallback()
     const data = typeof answer === 'function' ? answer(variables ?? {}) : answer
@@ -290,11 +327,11 @@ export async function serveSharingPages(
 }
 
 // The stub's Account, renamed: an admin of Smith Family whose own Profile is Alex.
-async function smithFamily(route: Route) {
+async function smithFamily(route: Route, alterMe: (me: string) => string) {
   const answer = (await (await route.fetch()).json()) as { data: { me: Record<string, never> } }
   const text = JSON.stringify(answer)
     .replaceAll('Dev Household', 'Smith Family')
     .replaceAll('Dev Admin', 'Sam')
     .replaceAll('"Dev"', '"Alex"')
-  return JSON.parse(text) as object
+  return JSON.parse(alterMe(text)) as object
 }

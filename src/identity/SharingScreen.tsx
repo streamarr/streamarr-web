@@ -10,13 +10,13 @@ import {
 import { useLiveList } from '../graphql/liveList'
 import { refetchAfterReadsInFlight } from '../graphql/readAgain'
 import { requestFailureMessage, type Refusal } from '../graphql/requestErrors'
+import { EmptyState } from '../ui/EmptyState'
 import { FailurePanel } from '../ui/Failure'
 import { PageNotice } from '../ui/PageNotice'
 import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
 import { ArrivingShareCodeContext } from './arrivingShareCode'
 import { EarlierShares } from './EarlierShares'
-import styles from './Sharing.module.css'
 import {
   createShareListUpdater,
   placedShare,
@@ -89,9 +89,9 @@ function SharingContent({
     .find((profile) => profile.personal)
   if (!personal) {
     return (
-      <p className={styles.note}>
+      <EmptyState page icon="sharing">
         You have no Profile of your own in {me.contextHousehold.name} to share.
-      </p>
+      </EmptyState>
     )
   }
 

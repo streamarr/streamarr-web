@@ -12,6 +12,7 @@ import { useMe } from '../identity/useMe'
 import { useNow } from '../identity/useNow'
 import { definedEdges } from '../media/edges'
 import settingsStyles from '../styles/settings.module.css'
+import { EmptyState } from '../ui/EmptyState'
 import { FailurePanel, FailureRow } from '../ui/Failure'
 import { useMenuCounts } from '../ui/MenuCountsProvider'
 import { useFocusFallback } from '../ui/useFocusFallback'
@@ -124,7 +125,11 @@ function NotificationsList() {
   // Changes can take out every loaded row while older pages remain, so only the end of the list
   // can say there are none.
   if (shown.length === 0 && !pageInfo?.hasNextPage) {
-    return <p className={styles.empty}>No notifications.</p>
+    return (
+      <EmptyState page icon="notifications">
+        No notifications.
+      </EmptyState>
+    )
   }
   return (
     <>

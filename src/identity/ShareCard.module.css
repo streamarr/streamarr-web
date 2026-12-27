@@ -1,18 +1,27 @@
-/* A pending share request, on the brand blue. */
-.request {
+/* One share: grey, and on the brand blue while it waits for an answer. */
+.card {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--spacing-16);
   padding: var(--spacing-20);
   border-radius: var(--radius-xl);
-  background: var(--selection-active);
-  color: var(--text-on-selection);
+  background: var(--surface-panel-strong);
 
-  & + *,
-  * + & {
+  & + & {
     margin-top: var(--spacing-14);
   }
+
+  /* On this grey the dark theme's secondary text falls just short of 4.5:1, so it is a step
+     stronger here. */
+  & > .subject {
+    --text-secondary: light-dark(var(--color-ink-60), var(--color-alpha-60));
+  }
+}
+
+.pending {
+  background: var(--selection-active);
+  color: var(--text-on-selection);
 
   /* Inside the card, blue and white change places, so the buttons, the text and the focus ring of
      the page all stay visible on it. */
@@ -44,10 +53,20 @@
   width: 52px;
   height: 52px;
   border-radius: var(--radius-lg);
-  background: var(--selection-active);
-  color: var(--text-on-selection);
+  background: var(--surface-panel-heavy);
+  color: var(--text-primary);
   font-size: var(--font-size-subtitle);
   font-weight: var(--font-weight-semibold);
+}
+
+/* A Profile's colour is deep in both themes, so its initials are white in both. */
+.coloured {
+  color: var(--color-white);
+}
+
+.pending .mark {
+  background: var(--selection-active);
+  color: var(--text-on-selection);
 }
 
 .words {
@@ -55,13 +74,13 @@
   flex-direction: column;
   gap: var(--spacing-4);
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .name {
   font-size: var(--font-size-title);
   font-weight: var(--font-weight-semibold);
   line-height: 1.25;
-  overflow-wrap: anywhere;
 }
 
 .facts {
@@ -85,7 +104,7 @@
 
 /* At phone width the decision goes under the name, so the name keeps the card's width. */
 @media (max-width: 760px) {
-  .request {
+  .card {
     flex-direction: column;
     align-items: flex-start;
   }

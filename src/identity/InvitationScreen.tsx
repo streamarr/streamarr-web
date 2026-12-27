@@ -9,7 +9,7 @@ import {
   Text,
   TextInput,
 } from '@mantine/core'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { retryMessage } from '../api/retryMessage'
 import { AuthLede, AuthTitle } from '../ui/AuthShell'
 import {
@@ -20,6 +20,8 @@ import {
   lookupInvitation,
 } from '../auth/api'
 import { useAuth } from '../auth/AuthProvider'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { DestructiveButton } from '../ui/DestructiveButton'
 import { enumLabel } from './enumLabel'
 import styles from './Invitation.module.css'
 
@@ -79,12 +81,7 @@ export function InvitationScreen({
   }
 
   if (phase.at === 'declined') {
-    return (
-      <Stack maw={480}>
-        <AuthTitle>Invitation declined</AuthTitle>
-        <Text>Nothing was created. You can close this page.</Text>
-      </Stack>
-    )
+    return <InvitationDeclined />
   }
 
   if (phase.at === 'preview') {
@@ -120,6 +117,20 @@ export function InvitationScreen({
   )
 }
 
+function InvitationDeclined() {
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => heading.current?.focus(), [])
+
+  return (
+    <Stack maw={480}>
+      <AuthTitle ref={heading} tabIndex={-1}>
+        Invitation declined
+      </AuthTitle>
+      <Text>Nothing was created. You can close this page.</Text>
+    </Stack>
+  )
+}
+
 function InvitationReview({
   code,
   preview,
@@ -137,36 +148,20 @@ function InvitationReview({
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [failure, setFailure] = useState<string | null>(null)
-  const [busy, setBusy] = useState<'accept' | 'decline' | null>(null)
+  const [accepting, setAccepting] = useState(false)
+  const [declining, setDeclining] = useState(false)
 
   async function accept(event: React.SubmitEvent) {
     event.preventDefault()
     setFailure(null)
-    setBusy('accept')
+    setAccepting(true)
     try {
       onAccepted(await acceptInvitation({ code, displayName, password }))
     } catch (error) {
       setFailure(refusalMessage(error))
     } finally {
-      setBusy(null)
+      setAccepting(false)
     }
-  }
-
-  async function decline() {
-    setFailure(null)
-    setBusy('decline')
-    try {
-      await sendDecline()
-    } catch (error) {
-      setFailure(refusalMessage(error))
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  async function sendDecline() {
-    await declineInvitation(code)
-    onDeclined()
   }
 
   return (
@@ -215,25 +210,71 @@ function InvitationReview({
           required
         />
         <Group>
-          <Button
-            type="submit"
-            loading={busy === 'accept'}
-            disabled={busy === 'decline' || confirm !== password}
-          >
+          <Button type="submit" loading={accepting} disabled={confirm !== password}>
             Create my account
           </Button>
-          <Button
-            variant="subtle"
-            color="red"
-            onClick={decline}
-            loading={busy === 'decline'}
-            disabled={busy === 'accept'}
-          >
+          <DestructiveButton onClick={() => setDeclining(true)} disabled={accepting}>
             Decline
-          </Button>
+          </DestructiveButton>
         </Group>
       </Stack>
+      <DeclineConfirmation
+        opened={declining}
+        code={code}
+        householdName={preview.householdName}
+        onClose={() => setDeclining(false)}
+        onDeclined={onDeclined}
+      />
     </form>
+  )
+}
+
+/** Asks before it declines: the code stops working, and only a server admin can issue a new one. */
+function DeclineConfirmation({
+  opened,
+  code,
+  householdName,
+  onClose,
+  onDeclined,
+}: Readonly<{
+  opened: boolean
+  code: string
+  householdName: string
+  onClose: () => void
+  onDeclined: () => void
+}>) {
+  const [sending, setSending] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+
+  async function decline() {
+    setFailure(null)
+    setSending(true)
+    try {
+      await declineInvitation(code)
+      onDeclined()
+    } catch (error) {
+      setFailure(refusalMessage(error))
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <ConfirmDialog
+      opened={opened}
+      title={`Decline your invitation to the “${householdName}” Household?`}
+      body={`No account is created for you, and your invitation code stops working. To join the “${householdName}” Household later, you need a new invitation code from a server admin.`}
+      confirmLabel="Decline"
+      destructive
+      icon={null}
+      pending={sending}
+      error={failure}
+      onClose={() => {
+        setFailure(null)
+        onClose()
+      }}
+      onConfirm={() => void decline()}
+    />
   )
 }
 

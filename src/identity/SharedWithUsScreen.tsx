@@ -18,12 +18,16 @@ import { refusalsIn } from '../graphql/userErrors'
 import settingsStyles from '../styles/settings.module.css'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { DestructiveButton } from '../ui/DestructiveButton'
+import { EmptyState } from '../ui/EmptyState'
 import { FailurePanel, FailureRow } from '../ui/Failure'
+import { Icon } from '../ui/Icon'
 import { PageNotice } from '../ui/PageNotice'
+import { profileColor } from '../ui/ProfileTile'
 import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
 import styles from './Sharing.module.css'
-import { SharedProfileText } from './SharedProfileText'
+import { ShareCard } from './ShareCard'
+import { profileFacts } from './shareText'
 import {
   createShareListUpdater,
   placedShare,
@@ -92,7 +96,7 @@ function SharedWithUsContent({
   }
   const { household } = me.data.me
   return (
-    <div className={styles.sections}>
+    <div className={settingsStyles.formPanel} data-testid="shared-with-us">
       <SharedProfiles
         household={household}
         announce={announce}
@@ -180,12 +184,17 @@ function SharedProfiles({
 
   useEffect(() => rememberPersonalShares(personalShares.current, listed), [listed])
 
+  const title = `Profiles shared with ${household.name}`
   if (query.loading && !query.data) {
-    return <ListLoading label="Loading shared Profiles" />
+    return (
+      <SharingSection inPanel title={title} failure={null}>
+        <ListLoading label="Loading shared Profiles" />
+      </SharingSection>
+    )
   }
   if (query.error || !query.data || !active) {
     return (
-      <SharingSection title={`Profiles shared with ${household.name}`} failure={null}>
+      <SharingSection inPanel title={title} failure={null}>
         <FailureRow onRetry={readAgain}>
           {requestFailureMessage(query.error, "Couldn't load the Profiles shared here.")}
         </FailureRow>
@@ -196,22 +205,23 @@ function SharedProfiles({
   const shares = active.filter(namesItsProfile)
 
   return (
-    <SharingSection
-      title={`Profiles shared with ${household.name}`}
-      failure={ending.pending ? null : ending.refusal}
-    >
+    <SharingSection inPanel title={title} failure={ending.pending ? null : ending.refusal}>
       {shares.length === 0 && !query.data.householdShares.pageInfo.hasNextPage && (
-        <p className={styles.note}>
+        <EmptyState icon="visitors">
           No Profile from another Household is shared with {household.name}.
-        </p>
+        </EmptyState>
       )}
       <ul ref={liveList} className={styles.rows}>
         {shares.map((share) => (
-          <li key={share.id} className={styles.row}>
-            <SharedProfileText
-              profile={share.profile}
-              byline={share.offeredByDisplayName && `Shared by ${share.offeredByDisplayName}`}
-            />
+          <ShareCard
+            key={share.id}
+            name={share.profile.name}
+            markColor={profileColor(share.profile.id)}
+            facts={profileFacts(
+              share.profile,
+              share.offeredByDisplayName && `Shared by ${share.offeredByDisplayName}`,
+            )}
+          >
             {/* Account membership keeps this share, and the server refuses to end it. */}
             {!share.requiredByAccountMembership && (
               <DestructiveButton
@@ -222,7 +232,7 @@ function SharedProfiles({
                 Stop sharing
               </DestructiveButton>
             )}
-          </li>
+          </ShareCard>
         ))}
       </ul>
       <MoreRows
@@ -304,12 +314,17 @@ function VisitorTvs({
     heading,
   })
 
+  const title = 'TVs linked by visitors'
   if (query.loading && !query.data) {
-    return <ListLoading label="Loading linked TVs" />
+    return (
+      <SharingSection inPanel title={title} failure={null}>
+        <ListLoading label="Loading linked TVs" />
+      </SharingSection>
+    )
   }
   if (query.error || !query.data || !tvs) {
     return (
-      <SharingSection title="TVs linked by visitors" failure={null}>
+      <SharingSection inPanel title={title} failure={null}>
         <FailureRow onRetry={readAgain}>
           {requestFailureMessage(query.error, "Couldn't load the TVs linked here.")}
         </FailureRow>
@@ -318,25 +333,23 @@ function VisitorTvs({
   }
 
   return (
-    <SharingSection
-      title="TVs linked by visitors"
-      failure={unlinking.pending ? null : unlinking.refusal}
-    >
+    <SharingSection inPanel title={title} failure={unlinking.pending ? null : unlinking.refusal}>
       {tvs.length === 0 && !query.data.householdDevices.pageInfo.hasNextPage && (
-        <p className={styles.note}>No visitor has linked a TV here.</p>
+        <EmptyState icon="series">No visitor has linked a TV here.</EmptyState>
       )}
       <ul ref={liveList} className={styles.rows}>
         {tvs.map((tv) => (
-          <li key={tv.id} className={styles.row}>
-            <span className={styles.rowText}>
-              {tv.displayName}
-              <span className={styles.status}>
-                {tv.authorizingAccountDisplayName
-                  ? `Linked by ${tv.authorizingAccountDisplayName}`
-                  : 'Linked by a deleted Account'}
-              </span>
-              <span className={styles.status}>{DAY.format(new Date(tv.pairedAt))}</span>
-            </span>
+          <ShareCard
+            key={tv.id}
+            name={tv.displayName}
+            mark={<Icon name="series" size={24} />}
+            facts={[
+              tv.authorizingAccountDisplayName
+                ? `Linked by ${tv.authorizingAccountDisplayName}`
+                : 'Linked by a deleted Account',
+              DAY.format(new Date(tv.pairedAt)),
+            ]}
+          >
             <DestructiveButton
               aria-label={`Unlink ${tv.displayName}`}
               disabled={unlinking.sending}
@@ -344,7 +357,7 @@ function VisitorTvs({
             >
               Unlink
             </DestructiveButton>
-          </li>
+          </ShareCard>
         ))}
       </ul>
       <MoreRows

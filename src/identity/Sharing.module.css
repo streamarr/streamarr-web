@@ -1,9 +1,3 @@
-.sections {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-24);
-}
-
 .section {
   display: flex;
   flex-direction: column;
@@ -19,19 +13,6 @@
   color: var(--text-secondary);
   font-size: var(--font-size-body);
   line-height: var(--line-height-prose);
-}
-
-/* A page with nothing to show says so once, in the middle of its panel. */
-.empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-14);
-  min-height: 200px;
-  color: var(--text-secondary);
-  font-size: var(--font-size-body);
-  text-align: center;
 }
 
 .rows:empty {
@@ -64,13 +45,6 @@
     flex-direction: column;
     align-items: flex-start;
   }
-}
-
-.rowProfile {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-12);
-  min-width: 0;
 }
 
 .rowText {
@@ -114,8 +88,8 @@
   align-self: flex-start;
 }
 
-/* Below the list it follows, a hairline across the panel apart, as each row is from the one above
-   it, so the form reads as a block of its own. */
+/* A hairline across the panel sets the form apart from the cards above it, so it reads as a block of
+   its own. */
 .shareForm {
   display: flex;
   flex-direction: column;

@@ -1,6 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react'
+import type { UserEvent } from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
+import { leaveTheConfirmation, type WayOut } from '../test/focus'
 import { invitationPreviewFixture } from '../test/invitationFixtures'
 import { renderWithProviders } from '../test/render'
 import { server } from '../test/server'
@@ -17,6 +19,23 @@ function serverKnowsTheCode(preview = PREVIEW) {
       return HttpResponse.json(preview)
     }),
   )
+}
+
+/** Answers each decline with `answer`, and records the codes, in order. */
+function answerDeclinesWith(answer: () => Response | Promise<Response>) {
+  const declines = { codes: [] as string[] }
+  server.use(
+    http.post<never, { code: string }>('/api/auth/invitation/decline', async ({ request }) => {
+      declines.codes.push((await request.json()).code)
+      return answer()
+    }),
+  )
+  return declines
+}
+
+async function confirmDecline(user: UserEvent) {
+  await user.click(await screen.findByRole('button', { name: 'Decline' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
 }
 
 const CONNECT_PREVIEW = invitationPreviewFixture({
@@ -202,23 +221,86 @@ describe('InvitationScreen', () => {
     expect(await screen.findByText('No Household gets a new share request.')).toBeVisible()
   })
 
-  it('shouldDeclineWithoutCreatingAnything', async () => {
+  it.each<WayOut>(['Cancel', 'Escape'])(
+    'shouldSayWhatFollowsAndDeclineNothingWhenThePersonLeavesTheConfirmationWith%s',
+    async (way) => {
+      serverKnowsTheCode()
+      const declines = answerDeclinesWith(() => new HttpResponse(null, { status: 204 }))
+      const { user } = renderWithProviders(
+        <InvitationScreen initialCode={CODE} onAccepted={vi.fn()} />,
+      )
+      const decline = await screen.findByRole('button', { name: 'Decline' })
+
+      await user.click(decline)
+
+      const dialog = screen.getByRole('dialog', {
+        name: 'Decline your invitation to the “Smith Family” Household?',
+      })
+      expect(
+        within(dialog).getByText(
+          'No account is created for you, and your invitation code stops working. To join the “Smith Family” Household later, you need a new invitation code from a server admin.',
+        ),
+      ).toBeVisible()
+      await leaveTheConfirmation(user, way)
+      await waitFor(() => expect(decline).toHaveFocus())
+      expect(declines.codes).toEqual([])
+      expect(screen.getByRole('button', { name: 'Create my account' })).toBeEnabled()
+    },
+  )
+
+  it('shouldDeclineWithoutCreatingAnythingWhenThePersonConfirms', async () => {
     serverKnowsTheCode()
-    let declined = false
-    server.use(
-      http.post('/api/auth/invitation/decline', async ({ request }) => {
-        expect(await request.json()).toEqual({ code: CODE })
-        declined = true
-        return new HttpResponse(null, { status: 204 })
-      }),
+    const declines = answerDeclinesWith(() => new HttpResponse(null, { status: 204 }))
+    const { user } = renderWithProviders(
+      <InvitationScreen initialCode={CODE} onAccepted={vi.fn()} />,
+    )
+
+    await confirmDecline(user)
+
+    const heading = await screen.findByRole('heading', { name: 'Invitation declined' })
+    expect(heading).toHaveFocus()
+    expect(screen.getByText('Nothing was created. You can close this page.')).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(declines.codes).toEqual([CODE])
+  })
+
+  it('shouldKeepTheFailureInTheConfirmationWhenDecliningFails', async () => {
+    serverKnowsTheCode()
+    answerDeclinesWith(() =>
+      HttpResponse.json(
+        { code: 'INVALID_CODE', message: 'This code cannot be used.' },
+        { status: 404 },
+      ),
     )
     const { user } = renderWithProviders(
       <InvitationScreen initialCode={CODE} onAccepted={vi.fn()} />,
     )
 
-    await user.click(await screen.findByRole('button', { name: 'Decline' }))
+    await confirmDecline(user)
 
-    expect(await screen.findByText('Invitation declined')).toBeInTheDocument()
-    expect(declined).toBe(true)
+    const dialog = screen.getByRole('dialog')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('This code cannot be used.')
+    expect(within(dialog).getByRole('button', { name: 'Decline' })).toBeEnabled()
+    await leaveTheConfirmation(user, 'Cancel')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Decline' }))
+    expect(within(screen.getByRole('dialog')).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shouldHoldTheConfirmationOpenWhenTheServerHasNotAnswered', async () => {
+    serverKnowsTheCode()
+    answerDeclinesWith(() => new Promise<Response>(() => {}))
+    const { user } = renderWithProviders(
+      <InvitationScreen initialCode={CODE} onAccepted={vi.fn()} />,
+    )
+
+    await confirmDecline(user)
+    await user.keyboard('{Escape}')
+
+    const dialog = screen.getByRole('dialog')
+    for (const name of ['Decline', 'Cancel']) {
+      expect(within(dialog).getByRole('button', { name })).toBeDisabled()
+    }
   })
 })
