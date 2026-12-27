@@ -7,9 +7,9 @@ import { userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import { UPDATE_FAILED_MESSAGE } from './shareText'
 
 /**
- * A change to one row that waits for the admin's confirmation. A refusal keeps the confirmation
- * open. A confirmation whose row leaves the list by a change made elsewhere closes, and `onGone`
- * says why; a row that leaves while its own request is on its way is that request's to report.
+ * A change to one row that waits for the admin's confirmation, which closes once the server takes
+ * the change, or when the row leaves by a change made elsewhere; `onGone` then says why. `changing`
+ * holds until the list reads again, so that no read sent earlier brings back a second change's row.
  */
 export function useConfirmedChange<Row extends { id: string }>({
   send,
@@ -29,6 +29,7 @@ export function useConfirmedChange<Row extends { id: string }>({
   const client = useApolloClient()
   const [pending, setPending] = useState<Row | null>(null)
   const [sending, setSending] = useState(false)
+  const [changing, setChanging] = useState(false)
   const [refusal, setRefusal] = useState<string | null>(null)
   // The last row whose confirmation closed because the row left, until the page says so.
   const [left, setLeft] = useState<{ row: Row } | null>(null)
@@ -51,23 +52,42 @@ export function useConfirmedChange<Row extends { id: string }>({
   async function confirm(row: Row) {
     setRefusal(null)
     setSending(true)
+    setChanging(true)
     try {
-      const errors = await send(row)
-      if (errors.length > 0) setRefusal(errors.map(userErrorMessage).join(' '))
-      await readListsAgain(client, listsToReadAgain)
-      if (errors.length > 0) return
-      setPending(null)
-      onDone(row)
+      const answered = await sendAndSettle(row)
+      setSending(false)
+      if (answered) await readListsAgain(client, listsToReadAgain)
+    } finally {
+      setChanging(false)
+    }
+  }
+
+  /** Settles the confirmation by the server's answer; false when the request got no answer. */
+  async function sendAndSettle(row: Row): Promise<boolean> {
+    try {
+      settle(row, await send(row))
+      return true
     } catch (error) {
       setRefusal(requestFailureMessage(error, UPDATE_FAILED_MESSAGE))
-    } finally {
-      setSending(false)
+      return false
     }
+  }
+
+  function settle(row: Row, errors: readonly UserErrorLike[]) {
+    if (errors.length > 0) {
+      setRefusal(errors.map(userErrorMessage).join(' '))
+      return
+    }
+    setPending(null)
+    onDone(row)
   }
 
   return {
     pending,
+    /** Whether the confirmed change still waits for the server's answer. */
     sending,
+    /** Whether the confirmed change, or the read of the list that follows the change, still waits. */
+    changing,
     refusal,
     ask: (row: Row) => {
       setRefusal(null)
