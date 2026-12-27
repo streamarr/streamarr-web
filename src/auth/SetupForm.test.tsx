@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
+import { refuseCsrfToken } from '../test/csrfCookie'
 import { renderWithProviders } from '../test/render'
 import { server } from '../test/server'
 import { SetupForm } from './SetupForm'
@@ -64,14 +65,7 @@ describe('SetupForm', () => {
   })
 
   it('shouldExplainHowToRecoverWhenCsrfRetryIsRejected', async () => {
-    server.use(
-      http.post('/api/auth/setup', () =>
-        HttpResponse.json(
-          { code: 'CSRF_TOKEN_REQUIRED', message: 'The CSRF token is missing or invalid.' },
-          { status: 403 },
-        ),
-      ),
-    )
+    server.use(http.post('/api/auth/setup', refuseCsrfToken))
     const { user } = renderWithProviders(<SetupForm onAuthenticated={vi.fn()} />)
 
     await completeWizard(user)

@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { STUB_URL } from './ports'
 import { expectServiceWorkerControl } from './serviceWorkerControl'
+import { signIn, signOut } from './signIn'
 
 // The stub sets the server's known-client cookie. Once the public login limit is used up, it admits only
 // a sign-in that carries this cookie, so a sign-in that succeeds shows that the cookie arrived.
@@ -126,22 +127,6 @@ function signInAnswers(page: Page) {
 
 async function useUpPublicLoginLimit(request: APIRequestContext) {
   await request.post(`${STUB_URL}/__test/use-up-public-login-limit`)
-}
-
-async function signIn(page: Page) {
-  await page.getByLabel(/^email/i).fill('owner@example.com')
-  await page.getByLabel(/^password/i).fill('Example password')
-  const answer = page.waitForResponse('**/api/auth/login')
-  await page.getByRole('button', { name: 'Sign in' }).click()
-  return answer
-}
-
-async function signOut(page: Page) {
-  await page.getByRole('button', { name: /profile menu/i }).click()
-  const revoked = page.waitForResponse('**/api/auth/refresh/revoke')
-  await page.getByRole('button', { name: 'Sign out' }).click()
-  await revoked
-  await expect(page).toHaveURL('/login')
 }
 
 async function resetPassword(page: Page) {

@@ -15,6 +15,7 @@ import {
   type SetLanguageOverrideMutationVariables,
   UnreadNotificationCountDocument,
 } from '../graphql/generated/graphql'
+import { refuseCsrfToken } from '../test/csrfCookie'
 import { deferred } from '../test/deferred'
 import { meFixture } from '../test/meFixture'
 import { AuthProvider, useAuth } from './AuthProvider'
@@ -67,7 +68,22 @@ function PasswordHarness() {
 
 function LogoutHarness() {
   const auth = useAuth()
-  return <button onClick={() => void auth.logout().catch(() => {})}>Sign out</button>
+  const [outcome, setOutcome] = useState('')
+  return (
+    <>
+      <button
+        onClick={() =>
+          void auth.logout().then(
+            () => setOutcome('Signed out'),
+            () => setOutcome('Sign-out refused'),
+          )
+        }
+      >
+        Sign out
+      </button>
+      <p>{outcome}</p>
+    </>
+  )
 }
 
 function SwitchHarness() {
@@ -732,6 +748,48 @@ describe('AuthProvider identity fence beyond the first send', () => {
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(screen.queryByText('Switch refused')).not.toBeInTheDocument()
     expect(selections).toBe(1)
+  })
+
+  it('shouldNotSendASignOutAgainWhenItsCsrfRejectionArrivesAfterTheNextSignIn', async () => {
+    const rejection = deferred()
+    onTestFinished(rejection.resolve)
+    let revocations = 0
+    server.use(
+      http.post('/api/auth/refresh/revoke', async () => {
+        revocations += 1
+        if (revocations > 1) return new HttpResponse(null, { status: 204 })
+        await rejection.promise
+        return refuseCsrfToken()
+      }),
+      http.post('/api/auth/login', () => HttpResponse.json(TOKENS)),
+    )
+    const { renewal } = renderSwitchable()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    await waitFor(() => expect(revocations).toBe(1))
+
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await waitFor(() => expect(renewal.adoptExpiry).toHaveBeenCalled())
+    rejection.resolve()
+
+    expect(await screen.findByText('Sign-out refused')).toBeInTheDocument()
+    expect(revocations).toBe(1)
+  })
+
+  it('shouldSendASignOutAgainAfterItsCsrfRejectionWhenNobodyHasSignedIn', async () => {
+    let revocations = 0
+    server.use(
+      http.post('/api/auth/refresh/revoke', () => {
+        revocations += 1
+        return revocations > 1 ? new HttpResponse(null, { status: 204 }) : refuseCsrfToken()
+      }),
+    )
+    renderSwitchable()
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Sign out' }))
+
+    expect(await screen.findByText('Signed out')).toBeInTheDocument()
+    expect(revocations).toBe(2)
   })
 
   it('shouldNotSendASwitchAgainWhenAnotherSwitchSucceededBeforeItsCsrfRejection', async () => {

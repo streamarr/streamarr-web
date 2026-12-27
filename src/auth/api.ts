@@ -96,8 +96,8 @@ export function confirmPassword(
   return postJson<AuthTokens>('/api/auth/reauth', { password } satisfies ReauthRequest, options)
 }
 
-export async function logout(): Promise<void> {
-  await request('/api/auth/refresh/revoke', { method: 'POST' })
+export async function logout(options: RequestOptions = {}): Promise<void> {
+  await request('/api/auth/refresh/revoke', { method: 'POST' }, options)
 }
 
 export type InvitationPreview = Required<InvitationLookup>

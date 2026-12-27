@@ -91,13 +91,6 @@ export async function receivedRequests(request: APIRequestContext): Promise<stri
   return received.map((entry) => entry.request)
 }
 
-export async function signInAsDev(page: Page) {
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
-  await page.getByLabel('Email').fill('dev@streamarr.test')
-  await page.getByLabel(/^password/i).fill('correct horse battery staple')
-  await page.getByRole('button', { name: 'Sign in' }).click()
-}
-
 /** The one library of the server settings' Libraries page, whose status changes arrive live. */
 export const MOVIES: ManagedLibrary = {
   __typename: 'Library',

@@ -231,7 +231,8 @@ export function AuthProvider({
     renewal.stop()
     subscriptions.stop()
     await apollo.clearStore()
-    await apiLogout()
+    // Sent again after the next sign-in, it would end that one.
+    await apiLogout({ mayResend: () => sessionStore.peek() !== 'authenticated' })
   }, [apollo, renewal, sessionStore, subscriptions])
 
   const value = useMemo(

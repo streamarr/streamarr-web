@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { isCsrfRejection, readCsrfCookie } from './csrf'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { issueCsrfToken } from '../test/csrfCookie'
+import { isCsrfRejection, readCsrfCookie, waitForAnotherCsrfToken } from './csrf'
 
 function setDocumentCookies(cookies: string): void {
   Object.defineProperty(document, 'cookie', {
@@ -53,5 +54,71 @@ describe('csrf rejection classifier', () => {
 
   it('shouldNotRecognizeCsrfRejectionWhenStatusDiffers', () => {
     expect(isCsrfRejection(401, 'CSRF_TOKEN_REQUIRED')).toBe(false)
+  })
+})
+
+describe('the wait for another csrf token', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function waitFrom(refused: string | null) {
+    const settled = vi.fn()
+    void waitForAnotherCsrfToken(refused).then(settled)
+    return settled
+  }
+
+  it.each([
+    ['ThePageSentNoneAndCanReadOneNow', null],
+    ['ThePageCanAlreadyReadTheOneThatReplacedIt', 'stale-token'],
+  ])('shouldNotWaitWhen%s', async (_case, refused) => {
+    issueCsrfToken('fresh-token')
+
+    const settled = waitFrom(refused)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(settled).toHaveBeenCalledOnce()
+  })
+
+  it('shouldWaitUntilThePageCanReadACookieThatComesLate', async () => {
+    const settled = waitFrom(null)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(settled).not.toHaveBeenCalled()
+
+    issueCsrfToken('fresh-token')
+    await vi.advanceTimersByTimeAsync(20)
+
+    expect(settled).toHaveBeenCalledOnce()
+  })
+
+  it('shouldWaitUntilTheRefusedTokenIsReplaced', async () => {
+    issueCsrfToken('stale-token')
+    const settled = waitFrom('stale-token')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(settled).not.toHaveBeenCalled()
+
+    issueCsrfToken('fresh-token')
+    await vi.advanceTimersByTimeAsync(20)
+
+    expect(settled).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['NoCookieComes', null],
+    ['TheRefusedTokenStays', 'stale-token'],
+  ])('shouldGiveUpAfterASecondWhen%s', async (_case, readable) => {
+    if (readable) issueCsrfToken(readable)
+    const settled = waitFrom(readable)
+    await vi.advanceTimersByTimeAsync(980)
+    expect(settled).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(40)
+
+    expect(settled).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

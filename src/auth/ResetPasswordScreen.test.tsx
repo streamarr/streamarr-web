@@ -2,6 +2,7 @@ import { fireEvent, screen } from '@testing-library/react'
 import { http, HttpResponse, type JsonBodyType } from 'msw'
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
+import { refuseCsrfToken } from '../test/csrfCookie'
 import { deferred } from '../test/deferred'
 import { renderWithProviders } from '../test/render'
 import { server } from '../test/server'
@@ -230,10 +231,7 @@ describe('ResetPasswordScreen', () => {
   )
 
   it('shouldExplainHowToRecoverWhenCsrfRetryIsRejected', async () => {
-    redeemAnswers({
-      status: 403,
-      body: { code: 'CSRF_TOKEN_REQUIRED', message: 'The CSRF token is missing or invalid.' },
-    })
+    server.use(http.post(REDEEM, refuseCsrfToken))
     const { user } = renderWithProviders(<ResetPasswordScreen />)
 
     await submitNewPassword(user)

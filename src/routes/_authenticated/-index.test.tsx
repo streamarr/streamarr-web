@@ -2,17 +2,17 @@ import { watchingConnection } from '../../test/continueWatchingFixtures'
 import { screen } from '@testing-library/react'
 import { HttpResponse, graphql, http } from 'msw'
 import { describe, expect, it } from 'vitest'
+import { refuseCsrfToken } from '../../test/csrfCookie'
 import { meFixture } from '../../test/meFixture'
 import { renderAppAt } from '../../test/render'
 import { server } from '../../test/server'
 
 describe('/', () => {
   it('shouldOfferRetryWhenCsrfRetryCannotLoadTheSession', async () => {
-    const rejectCsrf = () => HttpResponse.json({ code: 'CSRF_TOKEN_REQUIRED' }, { status: 403 })
     server.use(
       // The probe and the error link's one CSRF retry.
-      http.post('/graphql', rejectCsrf, { once: true }),
-      http.post('/graphql', rejectCsrf, { once: true }),
+      http.post('/graphql', refuseCsrfToken, { once: true }),
+      http.post('/graphql', refuseCsrfToken, { once: true }),
       graphql.query('Me', () =>
         HttpResponse.json({ data: { me: meFixture({ scope: 'profile' }) } }),
       ),
