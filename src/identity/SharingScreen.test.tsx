@@ -6,7 +6,9 @@ import type {
   ProfileSharesQuery,
   ProfileSharesQueryVariables,
 } from '../graphql/generated/graphql'
+import { deferred } from '../test/deferred'
 import {
+  answerDelivered,
   answersInTurn,
   answersThenHolds,
   answerWith,
@@ -205,8 +207,7 @@ function authorizationUnavailable(): Response {
 // The shares the server holds, answered to each read in the statuses it asks for: a test changes
 // them where the server would.
 function serveHeldShares(shares: ShareNode[]) {
-  const held = { shares }
-  serve()
+  const held = { shares, socket: serve() }
   server.use(
     graphql.query<ProfileSharesQuery, ProfileSharesQueryVariables>(
       'ProfileShares',
@@ -1543,7 +1544,7 @@ describe('Sharing', () => {
   })
 
   it('shouldMoveFocusToTheHeadingAgainWhenASecondShareRequestBringsTheSameNotice', async () => {
-    serve()
+    serve([share()])
     server.use(
       graphql.mutation('RequestProfileShare', () => HttpResponse.json({ data: requested() })),
     )
@@ -1566,7 +1567,7 @@ describe('Sharing', () => {
   })
 
   it('shouldWriteTheNoticeAnewWhenASecondShareRequestBringsTheSameWords', async () => {
-    serve()
+    serve([share()])
     server.use(
       graphql.mutation('RequestProfileShare', () => HttpResponse.json({ data: requested() })),
     )
@@ -2234,10 +2235,10 @@ function serveShareRequestsWhoseAnswersAreLost({ makes }: { makes: ShareNode[] }
   return onServer
 }
 
-function endedPayload() {
+function endedPayload(id = SHARE_ID) {
   return {
     __typename: 'EndProfileSharePayload',
-    share: { __typename: 'ProfileShare', id: SHARE_ID, status: 'ENDED' },
+    share: { __typename: 'ProfileShare', id, status: 'ENDED' },
     userErrors: [],
   }
 }
@@ -2489,6 +2490,214 @@ describe('Sharing as shares change elsewhere', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { level: 1, name: 'Sharing your Profile' })).toHaveFocus(),
     )
+  })
+
+  describe('after the person has sent a request', () => {
+    const SENT = 'Request sent to Cabin for an admin to review.'
+    const lakeHouseShare = shareIntoAnotherHousehold({ status: 'ACTIVE' })
+    const earlier = () => screen.getByRole('button', { name: 'Earlier share requests' })
+    const nothingIsSaid = () =>
+      waitFor(() => expect(screen.getByRole('status')).toBeEmptyDOMElement())
+
+    // `answer` changes the request where the server would. The page hears of it as it happens, or
+    // only once it reads again, as after the computer slept.
+    async function sendARequest({ expiresAt = null }: Pick<Partial<ShareNode>, 'expiresAt'> = {}) {
+      const held = serveHeldShares([membershipShare(), lakeHouseShare])
+      server.use(
+        graphql.mutation('RequestProfileShare', () => {
+          held.shares = [share({ expiresAt }), ...held.shares]
+          return HttpResponse.json({ data: requested() })
+        }),
+      )
+      const { user } = renderAppAt(SHARING)
+      await user.type(await openShareForm(user), `${SHARE_CODE}{Enter}`)
+      await user.click(await screen.findByRole('button', { name: 'Share Profile' }))
+      await noticed(SENT)
+      await followingShareChanges(held.socket)
+      const answer = (status: ProfileShareStatus, { heard = 'at once' } = {}) => {
+        held.shares = held.shares.map((each) => (each.id === SHARE_ID ? share({ status }) : each))
+        if (heard === 'at once')
+          held.socket.publish(
+            'ProfileShareChanged',
+            shareChanged(SHARE_ID, changedShare({ status })),
+          )
+        else comeBackOnline()
+      }
+      return { user, answer, socket: held.socket }
+    }
+
+    it.each(['at once', 'when the page reads again'])(
+      'shouldSayWhoDeclinedItAndLeaveFocusWhereItIs(%s)',
+      async (heard) => {
+        const { answer } = await sendARequest()
+        act(() => earlier().focus())
+
+        answer('DECLINED', { heard })
+
+        await noticed('Cabin declined your request.')
+        expect(screen.queryByText(SENT)).not.toBeInTheDocument()
+        expect(earlier()).toHaveFocus()
+        expect(screen.getByRole('button', { name: 'Dismiss notification' })).toBeVisible()
+      },
+    )
+
+    it('shouldSayWhoDeclinedItWithoutAskingTheServerWhenTheChangeHasSaidIt', async () => {
+      const { answer } = await sendARequest()
+      const asked = vi.fn(networkFailure)
+      server.use(graphql.query('ProfileShares', asked))
+
+      answer('DECLINED')
+
+      await noticed('Cabin declined your request.')
+      await waitFor(() =>
+        expect(screen.queryByText('Waiting for an admin of Cabin to accept')).toBeNull(),
+      )
+      expect(asked).not.toHaveBeenCalled()
+    })
+
+    it('shouldKeepTheNoticeWhenAnotherShareEnds', async () => {
+      const { socket, answer } = await sendARequest()
+
+      socket.publish(
+        'ProfileShareChanged',
+        shareChanged(lakeHouseShare.id, changedShare({ ...lakeHouseShare, status: 'ENDED' })),
+      )
+
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('button', { name: 'Stop sharing with Lake House' }),
+        ).not.toBeInTheDocument(),
+      )
+      expect(screen.getByRole('status')).toHaveTextContent(SENT)
+      answer('DECLINED')
+      await noticed('Cabin declined your request.')
+    })
+
+    it('shouldSayWhoDeclinedItInAListThatHasMoreThanItShows', async () => {
+      const { answer } = await sendARequest()
+      server.use(
+        graphql.query<ProfileSharesQuery, ProfileSharesQueryVariables>(
+          'ProfileShares',
+          ({ variables }) =>
+            [variables.statuses].flat().includes('ACTIVE')
+              ? HttpResponse.json({ data: firstOfMany([lakeHouseShare]) })
+              : undefined,
+        ),
+      )
+
+      answer('DECLINED', { heard: 'when the page reads again' })
+
+      await noticed('Cabin declined your request.')
+    })
+
+    it.each<ProfileShareStatus>(['ACTIVE', 'CANCELED', 'INVALIDATED'])(
+      'shouldNoLongerSayThatItWaitsWhenItIs(%s)',
+      async (status) => {
+        const { answer } = await sendARequest()
+        act(() => earlier().focus())
+
+        answer(status)
+
+        await nothingIsSaid()
+        expect(earlier()).toHaveFocus()
+      },
+    )
+
+    it('shouldNoLongerSayThatItWaitsWhenItsTimeRunsOut', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
+      onTestFinished(() => void vi.useRealTimers())
+      await sendARequest({ expiresAt: new Date(Date.now() + DAY).toISOString() })
+
+      await act(() => vi.advanceTimersByTimeAsync(DAY))
+
+      await nothingIsSaid()
+    })
+
+    it('shouldNoLongerSayThatItWaitsWhenWhatBecameOfItCannotBeRead', async () => {
+      const { answer } = await sendARequest()
+      server.use(
+        graphql.query<ProfileSharesQuery, ProfileSharesQueryVariables>(
+          'ProfileShares',
+          ({ variables }) =>
+            [variables.statuses].flat().length === 0 ? networkFailure() : undefined,
+        ),
+      )
+
+      answer('DECLINED', { heard: 'when the page reads again' })
+
+      await nothingIsSaid()
+    })
+
+    it('shouldSayNothingOfAnAnswerThatComesAfterThePersonHasDismissedTheNotice', async () => {
+      const { user, answer } = await sendARequest()
+      const asked = deferred()
+      const release = deferred()
+      server.use(
+        graphql.query<ProfileSharesQuery, ProfileSharesQueryVariables>(
+          'ProfileShares',
+          async ({ variables }) => {
+            if ([variables.statuses].flat().length > 0) return undefined
+            asked.resolve()
+            await release.promise
+            return undefined
+          },
+        ),
+      )
+      answer('DECLINED', { heard: 'when the page reads again' })
+      await asked.promise
+      await user.click(screen.getByRole('button', { name: 'Dismiss notification' }))
+
+      const delivered = answerDelivered('ProfileShares')
+      release.resolve()
+      await act(() => delivered)
+      await user.click(earlier())
+
+      await screen.findByText('Declined')
+      expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    })
+
+    it('shouldMoveFocusToTheHeadingWhenTheNoticeGoesWhileItsButtonHasFocus', async () => {
+      const { answer } = await sendARequest()
+      act(() => screen.getByRole('button', { name: 'Dismiss notification' }).focus())
+
+      answer('ACTIVE')
+
+      await nothingIsSaid()
+      expect(screen.getByRole('heading', { level: 1, name: 'Sharing your Profile' })).toHaveFocus()
+    })
+
+    it('shouldKeepALaterNoticeWhenItIsDeclined', async () => {
+      const { user, answer } = await sendARequest()
+      server.use(
+        graphql.mutation('EndProfileShare', () =>
+          HttpResponse.json({ data: { endProfileShare: endedPayload(lakeHouseShare.id) } }),
+        ),
+      )
+      await user.click(screen.getByRole('button', { name: 'Stop sharing with Lake House' }))
+      await user.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
+      )
+      await noticed('You stopped sharing your Profile with Lake House.')
+
+      answer('DECLINED')
+      await user.click(earlier())
+
+      await screen.findByText('Declined')
+      expect(screen.getByRole('status')).toHaveTextContent(
+        /^You stopped sharing your Profile with Lake House\.$/,
+      )
+    })
+
+    it('shouldSayNothingMoreOnceThePersonHasDismissedTheNotice', async () => {
+      const { user, answer } = await sendARequest()
+      await user.click(screen.getByRole('button', { name: 'Dismiss notification' }))
+
+      answer('DECLINED')
+      await user.click(earlier())
+
+      await screen.findByText('Declined')
+      expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    })
   })
 
   describe('while a read of the shares is on its way', () => {

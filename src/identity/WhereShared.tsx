@@ -63,7 +63,8 @@ export function WhereShared({
   /** Why the latest read of `shares` failed, or null when it did not. */
   readFailure: string | null
   readAgain: () => Promise<unknown>
-  onChanged: (notice: string) => void
+  /** Called with a notice, and with the share request that it is about when it says one was sent. */
+  onChanged: (notice: string, sentRequest?: string) => void
   /** Called when the server refuses a change. */
   onRefused: () => unknown
   /** The share whose change is on its way; no other change starts until it lands. */

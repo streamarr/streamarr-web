@@ -852,6 +852,95 @@ describe('Pending share requests', () => {
     expect(screen.queryByText("Couldn't update sharing.")).not.toBeInTheDocument()
   })
 
+  // The server tells an admin of the Household no more of a share request that is over.
+  it.each(['ShareRequestNotPendingError', 'ShareNotFoundError'])(
+    'shouldCloseTheConfirmationWhenARefusalSaysThatTheShareRequestIsOverInAListThatHasMoreThanItShows(%s)',
+    async (__typename) => {
+      serve()
+      const reads = { shareRequests: [shareRequestForMara(), shareRequest()] }
+      server.use(
+        graphql.query('PendingShareRequests', () =>
+          HttpResponse.json({ data: firstOfMany(reads.shareRequests) }),
+        ),
+        graphql.mutation('DeclineProfileShare', () => {
+          reads.shareRequests = [shareRequestForMara()]
+          const userErrors = [{ __typename, message: 'That share request is over.' }]
+          return HttpResponse.json({
+            data: { declineProfileShare: { ...notPendingPayload(), userErrors } },
+          })
+        }),
+      )
+      const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
+      await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
+
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }))
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(screen.getByRole('alert')).toHaveTextContent('That share request is over.')
+      expect(screen.getByRole('button', { name: "Accept Mara's Profile" })).toBeVisible()
+      await waitFor(() =>
+        expect(
+          screen.getByRole('heading', { level: 1, name: 'Pending share requests' }),
+        ).toHaveFocus(),
+      )
+    },
+  )
+
+  it('shouldCloseTheConfirmationOfAShareRequestThatARefusedAcceptSaidIsOverInAListThatHasMoreThanItShows', async () => {
+    serve()
+    const reads = readsThatCanBeHeld(() => firstOfMany(held.shareRequests))
+    const held = { shareRequests: [shareRequestForMara(), shareRequest()] }
+    let read: ReturnType<typeof reads.holdNext> | undefined
+    server.use(
+      graphql.query('PendingShareRequests', reads.resolver),
+      graphql.mutation('AcceptProfileShare', () => {
+        held.shareRequests = [shareRequestForMara()]
+        read = reads.holdNext()
+        const message = 'That share request is over.'
+        const refused = refusedAcceptance({ __typename: 'ShareNotFoundError', message })
+        return HttpResponse.json({ data: { acceptProfileShare: refused } })
+      }),
+    )
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
+    await user.click(await screen.findByRole('button', { name: "Accept Alex's Profile" }))
+    await screen.findByText('That share request is over.')
+
+    // The row stays until the list is read again.
+    await user.click(screen.getByRole('button', { name: "Decline Alex's Profile" }))
+    expect(screen.getByRole('dialog', { name: "Decline Alex's Profile?" })).toBeVisible()
+    read?.release()
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await noticed('That request is no longer pending.')
+  })
+
+  it('shouldKeepTheConfirmationWhenARefusalLeavesTheShareRequestPendingInAListThatHasMoreThanItShows', async () => {
+    serve()
+    const reads = { shareRequests: [shareRequestForMara(), shareRequest()] }
+    server.use(
+      graphql.query('PendingShareRequests', () =>
+        HttpResponse.json({ data: firstOfMany(reads.shareRequests) }),
+      ),
+      graphql.mutation('DeclineProfileShare', () => {
+        reads.shareRequests = [shareRequestForMara()]
+        return serverBusy()
+      }),
+    )
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
+    const dialog = screen.getByRole('dialog')
+
+    await user.click(within(dialog).getByRole('button', { name: 'Decline' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_BUSY)
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Decline' })).toBeEnabled(),
+    )
+    expect(
+      screen.queryByRole('button', { name: "Accept Alex's Profile", hidden: true }),
+    ).not.toBeInTheDocument()
+  })
+
   it('shouldTakeTheServersWordsAwayWhenTheAdminClosesTheConfirmation', async () => {
     serve([shareRequest()])
     refuseToDecline()
@@ -1453,6 +1542,63 @@ describe('Pending share requests as they change elsewhere', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await noticed('That request is no longer pending.')
     expect(screen.getByRole('heading', { level: 1, name: 'Pending share requests' })).toHaveFocus()
+  })
+
+  it('shouldCloseTheConfirmationAndSaySoWhenTheServerRemovesTheShareRequestFromAListThatHasMoreThanItShows', async () => {
+    const socket = serve()
+    server.use(
+      graphql.query(
+        'PendingShareRequests',
+        answerWith(firstOfMany([shareRequestForMara(), shareRequest()])),
+      ),
+    )
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
+    await user.click(await screen.findByRole('button', { name: "Decline Alex's Profile" }))
+    await followingShareChanges(socket)
+
+    socket.publish(
+      'ProfileShareChanged',
+      shareChanged(SHARE_REQUEST_ID, liveShare({ status: 'CANCELED', ...HIDDEN_ONCE_OVER })),
+    )
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await noticed('That request is no longer pending.')
+    expect(screen.getByRole('button', { name: "Accept Mara's Profile" })).toBeEnabled()
+  })
+
+  // The change can come before the page knows that the answer to its own decision is lost.
+  it('shouldSettleALostAcceptWhenTheServerRemovesTheShareRequestFromAListThatHasMoreThanItShows', async () => {
+    const socket = serve()
+    const reads = { shareRequests: [shareRequestForMara(), shareRequest()] }
+    const answer = deferred()
+    server.use(
+      graphql.query('PendingShareRequests', () =>
+        HttpResponse.json({ data: firstOfMany(reads.shareRequests) }),
+      ),
+      graphql.mutation('AcceptProfileShare', async () => {
+        reads.shareRequests = [shareRequestForMara()]
+        await answer.promise
+        return networkFailure()
+      }),
+    )
+    const { user } = renderAppAt(PENDING_SHARE_REQUESTS)
+    await screen.findByRole('button', { name: "Accept Alex's Profile" })
+    await followingShareChanges(socket)
+    await user.click(screen.getByRole('button', { name: "Accept Alex's Profile" }))
+    socket.publish(
+      'ProfileShareChanged',
+      shareChanged(SHARE_REQUEST_ID, liveShare({ status: 'ACTIVE' })),
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: "Accept Alex's Profile" }),
+      ).not.toBeInTheDocument(),
+    )
+
+    answer.resolve()
+
+    await noticed('That request is no longer pending.')
+    expect(screen.queryByText("Couldn't update sharing.")).not.toBeInTheDocument()
   })
 
   it('shouldMoveFocusToTheHeadingWhenTheShareRequestThePersonIsOnLeaves', async () => {

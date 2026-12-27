@@ -1,16 +1,19 @@
 import { selectedProfileState } from '../test/selectedProfileStateFixture'
 import { watchingConnection } from '../test/continueWatchingFixtures'
-import { screen } from '@testing-library/react'
-import { HttpResponse, graphql } from 'msw'
+import { screen, waitFor } from '@testing-library/react'
+import { HttpResponse, graphql, http } from 'msw'
 import { describe, expect, it } from 'vitest'
 import type {
   MovieDetailQuery,
   SeasonDetailQuery,
   SeriesDetailQuery,
 } from '../graphql/generated/graphql'
-import { meFixture } from '../test/meFixture'
+import { heldAnswer } from '../test/graphqlResponses'
+import { film, FILMS, isLive, openHome, serveHome, shelf, SHOWS } from '../test/homeServer'
+import { meFixture, profileFixture } from '../test/meFixture'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
+import { signIn } from '../test/signIn'
 import styles from '../ui/HomeShell.module.css'
 
 const ME = meFixture({ scope: 'profile' })
@@ -172,5 +175,39 @@ describe('the root layout', () => {
     expect(await screen.findByText(/nothing to watch yet/i)).toBeInTheDocument()
     expect(screen.getByRole('banner')).toBeInTheDocument()
     expect(document.querySelector(`.${styles.homeShell}`)).not.toBeNull()
+  })
+
+  it('shouldFollowNoLibraryForTheProfileBeforeOnceAnotherPersonSignsIn', async () => {
+    const home = serveHome({ films: [film({ id: 'Everlight' })] })
+    const next = heldAnswer({
+      me: meFixture({
+        scope: 'profile',
+        profiles: [profileFixture({ id: 'robin', name: 'Robin', selected: true })],
+      }),
+    })
+    server.use(
+      http.post('/api/auth/refresh/revoke', () => new HttpResponse(null, { status: 204 })),
+      http.post('/api/auth/login', () => {
+        server.use(graphql.query('Me', next.answer))
+        return HttpResponse.json({ accessTokenExpiresAt: '2030-01-01T00:00:00Z', scope: 'profile' })
+      }),
+    )
+    const { user } = await openHome(home)
+    await user.click(screen.getByRole('button', { name: /^Profile menu/ }))
+    await user.click(await screen.findByRole('button', { name: 'Sign out' }))
+    await screen.findByRole('heading', { name: 'Sign in' })
+    const followed = home.socket.state.subscribes
+    followed.length = 0
+
+    await signIn(user)
+    await screen.findByRole('heading', { name: 'Recently added in Films' })
+    expect(shelf('Films')).toEqual(['Everlight'])
+    next.release()
+    await screen.findByRole('button', { name: /^Profile menu \(Robin\)/ })
+    await waitFor(() => expect(isLive(home, SHOWS.id)).toBe(true))
+
+    expect(isLive(home, FILMS.id)).toBe(true)
+    expect(followed.filter((name) => name === 'RecentlyAddedMediaChanged')).toHaveLength(2)
+    expect(followed.filter((name) => name === 'LibraryItemRemoved')).toHaveLength(2)
   })
 })

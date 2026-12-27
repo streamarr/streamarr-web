@@ -11,6 +11,7 @@ import { useFocusFallback } from '../ui/useFocusFallback'
 import { usePageNotice } from '../ui/usePageNotice'
 import { EarlierShares } from './EarlierShares'
 import { useNow } from './useNow'
+import { useSentRequest } from './useSentRequest'
 import { useShareChanges } from './useShareChanges'
 import {
   householdNamer,
@@ -34,7 +35,7 @@ export function SharingScreen({
   /** Called when the server refuses a change, as it does once the Account manages the Profile no more. */
   onRefused: () => unknown
 }>) {
-  const { notice, count, heading, announce, dismiss } = usePageNotice()
+  const { notice, count, about, heading, announce, settle, dismiss } = usePageNotice()
   useLandingNotice(announce)
   const liveList = useFocusFallback(heading)
 
@@ -49,7 +50,9 @@ export function SharingScreen({
       <ProfileSharing
         profile={profile}
         ownHousehold={ownHousehold}
-        onChanged={announce}
+        onChanged={(words, sentRequest) => announce(words, { about: sentRequest })}
+        sentRequest={about}
+        onSentRequestSettled={settle}
         onRefused={onRefused}
         liveList={liveList}
       />
@@ -61,12 +64,17 @@ function ProfileSharing({
   profile,
   ownHousehold,
   onChanged,
+  sentRequest,
+  onSentRequestSettled,
   onRefused,
   liveList,
 }: Readonly<{
   profile: SettingsProfile
   ownHousehold: Household
-  onChanged: (notice: string) => void
+  onChanged: (notice: string, sentRequest?: string) => void
+  /** The share request that the page's notice is about, while that notice is the last one. */
+  sentRequest: string | undefined
+  onSentRequestSettled: (shareId: string, words: string) => void
   onRefused: () => unknown
   liveList: Ref<HTMLUListElement>
 }>) {
@@ -75,11 +83,18 @@ function ProfileSharing({
   const live = useShareList(profile.id, 'live', false)
   // The share requests and shares that are over are read only once the person asks for them.
   const over = useShareList(profile.id, 'earlier', !earlierAsked)
+  const query = live.query
+  const sent = useSentRequest({
+    shareId: sentRequest,
+    profileId: profile.id,
+    query,
+    onSettled: onSentRequestSettled,
+  })
   useShareChanges((change) => {
     live.receive(change)
     over.receive(change)
+    sent.receive(change)
   })
-  const query = live.query
   // A failed read reports through the query's own error. Rejecting here would report the change
   // that the read follows as failed. A share request the person cancels and a share they end move
   // to the earlier ones, so those are read again too once the person has asked for them.
@@ -100,6 +115,7 @@ function ProfileSharing({
   const [refusal, setRefusal] = useState<Refusal | null>(null)
   // A share request whose time runs out is over, as the queries would count it.
   const now = useNow(nodesOf(data).map((share) => share.expiresAt))
+  const current = data ? listedShares(data, profile, now) : []
 
   if (query.loading && !data) {
     return <SharingLoading />
@@ -109,7 +125,6 @@ function ProfileSharing({
     return <SharingUnavailable error={query.error} onRetry={readAgain} />
   }
 
-  const current = listedShares(data, profile, now)
   const expired = current.filter((share) => !isLive(share))
   const earlier = [
     ...expired,

@@ -194,6 +194,41 @@ describe('setting the PIN of a Profile', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings/profile/languages'))
   })
 
+  it.each([
+    ['is lost', networkFailure, 'may not have been'],
+    ['is a refusal', () => refusedWith('Try again in a minute.'), "hasn't been"],
+  ])(
+    'shouldSayWhatIsKnownOfTheNewPinWhenThePersonLeavesAfterAnAnswerThat(%s)',
+    async (_what, answer, saved) => {
+      serveSettingsProfiles()
+      server.use(graphql.mutation('SetProfilePin', answer, { once: true }))
+      const { user } = renderAppAt(detailsOf(ROBIN))
+      await press(user, 'Set a PIN')
+      await user.type(field(), '1357{Enter}')
+      await screen.findByRole('alert')
+
+      await user.click(screen.getByRole('link', { name: 'Languages' }))
+
+      const question = await screen.findByRole('dialog', { name: 'Discard the new PIN?' })
+      expect(question).toHaveTextContent(`The new PIN for Robin's Profile ${saved} saved.`)
+    },
+  )
+
+  it('shouldNotSayThatAPinWasNeverSavedWhenThePersonTypesAnotherAfterALostAnswer', async () => {
+    serveSettingsProfiles()
+    server.use(graphql.mutation('SetProfilePin', networkFailure, { once: true }))
+    const { user } = renderAppAt(detailsOf(ROBIN))
+    await press(user, 'Set a PIN')
+    await user.type(field(), '1357{Enter}')
+    await screen.findByRole('alert')
+    await user.type(field(), '9')
+
+    await user.click(screen.getByRole('link', { name: 'Languages' }))
+
+    const question = await screen.findByRole('dialog', { name: 'Discard the new PIN?' })
+    expect(question).toHaveTextContent("The new PIN for Robin's Profile may not have been saved.")
+  })
+
   it('shouldBelongToAnAdminWhoSupervisesARestrictedProfileToo', async () => {
     const supervised = { ...ROBIN, restricted: true, authority: 'SUPERVISES' as const }
     const state = serveSettingsProfiles({

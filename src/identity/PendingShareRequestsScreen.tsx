@@ -30,6 +30,12 @@ type Household = MeQuery['me']['household']
 type Decision = 'accept' | 'decline'
 
 const NO_LONGER_WAITING = 'That request is no longer pending.'
+/** The refusals of a decision about a share request that is over, or that is gone for this admin. */
+const SAYS_IT_IS_OVER = new Set<string | undefined>([
+  'ShareNotFoundError',
+  'ShareRequestNotPendingError',
+  'ShareRequestInvalidatedError',
+])
 
 /** The share requests to the Account's Household, which its admins accept or decline. */
 export function PendingShareRequestsScreen() {
@@ -92,7 +98,7 @@ function HouseholdShareRequests({
   heading: RefObject<HTMLElement | null>
 }>) {
   // Share requests arrive and end elsewhere, so a visit shows only the server's answer.
-  const { query, shareRequests } = usePendingShareRequests(
+  const { query, shareRequests, over, noteOver } = usePendingShareRequests(
     { householdId: household.id },
     { fetchPolicy: 'network-only' },
   )
@@ -156,6 +162,8 @@ function HouseholdShareRequests({
       const { errors, status } = await send(shareRequest, decision)
       if (errors.length > 0) {
         const words = errors.map(userErrorMessage).join(' ')
+        if (errors.some(({ __typename }) => SAYS_IT_IS_OVER.has(__typename)))
+          noteOver(shareRequest.id)
         setRefusal({ shareRequest, words, byServer: true })
         return true
       }
@@ -172,7 +180,8 @@ function HouseholdShareRequests({
       )
       return true
     } catch (error) {
-      setRefusal({ shareRequest, ...refusalOfFailure(error, UPDATE_FAILED_MESSAGE) })
+      const failure = refusalOfFailure(error, UPDATE_FAILED_MESSAGE)
+      setRefusal({ shareRequest, ...failure })
       return false
     }
   }
@@ -204,11 +213,12 @@ function HouseholdShareRequests({
   const now = useNow([about?.expiresAt ?? null])
   const listed = shareRequests.some((shareRequest) => shareRequest.id === about?.id)
   // While the list goes on past what it shows, a share request that is missing from it can still
-  // wait, until its time runs out.
+  // wait, until its time runs out or the server says that it is over.
   const mayWaitFurtherDown =
     about !== null &&
     (query.data?.householdShares.pageInfo.hasNextPage ?? false) &&
-    statusAt(about, now) === 'PENDING'
+    statusAt(about, now) === 'PENDING' &&
+    !over.has(about.id)
   const confirming =
     shareRequests.find((shareRequest) => shareRequest.id === declining?.id) ??
     (mayWaitFurtherDown ? declining : null)

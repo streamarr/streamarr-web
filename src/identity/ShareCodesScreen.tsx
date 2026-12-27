@@ -207,6 +207,14 @@ function HouseholdShareCodes({
     if (document.activeElement === document.body) issueAction.current?.focus()
   }, [shown, waiting])
 
+  const listedCodes = query.data?.householdShareCodes.edges.map((edge) => edge.node) ?? []
+  // A code stops working when its time runs out, and the query leaves it out from then on. The
+  // issued panel's own read, or the answer to a withdrawal, can say first that a code has ended.
+  const now = useNow(listedCodes.map((code) => code.expiresAt))
+  const liveCodes = listedCodes.filter(
+    (code) => code.status === 'LIVE' && Date.parse(code.expiresAt) > now.getTime(),
+  )
+
   const refusalId = useId()
   // A code that has left the list after the answer to its withdrawal was lost is gone all the same.
   const [gone, setGone] = useState<{ codeId: string } | null>(null)
@@ -214,9 +222,7 @@ function HouseholdShareCodes({
     withdrawFailure !== null &&
     !withdrawFailure.byServer &&
     query.data !== undefined &&
-    !query.data.householdShareCodes.edges.some(
-      ({ node }) => node.id === withdrawFailure.codeId && node.status === 'LIVE',
-    )
+    !liveCodes.some((code) => code.id === withdrawFailure.codeId)
   ) {
     const { codeId } = withdrawFailure
     setGone({ codeId })
@@ -368,7 +374,7 @@ function HouseholdShareCodes({
       )}
       <LiveShareCodes
         householdName={household.name}
-        listed={query.data}
+        codes={query.data ? liveCodes : null}
         loading={query.loading}
         error={query.error}
         readAgain={readAgain}
@@ -383,7 +389,7 @@ function HouseholdShareCodes({
 
 function LiveShareCodes({
   householdName,
-  listed,
+  codes,
   loading,
   error,
   readAgain,
@@ -393,8 +399,8 @@ function LiveShareCodes({
   onWithdraw,
 }: Readonly<{
   householdName: string
-  /** The last list the server gave, if any. */
-  listed: HouseholdShareCodesQuery | undefined
+  /** The codes that still work, by the last list the server gave, or null without one. */
+  codes: readonly ShareCode[] | null
   loading: boolean
   error: unknown
   readAgain: () => Promise<unknown>
@@ -406,14 +412,10 @@ function LiveShareCodes({
   refusal: string | null
   onWithdraw: (code: ShareCode) => void
 }>) {
-  const listedCodes = listed?.householdShareCodes.edges.map((edge) => edge.node) ?? []
-  // A code stops working when its time runs out, and the query leaves it out from then on.
-  const now = useNow(listedCodes.map((code) => code.expiresAt))
-
-  if (loading && !listed) {
+  if (loading && !codes) {
     return <ShareCodesLoading />
   }
-  if (error || !listed) {
+  if (error || !codes) {
     return (
       <SharingSection title="Live codes" failure={null}>
         <FailureRow onRetry={readAgain}>
@@ -422,11 +424,6 @@ function LiveShareCodes({
       </SharingSection>
     )
   }
-
-  // The panel's own read, or the answer to a withdrawal, can say first that a listed code has ended.
-  const codes = listedCodes.filter(
-    (code) => code.status === 'LIVE' && Date.parse(code.expiresAt) > now.getTime(),
-  )
 
   return (
     <SharingSection title="Live codes" failure={refusal}>

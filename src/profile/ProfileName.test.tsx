@@ -339,6 +339,25 @@ describe('renaming a Profile', () => {
     await user.click(await screen.findByRole('button', { name: 'Discard' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings/profile/languages'))
   })
+
+  it.each([
+    ['is lost', networkFailure, 'may not have been'],
+    ['is a refusal', () => refusedWith('Try again in a minute.'), "hasn't been"],
+  ])(
+    'shouldSayWhatIsKnownOfTheNewNameWhenThePersonLeavesAfterAnAnswerThat(%s)',
+    async (_what, answer, saved) => {
+      serveSettingsProfiles()
+      server.use(graphql.mutation('RenameProfile', answer, { once: true }))
+      const { user } = renderAppAt(detailsOf(ROBIN))
+      await type(user, 'Robbie{Enter}')
+      await screen.findByRole('alert')
+
+      await user.click(screen.getByRole('link', { name: 'Languages' }))
+
+      const question = await screen.findByRole('dialog', { name: 'Discard the new name?' })
+      expect(question).toHaveTextContent(`The new name for Robin's Profile ${saved} saved.`)
+    },
+  )
 })
 
 describe('the right to rename a Profile', () => {

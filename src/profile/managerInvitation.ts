@@ -7,3 +7,8 @@ export function managerInvitationLink(code: string, origin: string): string {
   link.searchParams.set('code', code)
   return link.href
 }
+
+/** Whether the server takes two emails for one: it ignores their case and the spaces around them. */
+export function isSameEmail(one: string, other: string): boolean {
+  return one.trim().toLowerCase() === other.trim().toLowerCase()
+}

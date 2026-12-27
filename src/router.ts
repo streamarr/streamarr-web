@@ -93,7 +93,13 @@ export function createAppRouter({
     session.markAnonymous()
     // Whatever ended this session opened sign-in too, and the address there may hold the way back.
     if (alreadyEnded) return
-    void router.navigate({ to: '/login', search: { redirect: returnTo }, ...AFTER_SESSION_CHANGE })
+    void router.navigate({
+      to: '/login',
+      search: { redirect: returnTo },
+      // The picker's address holds any code that the page it leads to carries, so it leaves no entry.
+      replace: router.latestLocation.pathname === '/select-profile',
+      ...AFTER_SESSION_CHANGE,
+    })
   }
   const signInWatch = createSignInWatch({ session, renewal })
   apolloClient = createApolloClient(routeAuth, subscriptions.link, signInWatch)

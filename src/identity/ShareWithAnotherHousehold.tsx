@@ -26,7 +26,8 @@ export function ShareWithAnotherHousehold({
   readAgain: () => Promise<unknown>
   /** Called when the person sends the share, before the server answers. */
   onSend: () => void
-  onChanged: (notice: string) => void
+  /** Called with a notice, and with the share request that it is about when it says one was sent. */
+  onChanged: (notice: string, sentRequest?: string) => void
   /** Called when the server won't have the Account share the Profile. */
   onRefused: () => unknown
   /** Called with the server's words when the Account may not share it, which can take this away. */
@@ -70,10 +71,10 @@ export function ShareWithAnotherHousehold({
       onCodeFromLinkLeft={arriving.take}
       onRefused={onRefused}
       onForbidden={onForbidden}
-      onRequested={async (householdName) => {
+      onRequested={async (householdName, shareId) => {
         await readAgain()
         setOpen(false)
-        onChanged(`Request sent to ${householdName} for an admin to review.`)
+        onChanged(`Request sent to ${householdName} for an admin to review.`, shareId)
       }}
       onAnswerLost={async () => {
         await readAgain()

@@ -13,6 +13,7 @@ import { readQueriesAgain } from '../graphql/readAgain'
 import { requestFailureMessage } from '../graphql/requestErrors'
 import { sendBesideClient } from '../graphql/sendBesideClient'
 import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
+import { isSameEmail } from './managerInvitation'
 import type { SettingsProfile } from './settingsProfile'
 import type { WaitingInvitation } from './useProfileManagers'
 import { useProfileRight, type Refusal } from './useProfileRight'
@@ -147,9 +148,10 @@ function listInvitation(cache: ApolloCache, profileId: string, invitation: Waiti
   cache.updateQuery({ query: ProfileManagersDocument, variables: { profileId } }, (held) => {
     if (!held) return held
     const { pendingManagerInvitationsForProfile: waiting } = held
-    // The server lets one invitation wait for an email, in any case.
-    const email = invitation.recipientEmail.toLowerCase()
-    const others = waiting.edges.filter(({ node }) => node.recipientEmail.toLowerCase() !== email)
+    // The server lets one invitation wait for an email.
+    const others = waiting.edges.filter(
+      ({ node }) => !isSameEmail(node.recipientEmail, invitation.recipientEmail),
+    )
     const edges = [{ __typename: 'ManagerInvitationEdge' as const, node: invitation }, ...others]
     return { ...held, pendingManagerInvitationsForProfile: { ...waiting, edges } }
   })

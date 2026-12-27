@@ -32,6 +32,8 @@ export function usePendingShareRequests(
 ) {
   const variables = { householdId }
   const [applyChange] = useState(createShareListUpdater)
+  const [over, setOver] = useState<ReadonlySet<string>>(new Set())
+  const noteOver = (shareId: string) => setOver((last) => new Set(last).add(shareId))
   const liveShareRequests = useLiveList({
     query: PendingShareRequestsDocument,
     variables,
@@ -44,7 +46,9 @@ export function usePendingShareRequests(
   useShareChanges(
     (change) => {
       const placed = placedShare(change, change.pendingShareRequestsPlacement, variables)
-      if (placed) liveShareRequests.receive(placed)
+      if (!placed) return
+      liveShareRequests.receive(placed)
+      if (placed.__typename === 'RemovedFromList') noteOver(placed.nodeId)
     },
     { skip },
   )
@@ -59,7 +63,14 @@ export function usePendingShareRequests(
   const shareRequests = listed
     .filter((shareRequest) => statusAt(shareRequest, now) === 'PENDING')
     .filter(namesItsProfile)
-  return { query, shareRequests }
+  return {
+    query,
+    shareRequests,
+    /** The share requests that the server has said no longer wait, on any page of the list. */
+    over,
+    /** Records that the server refused a decision because its share request no longer waits. */
+    noteOver,
+  }
 }
 
 function namesItsProfile(shareRequest: ListedShareRequest): shareRequest is PendingShareRequest {

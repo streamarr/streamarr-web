@@ -1,9 +1,13 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { delay, graphql, http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import type { ProfileSharesQueryVariables } from '../graphql/generated/graphql'
+import type {
+  ProfileSharesQueryVariables,
+  RequestProfileShareMutationVariables,
+} from '../graphql/generated/graphql'
 import {
   comeBackOnline,
+  heldAnswer,
   networkFailure,
   PROFILE_REQUIRED,
   refusedWith,
@@ -14,7 +18,13 @@ import { share, sharesData, type ShareNode } from '../test/profileShareFixtures'
 import { renderAppAt } from '../test/render'
 import { managedProfilesFixture, server } from '../test/server'
 import { ALEX, ROBIN, SAM, serveSettingsProfiles, type TestProfile } from '../test/settingsProfiles'
-import { serveShareCodeQuestions, SHARE_CODE } from '../test/shareCodeFixtures'
+import {
+  refusedShareCodeFixture,
+  serveShareCodeQuestions,
+  SHARE_CODE,
+  SHARE_CODE_REFUSED,
+  shareCodeLookUpFixture,
+} from '../test/shareCodeFixtures'
 
 const SHARING = '/settings/profile/sharing'
 const sharingOf = ({ id }: TestProfile) => `${SHARING}?profile=${id}`
@@ -30,9 +40,10 @@ const intoSmithFamily = (overrides: Partial<ShareNode> = {}) =>
     ...overrides,
   })
 
-/** Serves each Profile's shares, and records which Profile every request is for. */
+/** Serves each Profile's shares and the requests sent, and records which Profile each is for. */
 function serveShares(shares: [TestProfile, ShareNode[]][] = []) {
   const asked = { reads: new Set<string>(), shareRequests: [] as unknown[], ends: [] as unknown[] }
+  const waiting = new Map<string, ShareNode[]>()
   const names = new Map([ALEX, ROBIN, SAM].map(({ id, name }) => [id, name]))
   const codes = serveShareCodeQuestions()
   server.use(
@@ -40,20 +51,25 @@ function serveShares(shares: [TestProfile, ShareNode[]][] = []) {
       const profileId = String(variables.profileId)
       asked.reads.add(names.get(profileId) ?? profileId)
       const live = shares.find(([{ id }]) => id === profileId)?.[1] ?? []
-      return HttpResponse.json({ data: sharesData(live) })
+      const sent = waiting.get(profileId) ?? []
+      return HttpResponse.json({ data: sharesData([...sent, ...live]) })
     }),
-    graphql.mutation('RequestProfileShare', ({ variables }) => {
-      asked.shareRequests.push(variables)
-      return HttpResponse.json({
-        data: {
-          requestProfileShare: {
-            __typename: 'RequestProfileSharePayload',
-            share: { __typename: 'ProfileShare', id: 'requested', status: 'PENDING' },
-            userErrors: [],
+    graphql.mutation<object, RequestProfileShareMutationVariables>(
+      'RequestProfileShare',
+      ({ variables }) => {
+        asked.shareRequests.push(variables)
+        waiting.set(String(variables.input.profileId), [share({ id: 'requested' })])
+        return HttpResponse.json({
+          data: {
+            requestProfileShare: {
+              __typename: 'RequestProfileSharePayload',
+              share: { __typename: 'ProfileShare', id: 'requested', status: 'PENDING' },
+              userErrors: [],
+            },
           },
-        },
-      })
-    }),
+        })
+      },
+    ),
   )
   return { ...asked, codes }
 }
@@ -652,6 +668,42 @@ describe('a share code that the person typed and did not send', () => {
     await waitFor(() => expect(field).toHaveFocus())
     expect(router.state.location.search).toEqual({ profile: ROBIN.id })
   })
+
+  it.each([
+    [
+      'the review',
+      shareCodeLookUpFixture(),
+      { role: 'heading', name: "Share Robin's Profile with Cabin?" },
+    ],
+    [
+      'a refusal',
+      refusedShareCodeFixture(),
+      {
+        role: 'textbox',
+        name: 'Share code from the other Household',
+        description: new RegExp(SHARE_CODE_REFUSED),
+      },
+    ],
+  ])(
+    'shouldLeaveFocusInTheQuestionWhenTheServerAnswersAboutTheCodeWith(%s)',
+    async (_what, answer, { role, ...shown }) => {
+      const { user } = await typeACode()
+      const lookUp = heldAnswer(answer)
+      server.use(graphql.mutation('LookUpShareCode', lookUp.answer))
+      await user.keyboard('{Enter}')
+      await user.click(screen.getByRole('link', { name: 'Languages' }))
+      const question = await screen.findByRole('dialog', QUESTION)
+      const keepEditing = within(question).getByRole('button', { name: 'Keep editing' })
+      await waitFor(() => expect(keepEditing).toHaveFocus())
+
+      lookUp.release()
+      const next = await screen.findByRole(role, { ...shown, hidden: true })
+
+      expect(keepEditing).toHaveFocus()
+      await user.click(keepEditing)
+      await waitFor(() => expect(next).toHaveFocus())
+    },
+  )
 
   it('shouldNotHoldThePersonBackWhenTheSessionHasLostItsProfile', async () => {
     const { router } = await typeACode()
