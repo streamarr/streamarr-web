@@ -948,7 +948,7 @@ describe('a Recently added shelf that subscribes after its first read', () => {
   it.each([
     ['Active streams', '/settings/server/streams', 'ActiveStreamsChanged'],
     ['Sharing', `/settings/profile/sharing?profile=${ROBIN.id}`, 'ProfileShareChanged'],
-    ['Profile', `/settings/profile/details?profile=${ROBIN.id}`, 'ProfileShareChanged'],
+    ['Profile', `/settings/profile/details?profile=${ROBIN.id}`, 'ManagerInvitationChanged'],
     ['Visitors', '/settings/household/visitors', 'ProfileShareChanged'],
     ['Pending share requests', '/settings/household/pending-share-requests', 'ProfileShareChanged'],
   ])('shouldFollowEveryShelfWhenAServerAdminReturnsFrom %s', async (_page, path, followedThere) => {
