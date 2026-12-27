@@ -208,6 +208,19 @@ function playbackConfigWith30SecondsBuffered(player: () => Hls): Partial<HlsConf
 
 const STREAM = 'https://streamarr.test/api/stream/sess-1'
 
+// A media playlist with the one six-second `segment`.
+function playlistOf(segment: string): string {
+  return [
+    '#EXTM3U',
+    '#EXT-X-TARGETDURATION:6',
+    '#EXT-X-PLAYLIST-TYPE:VOD',
+    '#EXTINF:6.0,',
+    segment,
+    '#EXT-X-ENDLIST',
+    '',
+  ].join('\n')
+}
+
 // One variant and one subtitle rendition, as the server lists them. jsdom has no MediaSource, so
 // the variant names no codecs, which hls.js would otherwise find unsupported.
 function serveTheStream() {
@@ -223,26 +236,13 @@ function serveTheStream() {
         ].join('\n'),
       ),
     ),
-    http.get(`${STREAM}/stream.m3u8`, () =>
-      HttpResponse.text(
-        [
-          '#EXTM3U',
-          '#EXT-X-TARGETDURATION:6',
-          '#EXT-X-PLAYLIST-TYPE:VOD',
-          '#EXTINF:6.0,',
-          'segment0.m4s',
-          '#EXT-X-ENDLIST',
-          '',
-        ].join('\n'),
-      ),
-    ),
+    http.get(`${STREAM}/stream.m3u8`, () => HttpResponse.text(playlistOf('segment0.m4s'))),
   )
 }
 
-// hls.js with the player's settings once it has loaded the variant's playlist, and what it reports:
+// hls.js with the player's settings once it has asked for the variant's playlist, and what it reports:
 // every fatal error, and every subtitle rendition that the settings keep playback going without.
-async function loadedStream(retryPeriod = unheardRetryPeriod()) {
-  serveTheStream()
+async function listedStream(retryPeriod = unheardRetryPeriod()) {
   const failedRenditions: number[] = []
   const fatalErrors: string[] = []
   const hls: Hls = new Hls({
@@ -262,8 +262,15 @@ async function loadedStream(retryPeriod = unheardRetryPeriod()) {
   hls.loadSource(`${STREAM}/multivariant.m3u8`)
   await vi.waitFor(() => expect(hls.levels).toHaveLength(1))
   hls.startLoad(0)
-  await vi.waitFor(() => expect(hls.levels[0]?.details).toBeDefined())
   return { hls, failedRenditions, fatalErrors }
+}
+
+// The same once it has loaded that playlist.
+async function loadedStream(retryPeriod = unheardRetryPeriod()) {
+  serveTheStream()
+  const stream = await listedStream(retryPeriod)
+  await vi.waitFor(() => expect(stream.hls.levels[0]?.details).toBeDefined())
+  return stream
 }
 
 const FAILED_ANSWERS = {
@@ -298,14 +305,6 @@ function serveAFailingStream({
       `${variant}/stream.m3u8`,
     )
   }
-  const variantPlaylist = [
-    '#EXTM3U',
-    '#EXT-X-TARGETDURATION:6',
-    '#EXT-X-PLAYLIST-TYPE:VOD',
-    '#EXTINF:6.0,',
-    'segment0.m4s',
-    '#EXT-X-ENDLIST',
-  ]
   const answerFor = (path: string, body: () => Response) => {
     requests.push(path)
     if (path === failing && Date.now() < answersAgainAt) return FAILED_ANSWERS[answer]()
@@ -317,7 +316,7 @@ function serveAFailingStream({
     ),
     http.get(`${STREAM}/:variant/stream.m3u8`, ({ params }) =>
       answerFor(`${String(params.variant)}/stream.m3u8`, () =>
-        HttpResponse.text(variantPlaylist.join('\n')),
+        HttpResponse.text(playlistOf('segment0.m4s')),
       ),
     ),
     http.get(`${STREAM}/:variant/segment0.m4s`, ({ params }) =>
