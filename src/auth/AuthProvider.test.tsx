@@ -8,20 +8,37 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { server } from '../test/server'
 import { createApolloClient } from '../graphql/client'
 import {
+  LibrariesDocument,
   MeDocument,
   SetLanguageOverrideDocument,
   type SetLanguageOverrideMutation,
   type SetLanguageOverrideMutationVariables,
+  UnreadNotificationCountDocument,
 } from '../graphql/generated/graphql'
 import { deferred } from '../test/deferred'
 import { meFixture } from '../test/meFixture'
 import { AuthProvider, useAuth } from './AuthProvider'
 import { CSRF_HEADER, CSRF_REJECTION_CODE, readCsrfCookie } from './csrf'
+import { AuthApiError } from './api'
 import { createSessionStore, type SessionStore } from './session'
 
 const TOKENS = {
   accessTokenExpiresAt: '2026-08-06T12:10:00Z',
   scope: 'profile',
+}
+
+const NEXT_TOKENS = { ...TOKENS, accessTokenExpiresAt: '2026-08-06T13:00:00Z' }
+
+/** Settles once the server has answered the next request to `path`. */
+function responseTo(path: string): Promise<void> {
+  return new Promise((resolve) => {
+    const onResponse = ({ request }: { request: Request }) => {
+      if (new URL(request.url).pathname !== path) return
+      server.events.removeListener('response:mocked', onResponse)
+      resolve()
+    }
+    server.events.on('response:mocked', onResponse)
+  })
 }
 
 function LoginHarness() {
@@ -519,6 +536,42 @@ describe('AuthProvider identity fence beyond the first send', () => {
     await waitFor(() => expect(client.readQuery({ query: MeDocument })).toBeNull())
   })
 
+  it('shouldReportTheSwitchAsMadeWhenAPageStopsReadingAfterIt', async () => {
+    const answer = deferred()
+    onTestFinished(answer.resolve)
+    let reads = 0
+    server.use(
+      graphql.query('Me', async () => {
+        reads += 1
+        await answer.promise
+        return HttpResponse.json({ data: { me: meFixture({ scope: 'profile' }) } })
+      }),
+      http.post('/api/auth/select-profile', () => HttpResponse.json(TOKENS)),
+    )
+    const { client } = renderSwitchable()
+    const page = client.watchQuery({ query: MeDocument }).subscribe({})
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Select with PIN' }))
+    await waitFor(() => expect(reads).toBe(1))
+    page.unsubscribe()
+
+    expect(await screen.findByText('Switched')).toBeInTheDocument()
+  })
+
+  it('shouldReportTheSwitchAsMadeWhenAPageCannotReadAfterIt', async () => {
+    server.use(
+      graphql.query('Me', () => HttpResponse.error()),
+      http.post('/api/auth/select-profile', () => HttpResponse.json(TOKENS)),
+    )
+    const { client } = renderSwitchable()
+    const page = client.watchQuery({ query: MeDocument }).subscribe({ error: () => undefined })
+    onTestFinished(() => page.unsubscribe())
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Select with PIN' }))
+
+    expect(await screen.findByText('Switched')).toBeInTheDocument()
+  })
+
   it('shouldLetTheNextAccountSendWhenASignOutAndSignInFollowASwitchThatHasNotAnswered', async () => {
     const cookie = { profile: 'profile-1' }
     const sentUnder: string[] = []
@@ -584,9 +637,13 @@ describe('AuthProvider identity fence beyond the first send', () => {
     await user.click(screen.getByRole('button', { name: 'Sign out' }))
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
     await waitFor(() => expect(renewal.adoptExpiry).toHaveBeenCalled())
+    const refused = responseTo('/api/auth/select-profile')
     releaseRejection()
+    await refused
 
-    expect(await screen.findByText('Switch refused')).toBeInTheDocument()
+    // A bounded settle, as nothing shows that the late refusal has been read.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.queryByText('Switch refused')).not.toBeInTheDocument()
     expect(selections).toBe(1)
   })
 
@@ -645,5 +702,257 @@ describe('AuthProvider identity fence beyond the first send', () => {
 
     expect(await storeOverride(client)).toBe('stored')
     expect(sentUnder).toEqual(['profile-2'])
+  })
+})
+
+// One session on the server: each accepted request changes it, and every GraphQL read is recorded
+// with the Household and the Profile that it was made as.
+describe('AuthProvider Household switch that keeps the Profile', () => {
+  function serveSession() {
+    const session = { household: 'household-1', profile: 'profile-1' as string | null }
+    const readAs: string[] = []
+    const requests: string[] = []
+    server.use(
+      graphql.query('Me', () => {
+        readAs.push(`${session.household} ${session.profile ?? 'no Profile'}`)
+        return HttpResponse.json({ data: { me: meFixture() } })
+      }),
+      http.post('/api/auth/select-household', () => {
+        requests.push('select-household')
+        session.household = 'household-2'
+        session.profile = null
+        return HttpResponse.json({ ...TOKENS, scope: 'account' })
+      }),
+      http.post('/api/auth/select-profile', () => {
+        requests.push('select-profile')
+        session.profile = 'profile-1'
+        return HttpResponse.json(TOKENS)
+      }),
+    )
+    return { session, readAs, requests }
+  }
+
+  type OpenNext = (arrival: { profileSelected: boolean }) => Promise<void> | undefined
+
+  function KeepProfileHarness({ openNext }: { openNext?: OpenNext }) {
+    const auth = useAuth()
+    const [outcome, setOutcome] = useState('')
+    return (
+      <>
+        <button
+          onClick={() =>
+            void auth.selectHousehold('household-2', { profileId: 'profile-1', openNext }).then(
+              ({ scope }) => setOutcome(`Switched with ${scope} scope`),
+              (error: unknown) =>
+                setOutcome(
+                  `Not switched: ${error instanceof AuthApiError ? error.code : 'unknown'}`,
+                ),
+            )
+          }
+        >
+          Switch Household
+        </button>
+        <p>{outcome}</p>
+      </>
+    )
+  }
+
+  function renderKeepingProfile(openNext?: OpenNext) {
+    const client = createApolloClient(() => {})
+    client.writeQuery({ query: MeDocument, data: { me: meFixture() } })
+    const page = client.watchQuery({ query: MeDocument }).subscribe({ error: () => undefined })
+    onTestFinished(() => page.unsubscribe())
+    const subscriptions = subscriptionsFake()
+    const renewal = { adoptExpiry: vi.fn(), stop: vi.fn() }
+    render(
+      <ApolloProvider client={client}>
+        <AuthProvider
+          sessionStore={createSessionStore(async () => 'authenticated')}
+          renewal={renewal}
+          subscriptions={subscriptions}
+        >
+          <KeepProfileHarness openNext={openNext} />
+          <LoginHarness />
+          <LogoutHarness />
+        </AuthProvider>
+      </ApolloProvider>,
+    )
+    return { client, subscriptions, renewal, user: userEvent.setup() }
+  }
+
+  const refusal = (code: string, status: number) => () => HttpResponse.json({ code }, { status })
+
+  it('shouldLetNoPageReadBetweenTheHouseholdAndTheProfile', async () => {
+    const { readAs, requests } = serveSession()
+    const { client, subscriptions, user } = renderKeepingProfile()
+    let readBetween: Promise<unknown> | undefined
+    server.use(
+      http.post(
+        '/api/auth/select-profile',
+        () => {
+          readBetween = client
+            .query({ query: MeDocument, fetchPolicy: 'network-only' })
+            .catch((error: unknown) => error)
+          return undefined
+        },
+        { once: true },
+      ),
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Switch Household' }))
+
+    expect(await screen.findByText('Switched with profile scope')).toBeInTheDocument()
+    expect(await readBetween).toBeInstanceOf(Error)
+    expect(requests).toEqual(['select-household', 'select-profile'])
+    expect(readAs).toEqual(['household-2 profile-1'])
+    expect(subscriptions.replaceSocket).toHaveBeenCalledOnce()
+  })
+
+  it('shouldOpenWhatComesNextBeforeAnyPageReadsAgain', async () => {
+    const { readAs } = serveSession()
+    const opened = deferred()
+    onTestFinished(opened.resolve)
+    const openNext = vi.fn(() => opened.promise)
+    const { user } = renderKeepingProfile(openNext)
+
+    await user.click(screen.getByRole('button', { name: 'Switch Household' }))
+    await waitFor(() => expect(openNext).toHaveBeenCalledWith({ profileSelected: true }))
+    // A bounded settle before asserting that no page reads until the next one is open.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(readAs).toEqual([])
+    opened.resolve()
+
+    await screen.findByText('Switched with profile scope')
+    expect(readAs).toEqual(['household-2 profile-1'])
+    expect(openNext).toHaveBeenCalledOnce()
+  })
+
+  it('shouldNeverSendAReadOfAPageThatClosesWhileTheNextOneOpens', async () => {
+    serveSession()
+    const sent: string[] = []
+    server.use(
+      graphql.query('Libraries', () => {
+        sent.push('Libraries')
+        return HttpResponse.json({ data: { libraries: [] } })
+      }),
+      graphql.query('UnreadNotificationCount', () => {
+        sent.push('UnreadNotificationCount')
+        return HttpResponse.json({ data: { unreadNotificationCount: 0 } })
+      }),
+    )
+    const opened = deferred()
+    onTestFinished(opened.resolve)
+    const openNext = vi.fn(() => opened.promise)
+    const { client, user } = renderKeepingProfile(openNext)
+    await user.click(screen.getByRole('button', { name: 'Switch Household' }))
+    await waitFor(() => expect(openNext).toHaveBeenCalled())
+
+    const closing = client.watchQuery({ query: LibrariesDocument }).subscribe({})
+    const opening = client.query({ query: UnreadNotificationCountDocument })
+    // A bounded settle before asserting that both reads wait for the next page.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(sent).toEqual([])
+    closing.unsubscribe()
+    opened.resolve()
+
+    expect((await opening).data).toEqual({ unreadNotificationCount: 0 })
+    expect(sent).toEqual(['UnreadNotificationCount'])
+  })
+
+  it.each([
+    { answer: 'is refused', respond: refusal('PROFILE_ACCESS_DENIED', 403) },
+    { answer: 'cannot be read', respond: () => HttpResponse.error() },
+  ])('shouldStayInTheHouseholdWithoutAProfileWhenTheProfileThere $answer', async ({ respond }) => {
+    const { readAs } = serveSession()
+    server.use(http.post('/api/auth/select-profile', respond))
+    const openNext = vi.fn(() => undefined)
+    const { subscriptions, renewal, user } = renderKeepingProfile(openNext)
+
+    await user.click(screen.getByRole('button', { name: 'Switch Household' }))
+
+    expect(await screen.findByText('Switched with account scope')).toBeInTheDocument()
+    expect(openNext).toHaveBeenCalledExactlyOnceWith({ profileSelected: false })
+    expect(readAs).toEqual(['household-2 no Profile'])
+    expect(subscriptions.replaceSocket).toHaveBeenCalledOnce()
+    expect(renewal.adoptExpiry).toHaveBeenCalledExactlyOnceWith(TOKENS.accessTokenExpiresAt)
+  })
+
+  it('shouldChangeNothingWhenTheHouseholdIsRefused', async () => {
+    const { readAs, requests } = serveSession()
+    server.use(http.post('/api/auth/select-household', refusal('HOUSEHOLD_ACCESS_DENIED', 403)))
+    const openNext = vi.fn(() => undefined)
+    const { client, subscriptions, user } = renderKeepingProfile(openNext)
+
+    await user.click(screen.getByRole('button', { name: 'Switch Household' }))
+
+    expect(await screen.findByText('Not switched: HOUSEHOLD_ACCESS_DENIED')).toBeInTheDocument()
+    expect(requests).toEqual([])
+    expect(readAs).toEqual([])
+    expect(openNext).not.toHaveBeenCalled()
+    expect(subscriptions.replaceSocket).not.toHaveBeenCalled()
+    expect(client.readQuery({ query: MeDocument })).not.toBeNull()
+  })
+
+  it('shouldForgetTheEarlierHouseholdWhenTheSessionEndsBeforeTheProfileIsSelected', async () => {
+    serveSession()
+    server.use(http.post('/api/auth/select-profile', refusal('AUTHENTICATION_REQUIRED', 401)))
+    const openNext = vi.fn(() => undefined)
+    const { subscriptions, user } = renderKeepingProfile(openNext)
+
+    await user.click(screen.getByRole('button', { name: 'Switch Household' }))
+
+    expect(await screen.findByText('Not switched: AUTHENTICATION_REQUIRED')).toBeInTheDocument()
+    expect(openNext).not.toHaveBeenCalled()
+    expect(subscriptions.replaceSocket).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    { next: 'a sign-out', button: 'Sign out', expiries: [] },
+    { next: 'a sign-in', button: 'Sign in', expiries: [NEXT_TOKENS.accessTokenExpiresAt] },
+  ])(
+    'shouldChangeNothingMoreWhenTheHouseholdIsAnsweredAfter $next',
+    async ({ button, expiries }) => {
+      const { requests } = serveSession()
+      const answer = deferred()
+      onTestFinished(answer.resolve)
+      server.use(
+        http.post('/api/auth/select-household', async () => {
+          requests.push('select-household')
+          await answer.promise
+          return HttpResponse.json(TOKENS)
+        }),
+        http.post('/api/auth/login', () => HttpResponse.json(NEXT_TOKENS)),
+        http.post('/api/auth/refresh/revoke', () => new HttpResponse(null, { status: 204 })),
+      )
+      const openNext = vi.fn(() => undefined)
+      const { client, renewal, subscriptions, user } = renderKeepingProfile(openNext)
+      await user.click(screen.getByRole('button', { name: 'Switch Household' }))
+      await waitFor(() => expect(requests).toEqual(['select-household']))
+      await user.click(screen.getByRole('button', { name: button }))
+      await waitFor(() => expect(client.readQuery({ query: MeDocument })).toBeNull())
+      const answered = responseTo('/api/auth/select-household')
+
+      answer.resolve()
+      await answered
+      // A bounded settle before asserting that the late answer changes nothing.
+      await new Promise((resolve) => setTimeout(resolve, 50))
+
+      expect(requests).toEqual(['select-household'])
+      expect(renewal.adoptExpiry.mock.calls.flat()).toEqual(expiries)
+      expect(subscriptions.replaceSocket).not.toHaveBeenCalled()
+      expect(openNext).not.toHaveBeenCalled()
+      expect(screen.queryByText(/^(Switched|Not switched)/)).not.toBeInTheDocument()
+    },
+  )
+
+  it('shouldSendTheReadsOfThePageWhenTheNextOneCannotOpen', async () => {
+    serveSession()
+    const { client, user } = renderKeepingProfile(() => Promise.reject(new Error('Not opened.')))
+
+    await user.click(screen.getByRole('button', { name: 'Switch Household' }))
+
+    await screen.findByText('Switched with profile scope')
+    const read = await client.query({ query: MeDocument, fetchPolicy: 'network-only' })
+    expect(read.data?.me).toBeDefined()
   })
 })

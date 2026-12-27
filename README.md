@@ -60,9 +60,9 @@ field immediately.
 Home follows the Recently added shelf of each movie and TV Library with two operations: its changes
 and its deletions. They stay open while a title is open, and any other page ends them. Every
 signed-in page runs three more operations, and up to three others: one for the count of unread
-Notifications, one for a Household administrator's count of waiting offers, and one for a server
-administrator. So a server with N of these Libraries needs `2N + 3` to `2N + 6` operations on the
-one WebSocket.
+Notifications, one for the count of waiting offers while a Household administrator watches in their
+own Household, and one for a server administrator. So a server with N of these Libraries needs
+`2N + 3` to `2N + 6` operations on the one WebSocket.
 
 The server allows 32 operations by default, which is enough for 13 Libraries. Past that it refuses
 the last shelves. They stay on Home, but each is only as recent as Home's last read. Every visit,

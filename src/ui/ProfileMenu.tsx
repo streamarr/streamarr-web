@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { AuthApiError } from '../auth/api'
 import { useAuth } from '../auth/AuthProvider'
+import { isSessionRefusal, refusalMessage } from '../auth/refusals'
 import { useSignOut } from '../auth/useSignOut'
 import type { MeQuery } from '../graphql/generated/graphql'
 import { initials, tileColor } from './ProfileTile'
 import { AppearanceChoice } from './AppearanceChoice'
 import { countText } from './countText'
 import { Icon, type IconName } from './Icon'
+import { useSwitchFocus } from './SwitchFocusProvider'
 import { UnreadCount } from './UnreadCount'
 import { UnreadDot } from './UnreadDot'
 import { canManageServer } from '../admin/access'
@@ -17,11 +18,6 @@ import styles from './ProfileMenu.module.css'
 type Me = MeQuery['me']
 type SelectableProfile = Me['selectableProfiles']['edges'][number]['node']
 
-const SESSION_EVICTION_CODES = new Set([
-  'AUTHENTICATION_REQUIRED',
-  'EXPIRED_TOKEN',
-  'INVALID_TOKEN',
-])
 const SWITCH_FAILED_MESSAGE = "Couldn't switch Profiles."
 
 export function ProfileMenu({
@@ -44,7 +40,7 @@ export function ProfileMenu({
   onServerSettings?: () => void
   /** Opens the selected Profile's settings; offered only while a Profile is selected. */
   onProfileSettings?: () => void
-  /** Opens the Household's settings; offered only to its admins in an account session. */
+  /** Opens the Household's settings; offered only to its admin, while they watch there. */
   onHouseholdSettings?: () => void
   /** Opens the Account's Notifications; offered in any account session. */
   onNotifications?: () => void
@@ -61,6 +57,9 @@ export function ProfileMenu({
   const anchor = useRef<HTMLDivElement>(null)
   const chip = useRef<HTMLButtonElement>(null)
   const panelId = useId()
+  // A switch mounts the page anew, so the chip that the menu closes to is another one.
+  const switchFocus = useSwitchFocus()
+  useEffect(() => switchFocus?.take('profile-menu', chip.current), [switchFocus])
 
   useEffect(() => {
     if (!opened) {
@@ -108,10 +107,12 @@ export function ProfileMenu({
     }
     setBusy(true)
     setFailure(null)
+    switchFocus?.expect('profile-menu')
     try {
       await selectProfile(profile.id)
       close()
     } catch (error) {
+      switchFocus?.cancel()
       reportSwitchFailure(error)
     } finally {
       setBusy(false)
@@ -120,12 +121,12 @@ export function ProfileMenu({
 
   // REST errors bypass the Apollo error link, so a session-level 401 is routed from here.
   function reportSwitchFailure(error: unknown) {
-    if (isSessionEviction(error)) {
+    if (isSessionRefusal(error)) {
       close()
       onUnauthenticated()
       return
     }
-    setFailure(switchFailureMessage(error))
+    setFailure(refusalMessage(error, SWITCH_FAILED_MESSAGE))
   }
 
   function toggle() {
@@ -204,7 +205,7 @@ export function ProfileMenu({
           {householdSettings && (
             <MenuEntry
               icon="settings"
-              label="Household settings"
+              label={`${me.household.name} settings`}
               count={{ value: waitingOffers, words: offersWaiting }}
               onChoose={closeThen(householdSettings)}
             />
@@ -258,22 +259,6 @@ function offersWaiting(text: string): string {
   return text === '1' ? '1 pending share request' : `${text} pending share requests`
 }
 
-function isSessionEviction(error: unknown): boolean {
-  return (
-    error instanceof AuthApiError &&
-    error.status === 401 &&
-    error.code !== null &&
-    SESSION_EVICTION_CODES.has(error.code)
-  )
-}
-
-function switchFailureMessage(error: unknown): string {
-  if (error instanceof AuthApiError && error.serverMessage) {
-    return error.serverMessage
-  }
-  return SWITCH_FAILED_MESSAGE
-}
-
 function rowLabel(profile: SelectableProfile) {
   if (profile.locked) return `${profile.name} (locked)`
   if (profile.pinConfigured) return `${profile.name} (PIN protected)`
@@ -282,6 +267,6 @@ function rowLabel(profile: SelectableProfile) {
 
 function roleLabel(me: Me): string | null {
   if (me.serverAdmin) return 'Server admin'
-  if (me.householdRole === 'ADMIN') return 'Household admin'
+  if (canManageHousehold(me)) return `Admin of ${me.household.name}`
   return null
 }

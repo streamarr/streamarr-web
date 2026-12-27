@@ -1,6 +1,7 @@
 import { screen, waitFor } from '@testing-library/react'
 import { graphql, HttpResponse, http } from 'msw'
 import { describe, expect, it, onTestFinished } from 'vitest'
+import { LibrariesDocument } from '../../graphql/generated/graphql'
 import { watchingConnection } from '../../test/continueWatchingFixtures'
 import { deferred } from '../../test/deferred'
 import {
@@ -351,5 +352,63 @@ describe('/select-profile', () => {
     expect(
       await screen.findByRole('button', { name: /profile menu \(toni\)/i }),
     ).toBeInTheDocument()
+  })
+
+  it.each([
+    { target: '/link', opens: '/link' },
+    { target: 'https://evil.example/phish', opens: '/' },
+    { target: '//evil.example/phish', opens: '/' },
+  ])('shouldOpenThePageTheChoiceIsForOnlyWhenItIsInTheApp($target)', async ({ target, opens }) => {
+    serveAlexAndToni()
+    const { router, user } = renderAppAt(`/select-profile?redirect=${encodeURIComponent(target)}`)
+
+    await user.click(await screen.findByRole('button', { name: 'Alex' }))
+
+    await waitFor(() => expect(router.state.location.href).toBe(opens))
+  })
+
+  it('shouldKeepThePageTheChoiceIsForWhenThePersonLeavesTheGateAndComesBack', async () => {
+    serveAlexAndToni()
+    const { router, user } = renderAppAt('/select-profile?profile=p-toni&redirect=%2Flink')
+    await screen.findByRole('heading', { name: /enter toni/i })
+
+    await user.click(screen.getByRole('button', { name: 'Switch Profile' }))
+    await user.click(await screen.findByRole('button', { name: /toni \(pin protected\)/i }))
+    await user.type(await screen.findByLabelText('PIN'), '4242')
+    await user.click(screen.getByRole('button', { name: 'Unlock' }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/link'))
+  })
+
+  it('shouldNotComeBackToThePickerWithBrowserBackFromThePageTheChoiceWasFor', async () => {
+    serveAlexAndToni()
+    const { router, user } = renderAppAt('/')
+    await screen.findByRole('banner')
+    await router.navigate({ to: '/select-profile', search: { redirect: '/link' } })
+    await user.click(await screen.findByRole('button', { name: 'Alex' }))
+    await waitFor(() => expect(router.state.location.href).toBe('/link'))
+
+    router.history.back()
+
+    await waitFor(() => expect(router.state.location.href).toBe('/'))
+    await screen.findByRole('banner')
+  })
+
+  it('shouldStayAtTheGateWhenAnotherReadSaysAProfileIsRequired', async () => {
+    serveAlexAndToni()
+    server.use(
+      graphql.query('Libraries', () =>
+        HttpResponse.json({
+          errors: [{ message: 'profile required', extensions: { code: 'PROFILE_REQUIRED' } }],
+        }),
+      ),
+    )
+    const { router, apolloClient } = renderAppAt('/select-profile?profile=p-toni&redirect=%2Flink')
+    await screen.findByRole('heading', { name: /enter toni/i })
+
+    await apolloClient.query({ query: LibrariesDocument }).catch(() => undefined)
+
+    expect(router.latestLocation.search).toEqual({ profile: 'p-toni', redirect: '/link' })
+    expect(screen.getByRole('heading', { name: /enter toni/i })).toBeInTheDocument()
   })
 })

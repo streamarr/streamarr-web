@@ -1,7 +1,8 @@
 import { Alert, Center, Loader, SegmentedControl, Stack, Text, VisuallyHidden } from '@mantine/core'
 import { useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
-import { AuthApiError, type AuthTokens } from '../auth/api'
+import type { AuthTokens } from '../auth/api'
+import { isSessionRefusal, refusalMessage } from '../auth/refusals'
 import type { MeQuery } from '../graphql/generated/graphql'
 import { requestFailureMessage } from '../graphql/requestErrors'
 import { AuthLede, AuthTitle } from '../ui/AuthShell'
@@ -12,8 +13,6 @@ import { useMe } from './useMe'
 import styles from './Picker.module.css'
 
 type SelectableProfile = MeQuery['me']['selectableProfiles']['edges'][number]['node']
-
-const SESSION_REFUSALS = new Set(['AUTHENTICATION_REQUIRED', 'EXPIRED_TOKEN', 'INVALID_TOKEN'])
 
 // pinProfileId is the route's to keep in the URL, so the browser's Back can leave the gate.
 export function Picker({
@@ -185,21 +184,5 @@ function findGatedProfile(
 ): SelectableProfile | undefined {
   return profiles.find(
     (profile) => profile.id === pinProfileId && profile.pinConfigured && !profile.locked,
-  )
-}
-
-function refusalMessage(error: unknown, fallback: string): string {
-  if (!(error instanceof AuthApiError)) {
-    return fallback
-  }
-  return error.serverMessage ?? fallback
-}
-
-function isSessionRefusal(error: unknown): boolean {
-  return (
-    error instanceof AuthApiError &&
-    error.status === 401 &&
-    error.code !== null &&
-    SESSION_REFUSALS.has(error.code)
   )
 }

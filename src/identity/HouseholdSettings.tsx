@@ -1,11 +1,14 @@
 import { useQuery } from '@apollo/client/react'
 import { Alert, Center, Loader } from '@mantine/core'
 import { Link } from '@tanstack/react-router'
+import { useCallback } from 'react'
 import { MeDocument } from '../graphql/generated/graphql'
 import { requestFailureMessage } from '../graphql/requestErrors'
 import { FailurePanel } from '../ui/Failure'
 import { SettingsLayout, type SettingsSection } from '../ui/SettingsLayout'
-import { canManageHousehold } from './householdAccess'
+import { useSwitchFocus } from '../ui/SwitchFocusProvider'
+import { administersHousehold, canManageHousehold } from './householdAccess'
+import { WatchingElsewhere } from './WatchingElsewhere'
 
 // In the order an admin uses them: give out a code, answer the request it brings, and look after
 // what is shared from then on.
@@ -32,12 +35,18 @@ const SECTIONS = [
 
 /**
  * The settings of the Household that the Account is a member of. Its sections mount only after
- * the server confirms, on entry, that the Account is one of its admins.
+ * the server confirms, on entry, that the Account is one of its admins and is watching there.
  */
 export function HouseholdSettings() {
   const { data, error, refetch } = useQuery(MeDocument, {
     fetchPolicy: 'network-only',
   })
+  // The button that switched here is gone, so the page that it asked for takes the focus.
+  const switchFocus = useSwitchFocus()
+  const takeFocus = useCallback(
+    (page: HTMLElement | null) => switchFocus?.take('household-settings', page),
+    [switchFocus],
+  )
 
   if (error)
     return (
@@ -51,7 +60,7 @@ export function HouseholdSettings() {
         <Loader role="status" aria-label="Checking Household settings access" />
       </Center>
     )
-  if (!canManageHousehold(data.me))
+  if (!administersHousehold(data.me))
     return (
       <Alert role="alert">
         Household settings are available to Household admins using an account session.{' '}
@@ -59,5 +68,13 @@ export function HouseholdSettings() {
       </Alert>
     )
 
-  return <SettingsLayout title="Household settings" sections={SECTIONS} />
+  if (!canManageHousehold(data.me)) return <WatchingElsewhere me={data.me} />
+
+  return (
+    <SettingsLayout
+      title={`${data.me.household.name} settings`}
+      sections={SECTIONS}
+      pageRef={takeFocus}
+    />
+  )
 }

@@ -1,4 +1,5 @@
-import { Link, useLocation, useNavigate, useRouteContext } from '@tanstack/react-router'
+import { Link, useLocation, useNavigate } from '@tanstack/react-router'
+import { useSignInAgain } from '../auth/useSignInAgain'
 import { useSignOut } from '../auth/useSignOut'
 import type { MeQuery } from '../graphql/generated/graphql'
 import { useMe } from '../identity/useMe'
@@ -71,8 +72,8 @@ function AccountTrail() {
 
 /** The Profile menu of a known identity, with the places it opens. */
 function AccountMenu({ me, toSignIn }: Readonly<{ me: Me; toSignIn: () => void }>) {
-  const { session } = useRouteContext({ from: '__root__' })
   const navigate = useNavigate()
+  const signInAgain = useSignInAgain()
   const { unreadNotifications, waitingOffers } = useMenuCounts()
 
   return (
@@ -88,10 +89,7 @@ function AccountMenu({ me, toSignIn }: Readonly<{ me: Me; toSignIn: () => void }
         navigate({ to: '/select-profile', search: { profile: profileId } })
       }
       onSignedOut={toSignIn}
-      onUnauthenticated={() => {
-        session.markAnonymous()
-        toSignIn()
-      }}
+      onUnauthenticated={signInAgain}
     />
   )
 }

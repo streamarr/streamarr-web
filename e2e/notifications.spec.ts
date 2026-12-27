@@ -154,7 +154,7 @@ test('each count in the Profile menu is a number in a circle of one size', async
   await page.getByRole('button', { name: 'Profile menu (Alex), has notifications' }).click()
 
   for (const [entry, number] of [
-    ['Household settings, 1 pending share request', '1'],
+    ['Smith Family settings, 1 pending share request', '1'],
     ['Notifications, 99+ unread', '99+'],
   ]) {
     const count = page.getByRole('button', { name: entry }).getByText(number)

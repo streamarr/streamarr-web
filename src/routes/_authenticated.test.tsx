@@ -206,6 +206,7 @@ describe('the authenticated layout', () => {
     const { router } = renderAppAt('/settings/profile/sharing')
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/select-profile'))
+    expect(router.state.location.search).toEqual({ redirect: '/settings/profile/sharing' })
   })
 
   it('shouldHideSignOutFromAVisitorWhoIsNotSignedIn', async () => {

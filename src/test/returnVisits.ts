@@ -33,7 +33,7 @@ export async function leaveForHome(user: UserEvent, { heading }: SettingsPage) {
 /** Opens a settings area from the Profile menu, and waits for none of its pages. */
 export async function openFromTheProfileMenu(user: UserEvent, area: string) {
   await user.click(screen.getByRole('button', { name: /^Profile menu/ }))
-  // An entry's count follows its label in its name: "Household settings, 1 offer waiting".
+  // An entry's count follows its label in its name: "Smith Family settings, 1 pending share request".
   const entry = (name: string) => name === area || name.startsWith(`${area}, `)
   await user.click(await screen.findByRole('button', { name: entry }))
 }

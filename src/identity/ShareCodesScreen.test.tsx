@@ -27,7 +27,7 @@ type IssueRefusal = NonNullable<IssueShareCodeMutation['issueShareCode']>['userE
 
 const CODES = '/settings/household/codes'
 const SHARE_CODES: SettingsPage = {
-  area: 'Household settings',
+  area: 'Smith Family settings',
   heading: 'Share codes',
   section: 'Share codes',
 }
@@ -296,7 +296,7 @@ describe('Share codes', () => {
     serve()
     renderAppAt(CODES)
 
-    const menu = await screen.findByRole('navigation', { name: 'Household settings' })
+    const menu = await screen.findByRole('navigation', { name: 'Smith Family settings' })
     const sections = within(menu)
       .getAllByRole('link')
       .map((link) => link.textContent)

@@ -46,12 +46,11 @@ import {
 
 const OFFERS = '/settings/household/offers'
 const SHARE_OFFERS: SettingsPage = {
-  area: 'Household settings',
+  area: 'Smith Family settings',
   heading: 'Pending share requests',
   section: 'Pending share requests',
 }
 const CODES = '/settings/household/codes'
-const CABIN_ID = '55555555-5555-5555-5555-555555555555'
 const HOUR = 60 * 60 * 1000
 
 function serve(offers: OfferNode[] = [], me = meFixture()) {
@@ -199,7 +198,7 @@ describe('Household settings', () => {
     expect(
       await within(page).findByRole('heading', { level: 1, name: 'Share codes' }),
     ).toBeVisible()
-    const menu = screen.getByRole('navigation', { name: 'Household settings' })
+    const menu = screen.getByRole('navigation', { name: 'Smith Family settings' })
     expect(within(menu).getByRole('link', { name: 'Share codes' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -214,7 +213,7 @@ describe('Household settings', () => {
 
     const page = await screen.findByRole('region', { name: 'Pending share requests' })
     expect(await within(page).findByRole('button', { name: "Accept Alex's Profile" })).toBeVisible()
-    const menu = screen.getByRole('navigation', { name: 'Household settings' })
+    const menu = screen.getByRole('navigation', { name: 'Smith Family settings' })
     expect(within(menu).getByRole('link', { name: 'Pending share requests' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -258,7 +257,7 @@ describe('Household settings', () => {
       const { user, router } = renderAppAt('/')
       await screen.findByRole('button', { name: /^Profile menu/ })
 
-      await openFromTheProfileMenu(user, 'Household settings')
+      await openFromTheProfileMenu(user, 'Smith Family settings')
       await waitFor(() => expect(router.state.location.pathname).toBe(opens))
 
       // The page that chose is not one to come back to: Back leaves Household settings.
@@ -274,7 +273,9 @@ describe('Household settings', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Household settings are available to Household admins using an account session.',
     )
-    expect(screen.queryByRole('navigation', { name: 'Household settings' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('navigation', { name: 'Smith Family settings' }),
+    ).not.toBeInTheDocument()
   })
 
   it('shouldSayHouseholdSettingsAreForAccountSessionsWhenATvSessionOpensThem', async () => {
@@ -293,13 +294,17 @@ describe('Household settings', () => {
     expect(
       await screen.findByRole('status', { name: 'Checking Household settings access' }),
     ).toBeInTheDocument()
-    expect(screen.queryByRole('navigation', { name: 'Household settings' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('navigation', { name: 'Smith Family settings' }),
+    ).not.toBeInTheDocument()
     demoted.release()
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Household settings are available to Household admins using an account session.',
     )
-    expect(screen.queryByRole('navigation', { name: 'Household settings' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('navigation', { name: 'Smith Family settings' }),
+    ).not.toBeInTheDocument()
   })
 
   it('shouldStopOfferingHouseholdSettingsOnceTheServerSaysTheAccountIsNoAdmin', async () => {
@@ -310,7 +315,7 @@ describe('Household settings', () => {
     await user.click(screen.getByRole('button', { name: /^Profile menu/ }))
 
     expect(await screen.findByTestId('profile-menu')).toBeVisible()
-    expect(screen.queryByRole('button', { name: 'Household settings' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Smith Family settings' })).not.toBeInTheDocument()
   })
 
   it('shouldRetryWhenAccessToHouseholdSettingsCannotBeConfirmed', async () => {
@@ -353,13 +358,6 @@ describe('Pending share requests', () => {
     })
     expect(within(offered).getAllByRole('listitem')).toHaveLength(1)
     expect(within(offered).getByRole('button', { name: "Accept Alex's Profile" })).toBeEnabled()
-  })
-
-  it('shouldReadTheOffersOfTheAccountsOwnHouseholdWhenTheSessionUsesAnother', async () => {
-    serve([offer()], meFixture({ contextHouseholdId: CABIN_ID, contextHouseholdName: 'Cabin' }))
-    renderAppAt(OFFERS)
-
-    expect(await screen.findByRole('region', { name: 'Pending share requests' })).toBeVisible()
   })
 
   it('shouldListAnOfferThatArrivedWhileTheAdminWasAwayWhenTheyReturn', async () => {

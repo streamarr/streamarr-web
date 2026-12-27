@@ -5,6 +5,16 @@ import { deferred } from './deferred'
 import { operationNameOf } from './operationNames'
 import { server } from './server'
 
+/** The server's answer to a read that needs a selected Profile, while the session has none. */
+export const PROFILE_REQUIRED = {
+  errors: [
+    {
+      message: 'A profile must be selected for this operation.',
+      extensions: { code: 'PROFILE_REQUIRED' },
+    },
+  ],
+}
+
 /** The server's answer to an id it cannot parse, reported on the query's `rootField`. */
 export function invalidIdResponse(rootField: string) {
   return HttpResponse.json<GraphQLResponseBody<GraphQLQuery>>({

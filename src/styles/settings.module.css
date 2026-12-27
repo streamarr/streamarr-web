@@ -50,6 +50,11 @@
     color: var(--semantic-error-text);
   }
 }
+/* A page with no menu beside it: one column on the neutral ground, at a reading width. */
+.readingPage {
+  max-width: 760px;
+  margin: 26px auto 0;
+}
 .typeField legend,
 .metadata dt {
   font-family: var(--font-family-content);
@@ -100,7 +105,12 @@
   flex-direction: column;
   align-self: start;
 }
+/* A Household's name can be any length. The title takes the width that the pages' names give the
+   menu, and wraps within it. */
 .railTitle {
+  width: 0;
+  min-width: 100%;
+  overflow-wrap: anywhere;
   padding: 0 var(--spacing-12) var(--spacing-14);
   font-size: var(--font-size-emphasis);
   font-weight: var(--font-weight-semibold);
@@ -131,6 +141,10 @@
    panels of every page in every settings area line up. */
 .railContent {
   min-width: 0;
+}
+/* The page takes focus only from a script, as a place to go on from, so it draws no ring. */
+.railContent:focus {
+  outline: none;
 }
 .typeIcon {
   display: flex;

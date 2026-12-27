@@ -24,13 +24,13 @@ test.beforeEach(async ({ page, request }) => {
   })
 })
 
-test('the Household settings menu shows its title on one line where the menu is narrowest', async ({
+test('the settings menu shows its title on one line where the menu is narrowest', async ({
   page,
 }) => {
   await page.goto('/settings/household/offers')
   const title = page
-    .getByRole('navigation', { name: 'Household settings' })
-    .getByText('Household settings', { exact: true })
+    .getByRole('navigation', { name: 'Dev Household settings' })
+    .getByText('Dev Household settings', { exact: true })
   await expect(title).toBeVisible()
 
   expect(await linesOf(title)).toBe(1)
@@ -42,7 +42,7 @@ for (const width of [768, 1024, 1280]) {
   }) => {
     await page.setViewportSize({ width, height: 768 })
     await page.goto('/settings/household/offers')
-    const menu = page.getByRole('navigation', { name: 'Household settings' })
+    const menu = page.getByRole('navigation', { name: 'Dev Household settings' })
 
     for (const name of ['Share codes', 'Pending share requests', 'Shared with us']) {
       const entry = menu.getByRole('link', { name, exact: true })

@@ -209,7 +209,7 @@ describe('ProfileMenu', () => {
     const { user } = renderMenu({ onHouseholdSettings })
 
     await openMenu(user)
-    await user.click(screen.getByRole('button', { name: 'Household settings' }))
+    await user.click(screen.getByRole('button', { name: 'Smith Family settings' }))
 
     expect(onHouseholdSettings).toHaveBeenCalledOnce()
     expect(screen.queryByTestId('profile-menu')).toBeNull()
@@ -223,7 +223,7 @@ describe('ProfileMenu', () => {
 
     await openMenu(user)
 
-    expect(screen.queryByRole('button', { name: 'Household settings' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Smith Family settings' })).toBeNull()
   })
 
   it('shouldOpenNotificationsWhenTheAccountChoosesThem', async () => {
