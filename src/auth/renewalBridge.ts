@@ -20,6 +20,7 @@ export interface ServiceWorkerConnection {
 interface RenewalBridgeDependencies {
   sharedPort: RenewalPort | null
   serviceWorkers: ServiceWorkerConnection
+  registerServiceWorker: () => Promise<unknown>
   readCsrfToken: () => string | null
   replyTimeoutMs?: number
   discoveryTimeoutMs?: number
@@ -29,16 +30,22 @@ interface RenewalBridgeDependencies {
   }
 }
 
+/**
+ * What a page learns when it asks for a renewal. `unavailable` can pass, as when the server is away.
+ * `unsupported` can't: this browser runs no service worker for the page, so only a sign-in renews.
+ */
+export type PageRenewalResult = RenewalResult | { kind: 'unsupported' }
+
 export interface RenewalBridge {
   adoptExpiry(expiresAt: string): void
-  refreshNow(): Promise<RenewalResult>
+  refreshNow(): Promise<PageRenewalResult>
   stop(): void
 }
 
 export const inactiveRenewalBridge: RenewalBridge = {
   adoptExpiry() {},
   refreshNow() {
-    return Promise.resolve({ kind: 'unavailable' })
+    return Promise.resolve({ kind: 'unsupported' })
   },
   stop() {},
 }
@@ -46,6 +53,7 @@ export const inactiveRenewalBridge: RenewalBridge = {
 export function createRenewalBridge({
   sharedPort,
   serviceWorkers,
+  registerServiceWorker,
   readCsrfToken,
   createReplyChannel,
   replyTimeoutMs = 30_000,
@@ -59,17 +67,30 @@ export function createRenewalBridge({
     }
   }
 
-  // navigator.serviceWorker.ready never settles when no registration's scope matches the
-  // page, so discovery carries its own deadline instead of trusting the promise.
-  const awaitActiveServiceWorker = async (): Promise<ServiceWorkerEndpoint | null> => {
+  const beforeDeadline = async <T, L>(answer: Promise<T>, late: L): Promise<T | L> => {
     let deadline: ReturnType<typeof setTimeout> | undefined
-    const expired = new Promise<null>((resolve) => {
-      deadline = setTimeout(() => resolve(null), discoveryTimeoutMs)
+    const expired = new Promise<L>((resolve) => {
+      deadline = setTimeout(() => resolve(late), discoveryTimeoutMs)
     })
     try {
-      return (await Promise.race([serviceWorkers.ready, expired]))?.active ?? null
+      return await Promise.race([answer, expired])
     } finally {
       clearTimeout(deadline)
+    }
+  }
+
+  // navigator.serviceWorker.ready never settles when no registration's scope matches the
+  // page, so discovery carries its own deadline instead of trusting the promise.
+  const awaitActiveServiceWorker = async (): Promise<ServiceWorkerEndpoint | null> =>
+    (await beforeDeadline(serviceWorkers.ready, null))?.active ?? null
+
+  // A browser refuses with a DOMException, or an extension answers for it with no registration. A
+  // TypeError says that the script did not load, so a page that opened without a worker asks again.
+  const refusesServiceWorker = async (): Promise<boolean> => {
+    try {
+      return !(await beforeDeadline(registerServiceWorker(), 'undecided'))
+    } catch (error) {
+      return !(error instanceof TypeError)
     }
   }
 
@@ -114,7 +135,10 @@ export function createRenewalBridge({
     return { result, finish }
   }
 
-  const refreshNow = async (): Promise<RenewalResult> => {
+  const refreshNow = async (): Promise<PageRenewalResult> => {
+    if (!serviceWorkers.controller && (await refusesServiceWorker())) {
+      return { kind: 'unsupported' }
+    }
     const serviceWorker = await serviceWorkerEndpoint()
     if (!serviceWorker) {
       return { kind: 'unavailable' }

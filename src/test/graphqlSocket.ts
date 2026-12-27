@@ -30,7 +30,9 @@ const graphqlSocket = ws.link(GRAPHQL_SOCKET_URL)
 export function serveGraphqlSocket() {
   const operations = new Map<string, Operation>()
   const clients = new Set<SocketClient>()
+  let accessExpired = false
   const state = {
+    /** Every connection that the page tried to open. */
     connections: 0,
     subscribes: [] as string[],
     refused: [] as string[],
@@ -55,6 +57,10 @@ export function serveGraphqlSocket() {
   server.use(
     graphqlSocket.addEventListener('connection', ({ client }) => {
       state.connections++
+      if (accessExpired) {
+        client.close(4100, 'Access token expired')
+        return
+      }
       clients.add(client)
       client.addEventListener('close', () => forget(client))
       client.addEventListener('message', ({ data }) => {
@@ -86,6 +92,15 @@ export function serveGraphqlSocket() {
     }),
   )
 
+  const closeAll = (code: number, reason = '') => {
+    for (const client of [...clients]) {
+      client.close(code, reason)
+      // The close event arrives a microtask later, and a wait that began before it would still
+      // find the closed socket's operations live.
+      forget(client)
+    }
+  }
+
   return {
     state,
     liveOperations: () => [...operations.values()].map(({ operationName }) => operationName),
@@ -107,13 +122,15 @@ export function serveGraphqlSocket() {
         send(client, { type: 'complete', id })
       }
     },
-    closeAll(code: number, reason = '') {
-      for (const client of [...clients]) {
-        client.close(code, reason)
-        // The close event arrives a microtask later, and a wait that began before it would still
-        // find the closed socket's operations live.
-        forget(client)
-      }
+    closeAll,
+    /** Closes every socket as the access token expires, and gets no later one as far as an ack. */
+    expireAccess() {
+      accessExpired = true
+      closeAll(4100, 'Access token expired')
+    },
+    /** Accepts sockets again, as after a sign-in. */
+    renewAccess() {
+      accessExpired = false
     },
     openSockets: () => clients.size,
   }

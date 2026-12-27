@@ -48,7 +48,7 @@
   display: flex;
   flex-direction: column;
   gap: 28px;
-  padding: var(--column-padding) 24px;
+  padding: var(--column-padding) 24px max(var(--column-padding), var(--toast-room, 0px));
   margin-inline: var(--column-margin) clamp(16px, 4vw, 90px);
   justify-content: center;
   min-height: 100dvh;

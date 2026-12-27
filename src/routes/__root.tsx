@@ -8,7 +8,7 @@ import {
   useLocation,
   useRouterState,
 } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import type { SessionStore } from '../auth/session'
 import type { SubscriptionTransport } from '../graphql/subscriptionTransport'
 import type { FileRouteTypes } from '../routeTree.gen'
@@ -16,6 +16,7 @@ import { useFollowWatchedProfile } from '../profile/useFollowWatchedProfile'
 import { AmbientScope } from '../media/AmbientScope'
 import { AmbientThemeProvider, useAmbientTheme } from '../media/ambientThemeContext'
 import type { DecodingAnswers } from '../streaming/decodingAnswers'
+import { ExpiredSignInToast } from '../ui/ExpiredSignInToast'
 import { HomeShell } from '../ui/HomeShell'
 import { MenuCountsProvider } from '../ui/MenuCountsProvider'
 import { SwitchFocusProvider } from '../ui/SwitchFocusProvider'
@@ -25,6 +26,8 @@ interface RouterContext {
   session: SessionStore
   subscriptions: SubscriptionTransport
   decodingAnswers?: DecodingAnswers
+  /** Ends the session here and opens sign-in, which leads back to the page the person is on. */
+  signInAgain: () => void
 }
 
 export const Route = createRootRouteWithContext<RouterContext>()({
@@ -53,12 +56,7 @@ const AMBIENT_ROUTES = new Set<FileRouteTypes['id']>([
 const PLAYER_ROUTES = new Set<FileRouteTypes['id']>(['/_authenticated/play/$mediaFileId'])
 
 function RootLayout() {
-  const signedIn = useRouterState({
-    select: (state) =>
-      state.matches.some(
-        (match) => match.routeId === '/_authenticated' && match.status === 'success',
-      ),
-  })
+  const signedIn = useSignedInPageIsOpen()
   const ceremony = useRouterState({
     select: (state) => state.matches.some((match) => CEREMONY_ROUTES.has(match.routeId)),
   })
@@ -87,20 +85,40 @@ function RootLayout() {
           </LibraryContentsProvider>
         </MenuCountsProvider>
       </SwitchFocusProvider>
+      <ExpiredSignIn />
     </AmbientThemeProvider>
   )
 }
 
-function RootFrame() {
-  // 'success', not just present: the match exists (with a 'pending' status) the instant the path
-  // matches, before beforeLoad's session probe has actually vouched for it — chrome mounted then
-  // would fire its own queries against an unconfirmed session and race the guard's own redirect.
-  const signedIn = useRouterState({
+function ExpiredSignIn() {
+  const { session, signInAgain } = Route.useRouteContext()
+  const expired = useSyncExternalStore(session.onExpiryChange, session.isExpired)
+  const signedIn = useSignedInPageIsOpen()
+  const player = usePlayerIsOpen()
+  const shown = expired && signedIn && !player
+  return <ExpiredSignInToast shown={shown} onSignInAgain={signInAgain} />
+}
+
+// 'success', not just present: the match exists (with a 'pending' status) the instant the path
+// matches, before beforeLoad's session probe has actually vouched for it — chrome mounted then
+// would fire its own queries against an unconfirmed session and race the guard's own redirect.
+function useSignedInPageIsOpen() {
+  return useRouterState({
     select: (state) =>
       state.matches.some(
         (match) => match.routeId === '/_authenticated' && match.status === 'success',
       ),
   })
+}
+
+function usePlayerIsOpen() {
+  return useRouterState({
+    select: (state) => state.matches.some((match) => PLAYER_ROUTES.has(match.routeId)),
+  })
+}
+
+function RootFrame() {
+  const signedIn = useSignedInPageIsOpen()
   const ceremony = useRouterState({
     select: (state) => state.matches.some((match) => CEREMONY_ROUTES.has(match.routeId)),
   })
@@ -108,9 +126,7 @@ function RootFrame() {
     select: (state) => state.matches.some((match) => AMBIENT_ROUTES.has(match.routeId)),
   })
   const theme = useAmbientTheme()
-  const player = useRouterState({
-    select: (state) => state.matches.some((match) => PLAYER_ROUTES.has(match.routeId)),
-  })
+  const player = usePlayerIsOpen()
 
   if (ceremony || player) {
     return <Outlet />

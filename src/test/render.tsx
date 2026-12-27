@@ -17,6 +17,13 @@ import { AppTheme } from '../AppTheme'
 type Rendered = RenderResult & { user: ReturnType<typeof userEvent.setup> }
 type AppRouter = ReturnType<typeof createAppRouter>['router']
 
+// Most tests serve no live connection. A browser that can't renew a sign-in would make the app ask who
+// is signed in each time that connection is refused, so a test asks for such a browser itself.
+const defaultRenewalBridge: RenewalBridge = {
+  ...inactiveRenewalBridge,
+  refreshNow: () => Promise.resolve({ kind: 'unavailable' }),
+}
+
 // Mounts a component on its own. The real route tree is provided as context only, so a
 // component's <Link>s resolve without any route rendering.
 export function renderWithProviders(ui: ReactElement): Rendered {
@@ -25,11 +32,12 @@ export function renderWithProviders(ui: ReactElement): Rendered {
   )
   const { router, subscriptions } = createAppRouter({
     history: createMemoryHistory({ initialEntries: ['/'] }),
+    renewal: defaultRenewalBridge,
   })
   return renderUnderProviders({
     client: createApolloClient(vi.fn(), subscriptions.link),
     session,
-    renewal: inactiveRenewalBridge,
+    renewal: defaultRenewalBridge,
     subscriptions,
     ui: <RouterContextProvider router={router}>{ui}</RouterContextProvider>,
   })
@@ -38,7 +46,7 @@ export function renderWithProviders(ui: ReactElement): Rendered {
 export function renderAppAt(
   path: string,
   {
-    renewal = inactiveRenewalBridge,
+    renewal = defaultRenewalBridge,
     decodingAnswers,
   }: { renewal?: RenewalBridge; decodingAnswers?: DecodingAnswers } = {},
 ): Rendered & Pick<ReturnType<typeof createAppRouter>, 'router' | 'apolloClient'> {

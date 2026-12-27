@@ -258,10 +258,12 @@ export function watchCurrentIdentity(client: ApolloClient): () => boolean {
 const CSRF_RETRY_ATTEMPTED = 'csrfRetryAttempted'
 
 // No auth link: cookies and the service worker own the session; the CSRF echo is the only header
-// the client adds. Subscriptions take the WebSocket link when one is given; everything else posts.
+// the client adds. Subscriptions take the WebSocket link when one is given; everything else posts,
+// through the sign-in watch when one is given.
 export function createApolloClient(
   onAuthRoute: (route: AuthRoute) => void,
   subscriptionLink?: ApolloLink,
+  signInWatch?: ApolloLink,
 ): ApolloClient {
   const errorLink = new ErrorLink(({ error, operation, forward }) => {
     const context = extractAuthContext(error)
@@ -357,7 +359,7 @@ export function createApolloClient(
     gate.link,
     csrfLink,
     liveListLink,
-    httpLink,
+    signInWatch ? signInWatch.concat(httpLink) : httpLink,
   ])
   const link = subscriptionLink
     ? ApolloLink.split(

@@ -4,6 +4,7 @@
   --ambient-accent: var(--selection-active);
   --ambient-on-accent: var(--text-on-selection);
   min-height: 100dvh;
+  padding-bottom: var(--toast-room, 0px);
   background: var(--ambient-base, var(--color-ground));
   color: var(--ambient-text-primary, var(--text-primary));
 }
