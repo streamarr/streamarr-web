@@ -14,7 +14,8 @@ import { Icon } from './Icon'
 import { pathOnto, type PointerPath } from './pointerPath'
 import styles from './CaretPopover.module.css'
 
-// The surface scrolls its rows rather than rise closer than this to the top of the screen.
+// The surface scrolls its rows rather than rise closer than this to the top of the screen, unless
+// its chosen row would not fit whole.
 const SCREEN_EDGE_GAP_PX = 16
 // A caution's explanation is at most this wide, and sits this far from the surface.
 const EXPLANATION_MAX_WIDTH_PX = 240
@@ -135,9 +136,9 @@ export function CaretPopover<Id>({
   const headingId = useId()
   const messageId = useId()
 
-  // The explanation's side depends on where the surface lands, so both move together. The height
-  // limit is written once, at its final value: an interim taller limit would clamp the rows'
-  // scroll position, and the shorter one would not restore it.
+  // The explanation's side depends on where the surface lands, so both move together. No interim
+  // height limit is taller than the final one: it would clamp the rows' scroll position, and the
+  // shorter one would not restore it.
   useLayoutEffect(() => {
     const place = () => {
       const surface = surfaceRef.current
@@ -154,7 +155,7 @@ export function CaretPopover<Id>({
       })
       limitHeight({
         surface,
-        firstRow: rowsOf(menuRef.current)[0],
+        menu: menuRef.current,
         roomAbove: reservedRoom.current,
         placement,
       })
@@ -164,8 +165,15 @@ export function CaretPopover<Id>({
     return () => window.removeEventListener('resize', place)
   }, [anchorRef, explainedIndex, explanation, placement])
 
+  // Firefox does not scroll on focus while a line of the row is in sight. Safari scrolls later, and
+  // centers a row that is out of sight, so such a row is left to it.
   useEffect(() => {
-    focusCheckedOrNearestRow(menuRef.current, 0)
+    const menu = menuRef.current
+    const row = checkedOrNearestRow(menu, 0)
+    row?.focus()
+    if (menu && row && startsInSight(row, menu)) {
+      row.scrollIntoView({ block: 'nearest' })
+    }
   }, [])
 
   // Removing the focused row drops focus to the body without a focusin, so nothing else notices.
@@ -176,7 +184,7 @@ export function CaretPopover<Id>({
       return
     }
     movingFocusItself.current = true
-    focusCheckedOrNearestRow(menuRef.current, lost.index)
+    checkedOrNearestRow(menuRef.current, lost.index)?.focus()
     movingFocusItself.current = false
   })
 
@@ -427,7 +435,7 @@ export function CaretPopover<Id>({
       returnToAnchor()
       return
     }
-    focusCheckedOrNearestRow(menuRef.current, focusedRow.current?.index ?? 0)
+    checkedOrNearestRow(menuRef.current, 0)?.focus()
   }
 
   return (
@@ -624,14 +632,17 @@ function rowsOf(menu: HTMLElement | null): HTMLElement[] {
   )
 }
 
-function focusCheckedOrNearestRow(menu: HTMLElement | null, index: number) {
+function checkedOrNearestRow(menu: HTMLElement | null, index: number): HTMLElement | undefined {
   const rows = rowsOf(menu)
   const checked = rows.find(
     (row) =>
       row.getAttribute('role') === 'menuitemradio' && row.getAttribute('aria-checked') === 'true',
   )
-  const target = checked ?? rows.at(Math.min(index, rows.length - 1))
-  target?.focus()
+  return checked ?? rows.at(Math.min(index, rows.length - 1))
+}
+
+function startsInSight(row: HTMLElement, menu: HTMLElement): boolean {
+  return row.getBoundingClientRect().top < menu.getBoundingClientRect().bottom
 }
 
 /** Moves focus between a menu's rows with the arrow keys, Home and End. */
@@ -680,23 +691,33 @@ function placeExplanation({
 }
 
 // The rows scroll rather than come closer to the screen's edge than the gap: the top edge, plus the
-// room kept above them, for a menu above its anchor; the bottom edge for a menu below it.
+// room kept above them, for a menu above its anchor; the bottom edge for a menu below it. The gap
+// gives up only the height that the chosen row lacks.
 function limitHeight({
   surface,
-  firstRow,
+  menu,
   roomAbove,
   placement,
 }: {
   surface: HTMLElement | null
-  firstRow: HTMLElement | undefined
+  menu: HTMLElement | null
   roomAbove: number
   placement: Side
 }) {
-  if (!surface) {
+  const chosenRow = checkedOrNearestRow(menu, 0)
+  if (!surface || !menu || !chosenRow) {
     return
   }
-  const side = sideThatShowsARow({ surface, firstRow, roomAbove, placement })
-  surface.style.maxHeight = `${limitAfterMovingTo(side, surface, roomAbove)}px`
+  const side = sideThatShowsARow({ surface, firstRow: rowsOf(menu)[0], roomAbove, placement })
+  // The browser ignores a negative height, and the surface would then have no limit.
+  const limit = Math.max(limitAfterMovingTo(side, surface, roomAbove), 0)
+  surface.style.maxHeight = `${limit}px`
+  const lacking = heightLackingFor(chosenRow, menu)
+  surface.style.maxHeight = `${limit + Math.min(lacking, SCREEN_EDGE_GAP_PX)}px`
+}
+
+function heightLackingFor(row: HTMLElement, menu: HTMLElement): number {
+  return Math.max(row.getBoundingClientRect().height - menu.getBoundingClientRect().height, 0)
 }
 
 // A menu placed below its anchor goes above it instead where the screen ends too close under the
