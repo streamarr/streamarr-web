@@ -20,6 +20,7 @@ export type CodeClipboard = Pick<Clipboard, 'writeText'> | null
  * Each code mounts a panel of its own.
  */
 export function IssuedShareCode({
+  householdName,
   code,
   expiresAt,
   status,
@@ -31,6 +32,8 @@ export function IssuedShareCode({
   onDone,
   ref,
 }: Readonly<{
+  /** The Household that the code shares a Profile with. */
+  householdName: string
   code: string | null
   expiresAt: string
   status: ShareCodeStatus | null
@@ -89,7 +92,7 @@ export function IssuedShareCode({
         aria-describedby={live ? sentence : undefined}
         aria-live="polite"
       >
-        {live ? code : endedCodeMessage(status)}
+        {live ? code : endedCodeMessage(status, householdName)}
       </p>
       {live && (
         <p id={sentence} className={styles.once}>
@@ -148,16 +151,16 @@ export function IssuedShareCode({
   )
 }
 
-function endedCodeMessage(status: ShareCodeStatus | null): string {
+function endedCodeMessage(status: ShareCodeStatus | null, household: string): string {
   switch (status) {
     case 'SPENT':
-      return 'Someone used this code to request sharing a Profile with your Household. Accept or decline it in Pending share requests.'
+      return `Someone used this code to request sharing a Profile with ${household}. Accept or decline it in Pending share requests.`
     case 'WITHDRAWN':
       return 'This share code was withdrawn. To share again, issue a new share code.'
     case 'EXPIRED':
       return 'This share code expired. To share again, issue a new share code.'
     case 'INVALIDATED':
-      return 'This share code was withdrawn because its issuer can no longer issue codes for this Household. To share again, issue a new share code.'
+      return `This share code was withdrawn because its issuer can no longer issue codes for ${household}. To share again, issue a new share code.`
     default:
       return 'This share code is no longer available. To share again, issue a new share code.'
   }

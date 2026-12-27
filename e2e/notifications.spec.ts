@@ -175,19 +175,17 @@ test('each count in the Profile menu is a number in a circle of one size', async
   }
 })
 
-/** A Request of an offer, waiting or carrying the server's recorded answer. */
+/** A Request of an offer, waiting or over. */
 function offerRequest({
   id,
   message,
   at,
   resolution = null,
-  answer = null,
 }: {
   id: string
   message: string
   at: number
   resolution?: string | null
-  answer?: string | null
 }) {
   const position = String(at).padStart(3, '0')
   return {
@@ -202,7 +200,6 @@ function offerRequest({
       unread: false,
       expiresAt: new Date(Date.now() + 72 * HOUR).toISOString(),
       resolution,
-      answer,
     },
   }
 }
@@ -218,7 +215,6 @@ const REQUESTS = [
     message: 'The request to share the Profile “Leo” with your Household was accepted.',
     at: 2,
     resolution: 'DECIDED',
-    answer: 'ACCEPTED',
   }),
 ]
 
@@ -238,61 +234,40 @@ async function openRequests(page: Page, request: Parameters<typeof serveSharingP
   return rows
 }
 
-/** Each row's text and its action, Review or how the Request ended, as the page lays them out. */
-async function actionPlacements(rows: Locator) {
-  const placements = []
-  for (const row of await rows.all()) {
-    const text = (await row.getByTestId('notification-text').boundingBox())!
-    const action = (await row
-      .getByRole('link', { name: 'Review' })
-      .or(row.getByText('Accepted', { exact: true }))
-      .boundingBox())!
-    placements.push({
-      text: { left: text.x, right: text.x + text.width, bottom: text.y + text.height },
-      action: { left: action.x, top: action.y },
-    })
+/** The text of a waiting Request and its Review, as the page lays them out. */
+async function reviewPlacement(row: Locator) {
+  const text = (await row.getByTestId('notification-text').boundingBox())!
+  const review = (await row.getByRole('link', { name: 'Review' }).boundingBox())!
+  return {
+    text: { left: text.x, right: text.x + text.width, bottom: text.y + text.height },
+    review: { left: review.x, top: review.y },
   }
-  return placements
 }
 
-test('each Request puts Review or how it ended under its line at phone width', async ({
-  page,
-  request,
-}) => {
+test('a waiting Request puts Review under its line at phone width', async ({ page, request }) => {
   await page.setViewportSize(PHONE)
   const rows = await openRequests(page, request)
 
-  for (const { text, action } of await actionPlacements(rows)) {
-    expect(action.top).toBeGreaterThanOrEqual(text.bottom)
-    expect(action.left).toBeCloseTo(text.left, 0)
-  }
+  const onPhone = await reviewPlacement(rows.first())
+  expect(onPhone.review.top).toBeGreaterThanOrEqual(onPhone.text.bottom)
+  expect(onPhone.review.left).toBeCloseTo(onPhone.text.left, 0)
   const sideways = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   )
   expect(sideways).toBe(false)
   await page.setViewportSize(DESKTOP)
-  for (const { text, action } of await actionPlacements(rows)) {
-    expect(action.left).toBeGreaterThanOrEqual(text.right)
-  }
+  const onDesktop = await reviewPlacement(rows.first())
+  expect(onDesktop.review.left).toBeGreaterThanOrEqual(onDesktop.text.right)
 })
 
-test('how a Request ended sits on the line of its first row of text', async ({ page, request }) => {
-  await page.setViewportSize(DESKTOP)
+test('a Request that is over shows its line and time only', async ({ page, request }) => {
   const rows = await openRequests(page, request)
 
-  const ended = rows.nth(1)
-  const label = ended.getByText('Accepted', { exact: true })
-  const line = ended.getByText(
+  await expect(rows.nth(1)).toContainText(
     'The request to share the Profile “Leo” with your Household was accepted.',
   )
-  await expect(label).toBeVisible()
-  const lineHeight = await line.evaluate((text) =>
-    Number.parseFloat(getComputedStyle(text).lineHeight),
-  )
-  const [labelBox, lineBox] = [(await label.boundingBox())!, (await line.boundingBox())!]
-  const ending = labelBox.y + labelBox.height / 2
-  const firstRow = lineBox.y + lineHeight / 2
-  expect(ending).toBeCloseTo(firstRow, 0)
+  await expect(rows.nth(1).getByRole('link')).toHaveCount(0)
+  await expect(rows.nth(1).getByText('Accepted', { exact: true })).toHaveCount(0)
 })
 
 test('Notifications without an entry says so under a glyph, in the middle of a panel', async ({

@@ -328,6 +328,7 @@ function HouseholdShareCodes({
         <IssuedShareCode
           ref={holdsFocusAsItCloses}
           key={shown.shareCode.id}
+          householdName={household.name}
           code={shownCode}
           expiresAt={shown.shareCode.expiresAt}
           status={

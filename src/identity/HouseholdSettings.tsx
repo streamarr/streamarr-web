@@ -12,26 +12,28 @@ import { WatchingElsewhere } from './WatchingElsewhere'
 
 // In the order an admin uses them: give out a code, answer the request it brings, and look after
 // what is shared from then on.
-const SECTIONS = [
-  {
-    to: '/settings/household/codes',
-    icon: 'share-code',
-    label: 'Share codes',
-    region: 'Share codes',
-  },
-  {
-    to: '/settings/household/offers',
-    icon: 'share-offers',
-    label: 'Pending share requests',
-    region: 'Pending share requests',
-  },
-  {
-    to: '/settings/household/visitors',
-    icon: 'visitors',
-    label: 'Shared with us',
-    region: 'Shared with us',
-  },
-] as const satisfies readonly SettingsSection[]
+function sectionsOf(household: string): readonly SettingsSection[] {
+  return [
+    {
+      to: '/settings/household/codes',
+      icon: 'share-code',
+      label: 'Share codes',
+      region: 'Share codes',
+    },
+    {
+      to: '/settings/household/offers',
+      icon: 'share-offers',
+      label: 'Pending share requests',
+      region: 'Pending share requests',
+    },
+    {
+      to: '/settings/household/visitors',
+      icon: 'visitors',
+      label: `Shared with ${household}`,
+      region: `Shared with ${household}`,
+    },
+  ]
+}
 
 /**
  * The settings of the Household that the Account is a member of. Its sections mount only after
@@ -73,7 +75,7 @@ export function HouseholdSettings() {
   return (
     <SettingsLayout
       title={`${data.me.household.name} settings`}
-      sections={SECTIONS}
+      sections={sectionsOf(data.me.household.name)}
       pageRef={takeFocus}
     />
   )

@@ -44,7 +44,7 @@ for (const width of [768, 1024, 1280]) {
     await page.goto('/settings/household/offers')
     const menu = page.getByRole('navigation', { name: 'Dev Household settings' })
 
-    for (const name of ['Share codes', 'Pending share requests', 'Shared with us']) {
+    for (const name of ['Share codes', 'Pending share requests', 'Shared with Dev Household']) {
       const entry = menu.getByRole('link', { name, exact: true })
       await expect(entry).toBeVisible()
       expect(await linesOf(entry), name).toBe(1)

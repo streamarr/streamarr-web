@@ -53,8 +53,8 @@ type DeviceNode = VisitorDevicesQuery['householdDevices']['edges'][number]['node
 const VISITORS = '/settings/household/visitors'
 const SHARED_WITH_US: SettingsPage = {
   area: 'Smith Family settings',
-  heading: 'Shared with us',
-  section: 'Shared with us',
+  heading: 'Shared with Smith Family',
+  section: 'Shared with Smith Family',
 }
 const SHARE_ID = '77777777-7777-7777-7777-777777777777'
 const DEVICE_ID = '66666666-6666-6666-6666-666666666666'
@@ -182,7 +182,7 @@ function unlinkRefused(typename: string, message: string) {
   }
 }
 
-describe('Shared with us', () => {
+describe('What is shared with the Household', () => {
   it('shouldKeepEveryPageReachableWhenAnEarlierVisitReturnsItsContinuationAfterTheListRestarts', async () => {
     const first = device({ id: 'first-tv', displayName: 'First TV' })
     const middle = device({ id: 'middle-tv', displayName: 'Middle TV' })
@@ -323,16 +323,19 @@ describe('Shared with us', () => {
       within(menu)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Share codes', 'Pending share requests', 'Shared with us'])
-    expect(within(menu).getByRole('link', { name: 'Shared with us' })).toHaveAttribute(
+    ).toEqual(['Share codes', 'Pending share requests', 'Shared with Smith Family'])
+    expect(within(menu).getByRole('link', { name: 'Shared with Smith Family' })).toHaveAttribute(
       'aria-current',
       'page',
     )
     expect(
-      await within(screen.getByRole('region', { name: 'Shared with us' })).findByRole('heading', {
-        level: 1,
-        name: 'Shared with us',
-      }),
+      await within(screen.getByRole('region', { name: 'Shared with Smith Family' })).findByRole(
+        'heading',
+        {
+          level: 1,
+          name: 'Shared with Smith Family',
+        },
+      ),
     ).toBeVisible()
   })
 
@@ -346,7 +349,7 @@ describe('Shared with us', () => {
       ),
     ).toBeVisible()
     expect(
-      await within(await devicesRegion()).findByText('No visitor has linked a TV here.'),
+      await within(await devicesRegion()).findByText('No visitor has linked a TV to Smith Family.'),
     ).toBeVisible()
   })
 
@@ -431,7 +434,7 @@ describe('Shared with us', () => {
       name: "Stop sharing Alex's Profile with Smith Family?",
     })
     expect(dialog).toHaveTextContent(
-      "Alex's Profile stops being available in Smith Family, and anyone using it here returns to the Profile picker.",
+      "Alex's Profile stops being available in Smith Family, and anyone using it there returns to the Profile picker.",
     )
     expect(dialog).not.toHaveTextContent('TV')
 
@@ -448,7 +451,7 @@ describe('Shared with us', () => {
     await user.click(await screen.findByRole('button', { name: "Stop sharing Alex's Profile" }))
 
     expect(screen.getByRole('dialog')).toHaveTextContent(
-      "This is someone's Personal Profile, so that person can no longer use Smith Family, and the TVs they linked here are unlinked.",
+      "This is someone's Personal Profile, so that person can no longer use Smith Family, and the TVs they linked there are unlinked.",
     )
   })
 
@@ -463,7 +466,9 @@ describe('Shared with us', () => {
       serve([share()], [device()])
       const { user } = renderAppAt(VISITORS)
       const trigger = await screen.findByRole('button', { name: action })
-      const heading = focusesOf(screen.getByRole('heading', { level: 1, name: 'Shared with us' }))
+      const heading = focusesOf(
+        screen.getByRole('heading', { level: 1, name: 'Shared with Smith Family' }),
+      )
 
       await user.click(trigger)
       await leaveTheConfirmation(user, way)
@@ -495,7 +500,9 @@ describe('Shared with us', () => {
     expect(
       await screen.findByText('No Profile from another Household is shared with Smith Family.'),
     ).toBeVisible()
-    expect(screen.getByRole('heading', { level: 1, name: 'Shared with us' })).toHaveFocus()
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Shared with Smith Family' }),
+    ).toHaveFocus()
   })
 
   it('shouldTakeTheProfileOutOfTheProfileMenuWhenItsShareEnds', async () => {
@@ -629,7 +636,7 @@ describe('Shared with us', () => {
     )
 
     await noticed("You stopped sharing Alex's Profile with Smith Family.")
-    expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
+    expect(await screen.findByText('No visitor has linked a TV to Smith Family.')).toBeVisible()
   })
 
   it('shouldSayTheTvsCouldNotLoadWhenReadingThemAfterAPersonalProfilesShareEndsFails', async () => {
@@ -652,7 +659,7 @@ describe('Shared with us', () => {
       within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }),
     )
 
-    expect(await screen.findByText("Couldn't load the TVs linked here.")).toBeVisible()
+    expect(await screen.findByText("Couldn't load the TVs linked to Smith Family.")).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Unlink Living room TV' })).not.toBeInTheDocument()
     await noticed("You stopped sharing Alex's Profile with Smith Family.")
   })
@@ -684,7 +691,9 @@ describe('Shared with us', () => {
     expect(
       screen.getByText('No Profile from another Household is shared with Smith Family.'),
     ).toBeVisible()
-    expect(screen.getByRole('heading', { level: 1, name: 'Shared with us' })).toHaveFocus()
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Shared with Smith Family' }),
+    ).toHaveFocus()
     expect(focuses.count).toBe(0)
     reread.release()
   })
@@ -770,7 +779,7 @@ describe('Shared with us', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Unlink Living room TV?' })
     expect(dialog).toHaveTextContent(
-      'Living room TV is signed out of Smith Family. It must be linked again before it can be used here.',
+      'Living room TV is signed out of Smith Family. It must be linked again before it can be used there.',
     )
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(revoked).toBe(false)
@@ -792,8 +801,10 @@ describe('Shared with us', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Unlink' }))
 
     await noticed('Living room TV unlinked.')
-    expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
-    expect(screen.getByRole('heading', { level: 1, name: 'Shared with us' })).toHaveFocus()
+    expect(await screen.findByText('No visitor has linked a TV to Smith Family.')).toBeVisible()
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Shared with Smith Family' }),
+    ).toHaveFocus()
   })
 
   it('shouldTakeATvUnlinkedElsewhereOffTheListWhenAReadFromBeforeTheRefusedUnlinkIsOnItsWay', async () => {
@@ -824,7 +835,7 @@ describe('Shared with us', () => {
     await within(dialog).findByRole('alert')
     fromBefore.release()
 
-    expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
+    expect(await screen.findByText('No visitor has linked a TV to Smith Family.')).toBeVisible()
     expect(devices.calls).toBe(3)
     // The server's words stay, though the TV they are about has left the list.
     expect(dialog).toBeInTheDocument()
@@ -853,8 +864,10 @@ describe('Shared with us', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await noticed('Living room TV unlinked.')
-    expect(screen.getByText('No visitor has linked a TV here.')).toBeVisible()
-    expect(screen.getByRole('heading', { level: 1, name: 'Shared with us' })).toHaveFocus()
+    expect(screen.getByText('No visitor has linked a TV to Smith Family.')).toBeVisible()
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Shared with Smith Family' }),
+    ).toHaveFocus()
     expect(focuses.count).toBe(0)
     reread.release()
   })
@@ -941,11 +954,13 @@ describe('Shared with us', () => {
     await user.click(await screen.findByRole('button', { name: 'Unlink Living room TV' }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Unlink' }))
 
-    await noticed('Living room TV is no longer linked here.')
+    await noticed('Living room TV is no longer linked to Smith Family.')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByText('No visitor has linked a TV here.')).toBeVisible()
+    expect(screen.getByText('No visitor has linked a TV to Smith Family.')).toBeVisible()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1, name: 'Shared with us' })).toHaveFocus()
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Shared with Smith Family' }),
+    ).toHaveFocus()
   })
 
   it('shouldNotSayATvIsGoneWhenTheAnswerIsLostAndMoreTvsAreLeftToLoad', async () => {
@@ -978,7 +993,9 @@ describe('Shared with us', () => {
     await waitFor(() => expect(unlink).toBeEnabled())
     expect(dialog).toBeInTheDocument()
     expect(within(dialog).getByRole('alert')).toHaveTextContent(/^Couldn't update sharing\.$/)
-    expect(screen.queryByText('Last TV is no longer linked here.')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('Last TV is no longer linked to Smith Family.'),
+    ).not.toBeInTheDocument()
   })
 
   it('shouldKeepTheServersWordsWhenItRejectsTheUnlinkAndTheTvLeavesTheList', async () => {
@@ -996,7 +1013,9 @@ describe('Shared with us', () => {
 
     await user.click(within(dialog).getByRole('button', { name: 'Unlink' }))
 
-    expect(await screen.findByText('No visitor has linked a TV here.')).toBeInTheDocument()
+    expect(
+      await screen.findByText('No visitor has linked a TV to Smith Family.'),
+    ).toBeInTheDocument()
     expect(dialog).toBeInTheDocument()
     expect(within(dialog).getByRole('alert')).toHaveTextContent(
       /^Only an admin of Smith Family may unlink this TV\.$/,
@@ -1019,12 +1038,14 @@ describe('Shared with us', () => {
       const { user } = renderAppAt(VISITORS)
       await user.click(await screen.findByRole('button', { name: 'Unlink Living room TV' }))
       await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Unlink' }))
-      await screen.findByText('No visitor has linked a TV here.')
+      await screen.findByText('No visitor has linked a TV to Smith Family.')
 
       await leaveTheConfirmation(user, wayOut)
 
       await waitFor(() =>
-        expect(screen.getByRole('heading', { level: 1, name: 'Shared with us' })).toHaveFocus(),
+        expect(
+          screen.getByRole('heading', { level: 1, name: 'Shared with Smith Family' }),
+        ).toHaveFocus(),
       )
     },
   )
@@ -1078,7 +1099,9 @@ describe('Shared with us', () => {
     await waitFor(() => expect(unlink).toBeEnabled())
     expect(dialog).toBeInTheDocument()
     expect(within(dialog).getByRole('alert')).toHaveTextContent('That TV is no longer linked.')
-    expect(screen.queryByText("Couldn't load the TVs linked here.")).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("Couldn't load the TVs linked to Smith Family."),
+    ).not.toBeInTheDocument()
   })
 
   it('shouldShowWhatWasSharedAndLinkedWhileTheAdminWasAwayWhenTheyReturn', async () => {
@@ -1086,7 +1109,7 @@ describe('Shared with us', () => {
     const tvs: DeviceNode[] = []
     serve(shares, tvs)
     const { user } = renderAppAt(VISITORS)
-    await screen.findByText('No visitor has linked a TV here.')
+    await screen.findByText('No visitor has linked a TV to Smith Family.')
 
     await leaveForHome(user, SHARED_WITH_US)
     shares.push(share())
@@ -1100,7 +1123,7 @@ describe('Shared with us', () => {
   it('shouldShowBothListsAsLoadingUntilTheServerAnswersWhenTheAdminReturns', async () => {
     serve()
     const { user } = renderAppAt(VISITORS)
-    await screen.findByText('No visitor has linked a TV here.')
+    await screen.findByText('No visitor has linked a TV to Smith Family.')
     server.use(
       graphql.query('SharedWithHousehold', () => delay('infinite')),
       graphql.query('VisitorDevices', () => delay('infinite')),
@@ -1115,10 +1138,10 @@ describe('Shared with us', () => {
   it.each([
     [
       'SharedWithHousehold',
-      "Couldn't load the Profiles shared here.",
+      "Couldn't load the Profiles shared with Smith Family.",
       'Profiles shared with Smith Family',
     ],
-    ['VisitorDevices', "Couldn't load the TVs linked here.", 'TVs linked by visitors'],
+    ['VisitorDevices', "Couldn't load the TVs linked to Smith Family.", 'TVs linked by visitors'],
   ])(
     'shouldSayWhyInItsSectionAndRetryWhenAListFailsToLoad(%s)',
     async (operationName, failure, title) => {
@@ -1145,7 +1168,7 @@ describe('Shared with us', () => {
   )
 })
 
-describe('Shared with us as shares change elsewhere', () => {
+describe('What is shared with the Household as shares change elsewhere', () => {
   const robin = liveShare({
     id: '99999999-9999-9999-9999-999999999999',
     profileId: 'robin',
@@ -1300,7 +1323,7 @@ describe('Shared with us as shares change elsewhere', () => {
         ),
       )
 
-      expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
+      expect(await screen.findByText('No visitor has linked a TV to Smith Family.')).toBeVisible()
     },
   )
 
@@ -1341,7 +1364,9 @@ describe('Shared with us as shares change elsewhere', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await noticed("Alex's Profile is no longer shared with Smith Family.")
-    expect(screen.getByRole('heading', { level: 1, name: 'Shared with us' })).toHaveFocus()
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Shared with Smith Family' }),
+    ).toHaveFocus()
   })
 
   it('shouldCloseTheConfirmationAndSaySoWhenTheTvIsUnlinkedElsewhereMeanwhile', async () => {
@@ -1353,8 +1378,10 @@ describe('Shared with us as shares change elsewhere', () => {
     comeBackOnline()
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await noticed('Living room TV is no longer linked here.')
-    expect(screen.getByRole('heading', { level: 1, name: 'Shared with us' })).toHaveFocus()
+    await noticed('Living room TV is no longer linked to Smith Family.')
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Shared with Smith Family' }),
+    ).toHaveFocus()
   })
 
   it('shouldMoveFocusToTheHeadingWhenTheShareTheAdminIsOnEndsElsewhere', async () => {
@@ -1368,7 +1395,9 @@ describe('Shared with us as shares change elsewhere', () => {
 
     await screen.findByText('No Profile from another Household is shared with Smith Family.')
     await waitFor(() =>
-      expect(screen.getByRole('heading', { level: 1, name: 'Shared with us' })).toHaveFocus(),
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'Shared with Smith Family' }),
+      ).toHaveFocus(),
     )
   })
 
@@ -1396,7 +1425,7 @@ describe('Shared with us as shares change elsewhere', () => {
       shareChanged(SHARE_ID, liveShare({ status: 'ENDED', ...HIDDEN_ONCE_OVER })),
     )
 
-    expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
+    expect(await screen.findByText('No visitor has linked a TV to Smith Family.')).toBeVisible()
     expect(reads.count).toBeGreaterThan(readsBeforeTheEnd)
   })
 
@@ -1404,7 +1433,7 @@ describe('Shared with us as shares change elsewhere', () => {
   it('shouldShowTheTvsOfAMemberWhoBecomesAVisitor', async () => {
     const tvs: DeviceNode[] = []
     const { socket } = await openWithAShareOfAlex(tvs)
-    expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
+    expect(await screen.findByText('No visitor has linked a TV to Smith Family.')).toBeVisible()
     tvs.push(device({ displayName: 'Attic TV', authorizingAccountDisplayName: 'Robin' }))
 
     socket.publish(
@@ -1423,7 +1452,7 @@ describe('Shared with us as shares change elsewhere', () => {
     const profile = sharedProfile({ personalProfile: true })
     const tvs: DeviceNode[] = []
     const { socket } = await openWithAShareOfAlex(tvs, share({ profile }))
-    expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
+    expect(await screen.findByText('No visitor has linked a TV to Smith Family.')).toBeVisible()
     tvs.push(device({ displayName: 'Attic TV' }))
 
     socket.publish(
@@ -1520,7 +1549,7 @@ describe('Shared with us as shares change elsewhere', () => {
     ).toBeVisible()
     fromBeforeTheEnd.release()
 
-    expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
+    expect(await screen.findByText('No visitor has linked a TV to Smith Family.')).toBeVisible()
   })
 
   it('shouldKeepTheTvsOnScreenWhenTheReadAfterAShareEndsFails', async () => {
@@ -1551,9 +1580,11 @@ describe('Shared with us as shares change elsewhere', () => {
     await comeBackOnlineUntil(tvs, tvs.calls + 1)
 
     expect(tv).toBeInTheDocument()
-    expect(screen.queryByText("Couldn't load the TVs linked here.")).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("Couldn't load the TVs linked to Smith Family."),
+    ).not.toBeInTheDocument()
     fresh.release()
-    expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
+    expect(await screen.findByText('No visitor has linked a TV to Smith Family.')).toBeVisible()
   })
 
   it('shouldReadTheTvsAgainWhenAPersonalProfilesShareEndsAfterAReadTookItOut', async () => {
@@ -1591,7 +1622,7 @@ describe('Shared with us as shares change elsewhere', () => {
       shareChanged(SHARE_ID, liveShare({ status: 'ENDED', ...HIDDEN_ONCE_OVER })),
     )
 
-    expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
+    expect(await screen.findByText('No visitor has linked a TV to Smith Family.')).toBeVisible()
   })
 
   it('shouldReadTheTvsAgainWhenAPersonalProfilesShareEndsBeforeThePageShowsTheReadThatListsIt', async () => {
@@ -1639,7 +1670,7 @@ describe('Shared with us as shares change elsewhere', () => {
 
     read.release()
 
-    expect(await screen.findByText('No visitor has linked a TV here.')).toBeVisible()
+    expect(await screen.findByText('No visitor has linked a TV to Smith Family.')).toBeVisible()
     expect(sharedNames()).toEqual(["Stop sharing Alex's Profile"])
   })
 

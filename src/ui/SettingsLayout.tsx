@@ -35,7 +35,7 @@ export function SettingsLayout({
             aria-current={section === current ? 'page' : undefined}
           >
             <Icon name={section.icon} size={16} />
-            {section.label}
+            <span className={styles.sectionName}>{section.label}</span>
           </Link>
         ))}
       </nav>

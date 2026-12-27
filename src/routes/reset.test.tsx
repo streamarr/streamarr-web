@@ -27,11 +27,11 @@ describe('Password reset', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/try again in 1 second\./i)
 
     const links = screen.getAllByRole('link')
-    expect(links.map((link) => link.textContent)).toEqual([
-      'Use a password reset code from a server admin',
-    ])
+    expect(links.map((link) => link.textContent)).toEqual(['Reset password'])
     await user.click(links[0])
 
-    expect(await screen.findByLabelText(/^password reset code/i)).toHaveFocus()
+    const code = await screen.findByLabelText(/^password reset code/i)
+    expect(code).toHaveFocus()
+    expect(code).toHaveAccessibleDescription('Ask a server admin for this code.')
   })
 })

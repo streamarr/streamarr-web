@@ -28,7 +28,7 @@ import {
 } from './notificationList'
 import { fullTime, nextLabelChange, whenLabel } from './notificationTime'
 import { ReviewElsewhere } from './ReviewElsewhere'
-import { expiryOfWaiting, isOfferRequest, offerRequestState } from './requestState'
+import { expiryOfWaiting, isOfferRequest, waitsForDecision } from './requestState'
 import { useMarkShownRead } from './useMarkShownRead'
 import { useNotificationChanges } from './useNotificationChanges'
 import { useOlderNotifications } from './useOlderNotifications'
@@ -112,9 +112,7 @@ function NotificationsList({ me }: Readonly<{ me: Me }>) {
     shown.flatMap(({ node }) => [expiryOfWaiting(node), nextLabelChange(node.latestEventAt, last)]),
   )
   const notifications = shown.map(({ node }) =>
-    isOfferRequest(node) && offerRequestState(node, now).at === 'over'
-      ? { ...node, unread: false }
-      : node,
+    isOfferRequest(node) && !waitsForDecision(node, now) ? { ...node, unread: false } : node,
   )
   const { markSent } = useMenuCounts()
   const markRead = useMarkShownRead(markSent)
@@ -267,8 +265,8 @@ function NotificationRow({
 }
 
 /**
- * A Request's one action: Review, where it is decided, while it waits, and how it ended once it is
- * over. The decision is made there, so the person sees what anyone who went there directly sees.
+ * A Request's one action while it waits: Review, where it is decided. The decision is made there, so
+ * the person sees what anyone who went there directly sees. Once it is over, its line says how it ended.
  */
 function RequestAction({
   me,
@@ -283,25 +281,21 @@ function RequestAction({
   lineId: string
   onOpen: () => void
 }>) {
-  if (!isOfferRequest(notification)) return null
-  const state = offerRequestState(notification, now)
-  if (state.at === 'waiting') {
-    if (administersHousehold(me) && !canManageHousehold(me))
-      return <ReviewElsewhere me={me} page={SHARE_REQUESTS} lineId={lineId} onOpen={onOpen} />
-    return (
-      <Button
-        component={Link}
-        to={SHARE_REQUESTS}
-        onClick={onOpen}
-        variant="default"
-        className={styles.action}
-        aria-describedby={lineId}
-      >
-        Review
-      </Button>
-    )
-  }
-  return state.ending && <span className={`${styles.ending} ${styles.action}`}>{state.ending}</span>
+  if (!isOfferRequest(notification) || !waitsForDecision(notification, now)) return null
+  if (administersHousehold(me) && !canManageHousehold(me))
+    return <ReviewElsewhere me={me} page={SHARE_REQUESTS} lineId={lineId} onOpen={onOpen} />
+  return (
+    <Button
+      component={Link}
+      to={SHARE_REQUESTS}
+      onClick={onOpen}
+      variant="default"
+      className={styles.action}
+      aria-describedby={lineId}
+    >
+      Review
+    </Button>
+  )
 }
 
 /** How long ago for the eye, and the whole time for a screen reader. */

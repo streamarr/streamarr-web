@@ -90,7 +90,7 @@
 }
 .railLayout {
   display: grid;
-  /* The menu grows past its width where a page's name needs it, so that every name keeps one line. */
+  /* The menu grows past its width where a page's name needs it, up to the most that a name takes. */
   grid-template-columns: minmax(200px, max-content) minmax(0, 1fr);
   gap: 42px;
   max-width: 1460px;
@@ -129,6 +129,13 @@
   border-radius: var(--radius-sm);
   font-size: 14px;
   text-decoration: none;
+}
+/* A page's name can hold a Household's name, which can be any length. An ordinary one keeps one line,
+   and a longer one wraps instead of taking the page's width. */
+.sectionName {
+  min-width: 0;
+  max-width: 200px;
+  overflow-wrap: anywhere;
 }
 .section:hover {
   background: var(--surface-panel);
@@ -505,6 +512,9 @@
   .railTitle {
     padding: 2px 4px 12px;
     font-size: var(--font-size-micro);
+  }
+  .sectionName {
+    max-width: none;
   }
   .pageHeading {
     gap: var(--spacing-12);
