@@ -4,7 +4,7 @@ import { backTo } from '../auth/resume'
 import type { LandingNotice } from './landingNotice'
 import { hasSharing, mayShare, type SettingsProfile } from './settingsProfile'
 
-const LANGUAGES = '/settings/profile/languages'
+const DETAILS = '/settings/profile/details'
 const SHARING = '/_authenticated/settings/profile/sharing'
 
 /** What the page of the Profile that opens has to say about why it does. */
@@ -81,9 +81,12 @@ function useShareLink(profiles: readonly SettingsProfile[]) {
 /** The managed Profile that the page showed last, once the Account doesn't manage it any more. */
 function useLostProfile(asked: string | undefined, chosen: SettingsProfile | undefined) {
   const [managed, setManaged] = useState<SettingsProfile | null>(null)
-  if (chosen?.managed && managed?.id !== chosen.id) setManaged(chosen)
+  if (chosen?.managed && (managed?.id !== chosen.id || managed.name !== chosen.name))
+    setManaged(chosen)
   if (managed === null || managed.id !== asked || chosen?.managed) return null
-  return { name: managed.own ? 'your Profile' : managed.name, forget: () => setManaged(null) }
+  // The session can still watch as it, with a newer name.
+  const name = managed.own ? 'your Profile' : (chosen?.name ?? managed.name)
+  return { name, forget: () => setManaged(null) }
 }
 
 /** The Profile whose settings the address names, which is one of `profiles`. */
@@ -106,14 +109,14 @@ export function useAddressedProfile(
   const lost = useLostProfile(asked, chosen)
 
   function open(profile: SettingsProfile, { replace = false }: { replace?: boolean } = {}) {
-    const toLanguages = sharing && hasSharing(profile) === false
+    const toDetails = sharing && hasSharing(profile) === false
     void navigate({
-      to: toLanguages ? LANGUAGES : '.',
+      to: toDetails ? DETAILS : '.',
       // Sharing takes a link's code out of the address once it opens.
       search: (search) => ({
         ...search,
         profile: profile.id,
-        ...(toLanguages && { code: undefined }),
+        ...(toDetails && { code: undefined }),
       }),
       replace,
       // Nothing the person typed about a Profile can be sent once it has no page.

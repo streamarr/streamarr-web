@@ -133,6 +133,17 @@ function languageSettings({ profileId }) {
   }
 }
 
+const profileDetails = {
+  profileAdministration: {
+    __typename: 'ProfileAdministration',
+    id: profile.id,
+    name: profile.name,
+    pinConfigured: false,
+    restricted: false,
+    readerAuthority: 'MANAGES',
+  },
+}
+
 // The player reads the episode's or movie's subtitle mode, and the wider levels' for Subtitles Off.
 function playerSubtitleModes({ id, movie }) {
   const title = (typename, titleId) => ({
@@ -438,6 +449,9 @@ function route(request, response, raw) {
     }
     if (operationName === 'LanguageSettings') {
       return json(response, 200, { data: languageSettings(variables) })
+    }
+    if (operationName === 'ProfileDetails') {
+      return json(response, 200, { data: profileDetails })
     }
     if (operationName === 'LanguageTabs') {
       return json(response, 200, { data: languageTabs(variables) })

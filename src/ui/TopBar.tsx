@@ -88,7 +88,7 @@ function AccountMenu({ me, toSignIn }: Readonly<{ me: Me; toSignIn: () => void }
       waitingOffers={waitingOffers}
       onHouseholdChosen={switchHousehold}
       onServerSettings={() => navigate({ to: '/settings/server/libraries' })}
-      onProfileSettings={() => navigate({ to: '/settings/profile/languages' })}
+      onProfileSettings={() => navigate({ to: '/settings/profile/details' })}
       onHouseholdSettings={() => navigate({ to: '/settings/household' })}
       onNotifications={() => navigate({ to: '/notifications' })}
       onPinRequired={(profileId) => {

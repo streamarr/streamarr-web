@@ -5,6 +5,7 @@ import type {
   LanguageSettingsQueryVariables,
   ManagedProfilesQuery,
   ManagedProfilesQueryVariables,
+  ProfileAuthority,
   SetLanguagePreferencesInput,
   SetLanguagePreferencesMutation,
   SetLanguagePreferencesMutationVariables,
@@ -13,6 +14,7 @@ import type {
 } from '../graphql/generated/graphql'
 import { languageSettingsFixture, profileLanguagesFixture } from './languageFixtures'
 import { HOUSEHOLD_ID, meFixture, PROFILE_ID, profileFixture } from './meFixture'
+import { profileDetailsHandlers } from './profileDetailsFixtures'
 import { managedProfilesFixture, server } from './server'
 
 const SMITH_FAMILY = { id: HOUSEHOLD_ID, name: 'Smith Family' }
@@ -25,6 +27,13 @@ export interface TestProfile {
   /** Whether it is the Personal Profile of an Account. */
   linked?: boolean
   restricted?: boolean
+  /** Whether it has a PIN. */
+  pin?: boolean
+  /**
+   * What the Account is to it without managing it: null when it only reads the Profile, as an admin
+   * does, and absent when it reads nothing of it.
+   */
+  authority?: ProfileAuthority | null
 }
 
 /** The person's own Profile. */
@@ -67,7 +76,9 @@ export function serveSettingsProfiles({
   ]
   const state = {
     managed,
+    selectable,
     watching,
+    detailChanges: [] as string[][],
     pagesAsked: [] as (string | null)[],
     sent: [] as [string, Language[]][],
     languages: new Map(languages.map(([{ id }, language]) => [id, [language]])),
@@ -76,7 +87,7 @@ export function serveSettingsProfiles({
     profileLanguagesFixture({ audioLanguages: state.languages.get(id) ?? ['IT'] })
   const save = (id: string, input: SetLanguagePreferencesInput) => {
     const audioLanguages = [input.audioLanguages].flat()
-    const name = [...state.managed, ...selectable].find((each) => each.id === id)?.name
+    const name = [...state.managed, ...state.selectable].find((each) => each.id === id)?.name
     state.sent.push([name ?? id, audioLanguages])
     state.languages.set(id, audioLanguages)
     return saved(id)
@@ -88,11 +99,12 @@ export function serveSettingsProfiles({
           me: meFixture({
             ...authority,
             scope: state.watching ? 'profile' : 'account',
-            profiles: selectable.map(({ id, name }) =>
+            profiles: state.selectable.map(({ id, name, pin = false }) =>
               profileFixture({
                 id,
                 name,
                 personal: id === ALEX.id,
+                pinConfigured: pin,
                 selected: id === state.watching?.id,
               }),
             ),
@@ -168,6 +180,7 @@ export function serveSettingsProfiles({
           },
         }),
     ),
+    ...profileDetailsHandlers(state),
   )
   return state
 }

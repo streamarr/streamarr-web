@@ -8,6 +8,11 @@ interface OpenProfile {
   ownHousehold: MeQuery['me']['household']
   /** Asks the server again whom the Account manages, as when it refuses a change. */
   readManagedAgain: () => Promise<void>
+  /**
+   * Asks the same for a page that has an answer of its own to go by, so the page says nothing when
+   * the list can't be read.
+   */
+  checkManaged: () => Promise<void>
 }
 
 export const OpenProfileContext = createContext<OpenProfile | null>(null)

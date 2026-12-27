@@ -189,14 +189,6 @@ describe('language settings', () => {
     ).toBeVisible()
   })
 
-  it('shouldOpenLanguagesWhenProfileSettingsOpensWithoutASection', async () => {
-    serve()
-    const { router } = renderAppAt('/settings/profile')
-
-    expect(await screen.findByRole('heading', { level: 1, name: 'Your languages' })).toBeVisible()
-    expect(router.state.location.pathname).toBe(LANGUAGES)
-  })
-
   it('shouldShowTheProfilesLanguagesWhenTheScreenOpens', async () => {
     serve()
     renderAppAt(LANGUAGES)

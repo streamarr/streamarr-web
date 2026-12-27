@@ -404,6 +404,8 @@
   font-weight: var(--font-weight-medium);
   padding: var(--spacing-14) var(--spacing-16);
   margin-bottom: 22px;
+  /* It can hold a name of any length. */
+  overflow-wrap: anywhere;
 
   /* The page's own focus ring is too close to the notice's blue. */
   & > * {

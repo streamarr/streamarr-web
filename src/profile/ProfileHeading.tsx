@@ -4,7 +4,10 @@ import { ProfileAvatar, ProfileFacts } from './ProfileIdentity'
 import type { SettingsProfile } from './settingsProfile'
 import styles from './ProfileIdentity.module.css'
 
-/** A page's heading, which says whose settings it holds: "Your languages", "Robin's languages". */
+/**
+ * A page's heading, which says whose settings it holds: "Your languages", "Robin's languages". A page
+ * that gives no words of its own is headed by the Profile's name.
+ */
 export function ProfileHeading({
   profile,
   headingRef,
@@ -13,17 +16,17 @@ export function ProfileHeading({
   profile: SettingsProfile
   /** Receives the heading, which can then take focus from script. */
   headingRef?: Ref<HTMLHeadingElement>
-  children: ReactNode
+  children?: ReactNode
 }>) {
   return (
     <div className={`${settingsStyles.pageHeading} ${styles.heading}`}>
       <ProfileAvatar profile={profile} large />
       <div className={styles.words}>
         <h1 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
-          {children}
+          {children ?? profile.name}
         </h1>
-        {/* The heading of the reader's own Profile says "your" already. */}
-        {!profile.own && <ProfileFacts profile={profile} />}
+        {/* A page's own words say "your" already. */}
+        {(!profile.own || !children) && <ProfileFacts profile={profile} />}
       </div>
     </div>
   )

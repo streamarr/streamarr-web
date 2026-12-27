@@ -9,7 +9,7 @@ export interface SettingsProfile {
   own: boolean
   /** Whether the session watches as it. */
   watched: boolean
-  /** Whether the Account manages it, or null until the list of managed Profiles is read. */
+  /** Whether the Account manages it, or null until an answer says so. */
   managed: boolean | null
   /**
    * The name of the Household that it belongs to, when that is another one than the reader's own.
