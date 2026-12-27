@@ -258,6 +258,7 @@ class FakeHls {
 export const hlsModule = {
   default: FakeHls,
   ErrorController: FakeErrorController,
+  SubtitleStreamController: class {},
   LoaderContextType: { AUDIO_TRACK: 'audioTrack', SUBTITLE_TRACK: 'subtitleTrack' },
   PlaylistLevelType: { MAIN: 'main', AUDIO: 'audio', SUBTITLE: 'subtitle' },
 }

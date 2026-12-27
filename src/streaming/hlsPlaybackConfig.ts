@@ -14,6 +14,7 @@ import Hls, {
   type NetworkErrorAction,
   PlaylistLevelType,
   type RetryConfig,
+  SubtitleStreamController,
   type VideoSelectionOption,
 } from 'hls.js'
 import { failsDuringRestart, type RetryPeriod } from './retryPeriod'
@@ -28,6 +29,8 @@ const STARTING_VARIANT_WAIT_MS = 20_000
 const FAILED_VARIANT_PENALTY_MS = 60_000
 // hls.js checks a loading segment's progress against the forward buffer as often.
 const FORWARD_BUFFER_CHECK_MS = 100
+// hls.js checks as often whether it should load another subtitle segment.
+const SUBTITLE_CHECK_MS = 500
 // hls.js declares its error actions as a const enum, which isolated modules cannot read.
 const SEND_ALTERNATE_TO_PENALTY_BOX: NetworkErrorAction.SendAlternateToPenaltyBox = 2
 
@@ -76,9 +79,20 @@ export function hlsPlaybackConfig({
       retryPeriod,
       decision,
     }),
+    subtitleStreamController: SubtitleControllerThatKeepsLoading,
     // WebKit turns off the track that hls.js shows when hls.js adds its <track> elements, and hls.js
     // drops the cues it parses meanwhile, so the player shows the cues itself (`showRenditionCues`).
     renderTextTracksNatively: false,
+  }
+}
+
+// hls.js stops its subtitle checks at Off and starts them again only for a rendition whose playlist
+// it has. For any other one it checks once when that arrives and once after each segment, so its
+// subtitles would end when the buffer is full or a request fails.
+class SubtitleControllerThatKeepsLoading extends SubtitleStreamController {
+  override doTick() {
+    this.setInterval(SUBTITLE_CHECK_MS)
+    super.doTick()
   }
 }
 
