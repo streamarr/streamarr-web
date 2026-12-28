@@ -12,6 +12,7 @@ import {
   showingTracks,
   subtitleModes,
   TOKEN,
+  watchFrom,
   WITH_FULL_FRENCH,
 } from './subtitleStream'
 
@@ -320,6 +321,39 @@ test('changing the full WebVTT subtitle language keeps the same stream session w
   await expect.poll(() => playhead(page)).toBeGreaterThan(after)
   expect(await playback.evaluate((read) => read())).toMatchObject({ sameVideo: true, events: [] })
   expect(restarts).toEqual([])
+})
+
+// With a forced rendition in the audio language, Off turns that one on, so hls.js never stops loading.
+const WITHOUT_FORCED = WITH_FULL_FRENCH.split('\n')
+  .filter((line) => !line.includes('FORCED=YES'))
+  .join('\n')
+
+test('the subtitles that the viewer picks after Off keep loading while the video plays', async ({
+  page,
+  request,
+}) => {
+  await openPlayer(page, request, {
+    mode: 'ALWAYS',
+    startingSubtitleRendition: { name: 'English', language: 'en' },
+    multivariant: () => WITHOUT_FORCED,
+  })
+  // One second before the playhead enters the second of the six-second segments.
+  await watchFrom(page, 5)
+  await expect.poll(() => shownCues(page)).toEqual(['Full English line'])
+  const frenchSegment = (index: number) =>
+    page.waitForResponse((answer) => answer.url().includes(`/subtitles/3/segment${index}.vtt`))
+  // At 2 Mb/s, hls.js loads 246 seconds of subtitles ahead: from here, up to the end of segment 41.
+  const lastOneAhead = frenchSegment(41)
+  await pick(page, /^Subtitles/, 'Off')
+  await expect.poll(() => showingTracks(page)).toEqual([])
+  await pick(page, /^Subtitles/, 'French')
+  await expect.poll(() => shownCues(page)).toEqual(['Full French line'])
+  await lastOneAhead
+
+  const nextOne = frenchSegment(42)
+  await pressControl(page.getByRole('button', { name: 'Play', exact: true }))
+
+  expect((await nextOne).ok()).toBe(true)
 })
 
 // Answers the full English rendition's requests at `path` with `refusal` until `served` is called,

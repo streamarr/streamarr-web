@@ -9,7 +9,7 @@ import Hls, {
   PlaylistLevelType,
   XhrLoader,
 } from 'hls.js'
-import { HttpResponse, http } from 'msw'
+import { delay, HttpResponse, http } from 'msw'
 import { afterEach, assert, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   fakeNetworkLoader,
@@ -19,6 +19,7 @@ import {
   segmentContext,
   segmentLoadConfiguration,
 } from '../test/fakeNetworkLoader'
+import { deferred } from '../test/deferred'
 import { COPY_LADDER, LADDER_URL, type ListedVariant, loadLadder } from '../test/hlsLadder'
 import { server } from '../test/server'
 import { hlsPlaybackConfig } from './hlsPlaybackConfig'
@@ -208,7 +209,20 @@ function playbackConfigWith30SecondsBuffered(player: () => Hls): Partial<HlsConf
 
 const STREAM = 'https://streamarr.test/api/stream/sess-1'
 
-// One variant and one subtitle rendition, as the server lists them. jsdom has no MediaSource, so
+// A media playlist with the one six-second `segment`.
+function playlistOf(segment: string): string {
+  return [
+    '#EXTM3U',
+    '#EXT-X-TARGETDURATION:6',
+    '#EXT-X-PLAYLIST-TYPE:VOD',
+    '#EXTINF:6.0,',
+    segment,
+    '#EXT-X-ENDLIST',
+    '',
+  ].join('\n')
+}
+
+// One variant and two subtitle renditions, as the server lists them. jsdom has no MediaSource, so
 // the variant names no codecs, which hls.js would otherwise find unsupported.
 function serveTheStream() {
   server.use(
@@ -217,32 +231,20 @@ function serveTheStream() {
         [
           '#EXTM3U',
           '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",URI="subtitles/0/stream.m3u8"',
+          '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="French",LANGUAGE="fr",URI="subtitles/1/stream.m3u8"',
           '#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720,SUBTITLES="subs"',
           'stream.m3u8',
           '',
         ].join('\n'),
       ),
     ),
-    http.get(`${STREAM}/stream.m3u8`, () =>
-      HttpResponse.text(
-        [
-          '#EXTM3U',
-          '#EXT-X-TARGETDURATION:6',
-          '#EXT-X-PLAYLIST-TYPE:VOD',
-          '#EXTINF:6.0,',
-          'segment0.m4s',
-          '#EXT-X-ENDLIST',
-          '',
-        ].join('\n'),
-      ),
-    ),
+    http.get(`${STREAM}/stream.m3u8`, () => HttpResponse.text(playlistOf('segment0.m4s'))),
   )
 }
 
-// hls.js with the player's settings once it has loaded the variant's playlist, and what it reports:
+// hls.js with the player's settings once it has asked for the variant's playlist, and what it reports:
 // every fatal error, and every subtitle rendition that the settings keep playback going without.
-async function loadedStream(retryPeriod = unheardRetryPeriod()) {
-  serveTheStream()
+async function listedStream(retryPeriod = unheardRetryPeriod()) {
   const failedRenditions: number[] = []
   const fatalErrors: string[] = []
   const hls: Hls = new Hls({
@@ -262,8 +264,15 @@ async function loadedStream(retryPeriod = unheardRetryPeriod()) {
   hls.loadSource(`${STREAM}/multivariant.m3u8`)
   await vi.waitFor(() => expect(hls.levels).toHaveLength(1))
   hls.startLoad(0)
-  await vi.waitFor(() => expect(hls.levels[0]?.details).toBeDefined())
   return { hls, failedRenditions, fatalErrors }
+}
+
+// The same once it has loaded that playlist.
+async function loadedStream(retryPeriod = unheardRetryPeriod()) {
+  serveTheStream()
+  const stream = await listedStream(retryPeriod)
+  await vi.waitFor(() => expect(stream.hls.levels[0]?.details).toBeDefined())
+  return stream
 }
 
 const FAILED_ANSWERS = {
@@ -298,14 +307,6 @@ function serveAFailingStream({
       `${variant}/stream.m3u8`,
     )
   }
-  const variantPlaylist = [
-    '#EXTM3U',
-    '#EXT-X-TARGETDURATION:6',
-    '#EXT-X-PLAYLIST-TYPE:VOD',
-    '#EXTINF:6.0,',
-    'segment0.m4s',
-    '#EXT-X-ENDLIST',
-  ]
   const answerFor = (path: string, body: () => Response) => {
     requests.push(path)
     if (path === failing && Date.now() < answersAgainAt) return FAILED_ANSWERS[answer]()
@@ -317,7 +318,7 @@ function serveAFailingStream({
     ),
     http.get(`${STREAM}/:variant/stream.m3u8`, ({ params }) =>
       answerFor(`${String(params.variant)}/stream.m3u8`, () =>
-        HttpResponse.text(variantPlaylist.join('\n')),
+        HttpResponse.text(playlistOf('segment0.m4s')),
       ),
     ),
     http.get(`${STREAM}/:variant/segment0.m4s`, ({ params }) =>
@@ -762,6 +763,67 @@ describe('hlsPlaybackConfig', () => {
         expect(segments.indexOf('1/segment0.m4s')).toBe(triesOfTheFirstVariant)
       },
     )
+  })
+
+  describe('when the viewer picks subtitles after Off', () => {
+    // The French rendition, whose first segment the server refuses `refusals` times; the video's never arrives.
+    function serveFrench({ refusals = 0 } = {}) {
+      const french = { requests: 0 }
+      server.use(
+        http.get(`${STREAM}/segment0.m4s`, () => delay('infinite')),
+        http.get(`${STREAM}/subtitles/:rendition/stream.m3u8`, () =>
+          HttpResponse.text(playlistOf('segment0.vtt')),
+        ),
+        http.get(`${STREAM}/subtitles/1/segment0.vtt`, () => {
+          french.requests += 1
+          return french.requests <= refusals
+            ? new HttpResponse(null, { status: 503 })
+            : HttpResponse.text('WEBVTT\n\n')
+        }),
+      )
+      return french
+    }
+
+    function pickFrenchAfterOff(hls: Hls) {
+      // jsdom plays no video, and until one has started hls.js takes a requested segment as watched.
+      vi.spyOn(hls, 'hasEnoughToStart', 'get').mockReturnValue(true)
+      hls.trigger(Events.MEDIA_ATTACHED, { media: document.createElement('video') })
+      hls.subtitleTrack = 0
+      hls.subtitleTrack = -1
+      hls.subtitleTrack = 1
+    }
+
+    it('shouldAskForARefusedSegmentAgainWhenTheVideoPlays', async () => {
+      const { hls, failedRenditions } = await loadedStream()
+      const french = serveFrench({ refusals: 1 })
+
+      pickFrenchAfterOff(hls)
+
+      await vi.waitFor(() => expect(french.requests).toBe(2), { timeout: 4_000 })
+      expect(failedRenditions).toEqual([])
+    })
+
+    it('shouldLoadThemWhenTheirPlaylistArrivesBeforeTheVideos', async () => {
+      serveTheStream()
+      const french = serveFrench()
+      const videoPlaylist = deferred()
+      server.use(
+        http.get(`${STREAM}/stream.m3u8`, async () => {
+          await videoPlaylist.promise
+          return HttpResponse.text(playlistOf('segment0.m4s'))
+        }),
+      )
+      const { hls } = await listedStream()
+      const loaded: number[] = []
+      hls.on(Events.SUBTITLE_TRACK_LOADED, (_event, { id }) => loaded.push(id))
+
+      pickFrenchAfterOff(hls)
+      await vi.waitFor(() => expect(loaded).toEqual([1]))
+      await vi.advanceTimersByTimeAsync(0)
+      videoPlaylist.resolve()
+
+      await vi.waitFor(() => expect(french.requests).toBe(1), { timeout: 4_000 })
+    })
   })
 
   describe('when hls.js gives up on a subtitle rendition', () => {
