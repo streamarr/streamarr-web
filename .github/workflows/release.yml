@@ -24,7 +24,7 @@ jobs:
       && !github.event.release.draft && !github.event.release.prerelease)
       || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.tag != '')
     permissions: { contents: read }
-    uses: streamarr/streamarr-workflows/.github/workflows/validate-release.yml@a2938ac010d25133bcf1893160bc5ed104e6d8a7 # main
+    uses: streamarr/streamarr-workflows/.github/workflows/validate-release.yml@78afe45839460a88d9e1b7f6b1076b790ad28311 # main
     with:
       project-type: node
       tag: ${{ inputs.tag || '' }}
