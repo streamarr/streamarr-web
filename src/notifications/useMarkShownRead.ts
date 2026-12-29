@@ -1,14 +1,12 @@
 import { useApolloClient, useMutation } from '@apollo/client/react'
 import { useCallback } from 'react'
-import {
-  MarkNotificationsReadDocument,
-  type NotificationFieldsFragment,
-} from '../graphql/generated/graphql'
+import { MarkNotificationsReadDocument } from '../graphql/generated/graphql'
 import { boundToCurrentIdentity } from '../graphql/client'
 import { requestFailureMessage } from '../graphql/requestErrors'
 import { refusalsIn, userErrorMessage } from '../graphql/userErrors'
+import type { ShownNotification } from './notificationList'
 
-type Shown = Pick<NotificationFieldsFragment, '__typename' | 'id' | 'unread'>
+type Shown = Pick<ShownNotification, '__typename' | 'id' | 'unread'>
 
 const MAXIMUM_IDS_PER_MARK = 100
 

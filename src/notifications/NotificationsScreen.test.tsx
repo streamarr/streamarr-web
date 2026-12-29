@@ -100,6 +100,12 @@ function answerAbout(name: string) {
   })
 }
 
+/** Unread news of a kind that this version of the app has no type for. */
+function notificationOfALaterKind(overrides: Parameters<typeof answerNotification>[0]) {
+  const news = answerNotification({ unread: true, ...overrides })
+  return { ...news, __typename: 'NewsOfALaterServerNotification' } as unknown as typeof news
+}
+
 /** Serves the list in pages: the newest page, then each older page after the one before it. */
 function servePages(...pages: NotificationsQuery[]) {
   const reads: (string | null)[] = []
@@ -222,6 +228,38 @@ describe('Notifications', () => {
     await screen.findByText(SHARE_REQUEST_LINE)
 
     expect(lines()).toEqual([SHARE_REQUEST_LINE, ANSWER_LINE])
+  })
+
+  it('shouldListAndMarkNotificationsWhenTheirKindIsOfALaterServer', async () => {
+    const arrival = notificationOfALaterKind({
+      id: 'arrived',
+      message: 'News: arrived.',
+      latestEventAt: hoursAgo(2),
+    })
+    const { socket, marks } = serve(
+      notificationsPage([
+        notificationOfALaterKind({
+          id: 'listed',
+          message: 'News: listed.',
+          latestEventAt: hoursAgo(3),
+        }),
+        shareRequestNotification({ latestEventAt: hoursAgo(4) }),
+      ]),
+    )
+    const { user } = renderAppAt(NOTIFICATIONS)
+    await screen.findByText(SHARE_REQUEST_LINE)
+    await followingNotificationChanges(socket)
+
+    socket.publish('NotificationsChanged', notificationsChanged([notificationEdge(arrival, 0)]))
+
+    await screen.findByText('News: arrived.')
+    expect(lines()).toEqual(['News: arrived.', 'News: listed.', SHARE_REQUEST_LINE])
+    const [arrived, listed] = rows()
+    expect(within(arrived).getByText('2 hours ago')).toBeVisible()
+    expect(within(listed).getByText('3 hours ago')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Mark all as read' }))
+    await waitFor(() => expect(screen.queryByText('Unread')).not.toBeInTheDocument())
+    expect(marks[0].notificationIds).toEqual(['arrived', 'listed', 'share-request-for-alex'])
   })
 
   it('shouldSayTheListCouldNotLoadWhenANotificationCouldNotBeRead', async () => {

@@ -2,11 +2,7 @@ import { useApolloClient, useQuery } from '@apollo/client/react'
 import { Alert, Button, Center, Loader, VisuallyHidden } from '@mantine/core'
 import { Link } from '@tanstack/react-router'
 import { useId, useRef, useState } from 'react'
-import {
-  NotificationsDocument,
-  type MeQuery,
-  type NotificationFieldsFragment,
-} from '../graphql/generated/graphql'
+import { NotificationsDocument, type MeQuery } from '../graphql/generated/graphql'
 import { useLiveList } from '../graphql/liveList'
 import { requestFailureMessage } from '../graphql/requestErrors'
 import { administersHousehold, canManageHousehold } from '../identity/householdAccess'
@@ -25,6 +21,7 @@ import {
   createLoadedPages,
   placedNotificationId,
   type PlacedNotification,
+  type ShownNotification,
 } from './notificationList'
 import { fullTime, nextLabelChange, whenLabel } from './notificationTime'
 import { ReviewElsewhere } from './ReviewElsewhere'
@@ -206,9 +203,9 @@ function NotificationRows({
   onOpen,
 }: Readonly<{
   me: Me
-  notifications: NotificationFieldsFragment[]
+  notifications: ShownNotification[]
   now: Date
-  onOpen: (notification: NotificationFieldsFragment) => void
+  onOpen: (notification: ShownNotification) => void
 }>) {
   return (
     <ul className={`${settingsStyles.formPanel} ${styles.rows}`} aria-label="Notifications">
@@ -232,7 +229,7 @@ function NotificationRow({
   onOpen,
 }: Readonly<{
   me: Me
-  notification: NotificationFieldsFragment
+  notification: ShownNotification
   now: Date
   onOpen: () => void
 }>) {
@@ -276,7 +273,7 @@ function RequestAction({
   onOpen,
 }: Readonly<{
   me: Me
-  notification: NotificationFieldsFragment
+  notification: ShownNotification
   now: Date
   lineId: string
   onOpen: () => void

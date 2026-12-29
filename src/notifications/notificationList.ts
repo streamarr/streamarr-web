@@ -8,6 +8,9 @@ import { definedEdges, placeOrderedEdge, withoutNode } from '../media/edges'
 
 type NotificationList = NotificationsQuery['notifications']
 
+/** A Notification as the Notifications page shows it. */
+export type ShownNotification = NonNullable<NotificationEdgeFieldsFragment['node']>
+
 /** Where a change places one Notification in the list, or that it left the list. */
 export type Placement = NonNullable<
   NonNullable<
@@ -18,7 +21,7 @@ export type Placement = NonNullable<
 /** What a change does to the list: a Notification that resolved at its place there, or a removal. */
 export type PlacedNotification =
   | (Extract<Placement, { __typename: 'NotificationEdge' }> & {
-      node: NonNullable<NotificationEdgeFieldsFragment['node']>
+      node: ShownNotification
     })
   | Extract<Placement, { __typename: 'RemovedFromList' }>
 
