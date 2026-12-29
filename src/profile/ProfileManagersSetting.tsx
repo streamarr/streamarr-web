@@ -1,5 +1,5 @@
 import { Button, Center, Loader } from '@mantine/core'
-import { useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useState, type ReactNode, type RefObject } from 'react'
 import { ProfileManagersDocument, ProfileSharesDocument } from '../graphql/generated/graphql'
 import { requestFailureMessage } from '../graphql/requestErrors'
 import sharingStyles from '../identity/Sharing.module.css'
@@ -12,6 +12,7 @@ import { FailureRow } from '../ui/Failure'
 import type { usePageNotice } from '../ui/usePageNotice'
 import { InviteManagerForm } from './InviteManagerForm'
 import { IssuedManagerInvitation, type LinkSource } from './IssuedManagerInvitation'
+import type { Manager, WaitingInvitation } from './managerLists'
 import {
   doneNotice,
   goneNotice,
@@ -22,7 +23,7 @@ import {
 import { ProfileSetting } from './ProfileSetting'
 import { theProfile, whose, type SettingsProfile } from './settingsProfile'
 import { useManagerChanges, type IssuedInvitation } from './useManagerChanges'
-import type { Manager, ProfilePeople, WaitingInvitation } from './useProfileManagers'
+import type { ProfilePeople } from './useProfileManagers'
 import { useRowEditor } from './useRowEditor'
 import styles from './ProfileDetails.module.css'
 
@@ -36,6 +37,8 @@ export function ProfileManagersSetting({
   readManagedAgain,
   linkSource,
   onChanged,
+  about,
+  onSettled,
   heading,
 }: Readonly<{
   profile: SettingsProfile
@@ -45,11 +48,20 @@ export function ProfileManagersSetting({
   readManagedAgain: () => Promise<void>
   linkSource: LinkSource
   onChanged: Announce
+  /** The id of the manager or invitation that the page's notice is about, if it is about one. */
+  about: string | undefined
+  /** Gives that notice its last words, or takes it away without any. */
+  onSettled: (about: string, words: string) => void
   /** Takes focus when the person leaves a question whose row is gone. */
   heading: RefObject<HTMLHeadingElement | null>
 }>) {
-  const { managers, invitations, error, readAgain } = people
+  const { managers, moreManagers, invitations, error, readAgain } = people
   const reader = managers?.find((manager) => manager.reader)
+  // The id of each manager and invitation, or null until the server has named them.
+  const listed = managers && [
+    ...managers.map(({ accountId }) => accountId),
+    ...invitations.map(({ id }) => id),
+  ]
   const changes = useManagerChanges({ profile, readManagedAgain })
   const asked = useConfirmedChange<ManagerChange>({
     send: (change) => {
@@ -63,15 +75,18 @@ export function ProfileManagersSetting({
       if (notice === null) changes.end()
       else onChanged(notice)
     },
-    listed:
-      error || !managers
-        ? undefined
-        : [...managers.map(({ accountId }) => ({ id: accountId })), ...invitations],
-    hasMore: false,
-    onGone: (change) => onChanged(goneNotice(change, profile)),
+    listed: listed?.map((id) => ({ id })),
+    hasMore: moreManagers,
+    onGone: (change) => onChanged(goneNotice(change, profile), { about: change.id }),
     heading,
     unconfirmed: unconfirmedNotice,
   })
+  // The page's notice says that somebody left, and they are back.
+  const returned = about !== undefined && listed?.includes(about) ? about : null
+  const takeBack = useEffectEvent((id: string) => onSettled(id, ''))
+  useEffect(() => {
+    if (returned !== null) takeBack(returned)
+  }, [returned])
   const question = asked.pending && questionOf(asked.pending, profile, { invitations, requests })
   const editor = useRowEditor<'invite'>()
   const [issued, setIssued] = useState<IssuedInvitation | null>(null)

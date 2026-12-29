@@ -1,6 +1,6 @@
 import type { ProfileShareRow } from '../identity/useShareList'
 import { theProfile, type SettingsProfile } from './settingsProfile'
-import type { Manager, WaitingInvitation } from './useProfileManagers'
+import type { Manager, WaitingInvitation } from './managerLists'
 
 /** A change of a Profile's managers that waits for the person's word; `id` names its row. */
 export type ManagerChange =
@@ -129,8 +129,9 @@ export function doneNotice(change: ManagerChange, profile: SettingsProfile): str
 
 /** What the page says when the row leaves by itself while the question is open. */
 export function goneNotice(change: ManagerChange, profile: SettingsProfile): string {
+  // A newer invitation to the same person can wait.
   if (change.kind === 'cancel')
-    return `Your invitation to ${change.invitation.recipientEmail} no longer waits for an answer.`
+    return `That invitation to ${change.invitation.recipientEmail} no longer waits for an answer.`
   if (change.kind === 'remove')
     return `${change.manager.displayName} no longer manages ${theProfile(profile)}.`
   return `You no longer manage ${profile.own ? 'your Profile' : profile.name}.`

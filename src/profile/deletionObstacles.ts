@@ -1,6 +1,6 @@
 import type { ProfileShareRow } from '../identity/useShareList'
 import { theProfile, TheProfile, type SettingsProfile } from './settingsProfile'
-import type { Manager, WaitingInvitation } from './useProfileManagers'
+import type { Manager, WaitingInvitation } from './managerLists'
 
 /** One thing that keeps a Profile from being deleted, and who can end it. */
 export interface Obstacle {

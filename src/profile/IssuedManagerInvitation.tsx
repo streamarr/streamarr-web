@@ -1,6 +1,6 @@
 import { useFragment } from '@apollo/client/react'
 import { Button } from '@mantine/core'
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { ManagerInvitationFieldsFragmentDoc } from '../graphql/generated/graphql'
 import { copyText, type TextClipboard } from '../ui/copyText'
 import { managerInvitationLink } from './managerInvitation'
@@ -51,9 +51,9 @@ export function IssuedManagerInvitation({
   const ended = held.status !== undefined && held.status !== 'PENDING'
   const waits = !ended && (listed || !wasListed)
 
-  // It takes the place of the form and of its focus, so a reader hears what came of that, and later
-  // Copy link goes. A person who has gone on to a question about the invitation stays there.
-  useEffect(() => {
+  // It takes the place of the form and of its focus, before the page's heading does, so a reader hears
+  // what came of that. Later Copy link goes. A person who has gone on to a question stays there.
+  useLayoutEffect(() => {
     if (document.activeElement === document.body) said.current?.focus()
   }, [waits])
 
@@ -72,7 +72,7 @@ export function IssuedManagerInvitation({
       <p ref={said} tabIndex={-1} className={styles.said} aria-live="polite">
         {waits
           ? `If ${email} belongs to an Account on this server that may manage ${theProfile(profile)}, that person has your invitation in Notifications now.`
-          : `Your invitation to ${email} no longer waits for an answer, so its link no longer works.`}
+          : `This invitation to ${email} no longer waits for an answer, so its link no longer works.`}
       </p>
       {waits && (
         <>

@@ -16,7 +16,13 @@ export function definedEdges<TEdge extends { cursor: string; node: unknown }>(
 export function placeOrderedEdge<
   TEdge extends OrderedEdgeFieldsFragment & { node: { id: string } },
 >(edges: readonly TEdge[], placed: TEdge): TEdge[] {
-  const others = withoutNode(edges, placed.node.id)
+  return insertOrderedEdge(withoutNode(edges, placed.node.id), placed)
+}
+
+function insertOrderedEdge<TEdge extends OrderedEdgeFieldsFragment>(
+  others: readonly TEdge[],
+  placed: TEdge,
+): TEdge[] {
   const index = others.findIndex((other) => other.orderKey > placed.orderKey)
   return others.toSpliced(index < 0 ? others.length : index, 0, placed)
 }
@@ -26,4 +32,38 @@ export function withoutNode<TEdge extends { node: { id: string } }>(
   nodeId: string,
 ): TEdge[] {
   return edges.filter(({ node }) => node.id !== nodeId)
+}
+
+/** What a change says of an item that isn't in the list. */
+interface Removal {
+  __typename: 'RemovedFromList'
+  nodeId: string
+}
+
+/**
+ * Applies server-ordered changes within the loaded pages of a list whose items `idOf` names as the
+ * server does when one leaves. Each page boundary survives removal of its last row and replay
+ * against other pages whose reads are still in flight.
+ */
+export function createOrderedListUpdater<TNode>(idOf: (node: TNode) => string) {
+  const boundaries = new Map<string, string>()
+
+  return function apply<TEdge extends OrderedEdgeFieldsFragment & { node: TNode }>(
+    list: { edges: TEdge[]; pageInfo: { endCursor: string | null; hasNextPage: boolean } },
+    change: (TEdge & { __typename: string }) | Removal,
+  ): TEdge[] {
+    const endCursor = list.pageInfo.endCursor
+    const tail = list.edges.find((edge) => edge.cursor === endCursor)
+    if (endCursor !== null && tail) boundaries.set(endCursor, tail.orderKey)
+    if (isRemoval(change)) return list.edges.filter(({ node }) => idOf(node) !== change.nodeId)
+    const others = list.edges.filter(({ node }) => idOf(node) !== idOf(change.node))
+    const lastOrderKey = endCursor === null ? undefined : boundaries.get(endCursor)
+    const beyondLoaded =
+      list.pageInfo.hasNextPage && (lastOrderKey === undefined || change.orderKey > lastOrderKey)
+    return beyondLoaded ? others : insertOrderedEdge(others, change)
+  }
+}
+
+function isRemoval(change: { __typename: string }): change is Removal {
+  return change.__typename === 'RemovedFromList'
 }

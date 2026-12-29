@@ -37,6 +37,8 @@ import {
 } from '../test/recentlyAddedFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
+import { ROBIN, serveSettingsProfiles } from '../test/settingsProfiles'
+import { shareRequestsData } from '../test/shareRequestFixtures'
 
 describe('live Recently added shelves', () => {
   it('shouldPutAnArrivalInItsPlaceWithoutReadingHomeAgain', async () => {
@@ -814,6 +816,13 @@ describe('a Recently added shelf during a large scan', () => {
 describe('a Recently added shelf that subscribes after its first read', () => {
   const may = film({ id: 'May', day: 21 })
   const march = film({ id: 'March', day: 20 })
+  const noVisitorDevices = {
+    householdDevices: {
+      __typename: 'DeviceRegistrationConnection',
+      edges: [],
+      pageInfo: { hasNextPage: false, endCursor: null },
+    },
+  }
 
   /** Starts a read that the server answers from what it holds now. Returns what sends the answer. */
   async function holdTheAnswerTo(read: () => unknown, home: ServedHome) {
@@ -936,24 +945,36 @@ describe('a Recently added shelf that subscribes after its first read', () => {
     expect(home.socket.state.refused).toHaveLength(2)
   })
 
-  it('shouldFollowEveryShelfWhenAServerAdminReturnsFromActiveStreams', async () => {
+  it.each([
+    ['Active streams', '/settings/server/streams', 'ActiveStreamsChanged'],
+    ['Sharing', `/settings/profile/sharing?profile=${ROBIN.id}`, 'ProfileShareChanged'],
+    ['Profile', `/settings/profile/details?profile=${ROBIN.id}`, 'ManagerInvitationChanged'],
+    ['Visitors', '/settings/household/visitors', 'ProfileShareChanged'],
+    ['Pending share requests', '/settings/household/pending-share-requests', 'ProfileShareChanged'],
+  ])('shouldFollowEveryShelfWhenAServerAdminReturnsFrom %s', async (_page, path, followedThere) => {
+    serveSettingsProfiles()
     const home = serveHome({ films: [march] })
     home.serverAdmin = true
     addLibraries(home, 13)
     server.use(
       graphql.query('ActiveStreams', () => HttpResponse.json({ data: { activeStreams: [] } })),
+      graphql.query('SharedWithHousehold', () => HttpResponse.json({ data: shareRequestsData() })),
+      graphql.query('PendingShareRequests', () => HttpResponse.json({ data: shareRequestsData() })),
+      graphql.query('VisitorDevices', () => HttpResponse.json({ data: noVisitorDevices })),
     )
     const { router } = await openHome(home)
     await waitFor(() => expect(home.socket.liveOperations()).toHaveLength(32))
-    await goTo(router, '/settings/server/streams')
-    await waitFor(() => expect(home.socket.isLive('ActiveStreamsChanged')).toBe(true))
+    await goTo(router, path)
+    await waitFor(() => expect(home.socket.isLive(followedThere)).toBe(true))
     await waitFor(() => expect(home.socket.isLive('RecentlyAddedMediaChanged')).toBe(false))
 
     await goBack(router)
 
-    await waitFor(() => expect(home.socket.isLive('ActiveStreamsChanged')).toBe(false))
+    await waitFor(() => expect(home.socket.isLive(followedThere)).toBe(false))
     await waitFor(() => expect(isLive(home, FILMS.id)).toBe(true))
     expect(home.socket.state.refused).toEqual([])
+    // Each shelf has two, for its own changes and for what leaves its Library.
+    expect(home.socket.liveOperations()).toHaveLength(32)
     expect(home.libraries.filter(({ id }) => !isLive(home, id))).toEqual([])
   })
 

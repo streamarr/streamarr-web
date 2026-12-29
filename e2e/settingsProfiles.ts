@@ -17,6 +17,9 @@ export const ALEX: ManagedProfile = { id: 'profile-1', name: 'Alex', household: 
 export const ROBIN: ManagedProfile = { id: 'profile-2', name: 'Robin', household: HOME }
 export const SAM: ManagedProfile = { id: 'profile-3', name: 'Sam', household: 'Cabin' }
 
+/** The Account that reads the settings. */
+const ALEX_READS = { accountId: 'account-1', displayName: 'Alex', email: 'alex@streamarr.test' }
+
 const NO_SHARES = {
   __typename: 'ProfileShareConnection',
   edges: [] as object[],
@@ -24,13 +27,13 @@ const NO_SHARES = {
 }
 
 /**
- * Answers Profile settings as the server answers Alex, who manages `managed`. A test sees and
- * changes the Profiles through the returned list.
+ * Answers Profile settings as the server answers `account`, Alex unless it says else, who manages
+ * `managed`. A test sees and changes the Profiles through the returned list.
  */
 export async function serveSettingsProfiles(
   page: Page,
   request: APIRequestContext,
-  { managed = [ALEX, ROBIN, SAM], watching = ALEX, shares = NO_SHARES } = {},
+  { managed = [ALEX, ROBIN, SAM], watching = ALEX, shares = NO_SHARES, account = ALEX_READS } = {},
 ) {
   const household = (name: string) => ({
     __typename: 'HouseholdSummary',
@@ -55,9 +58,7 @@ export async function serveSettingsProfiles(
       }))
   const me = () => ({
     __typename: 'Me',
-    accountId: 'account-1',
-    email: 'alex@streamarr.test',
-    displayName: 'Alex',
+    ...account,
     serverAdmin: false,
     scope: 'profile',
     deviceBound: false,

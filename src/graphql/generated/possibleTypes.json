@@ -406,6 +406,10 @@
     "LookUpShareCodeError": [
       "ShareCodeRefusedError"
     ],
+    "ManagerInvitationPlacement": [
+      "ManagerInvitationEdge",
+      "RemovedFromList"
+    ],
     "MarkNotificationsReadError": [
       "InvalidIdError",
       "NotificationIdCountOutOfRangeError"
@@ -548,8 +552,10 @@
     ],
     "OrderedEdge": [
       "ContinueWatchingEdge",
+      "ManagerInvitationEdge",
       "MediaEdge",
       "NotificationEdge",
+      "ProfileManagerEdge",
       "ProfileShareEdge",
       "RecentlyAddedEdge"
     ],
@@ -572,6 +578,10 @@
       "PlaybackStartupFailedError",
       "StartPositionOutOfRangeError",
       "TranscodeCapacityUnavailableError"
+    ],
+    "ProfileManagerPlacement": [
+      "ProfileManagerEdge",
+      "RemovedFromList"
     ],
     "ProfileSharePlacement": [
       "ProfileShareEdge",

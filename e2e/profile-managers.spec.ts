@@ -52,6 +52,65 @@ test('the keyboard alone invites a manager and cancels the invitation', async ({
   await expect(heading(page, 'Robin')).toBeFocused()
 })
 
+test('two people who manage a Profile see what the other one changes', async ({
+  page,
+  request,
+  browser,
+}) => {
+  const robin = `${DETAILS}?profile=${ROBIN.id}`
+  const state = await serveManagers(page, await serveSettingsProfiles(page, request), {
+    managers: [ALEX_MANAGES, KIM_MANAGES],
+    invitations: [invitationTo('lee@example.com')],
+  })
+  const other = await browser.newContext({ serviceWorkers: 'block' })
+  const kim = await other.newPage()
+  const kims = await serveSettingsProfiles(kim, request, {
+    managed: [ROBIN],
+    watching: ROBIN,
+    account: { ...KIM_MANAGES, email: 'kim@streamarr.test' },
+  })
+  await serveManagers(kim, kims, { together: state, reader: KIM_MANAGES })
+  await Promise.all([page.goto(robin), kim.goto(robin)])
+  const cards = row(page, 'Managers').getByRole('listitem')
+  await expect(cards).toHaveCount(3)
+  await expect(row(kim, 'Managers').getByRole('listitem')).toHaveCount(3)
+  await expect(page.getByText("Kim also manages Robin's Profile.")).toBeVisible()
+
+  // What one person is typing stays as it is while the other one invites somebody.
+  await button(page, 'Invite a manager').click()
+  await page.keyboard.type('max@exam')
+  await button(kim, 'Invite a manager').click()
+  await kim.keyboard.type('jo@example.com')
+  await kim.keyboard.press('Enter')
+  await expect(cards.nth(2)).toContainText('jo@example.com')
+  await expect(cards.nth(2)).toContainText('Kim invited this person')
+  await page.keyboard.type('ple.com')
+  await expect(page.getByLabel('Email of the person to invite')).toHaveValue('max@example.com')
+  await page.keyboard.press('Enter')
+  await expect(button(page, 'Copy link')).toBeVisible()
+  await expect(row(kim, 'Managers').getByRole('listitem').nth(2)).toContainText('max@example.com')
+
+  // The button that has focus leaves with its row, and the link stops working.
+  await button(page, 'Cancel invitation to max@example.com').focus()
+  state.decline('invitation-to-max@example.com')
+  await expect(page.getByText(/^This invitation to max@example.com no longer waits/)).toBeFocused()
+  await expect(button(page, 'Copy link')).toBeHidden()
+  await button(page, 'Done').click()
+  await button(page, 'Cancel invitation to lee@example.com').focus()
+  state.decline('invitation-to-lee@example.com')
+  await expect(heading(page, 'Robin')).toBeFocused()
+  await expect(cards).toHaveCount(3)
+
+  // Kim's invitation goes with Kim, and nobody else is in the way of the deletion.
+  await button(kim, "Stop managing Robin's Profile").click()
+  await button(kim, 'Stop managing').click()
+  await expect(kim.getByText('You no longer manage Robin.')).toBeVisible()
+  await expect(cards).toHaveCount(1)
+  await expect(cards).toContainText('Alex')
+  await expect(button(page, "Delete Robin's Profile")).toBeVisible()
+  await other.close()
+})
+
 test('the keyboard alone deletes a Profile with the password of the Account', async ({
   page,
   request,

@@ -3,6 +3,7 @@ import { useApolloClient } from '@apollo/client/react'
 import {
   CancelManagerInvitationDocument,
   InviteProfileManagerDocument,
+  ManagerInvitationFieldsFragmentDoc,
   ProfileManagersDocument,
   RelinquishProfileManagementDocument,
   RemoveProfileManagerDocument,
@@ -15,7 +16,7 @@ import { sendBesideClient } from '../graphql/sendBesideClient'
 import { refusalsIn, userErrorMessage, type UserErrorLike } from '../graphql/userErrors'
 import { isSameEmail } from './managerInvitation'
 import type { SettingsProfile } from './settingsProfile'
-import type { WaitingInvitation } from './useProfileManagers'
+import type { WaitingInvitation } from './managerLists'
 import { useProfileRight, type Refusal } from './useProfileRight'
 
 export type IssuedInvitation = NonNullable<
@@ -108,7 +109,7 @@ export function useManagerChanges({
     invite: async (email: string): Promise<InviteAnswer> => {
       try {
         const answer = await send(email)
-        if (answer.kind === 'issued') await readListsAgain()
+        if (answer.kind === 'issued') void readListsAgain()
         return answer
       } catch (error) {
         // The server may have made it, though its answer is lost, or the right may have ended.
@@ -145,14 +146,25 @@ function unlistManager(cache: ApolloCache, profileId: string, accountId: string)
  * canceled with a manager, and what keeps a Profile from being deleted, go by that list.
  */
 function listInvitation(cache: ApolloCache, profileId: string, invitation: WaitingInvitation) {
+  const known = cache.readFragment({
+    fragment: ManagerInvitationFieldsFragmentDoc,
+    fragmentName: 'ManagerInvitationFields',
+    from: invitation,
+  })
+  // The person can have canceled it before this answer came.
+  if (known && known.status !== 'PENDING') return
   cache.updateQuery({ query: ProfileManagersDocument, variables: { profileId } }, (held) => {
     if (!held) return held
     const { pendingManagerInvitationsForProfile: waiting } = held
+    // Its own change can come before this answer.
+    if (waiting.edges.some(({ node }) => node.id === invitation.id)) return held
     // The server lets one invitation wait for an email.
     const others = waiting.edges.filter(
       ({ node }) => !isSameEmail(node.recipientEmail, invitation.recipientEmail),
     )
-    const edges = [{ __typename: 'ManagerInvitationEdge' as const, node: invitation }, ...others]
+    // The newest comes first, and the server's own edge takes the place of this one.
+    const place = { __typename: 'ManagerInvitationEdge' as const, cursor: '', orderKey: '' }
+    const edges = [{ ...place, node: invitation }, ...others]
     return { ...held, pendingManagerInvitationsForProfile: { ...waiting, edges } }
   })
 }

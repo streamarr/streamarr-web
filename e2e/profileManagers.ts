@@ -1,4 +1,6 @@
 import type { Page } from '@playwright/test'
+import { removedFromList } from '../src/test/removedFromList'
+import { routeGraphqlSocket } from './graphqlSocket'
 import { ROBIN, type ManagedProfile } from './settingsProfiles'
 
 export const PASSWORD = 'correct horse battery'
@@ -9,7 +11,6 @@ export interface Manager {
   accountId: string
   displayName: string
   source: 'DIRECT' | 'DERIVED'
-  reader: boolean
 }
 interface Invitation {
   id: string
@@ -29,13 +30,11 @@ export const ALEX_MANAGES: Manager = {
   accountId: 'account-1',
   displayName: 'Alex',
   source: 'DIRECT',
-  reader: true,
 }
 export const KIM_MANAGES: Manager = {
   accountId: 'account-kim',
   displayName: 'Kim',
   source: 'DIRECT',
-  reader: false,
 }
 
 export function invitationTo(
@@ -53,9 +52,44 @@ export function invitationTo(
   }
 }
 
+interface Managed {
+  managers: Manager[]
+  /** Newest first. */
+  invitations: Invitation[]
+  shares: Share[]
+  /** The Profile's name. */
+  profileName: string
+  /** The pages that follow the changes, each with the Account that reads it. */
+  followers: { reader: string; socket: Awaited<ReturnType<typeof routeGraphqlSocket>> }[]
+}
+
+const placed = (typename: string, orderKey: string, node: object) => ({
+  __typename: typename,
+  cursor: orderKey,
+  orderKey,
+  node,
+})
+const WHOLE = { __typename: 'PageInfo', hasNextPage: false, endCursor: null }
+
+/** Has every page whose reader still manages the Profile receive a change, as the server sends it. */
+function announce(
+  { managers, followers }: Managed,
+  operation: 'ProfileManagerChanged' | 'ManagerInvitationChanged',
+  placement: object,
+) {
+  const field = operation.replace(/^./, (first) => first.toLowerCase())
+  for (const { reader, socket } of followers) {
+    if (!managers.some(({ accountId }) => accountId === reader)) continue
+    socket.publish(operation, {
+      data: { [field]: { profileId: ROBIN.id, placement } },
+    })
+  }
+}
+
 /**
  * Answers who manages Robin's Profile and changes that, on top of `serveSettingsProfiles`, whose
- * list of managed `profiles` it changes too. A test sees and changes the rest in what it returns.
+ * list of managed `profiles` it changes too. A test sees and changes the rest in what it returns,
+ * and has a second person's page share it as `together`.
  */
 export async function serveManagers(
   page: Page,
@@ -65,23 +99,50 @@ export async function serveManagers(
     invitations = [] as Invitation[],
     shares = [] as Share[],
     profileName = ROBIN.name,
+    reader = ALEX_MANAGES,
+    together = undefined as Managed | undefined,
   } = {},
 ) {
-  const state = { managers, invitations, shares, confirmed: false, lookUps: 0 }
+  const managed = together ?? { managers, invitations, shares, profileName, followers: [] }
+  const state = Object.assign(managed, { confirmed: false, lookUps: 0 })
+  state.followers.push({ reader: reader.accountId, socket: await routeGraphqlSocket(page) })
   const details = (invitation: Invitation) => ({
     __typename: 'ManagerInvitationDetails',
     profileId: ROBIN.id,
-    profileName,
+    profileName: state.profileName,
     expiresAt: new Date(Date.now() + 7 * DAY).toISOString(),
     ...invitation,
   })
+  const managerEdge = (manager: Manager, readBy: string) =>
+    placed('ProfileManagerEdge', `${manager.source === 'DERIVED' ? 0 : 1}-${manager.displayName}`, {
+      __typename: 'ProfileManagerDetails',
+      ...manager,
+      reader: manager.accountId === readBy,
+    })
+  // The newest invitation has the lowest key, however many came before it.
+  const invitationEdge = (invitation: Invitation) =>
+    placed(
+      'ManagerInvitationEdge',
+      String(1000 + state.invitations.indexOf(invitation) - state.invitations.length),
+      details(invitation),
+    )
+  const takeOut = (accountId: string) => {
+    state.managers = state.managers.filter((each) => each.accountId !== accountId)
+    announce(state, 'ProfileManagerChanged', removedFromList(accountId))
+    for (const { id, inviterAccountId, status } of state.invitations)
+      if (inviterAccountId === accountId && status === 'PENDING') end(id, 'CANCELED')
+  }
+  const end = (id: string, status: Invitation['status']) => {
+    state.invitations = state.invitations.map((each) =>
+      each.id === id ? { ...each, status } : each,
+    )
+    announce(state, 'ManagerInvitationChanged', removedFromList(id))
+  }
   const leave = () => {
     profiles.splice(0, profiles.length, ...profiles.filter(({ id }) => id !== ROBIN.id))
   }
   const answer = (id: string, status: 'ACCEPTED' | 'DECLINED' | 'CANCELED') => {
-    state.invitations = state.invitations.map((each) =>
-      each.id === id ? { ...each, status } : each,
-    )
+    end(id, status)
     return {
       invitation: details(state.invitations.find((each) => each.id === id)!),
       userErrors: [],
@@ -91,16 +152,13 @@ export async function serveManagers(
     ProfileManagers: () => ({
       profileManagers: {
         __typename: 'ProfileManagerConnection',
-        edges: state.managers.map((node) => ({
-          __typename: 'ProfileManagerEdge',
-          node: { __typename: 'ProfileManagerDetails', ...node },
-        })),
+        edges: state.managers.map((each) => managerEdge(each, reader.accountId)),
+        pageInfo: WHOLE,
       },
       pendingManagerInvitationsForProfile: {
         __typename: 'ManagerInvitationConnection',
-        edges: state.invitations
-          .filter(({ status }) => status === 'PENDING')
-          .map((each) => ({ __typename: 'ManagerInvitationEdge', node: details(each) })),
+        edges: state.invitations.filter(({ status }) => status === 'PENDING').map(invitationEdge),
+        pageInfo: WHOLE,
       },
     }),
     ProfileShares: () => ({
@@ -127,8 +185,12 @@ export async function serveManagers(
       },
     }),
     InviteProfileManager: ({ recipientEmail }) => {
-      const invitation = invitationTo(recipientEmail)
+      const invitation = invitationTo(recipientEmail, {
+        inviterAccountId: reader.accountId,
+        inviterDisplayName: reader.displayName,
+      })
       state.invitations = [invitation, ...state.invitations]
+      announce(state, 'ManagerInvitationChanged', invitationEdge(invitation))
       return {
         inviteProfileManager: {
           issued: {
@@ -144,10 +206,11 @@ export async function serveManagers(
       cancelManagerInvitation: answer(invitationId, 'CANCELED'),
     }),
     RemoveProfileManager: ({ accountId }) => {
-      state.managers = state.managers.filter((each) => each.accountId !== accountId)
+      takeOut(accountId)
       return { removeProfileManager: { profileId: ROBIN.id, userErrors: [] } }
     },
     RelinquishProfileManagement: () => {
+      takeOut(reader.accountId)
       leave()
       return { relinquishProfileManagement: { profileId: ROBIN.id, userErrors: [] } }
     },
@@ -198,7 +261,10 @@ export async function serveManagers(
     if (!respond) return route.fallback()
     return route.fulfill({ json: { data: respond(variables?.input ?? variables ?? {}) } })
   })
-  return state
+  return Object.assign(state, {
+    /** The person whom the invitation names declines it. */
+    decline: (id: string) => end(id, 'DECLINED'),
+  })
 }
 
 /** The link that `serveManagers` answers for. */

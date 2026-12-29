@@ -10,7 +10,15 @@ import {
   sessionEnded,
   PROFILE_REQUIRED,
 } from '../test/graphqlResponses'
-import { INVITATION_CODE, managerInvitation } from '../test/profileManagersFixtures'
+import { serveGraphqlSocket } from '../test/graphqlSocket'
+import { managerChangesOf } from '../test/managerChangeFixtures'
+import {
+  ALEX_MANAGES,
+  INVITATION_CODE,
+  invitationEdge,
+  KIM_MANAGES,
+  managerInvitation,
+} from '../test/profileManagersFixtures'
 import { renderAppAt } from '../test/render'
 import { server } from '../test/server'
 import {
@@ -20,6 +28,7 @@ import {
   serveSettingsProfiles,
   type TestProfile,
 } from '../test/settingsProfiles'
+import { textsThatAppear } from '../test/textsThatAppear'
 import { textsIn } from '../test/textsIn'
 
 type User = ReturnType<typeof renderAppAt>['user']
@@ -36,6 +45,28 @@ const status = (text: string) =>
 async function invite(user: User, email: string) {
   await press(user, 'Invite a manager')
   await user.type(field(), `${email}{Enter}`)
+}
+
+/** Invites Jo, whose invitation reaches the page as a change before the server's answer does. */
+async function inviteWithALateAnswer() {
+  const socket = serveGraphqlSocket()
+  const state = serveSettingsProfiles()
+  const invitation = managerInvitation()
+  const answer = deferred()
+  server.use(
+    graphql.mutation('InviteProfileManager', async () => {
+      await answer.promise
+      const issued = { __typename: 'IssuedManagerInvitation', code: INVITATION_CODE, invitation }
+      return HttpResponse.json({ data: { inviteProfileManager: { issued, userErrors: [] } } })
+    }),
+  )
+  const { user } = renderAppAt(detailsOf(ROBIN))
+  const changes = managerChangesOf(socket, ROBIN)
+  await changes.followed()
+  await invite(user, 'jo@example.com')
+  state.invitations = [invitation]
+  changes.invitation(invitationEdge(invitation))
+  return { state, user, release: answer.resolve }
 }
 
 describe('inviting a manager', () => {
@@ -226,7 +257,7 @@ describe('inviting a manager', () => {
     // For a reader whose focus is elsewhere, as on Done.
     expect(screen.getByText(/^If jo@example\.com belongs/)).toHaveAttribute('aria-live', 'polite')
     const ended = await screen.findByText(
-      'Your invitation to jo@example.com no longer waits for an answer, so its link no longer works.',
+      'This invitation to jo@example.com no longer waits for an answer, so its link no longer works.',
     )
     expect(ended).toBeVisible()
     await waitFor(() => expect(ended).toHaveFocus())
@@ -287,44 +318,28 @@ describe('inviting a manager', () => {
   })
 
   it('shouldSayThatTheLinkNoLongerWorksWhenThePersonCanceledBeforeItShowed', async () => {
-    const state = serveSettingsProfiles()
-    const { user } = renderAppAt(detailsOf(ROBIN))
-    await within(await row()).findByText('You')
-    const held = deferred()
-    server.use(
-      graphql.query('ProfileManagers', async () => {
-        await held.promise
-        return undefined
-      }),
-    )
-    await invite(user, 'jo@example.com')
+    const { state, user, release } = await inviteWithALateAnswer()
 
     await press(user, 'Cancel invitation to jo@example.com')
     const question = await screen.findByRole('dialog')
+    // Kim shows once the lists have been read again after the cancel.
+    state.managers.set(ROBIN.id, [ALEX_MANAGES, KIM_MANAGES])
     await user.click(within(question).getByRole('button', { name: 'Cancel invitation' }))
-    await waitFor(() => expect(state.managerChanges).toHaveLength(2))
-    held.resolve()
+    await within(await row()).findByText('Kim')
+    const seen = textsThatAppear()
+    release()
 
     expect(await screen.findByText(/so its link no longer works\.$/)).toBeVisible()
-    expect(screen.queryByText(LINK)).not.toBeInTheDocument()
+    expect(seen().filter((text) => text.includes(LINK))).toEqual([])
   })
 
   it('shouldLeaveFocusInAQuestionThatIsOpenWhenTheLinkShows', async () => {
-    serveSettingsProfiles()
-    const { user } = renderAppAt(detailsOf(ROBIN))
-    await within(await row()).findByText('You')
-    const held = deferred()
-    server.use(
-      graphql.query('ProfileManagers', async () => {
-        await held.promise
-        return undefined
-      }),
-    )
-    await invite(user, 'jo@example.com')
+    const { user, release } = await inviteWithALateAnswer()
     await press(user, 'Cancel invitation to jo@example.com')
     const goBack = await screen.findByRole('button', { name: 'Go back' })
     await waitFor(() => expect(goBack).toHaveFocus())
-    held.resolve()
+    expect(screen.queryByText(LINK)).not.toBeInTheDocument()
+    release()
 
     await screen.findByText(LINK)
     expect(goBack).toHaveFocus()
