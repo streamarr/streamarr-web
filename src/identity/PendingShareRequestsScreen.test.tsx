@@ -43,6 +43,7 @@ import {
   liveShare,
   shareChanged,
 } from '../test/shareChangeFixtures'
+import { devicesData } from '../test/visitorDeviceFixtures'
 
 const PENDING_SHARE_REQUESTS = '/settings/household/pending-share-requests'
 const PENDING_SHARE_REQUESTS_PAGE: SettingsPage = {
@@ -51,6 +52,7 @@ const PENDING_SHARE_REQUESTS_PAGE: SettingsPage = {
   section: 'Pending share requests',
 }
 const CODES = '/settings/household/codes'
+const VISITORS = '/settings/household/visitors'
 const HOUR = 60 * 60 * 1000
 
 function serve(shareRequests: ShareRequestNode[] = [], me = meFixture()) {
@@ -1615,6 +1617,36 @@ describe('Pending share requests as they change elsewhere', () => {
       expect(
         screen.getByRole('heading', { level: 1, name: 'Pending share requests' }),
       ).toHaveFocus(),
+    )
+  })
+
+  it('shouldListWhatItMissedWhenThePageBeforeItFollowedTheSameChanges', async () => {
+    const socket = serve()
+    const alex = shareRequest({ expiresAt: IN_A_WEEK })
+    const missed = shareRequest({
+      id: robin.id,
+      profileId: 'robin',
+      profile: requestedProfile({ id: 'robin', name: 'Robin' }),
+      expiresAt: IN_A_WEEK,
+    })
+    // The request for Robin's Profile arrives between this page's first read and its subscription.
+    const reads = answersInTurn(
+      answerWith(shareRequestsData([alex])),
+      answerWith(shareRequestsData([missed, alex])),
+    )
+    server.use(
+      graphql.query('PendingShareRequests', reads.resolver),
+      graphql.query('SharedWithHousehold', () => HttpResponse.json({ data: shareRequestsData() })),
+      graphql.query('VisitorDevices', () => HttpResponse.json({ data: devicesData() })),
+    )
+    const { user } = renderAppAt(VISITORS)
+    await screen.findByRole('heading', { level: 1, name: 'Shared with Smith Family' })
+    await followingShareChanges(socket)
+
+    await user.click(screen.getByRole('link', { name: 'Pending share requests' }))
+
+    await waitFor(() =>
+      expect(acceptButtonNames()).toEqual(["Accept Robin's Profile", "Accept Alex's Profile"]),
     )
   })
 
