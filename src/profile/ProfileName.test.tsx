@@ -19,6 +19,8 @@ import { ALEX, ROBIN, SAM, serveSettingsProfiles, type TestProfile } from '../te
 
 type User = ReturnType<typeof renderAppAt>['user']
 
+const TOO_LONG = 'This name is too long. It can have at most 100 characters.'
+
 const detailsOf = ({ id }: TestProfile) => `/settings/profile/details?profile=${id}`
 const heading = (name: string) => screen.findByRole('heading', { level: 1, name })
 const field = () => screen.getByRole('textbox', { name: 'Name' })
@@ -108,6 +110,61 @@ describe('renaming a Profile', () => {
     expect(state.detailChanges).toEqual([])
   })
 
+  it('shouldKeepAPastedNameWholeAndSayThatItIsTooLongWhenItHasMoreThan100Characters', async () => {
+    const state = serveSettingsProfiles()
+    const { user } = renderAppAt(detailsOf(ROBIN))
+    await user.click(await screen.findByRole('button', { name: 'Change name' }))
+    await user.clear(field())
+
+    await user.paste('N'.repeat(101))
+
+    expect(field()).toHaveValue('N'.repeat(101))
+    expect(field()).toHaveAccessibleDescription(TOO_LONG)
+    expect(screen.getByRole('alert')).toHaveTextContent(TOO_LONG)
+    expect(save()).toBeDisabled()
+    await user.keyboard('{Enter}')
+    expect(state.detailChanges).toEqual([])
+
+    await user.keyboard('{Backspace}')
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(save()).toBeEnabled()
+    await user.keyboard('{Enter}')
+    expect(await heading('N'.repeat(100))).toBeVisible()
+    expect(state.detailChanges).toEqual([['name', 'Robin', 'N'.repeat(100)]])
+  })
+
+  it('shouldSaveANameOf100CharactersWithoutTheSpacesAroundIt', async () => {
+    const longest = '\u{1F98A}'.repeat(100)
+    const state = serveSettingsProfiles()
+    const { user } = renderAppAt(detailsOf(ROBIN))
+    await user.click(await screen.findByRole('button', { name: 'Change name' }))
+    await user.clear(field())
+
+    await user.paste(`  ${longest} `)
+    await user.keyboard('{Enter}')
+
+    expect(await heading(longest)).toBeVisible()
+    expect(state.detailChanges).toEqual([['name', 'Robin', longest]])
+  })
+
+  it.each([
+    ['without spaces around it', 'N'.repeat(101)],
+    // The setup once stored a name with the spaces around it.
+    ['with spaces around it', ` ${'N'.repeat(101)} `],
+  ])('shouldNotComplainOfALongNameThatTheProfileAlreadyHas(%s)', async (_case, given) => {
+    serveSettingsProfiles({ managed: [ALEX, { ...ROBIN, name: given }] })
+    const { user } = renderAppAt(detailsOf(ROBIN))
+
+    await user.click(await screen.findByRole('button', { name: 'Change name' }))
+
+    expect(field()).toHaveValue(given)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(save()).toBeDisabled()
+    await user.type(field(), 'N')
+    expect(field()).toHaveAccessibleDescription(TOO_LONG)
+  })
+
   it('shouldKeepTheNameWhenThePersonCancels', async () => {
     const state = serveSettingsProfiles()
     const { user } = renderAppAt(detailsOf(ROBIN))
@@ -146,6 +203,30 @@ describe('renaming a Profile', () => {
     // A correction doesn't sit under the refusal that it answers.
     await user.type(field(), 'y')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shouldShowTheServersOwnSentenceWhenItRefusesTheName', async () => {
+    serveSettingsProfiles()
+    const refusal = 'Enter a profile name of at most 100 characters.'
+    server.use(
+      graphql.mutation('RenameProfile', () =>
+        HttpResponse.json({
+          data: {
+            renameProfile: {
+              __typename: 'RenameProfilePayload',
+              profile: null,
+              userErrors: [{ __typename: 'ProfileNameRequiredError', message: refusal }],
+            },
+          },
+        }),
+      ),
+    )
+    const { user } = renderAppAt(detailsOf(ROBIN))
+
+    await type(user, 'Robbie{Enter}')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(refusal)
+    expect(field()).toHaveAccessibleDescription(refusal)
   })
 
   it('shouldAskToSaveAgainWhenTheAnswerIsLost', async () => {
